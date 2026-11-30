@@ -32,13 +32,6 @@ public interface IPaymentOrderRepository
     Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, CancellationToken ct);
 
     /// <summary>
-    /// Accelerate confirms an order already marked paid by hand: saves its amount, transaction, status and reason, and
-    /// credits the wallet, in one transaction, only while the order is paid with no amount yet. False when another
-    /// confirmation got there first.
-    /// </summary>
-    Task<bool> TryCreditConfirmedAsync(PaymentOrder order, WalletTransaction credit, CancellationToken ct);
-
-    /// <summary>
     /// The workspace's unpaid orders that got a payment link since <paramref name="since"/> (waiting, run out or replaced),
     /// newest first: the ones a business may have been paid for without hearing from Accelerate.
     /// </summary>

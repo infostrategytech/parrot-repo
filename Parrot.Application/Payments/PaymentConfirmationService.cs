@@ -69,6 +69,9 @@ public sealed record UnconfirmedPayment(
     DateTime CreatedAt,
     DateTime? PaymentStartedAt);
 
+/// <summary>What asking Accelerate about a payment found: Paid once it's recorded, and a message to show.</summary>
+public sealed record PaymentConfirmation(bool Paid, string Message);
+
 /// <summary>Tells the business about a paid order, or one that needs a look.</summary>
 public interface IPaymentNotifier
 {
@@ -85,6 +88,7 @@ public sealed partial class PaymentConfirmationService(
     IPaymentOrderRepository orders,
     ICatalogStockClient stock,
     IPaymentNotifier notifier,
+    IPaymentProvider provider,
     CheckoutLinks links,
     IOptions<PaymentSettings> settings,
     TimeProvider clock,
@@ -168,29 +172,78 @@ public sealed partial class PaymentConfirmationService(
             return WebhookOutcome.Ignored;
         }
 
-        return await RecordAsync(() => orders.FindByReferenceAsync(reference, ct), reference, paid, webhook.Data.TransactionId, confirmedBy: null, ct);
+        return await RecordAsync(() => orders.FindByReferenceAsync(reference, ct), reference, paid, webhook.Data.TransactionId, ct);
     }
 
     /// <summary>
-    /// The business says an order was paid: Accelerate's webhook never came (or was refused), but the money shows
-    /// in their Accelerate account. The order is paid for the customer, the agent and the stock; the wallet is only
-    /// credited when Accelerate confirms it, so a payment marked by mistake never becomes money to pay out.
-    /// Only an order that got as far as a payment link can be marked.
+    /// The business asks for an order's payment to be confirmed: Accelerate's webhook never came (or was refused).
+    /// Accelerate is asked; only when it says the money arrived is the payment recorded, as its webhook would have
+    /// been: the wallet credited with what Accelerate says was paid, the stock taken off and the business told
+    /// (an Order task). Only an order that got as far as a payment link can be confirmed.
     /// </summary>
-    public async Task<WebhookOutcome> MarkPaidAsync(string workspaceId, Guid orderId, string userId, CancellationToken ct)
+    /// <exception cref="CheckoutNotFoundException">No such order in the workspace.</exception>
+    /// <exception cref="CheckoutRefusedException">The order never got a payment link.</exception>
+    /// <exception cref="CheckoutUnavailableException">Accelerate couldn't be asked, or the stock couldn't be updated.</exception>
+    public async Task<PaymentConfirmation> ConfirmAsync(string workspaceId, Guid orderId, string userId, CancellationToken ct)
     {
         PaymentOrder order = await orders.FindAsync(workspaceId, orderId, ct) ?? throw new CheckoutNotFoundException();
-        if (order.IsPaid)
-        {
-            return WebhookOutcome.Duplicate;
-        }
-
-        if (!CanMarkPaid(order))
+        if (!order.IsPaid && !CanConfirm(order))
         {
             throw new CheckoutRefusedException("This order never got a payment link, so it can't have been paid through one.");
         }
 
-        return await RecordAsync(() => orders.FindAsync(workspaceId, orderId, ct), order.Reference, paid: null, transactionId: null, confirmedBy: userId, ct);
+        logger.LogInformation("Payment check asked for from the dashboard. Workspace={Workspace} Order={Order} By={By}", workspaceId, orderId, userId);
+        return await CheckAsync(order, ct);
+    }
+
+    /// <summary>
+    /// The customer, back on their checkout, says they've paid: the same check as <see cref="ConfirmAsync"/>, for the
+    /// order their link names. An order that never reached the payment page has nothing to ask about.
+    /// </summary>
+    /// <exception cref="CheckoutNotFoundException">The link isn't valid.</exception>
+    /// <exception cref="CheckoutUnavailableException">Accelerate couldn't be asked, or the stock couldn't be updated.</exception>
+    public async Task<PaymentConfirmation> CheckFromCheckoutAsync(string token, CancellationToken ct)
+    {
+        (Guid orderId, string workspaceId) = links.Read(token) ?? throw new CheckoutNotFoundException();
+        PaymentOrder order = await orders.FindAsync(workspaceId, orderId, ct) ?? throw new CheckoutNotFoundException();
+        return order.IsPaid || CanConfirm(order) ? await CheckAsync(order, ct) : new PaymentConfirmation(false, NotPaidYet);
+    }
+
+    private const string NotPaidYet = "Accelerate hasn't received this payment yet.";
+
+    private async Task<PaymentConfirmation> CheckAsync(PaymentOrder order, CancellationToken ct)
+    {
+        if (order.IsPaid)
+        {
+            return new PaymentConfirmation(true, "This payment is already recorded.");
+        }
+
+        PaymentCheck check;
+        try
+        {
+            check = await provider.CheckAsync(order.Reference, order.TotalMinor, ct);
+        }
+        catch (PaymentProviderException ex)
+        {
+            logger.LogWarning("Payment check failed: Accelerate couldn't be asked. Order={Order} Reason={Reason}", order.Id, ex.Message);
+            throw new CheckoutUnavailableException("We couldn't reach Accelerate to check this payment. Try again in a minute.");
+        }
+
+        if (!check.Paid || check.PaidMinor is not { } paid)
+        {
+            logger.LogInformation("Payment check: not paid. Order={Order} State={State}", order.Id, check.State);
+            return new PaymentConfirmation(false, NotPaidYet);
+        }
+
+        WebhookOutcome outcome = await RecordAsync(() => orders.FindAsync(order.WorkspaceId, order.Id, ct), order.Reference, paid, check.TransactionId, ct);
+        return outcome switch
+        {
+            WebhookOutcome.TryAgain => throw new CheckoutUnavailableException("Accelerate confirmed the payment, but it couldn't be recorded just now. Try again in a minute."),
+            WebhookOutcome.Ignored => new PaymentConfirmation(false, NotPaidYet),
+            _ => new PaymentConfirmation(true, paid == order.TotalMinor
+                ? "Accelerate confirmed the payment. It's in your wallet."
+                : $"Accelerate confirmed a payment of {Naira(paid)}, which isn't the order's total. It's in your wallet, and the order is marked for a look."),
+        };
     }
 
     /// <summary>How far back the dashboard looks for payments to confirm.</summary>
@@ -213,19 +266,16 @@ public sealed partial class PaymentConfirmationService(
     }
 
     /// <summary>An unpaid order the customer could have paid: it has a payment link, whether or not it has since run out or been replaced.</summary>
-    public static bool CanMarkPaid(PaymentOrder order) =>
+    public static bool CanConfirm(PaymentOrder order) =>
         !order.IsPaid && order.PaymentUrl is not null
         && order.Status is PaymentOrderStatus.Pending or PaymentOrderStatus.Expired or PaymentOrderStatus.Cancelled;
 
-    /// <summary>What a payment marked by hand says until Accelerate confirms it.</summary>
-    public const string ByHand = "Marked paid from the dashboard; Accelerate hasn't confirmed it yet, so it isn't in the wallet.";
-
     /// <summary>
-    /// Records a payment on the order <paramref name="find"/> reads: from Accelerate (paid is the amount) or by hand
-    /// (paid is null, confirmedBy the user). The sweep may expire the order meanwhile: whoever saves first wins, and
-    /// the other tries again.
+    /// Records a payment Accelerate told us about (its webhook, or its answer when asked) on the order
+    /// <paramref name="find"/> reads. The sweep may expire the order meanwhile: whoever saves first wins, and the
+    /// other tries again.
     /// </summary>
-    private async Task<WebhookOutcome> RecordAsync(Func<Task<PaymentOrder?>> find, string reference, long? paid, string? transactionId, string? confirmedBy, CancellationToken ct)
+    private async Task<WebhookOutcome> RecordAsync(Func<Task<PaymentOrder?>> find, string reference, long paid, string? transactionId, CancellationToken ct)
     {
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -238,13 +288,6 @@ public sealed partial class PaymentConfirmationService(
 
             if (order.IsPaid)
             {
-                // Marked paid by hand, and now Accelerate confirms it: the money goes in the wallet, once.
-                if (paid is { } confirmed && order.PaidMinor is null)
-                {
-                    if (await CreditConfirmedAsync(order, confirmed, transactionId, ct)) return WebhookOutcome.Recorded;
-                    continue;
-                }
-
                 return WebhookOutcome.Duplicate;
             }
 
@@ -254,11 +297,11 @@ public sealed partial class PaymentConfirmationService(
             order.ProviderTransactionId = transactionId;
             order.UpdatedAt = Now;
 
-            if (paid is { } amount && amount != order.TotalMinor)
+            if (paid != order.TotalMinor)
             {
                 // Paid, but not what was asked: the business decides. The stock stays as it is.
                 order.Status = PaymentOrderStatus.NeedsAttention;
-                order.AttentionReason = $"The customer paid {Naira(amount)}, but the order is {Naira(order.TotalMinor)}.";
+                order.AttentionReason = $"The customer paid {Naira(paid)}, but the order is {Naira(order.TotalMinor)}.";
             }
             else
             {
@@ -296,10 +339,6 @@ public sealed partial class PaymentConfirmationService(
                     PaymentOrderStatus.Cancelled => "Paid on an older link that a newer one had replaced.",
                     _ => $"Paid while the order was {before}.",
                 };
-                if (confirmedBy is not null)
-                {
-                    late = $"{ByHand} {late}".Trim();
-                }
 
                 if (notHeld is not null)
                 {
@@ -319,22 +358,8 @@ public sealed partial class PaymentConfirmationService(
                 }
             }
 
-            // Marked by hand: paid for the customer, the agent and the stock, but the wallet waits for Accelerate.
-            if (paid is null)
-            {
-                if (await orders.TryUpdateFromAsync(order, before, ct))
-                {
-                    logger.LogWarning("Payment marked by hand, not yet confirmed by Accelerate. Workspace={Workspace} Order={Order} Status={Status} Before={Before} By={By}",
-                        order.WorkspaceId, order.Id, order.Status, before, confirmedBy);
-                    await NotifyQuietlyAsync(order);
-                    return WebhookOutcome.Recorded;
-                }
-
-                continue;
-            }
-
             // Whatever the order's state, the money arrived: the business's wallet gets what was paid.
-            WalletTransaction credit = CreditFor(order, paid.Value);
+            WalletTransaction credit = CreditFor(order, paid);
             if (await orders.TryRecordPaymentAsync(order, before, credit, ct))
             {
                 logger.LogInformation("Payment recorded. Workspace={Workspace} Order={Order} Status={Status} PaidMinor={Paid} Transaction={Transaction} WalletBalanceMinor={Balance}",
@@ -348,30 +373,6 @@ public sealed partial class PaymentConfirmationService(
         return WebhookOutcome.TryAgain;
     }
 
-    /// <summary>Accelerate confirms an order already marked paid by hand: its money goes in the wallet, and a different amount is flagged.</summary>
-    private async Task<bool> CreditConfirmedAsync(PaymentOrder order, long paid, string? transactionId, CancellationToken ct)
-    {
-        order.PaidMinor = paid;
-        order.ProviderTransactionId = transactionId;
-        order.UpdatedAt = Now;
-        string? rest = order.AttentionReason?.Replace(ByHand, "").Trim();
-        order.AttentionReason = string.IsNullOrEmpty(rest) ? null : rest;
-        if (paid != order.TotalMinor)
-        {
-            order.Status = PaymentOrderStatus.NeedsAttention;
-            order.AttentionReason = $"{order.AttentionReason} The customer paid {Naira(paid)}, but the order is {Naira(order.TotalMinor)}.".Trim();
-        }
-
-        WalletTransaction credit = CreditFor(order, paid);
-        if (!await orders.TryCreditConfirmedAsync(order, credit, ct))
-        {
-            return false;
-        }
-
-        logger.LogInformation("Payment marked by hand is now confirmed by Accelerate. Workspace={Workspace} Order={Order} PaidMinor={Paid} WalletBalanceMinor={Balance}",
-            order.WorkspaceId, order.Id, paid, credit.BalanceAfterMinor);
-        return true;
-    }
 
     /// <summary>Marks open orders (checkout or payment) whose time is up as expired and lets their stock go; fails orders stuck half made.</summary>
     public async Task<int> ExpireDueAsync(CancellationToken ct)

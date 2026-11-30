@@ -90,35 +90,6 @@ public sealed class PaymentOrderRepositoryPostgresTests : IAsyncLifetime
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
-    public async Task Accelerates_confirmation_credits_an_order_marked_paid_by_hand_once()
-    {
-        EfPaymentOrderRepository repository = Repository();
-        PaymentOrder order = Order("ws-1", "key-1", Guid.NewGuid());
-        order.PaidAt = DateTime.UtcNow;
-        order.Status = PaymentOrderStatus.Paid;
-        order.AttentionReason = "by hand";
-        Assert.True(await repository.TryAddAsync(order, default));
-
-        order.PaidMinor = 800_000;
-        order.ProviderTransactionId = "txn-1";
-        order.AttentionReason = null;
-        WalletTransaction Credit() => new()
-        {
-            WorkspaceId = "ws-1", Type = WalletTransactionType.Credit, Status = WalletTransactionStatus.Success, Kind = WalletTransactionKind.Payment,
-            ActionBy = WalletTransaction.AccelerateActor, AmountMinor = 800_000, Currency = "NGN", Reference = order.Reference, PaymentOrderId = order.Id,
-            Description = "Payment", CreatedAt = DateTime.UtcNow,
-        };
-
-        Assert.True(await repository.TryCreditConfirmedAsync(order, Credit(), default));
-        Assert.False(await repository.TryCreditConfirmedAsync(order, Credit(), default));
-
-        PaymentOrder saved = (await repository.FindAsync("ws-1", order.Id, default))!;
-        Assert.Equal(((long?)800_000, "txn-1", (string?)null), (saved.PaidMinor, saved.ProviderTransactionId, saved.AttentionReason));
-        await using ApplicationDbContext db = new(_options!);
-        Assert.Equal(1, await db.WalletTransactions.CountAsync(t => t.Reference == order.Reference));
-    }
-
-    [ConnectionMessageReceiptPostgresTests.PostgresFact]
     public async Task The_same_key_saved_twice_at_once_keeps_one_order_per_workspace()
     {
         EfPaymentOrderRepository repository = Repository();

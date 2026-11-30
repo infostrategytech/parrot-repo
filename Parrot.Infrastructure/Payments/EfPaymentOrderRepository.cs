@@ -90,28 +90,6 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
         return changed == 1;
     }
 
-    public async Task<bool> TryCreditConfirmedAsync(PaymentOrder order, WalletTransaction credit, CancellationToken ct)
-    {
-        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
-        int changed = await db.PaymentOrders
-            .Where(o => o.Id == order.Id && o.PaidAt != null && o.PaidMinor == null)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(o => o.Status, order.Status)
-                .SetProperty(o => o.PaidMinor, order.PaidMinor)
-                .SetProperty(o => o.ProviderTransactionId, order.ProviderTransactionId)
-                .SetProperty(o => o.AttentionReason, order.AttentionReason)
-                .SetProperty(o => o.UpdatedAt, order.UpdatedAt), ct);
-        if (changed != 1)
-        {
-            return false;
-        }
-
-        await WalletLedger.PostAsync(db, credit, ct);
-        await transaction.CommitAsync(ct);
-        return true;
-    }
-
     public async Task<IReadOnlyList<PaymentOrder>> ListUnconfirmedAsync(string workspaceId, DateTime since, int limit, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

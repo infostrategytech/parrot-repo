@@ -209,6 +209,57 @@ public sealed class AccelerateClientTests
         await Assert.ThrowsAsync<PaymentProviderException>(() => Client().CreateLinkAsync("prt_1", 100, "a", null, default));
     }
 
+    private static string Verified(string state, decimal amount, decimal ticket, string paidAt = "2026-11-30T12:42:34Z") =>
+        $$"""{"success":true,"message":"ok","operation_code":"0000","data":{"order_id":"prt_1","payment_id":"pay-9","amount":{{amount}},"accumulated_amount":{{amount}},"ticket_amount":{{ticket}},"transaction_state":"{{state}}","paidAt":"{{paidAt}}"},"provider":"card"}""";
+
+    [Fact]
+    public async Task A_payment_is_checked_by_our_reference_with_the_accounts_token()
+    {
+        _accelerate.Answer("api/v1/auth/api-client/token", Login);
+        _accelerate.Answer("api/merchant/verify-payment/prt_1", Verified("Successful", 100m, 100m));
+
+        PaymentCheck check = await Client().CheckAsync("prt_1", 10_000, default);
+
+        Assert.Equal(new PaymentCheck(true, 10_000, "pay-9", "Successful"), check);
+        (string path, JsonElement _, string? bearer) = _accelerate.Calls[1];
+        Assert.Equal(("api/merchant/verify-payment/prt_1", "Bearer token-1"), (path, bearer));
+    }
+
+    [Fact]
+    public async Task Amounts_in_kobo_are_told_apart_by_the_ticket_amount()
+    {
+        _accelerate.Answer("api/v1/auth/api-client/token", Login);
+        _accelerate.Answer("api/merchant/verify-payment/prt_1", Verified("completed", 10_000m, 10_000m));
+
+        Assert.Equal(10_000L, (await Client().CheckAsync("prt_1", 10_000, default)).PaidMinor);
+    }
+
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("FAILED")]
+    [InlineData("Abandoned")]
+    public async Task Any_other_state_is_not_paid(string state)
+    {
+        _accelerate.Answer("api/v1/auth/api-client/token", Login);
+        _accelerate.Answer("api/merchant/verify-payment/prt_1", Verified(state, 100m, 100m));
+
+        PaymentCheck check = await Client().CheckAsync("prt_1", 10_000, default);
+
+        Assert.False(check.Paid);
+        Assert.Equal(state, check.State);
+    }
+
+    [Fact]
+    public async Task An_unknown_payment_is_not_paid_and_a_failing_accelerate_is_an_error()
+    {
+        _accelerate.Answer("api/v1/auth/api-client/token", Login);
+        _accelerate.Answer("api/merchant/verify-payment/prt_1", """{"success":false,"message":"Record not found","operation_code":"XXXX","data":null}""", HttpStatusCode.NotFound);
+        Assert.Equal(new PaymentCheck(false, null, null, "Record not found"), await Client().CheckAsync("prt_1", 10_000, default));
+
+        _accelerate.Answer("api/merchant/verify-payment/prt_1", "oops", HttpStatusCode.BadGateway);
+        await Assert.ThrowsAsync<PaymentProviderException>(() => Client().CheckAsync("prt_1", 10_000, default));
+    }
+
     [Fact]
     public void Without_keys_it_is_not_configured()
     {

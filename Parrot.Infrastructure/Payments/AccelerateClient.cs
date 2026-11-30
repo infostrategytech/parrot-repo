@@ -88,6 +88,75 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
     }
 
     /// <summary>
+    /// GET api/merchant/verify-payment/{reference}, with the account's token: the payment as Accelerate has it. Paid
+    /// when its state says so (Successful, Completed…) or, with no state, when it has a paidAt. Its amounts are
+    /// counted the way the ticket was made; ticket_amount against the order's total tells naira from kobo.
+    /// </summary>
+    public async Task<PaymentCheck> CheckAsync(string reference, long expectedMinor, CancellationToken ct)
+    {
+        if (!IsConfigured)
+        {
+            throw new PaymentProviderException("Accelerate isn't configured.");
+        }
+
+        string path = "api/merchant/verify-payment/" + Uri.EscapeDataString(reference);
+        HttpResponseMessage response = await GetAsync(path, await session.TokenAsync(LoginAsync, ct), ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            response.Dispose();
+            session.Forget();
+            response = await GetAsync(path, await session.TokenAsync(LoginAsync, ct), ct);
+        }
+
+        using (response)
+        {
+            string raw = await response.Content.ReadAsStringAsync(ct);
+            // Rare, and the only record of what Accelerate said: always logged, tokens hidden.
+            logger.LogInformation("Accelerate payment check. Reference={Reference} Status={Status} Body={Body}", reference, (int)response.StatusCode, ForLog(raw));
+            if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                throw new PaymentProviderException($"Accelerate answered {(int)response.StatusCode}.", ((int)response.StatusCode).ToString());
+            }
+
+            Answer<PaymentData>? answer = Parse<Answer<PaymentData>>(raw);
+            return Checked(answer, expectedMinor);
+        }
+    }
+
+    /// <summary>What a verify-payment answer means for an order of <paramref name="expectedMinor"/> kobo.</summary>
+    private static PaymentCheck Checked(Answer<PaymentData>? answer, long expectedMinor)
+    {
+        if (answer is not { Success: true, Data: { } data })
+        {
+            return new PaymentCheck(false, null, null, answer?.Message);
+        }
+
+        string? state = data.TransactionState?.Trim();
+        bool paid = state is { Length: > 0 }
+            ? PaidStates.Contains(state)
+            : data.PaidAt is { Year: > 2000 };
+        decimal amount = data.Amount is > 0 ? data.Amount.Value : data.AccumulatedAmount ?? 0;
+        // The ticket was made in naira; should Accelerate answer in kobo, its ticket_amount equals the order's total.
+        decimal toMinor = data.TicketAmount is { } ticket && ticket == expectedMinor ? 1 : 100;
+        long? paidMinor = amount > 0 ? (long)Math.Round(amount * toMinor, MidpointRounding.AwayFromZero) : null;
+        string? transaction = data.PaymentId ?? data.OrderId;
+        return new PaymentCheck(paid && paidMinor is > 0, paidMinor, transaction, state ?? answer.Message);
+    }
+
+    /// <summary>Accelerate's words for a payment that went through.</summary>
+    private static readonly HashSet<string> PaidStates = new (StringComparer.OrdinalIgnoreCase)
+    {
+        "success", "successful", "succeeded", "completed", "complete", "paid", "approved", "settled", "fulfilled", "fulfiled",
+    };
+
+    private async Task<HttpResponseMessage> GetAsync(string path, string token, CancellationToken ct)
+    {
+        using HttpRequestMessage request = new (HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await Guard(() => http.SendAsync(request, ct), ct);
+    }
+
+    /// <summary>
     /// Accelerate answers with its payment page and an empty query ("https://accelerate.ng/payment?"); the page finds
     /// the payment from ?ref=, which takes our reference (or the session token, a 1,300-character JWT).
     /// </summary>
@@ -194,6 +263,16 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
     private sealed record LoginData(string? Token);
 
     private sealed record TicketData(string? SessionToken, string? RedirectUrl, string? Reference);
+
+    // Verify-payment's data: snake_case but for paidAt.
+    private sealed record PaymentData(
+        string? OrderId,
+        string? PaymentId,
+        decimal? Amount,
+        decimal? AccumulatedAmount,
+        decimal? TicketAmount,
+        string? TransactionState,
+        [property: JsonPropertyName("paidAt")] DateTime? PaidAt);
 }
 
 /// <summary>

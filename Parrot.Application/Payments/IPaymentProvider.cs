@@ -15,7 +15,20 @@ public interface IPaymentProvider
     /// </summary>
     /// <exception cref="PaymentProviderException">The provider refused, failed or couldn't be reached.</exception>
     Task<PaymentLink> CreateLinkAsync(string reference, long amountMinor, string description, string? returnUrl, CancellationToken ct);
+
+    /// <summary>
+    /// Asks the provider whether the payment under our <paramref name="reference"/> was made: for when its webhook was
+    /// lost or refused. <paramref name="expectedMinor"/> is the order's total, which tells how the provider counts.
+    /// </summary>
+    /// <exception cref="PaymentProviderException">The provider failed or couldn't be reached: no answer either way.</exception>
+    Task<PaymentCheck> CheckAsync(string reference, long expectedMinor, CancellationToken ct);
 }
+
+/// <summary>
+/// What the provider says about a payment. Paid only when it says the money arrived; PaidMinor is how much (kobo),
+/// TransactionId its id for the payment, State its own word for where the payment is ("Successful", "Pending"…).
+/// </summary>
+public sealed record PaymentCheck(bool Paid, long? PaidMinor, string? TransactionId, string? State);
 
 /// <param name="SessionId">The provider's id for the payment.</param>
 /// <param name="Url">Where the customer pays.</param>
