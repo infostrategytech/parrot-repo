@@ -35,6 +35,13 @@ public sealed record WalletEntry(
     public bool Failed => string.Equals(Status, "Failed", StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>
+/// An order from the last 30 days that got a payment link but was never recorded paid, from
+/// GET api/payments/orders/unconfirmed. State is "waiting" (the link is open), "expired" or "replaced".
+/// </summary>
+public sealed record UnconfirmedPayment(Guid OrderId, string? CustomerName, string Items, decimal Total, string Currency, string State,
+    string Reference, DateTime CreatedAt, DateTime? PaymentStartedAt);
+
 /// <summary>A page of the wallet's movements, newest first.</summary>
 public sealed record WalletEntries(IReadOnlyList<WalletEntry> Items, int Page, int PageSize, int Total)
 {
@@ -68,12 +75,28 @@ public sealed class WalletClient(HttpClient http, AuthState authState)
         return await ReadAsync<WalletEntries>(response);
     }
 
-    private HttpRequestMessage Authorized(string path)
+    /// <summary>Payments the business may need to confirm against its Accelerate account, newest first.</summary>
+    public async Task<IReadOnlyList<UnconfirmedPayment>> UnconfirmedAsync()
+    {
+        using HttpRequestMessage request = Authorized("api/payments/orders/unconfirmed");
+        using HttpResponseMessage response = await http.SendAsync(request);
+        return await ReadAsync<List<UnconfirmedPayment>>(response);
+    }
+
+    /// <summary>Marks an order paid by hand. Throws an <see cref="ApiException"/> with the API's message when it can't be.</summary>
+    public async Task MarkPaidAsync(Guid orderId)
+    {
+        using HttpRequestMessage request = Authorized($"api/payments/orders/{orderId}/mark-paid", HttpMethod.Post);
+        using HttpResponseMessage response = await http.SendAsync(request);
+        await response.EnsureApiSuccessAsync();
+    }
+
+    private HttpRequestMessage Authorized(string path, HttpMethod? method = null)
     {
         string token = authState.CurrentUser?.Token
             ?? throw new InvalidOperationException("The wallet is only reachable while signed in.");
 
-        HttpRequestMessage request = new(HttpMethod.Get, path);
+        HttpRequestMessage request = new(method ?? HttpMethod.Get, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return request;
     }

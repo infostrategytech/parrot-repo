@@ -23,6 +23,8 @@
 
 .wallet-row { --ds-table-columns: minmax(0, 1fr) minmax(0, 2.6fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); }
 
+.unconfirmed-row { --ds-table-columns: minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 0.9fr) minmax(0, 0.9fr) auto; }
+
 .wallet-row__when, .wallet-row__after { display: flex; align-items: center; color: var(--colors-text-secondary); }
 .wallet-row__what { display: flex; gap: var(--spacing-sm); align-items: center; min-width: 0; color: var(--colors-text-primary); }
 .wallet-row__text { display: grid; gap: var(--spacing-2xs); min-width: 0; }
@@ -47,8 +49,18 @@
   .wallet-row { --ds-table-columns: minmax(0, 2fr) auto minmax(0, 1fr); }
   .wallet-row__when { grid-column: 1 / -1; grid-row: 2; }
   .wallet-row.is-head .wallet-row__when, .wallet-row__after { display: none; }
+  .unconfirmed-row { --ds-table-columns: minmax(0, 2fr) auto auto; }
+  .unconfirmed-row .wallet-row__when { grid-column: 1 / -1; grid-row: 2; }
+  .unconfirmed-row.is-head .wallet-row__when, .unconfirmed-row .wallet-row__status { display: none; }
 }
 
 @media (max-width: 760px) {
   .wallet__totals { gap: var(--spacing-lg); }
 }
+
+/* The payment to look for in Accelerate, laid out so the amount and reference can be matched at a glance. */
+.confirm-payment { display: grid; gap: var(--spacing-md); }
+.confirm-payment__facts { display: grid; gap: var(--spacing-sm); margin: var(--spacing-none); padding: var(--spacing-md); background: var(--colors-surface-muted); border-radius: var(--radius-radius-lg); }
+.confirm-payment__facts > div { display: flex; gap: var(--spacing-md); justify-content: space-between; align-items: baseline; }
+.confirm-payment__facts ::deep dd { margin: var(--spacing-none); color: var(--colors-text-primary); text-align: end; min-width: 0; }
+::deep .confirm-payment__ref { overflow-wrap: anywhere; }
