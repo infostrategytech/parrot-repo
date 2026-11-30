@@ -75,8 +75,6 @@ builder.Services.AddSingleton<IAgentOrchestratorClient>(sp => new AgentOrchestra
     sp.GetRequiredService<IServiceTokenFactory>(),
     sp.GetRequiredService<IOptions<OmniAiSettings>>(),
     sp.GetRequiredService<ILogger<AgentOrchestratorClient>>()));
-// Temporary: the workspace's switch for agents sharing a number decides how a message is routed.
-builder.Services.AddSingleton<IMultiAgentSwitchStore, MongoMultiAgentSwitchStore>();
 builder.Services.AddSingleton<IAgentChannelLookup, OmniAiAgentChannelLookup>();
 builder.Services.AddSingleton<IHumanTakeoverStore, MongoHumanTakeoverStore>();
 
@@ -143,6 +141,9 @@ builder.Services.AddScoped<IFacebookConnectionRepository, FacebookConnectionRepo
 builder.Services.AddScoped<IInstagramConnectionRepository, InstagramConnectionRepository>();
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(AppLogger<>));
 builder.Services.AddScoped<ConversationService>();
+// An agent's reply also tells the customer's channel their messages were read.
+builder.Services.Configure<InboxSettings>(builder.Configuration.GetSection(InboxSettings.SectionName));
+builder.Services.AddScoped<ChannelReadReceipts>();
 builder.Services.AddSingleton<AiReplyProcessor>();
 // The product photos the AI sends with a reply are downloaded here, then sent like a teammate's picture.
 builder.Services.AddHttpClient<IAgentPhotoFetcher, Parrot.Infrastructure.Messaging.HttpAgentPhotoFetcher>(client =>

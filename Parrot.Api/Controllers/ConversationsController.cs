@@ -26,7 +26,7 @@ namespace Parrot.Api.Controllers;
 public sealed class ConversationsController(IConversationStore store, IConversationReadStore reads, IConversationFlagStore flags, IConversationNoteStore notes, ChannelReadReceipts channelReads, MediaLinks mediaLinks, ConversationService service,
     IWhatsAppConnectionRepository connections, IFacebookConnectionRepository facebook,
     ITikTokConnectionRepository tikTokConnections, IInstagramConnectionRepository instagram,
-    IHumanTakeoverStore humanTakeover, IAgentOrchestratorClient orchestrator, IMemoryCache cache, MultiAgentSwitch multiAgent,
+    IHumanTakeoverStore humanTakeover, IAgentOrchestratorClient orchestrator, IMemoryCache cache,
     IAiOperationsService operations, IAppLogger<ConversationsController> logger) : ControllerBase
 {
     // The AI service's agents for the workspace, shared for 30 s: they rarely change, and every inbox read needs them.
@@ -82,19 +82,13 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         IReadOnlyDictionary<(Guid, string), int> unread = await reads.CountUnreadAsync(Owner, Reader,
             rows.Select(c => (c.ConnectionId, c.Sender)).ToList(), cancellationToken);
 
-        // One call to the AI service returns every live agent: by connection when several agents can share one
-        // (the workspace's MultiAgentSwitch, temporary), otherwise by channel platform, as before.
+        // One call to the AI service returns every live agent switched on for each number (several can share one).
         // The result is cached per workspace for 30 s; agents rarely change and the cache stays fresh enough.
         // If the AI service is unreachable the inbox degrades gracefully: no channel agent shown.
-        bool sharesChannels = await multiAgent.IsOnAsync(Owner, cancellationToken);
-        IReadOnlyDictionary<string, ConversationAgentRef> agentByChannel = new Dictionary<string, ConversationAgentRef>();
         IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>> agentsByConnection = new Dictionary<Guid, IReadOnlyList<ConversationAgentRef>>();
         try
         {
-            if (sharesChannels)
-                agentsByConnection = await CachedAsync($"connection_agents:{Owner}", () => orchestrator.GetConnectionAgentsAsync(Owner, cancellationToken));
-            else
-                agentByChannel = await CachedAsync($"channel_agents:{Owner}", () => orchestrator.GetChannelAgentMapAsync(Owner, cancellationToken));
+            agentsByConnection = await CachedAsync($"connection_agents:{Owner}", () => orchestrator.GetConnectionAgentsAsync(Owner, cancellationToken));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -102,8 +96,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         }
 
         // The orchestrator names its live agents; Parrot's own agent list may not know the one that asked.
-        Dictionary<string, ConversationAgentRef> liveAgents = agentByChannel.Values
-            .Concat(agentsByConnection.Values.SelectMany(agents => agents))
+        Dictionary<string, ConversationAgentRef> liveAgents = agentsByConnection.Values.SelectMany(agents => agents)
             .DistinctBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
 
@@ -118,9 +111,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
                 marks.TryGetValue((c.ConnectionId, c.Sender), out ConversationFlags? mark);
                 questions.TryGetValue((c.ConnectionId, c.Sender), out ConversationQuestions? open);
                 bool hasActiveTakeover = activeTakeovers.ContainsKey((c.ConnectionId, c.Sender));
-                IReadOnlyList<ConversationAgentRef> onNumber = sharesChannels
-                    ? agentsByConnection.GetValueOrDefault(c.ConnectionId) ?? []
-                    : agentByChannel.GetValueOrDefault(c.Channel) is { } only ? [only] : [];
+                IReadOnlyList<ConversationAgentRef> onNumber = agentsByConnection.GetValueOrDefault(c.ConnectionId) ?? [];
                 // The first of them, for a web app from before agents could share a channel.
                 ConversationAgentRef? channelAgent = onNumber.FirstOrDefault();
                 return c with
@@ -229,10 +220,6 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     {
         await EnsureConnectionOwnedAsync(connectionId, cancellationToken);
         MessagePage page = await store.ReadAsync(Owner, connectionId, sender, before, cancellationToken);
-        // The agents asked for each AI reply show only while the workspace has agents sharing numbers; off, a reply shows
-        // as the conversation's one agent, as before.
-        if (!await multiAgent.IsOnAsync(Owner, cancellationToken))
-            page = page with { Messages = [.. page.Messages.Select(m => m.Agents is null ? m : m with { Agents = null })] };
 
         // The newest page also carries the agents' open questions here, for the people who can answer them.
         if (before is null && HttpContext.WorkspaceAccess().Can(WorkspacePermissions.ConversationsTakeOver))

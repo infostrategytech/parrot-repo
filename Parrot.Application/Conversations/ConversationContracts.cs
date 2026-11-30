@@ -17,7 +17,6 @@ public record ConversationSummary(Guid ConnectionId, string Sender, string Name,
 
     /// <summary>
     /// Every live agent switched on for this conversation's number, in the AI service's order; empty when none is.
-    /// One at most until several agents can share a channel (OmniAi:MultiAgentEnabled).
     /// </summary>
     public IReadOnlyList<ConversationAgentRef> Agents { get; init; } = [];
 

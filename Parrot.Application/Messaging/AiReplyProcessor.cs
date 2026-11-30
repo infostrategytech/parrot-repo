@@ -51,7 +51,7 @@ public sealed class AiReplyProcessor(IServiceScopeFactory scopeFactory, ILogger<
                 request.WorkspaceId,
                 request.ConnectionId,
                 request.Recipient,
-                new SendReplyRequest(request.RequestId, request.Text),
+                new SendReplyRequest(request.RequestId, request.Text) { ReplyToMessageId = request.Answers },
                 ct);
         }
         catch (NotFoundException ex)

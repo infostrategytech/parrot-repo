@@ -180,7 +180,8 @@ public class AiOperationsServiceTests
         AgentTodayResponse today = await _sut.TodayAsync(Owner, null, null);
 
         Assert.Equal(3, today.Conversations);
-        Assert.Equal(2, today.AnsweredAlone);
+        // Two replies in one conversation are one conversation answered.
+        Assert.Equal(1, today.AnsweredAlone);
         Assert.Equal(2, today.PassedToTeam);
         Assert.Equal(1, today.TasksCreated);
         Assert.Equal(20, today.TeamReplyMinutes);
@@ -262,6 +263,32 @@ public class AiOperationsServiceTests
 
         Assert.Equal([0, 0, 0, 0, 0, 0, 1], week);
         Assert.Equal(["t1"], recent.Select(r => r.TurnId));
+    }
+
+    // Counted by reply, an agent that answered three times in one chat showed 300% "answered on its own".
+    [Fact]
+    public async Task TodayAsync_SeveralRepliesInOneConversation_CountItOnce_SoTheShareNeverPasses100()
+    {
+        Turn("t1", "completed", Today.AddHours(9), conversation: "whatsapp:a:b", agent: Nova);
+        Turn("t2", "completed", Today.AddHours(9).AddMinutes(1), conversation: "whatsapp:a:b", agent: Nova);
+        Turn("t3", "completed", Today.AddHours(9).AddMinutes(2), conversation: "whatsapp:a:b", agent: Nova);
+        Turn("t4", "completed", Today.AddHours(10), conversation: "whatsapp:c:b", agent: Nova);
+
+        AgentTodayResponse today = await _sut.TodayAsync(Owner, Nova, null);
+
+        Assert.Equal(new AgentTodayResponse(2, 2, 0, 0, null), today);
+    }
+
+    // A conversation the team was brought into today is the team's, even if the agent answered in it before.
+    [Fact]
+    public async Task TodayAsync_AConversationAnsweredThenPassedToTheTeam_CountsOnceAsPassed()
+    {
+        Turn("t1", "completed", Today.AddHours(9), conversation: "whatsapp:a:b");
+        Turn("t2", "escalated", Today.AddHours(9).AddMinutes(5), conversation: "whatsapp:a:b", escalation: "esc_1");
+
+        AgentTodayResponse today = await _sut.TodayAsync(Owner, null, null);
+
+        Assert.Equal((1, 0, 1), (today.Conversations, today.AnsweredAlone, today.PassedToTeam));
     }
 
     [Fact]

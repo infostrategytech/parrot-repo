@@ -115,8 +115,6 @@ builder.Services.AddScoped<AuroraInterop>();
 builder.Services.AddScoped<ToastService>();
 
 builder.Services.AddScoped<ConversationClient>();
-// Temporary: the workspace's switch for agents sharing a number, for the live test (the Overview, agent settings, the Agents page).
-builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.MultiAgentSwitchClient>();
 builder.Services.AddScoped<CustomerClient>();
 builder.Services.AddScoped<ICustomerLinks, CustomerLinkClient>();
 // No photo-reading service yet; photos are not offered in the import modal until one exists.

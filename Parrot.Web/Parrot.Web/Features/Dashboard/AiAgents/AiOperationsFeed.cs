@@ -3,7 +3,7 @@ using Parrot.Web.Components.Pages.Dashboard.AiAgents;
 namespace Parrot.Web.Features.Dashboard.AiAgents;
 
 /// <summary>
-/// One agent's day (or several agents' added up): the conversations it took,
+/// One agent's day (or the workspace's): the conversations it took,
 /// how many it finished on its own, how many it passed to the team and how
 /// quickly the team replied to those, and the tasks it created.
 /// </summary>
@@ -13,17 +13,6 @@ public sealed record AgentToday(int Conversations, int AnsweredAlone, int Passed
 
     /// <summary>Answered alone, as a share of today's conversations (0 when there were none).</summary>
     public int AnsweredShare => Conversations == 0 ? 0 : (int)Math.Round(100.0 * AnsweredAlone / Conversations);
-
-    /// <summary>Added up; the team's reply time is averaged over the conversations passed to it.</summary>
-    public static AgentToday Sum(IEnumerable<AgentToday> days)
-    {
-        var list = days.ToList();
-        var passed = list.Sum(d => d.PassedToTeam);
-        var timed = list.Where(d => d.TeamReplyMinutes is not null && d.PassedToTeam > 0).ToList();
-        int? reply = timed.Count == 0 ? null
-            : (int)Math.Round(timed.Sum(d => d.TeamReplyMinutes!.Value * d.PassedToTeam) / (double)timed.Sum(d => d.PassedToTeam));
-        return new(list.Sum(d => d.Conversations), list.Sum(d => d.AnsweredAlone), passed, list.Sum(d => d.TasksCreated), reply);
-    }
 }
 
 /// <summary>A customer's question an agent could not answer, waiting for the owner.</summary>
