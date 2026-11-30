@@ -4,12 +4,13 @@
    heading to its content, 20px inside a card. The shell is AppShell's job. */
 
 .operations-main {
-  /* Gaps in the token set: no page-gutter, content-width or icon-tile scale.
-     The gutter and cap are the React page's. */
+  /* Gaps in the token set: no page-gutter, content-width, icon-tile or search-width scale.
+     The gutter and cap are the React page's; the search is as wide as on Products & Services. */
   --ds-ops-gutter: clamp(28px, 4vw, 66px);
   --ds-ops-max: 1180px;
   --ds-ops-icon: 44px;
   --ds-ops-grid-min: 320px;
+  --ds-ops-search: 300px;
   --ds-skeleton-avatar: 48px;
   --ds-skeleton-copy: 40px;
   --ds-skeleton-body: 96px;
@@ -143,7 +144,16 @@
   justify-content: space-between;
 }
 .operations-section-head ::deep h2 { margin: 0; color: var(--colors-text-primary); }
-.operations-tools { display: flex; flex-wrap: wrap; gap: var(--spacing-md); align-items: center; }
+/* The filters and the search on one line, centred on each other: the search field is full width on its own, which
+   wrapped it under the filters. */
+.operations-tools { display: flex; flex-wrap: wrap; gap: var(--spacing-md); align-items: center; justify-content: flex-end; }
+.operations-tools ::deep .ds-search-field { width: var(--ds-ops-search); }
+
+/* Narrower: the tools take their own line under the heading, the search filling what the filters leave. */
+@media (max-width: 1024px) {
+  .operations-tools { flex: 1 1 100%; justify-content: flex-start; }
+  .operations-tools ::deep .ds-search-field { flex: 1 1 auto; width: auto; }
+}
 
 .agent-grid {
   display: grid;
