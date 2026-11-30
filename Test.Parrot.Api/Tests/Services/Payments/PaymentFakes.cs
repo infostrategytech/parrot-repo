@@ -60,20 +60,6 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
         return true;
     }
 
-    public Task<bool> TryCreditConfirmedAsync(PaymentOrder order, WalletTransaction credit, CancellationToken ct)
-    {
-        PaymentOrder stored = Orders.Single(o => o.Id == order.Id);
-        if (stored.PaidAt is null || stored.PaidMinor is not null) return Task.FromResult(false);
-        Orders[Orders.IndexOf(stored)] = Copy(order)!;
-        if (Credits.All(c => c.Reference != credit.Reference))
-        {
-            credit.BalanceAfterMinor = Credits.Where(c => c.WorkspaceId == credit.WorkspaceId).Sum(c => c.AmountMinor) + credit.AmountMinor;
-            Credits.Add(credit);
-        }
-
-        return Task.FromResult(true);
-    }
-
     public Task<IReadOnlyList<PaymentOrder>> ListUnconfirmedAsync(string workspaceId, DateTime since, int limit, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<PaymentOrder>>(Orders
             .Where(o => o.WorkspaceId == workspaceId && o.PaidAt is null && o.PaymentUrl is not null && o.CreatedAt >= since
@@ -214,6 +200,20 @@ public sealed class FakePaymentProvider : IPaymentProvider
         ReturnUrls.Add(returnUrl);
         if (FailWith is not null) throw FailWith;
         return Task.FromResult(new PaymentLink("session-" + reference, "https://pay.example/" + reference));
+    }
+
+    /// <summary>What the provider says about each reference when asked; not paid unless set.</summary>
+    public Dictionary<string, PaymentCheck> Checks { get; } = [];
+
+    public List<string> Checked { get; } = [];
+
+    public PaymentProviderException? CheckFailsWith { get; set; }
+
+    public Task<PaymentCheck> CheckAsync(string reference, long expectedMinor, CancellationToken ct)
+    {
+        Checked.Add(reference);
+        if (CheckFailsWith is not null) throw CheckFailsWith;
+        return Task.FromResult(Checks.GetValueOrDefault(reference) ?? new PaymentCheck(false, null, null, "Pending"));
     }
 }
 

@@ -20,7 +20,7 @@ namespace Parrot.Api.Controllers;
 [EnableRateLimiting(RateLimitPolicies.Checkout)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Monitor(Area = "checkout", SlowMs = 3000)]
-public sealed class CheckoutController(CheckoutService checkouts) : ControllerBase
+public sealed class CheckoutController(CheckoutService checkouts, PaymentConfirmationService payments) : ControllerBase
 {
     [HttpGet("{token}")]
     [EndpointSummary("A checkout, priced live")]
@@ -59,6 +59,28 @@ public sealed class CheckoutController(CheckoutService checkouts) : ControllerBa
         catch (CheckoutChangedException ex)
         {
             return Conflict(new CheckoutChangedResponse("CHECKOUT_NOT_CHANGED", ex.Message, ex.View));
+        }
+        catch (CheckoutUnavailableException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ErrorResponse { ErrorCode = "CHECKOUT_UNAVAILABLE", Message = ex.Message });
+        }
+    }
+
+    [HttpPost("{token}/check")]
+    [EndpointSummary("I've paid: ask Accelerate")]
+    [EndpointDescription("For a customer back from paying whose payment hasn't been confirmed: asks Accelerate about this checkout's payment and records it if it was made. paid says whether it's now recorded; message says what happened.")]
+    [ProducesResponseType(typeof(PaymentConfirmation), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Check(string token, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await payments.CheckFromCheckoutAsync(token, ct));
+        }
+        catch (CheckoutNotFoundException ex)
+        {
+            throw new NotFoundException(ex.Message);
         }
         catch (CheckoutUnavailableException ex)
         {

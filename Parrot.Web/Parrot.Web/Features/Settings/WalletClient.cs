@@ -42,6 +42,9 @@ public sealed record WalletEntry(
 public sealed record UnconfirmedPayment(Guid OrderId, string? CustomerName, string Items, decimal Total, string Currency, string State,
     string Reference, DateTime CreatedAt, DateTime? PaymentStartedAt);
 
+/// <summary>What asking Accelerate found: Paid once the payment is recorded, and a message for the business.</summary>
+public sealed record PaymentConfirmation(bool Paid, string Message);
+
 /// <summary>A page of the wallet's movements, newest first.</summary>
 public sealed record WalletEntries(IReadOnlyList<WalletEntry> Items, int Page, int PageSize, int Total)
 {
@@ -83,12 +86,15 @@ public sealed class WalletClient(HttpClient http, AuthState authState)
         return await ReadAsync<List<UnconfirmedPayment>>(response);
     }
 
-    /// <summary>Marks an order paid by hand. Throws an <see cref="ApiException"/> with the API's message when it can't be.</summary>
-    public async Task MarkPaidAsync(Guid orderId)
+    /// <summary>
+    /// Asks Accelerate whether the order was paid; if it was, it's recorded (wallet credited, Order task raised). Throws
+    /// an <see cref="ApiException"/> with the API's message when Accelerate can't be asked.
+    /// </summary>
+    public async Task<PaymentConfirmation> ConfirmAsync(Guid orderId)
     {
-        using HttpRequestMessage request = Authorized($"api/payments/orders/{orderId}/mark-paid", HttpMethod.Post);
+        using HttpRequestMessage request = Authorized($"api/payments/orders/{orderId}/confirm", HttpMethod.Post);
         using HttpResponseMessage response = await http.SendAsync(request);
-        await response.EnsureApiSuccessAsync();
+        return await ReadAsync<PaymentConfirmation>(response);
     }
 
     private HttpRequestMessage Authorized(string path, HttpMethod? method = null)
