@@ -6,10 +6,11 @@ using Parrot.Application.Payments;
 namespace Parrot.Api.Controllers;
 
 /// <summary>
-/// Where Accelerate says a payment link was paid. It carries no token: what proves it came from
-/// Accelerate is its hash, an HMAC-SHA512 of the event id with the platform's client secret,
-/// checked before anything else. Accelerate expects an answer within five seconds and resends
-/// what isn't answered 200; a resend is recorded once.
+/// Where Accelerate says a payment link was paid. It carries no token: a webhook is believed as it stands only when
+/// its hash (an HMAC-SHA512 of the event id with the platform's client secret) checks out and its event id is our
+/// reference. Any other webhook about one of our orders is checked by asking Accelerate's verify-payment API with our
+/// own token, and recorded only if Accelerate says it was paid; otherwise a bad hash is answered 401. Accelerate
+/// resends what isn't answered 200 (a 503 when it couldn't be asked); a resend is recorded once.
 /// </summary>
 [ApiController]
 [AllowAnonymous]
