@@ -129,50 +129,96 @@ public sealed partial class PaymentConfirmationService(
     /// For the log of a refused webhook: which of the account's keys the hash was made with, if any, so a wrong
     /// ClientSecret setting shows as one. Names the key, never its value; a match here still doesn't let it in.
     /// </summary>
-    public string SignedWith(string? eventId, string? hash)
+    public string SignedWith(string? eventId, string? hash, string? reference = null)
     {
         AccelerateSettings keys = settings.Value.Accelerate;
         if (string.IsNullOrEmpty(hash)) return "no hash sent";
         if (string.IsNullOrEmpty(eventId)) return "no event id sent";
         if (string.IsNullOrEmpty(keys.ClientSecret)) return "no ClientSecret set";
-        return IsSignedWith(keys.SecretKey, eventId, hash) ? "the SecretKey (set ClientSecret to it)"
-            : IsSignedWith(keys.PublicKey, eventId, hash) ? "the PublicKey (set ClientSecret to it)"
-            : hash.Trim().Length != 128 ? $"not an HMAC-SHA512 hex hash ({hash.Trim().Length} characters)"
-            : "none of the configured keys";
+        if (IsSignedWith(keys.SecretKey, eventId, hash)) return "the SecretKey (set ClientSecret to it)";
+        if (IsSignedWith(keys.PublicKey, eventId, hash)) return "the PublicKey (set ClientSecret to it)";
+
+        // The docs say the event id is signed; should Accelerate sign the reference instead, say with which key.
+        foreach ((string name, string? key) in new[] { ("ClientSecret", keys.ClientSecret), ("SecretKey", keys.SecretKey), ("PublicKey", keys.PublicKey) })
+        {
+            if (!string.IsNullOrEmpty(reference) && IsSignedWith(key, reference, hash)) return $"the {name}, over the reference rather than the event id";
+        }
+
+        return hash.Trim().Length != 128 ? $"not an HMAC-SHA512 hex hash ({hash.Trim().Length} characters)" : "none of the configured keys";
     }
 
+    /// <summary>
+    /// A webhook is trusted as it stands only when its hash checks out and its event id is our reference, since the hash
+    /// covers the event id alone. Any other webhook about one of our orders (a hash made with a secret we don't hold, or
+    /// a transfer whose event id is Accelerate's own transaction id) is only a prompt: Accelerate is asked, with our
+    /// own token, whether the order was paid, and it's recorded only if Accelerate says so. Nothing in such a webhook's
+    /// body is believed.
+    /// </summary>
     public async Task<WebhookOutcome> HandleAsync(AccelerateWebhook webhook, string? headerHash, CancellationToken ct)
     {
-        if (!IsSigned(webhook.EventId, headerHash ?? webhook.Hash))
+        string? hash = headerHash ?? webhook.Hash;
+        string? reference = webhook.Data?.MerchantReference;
+        bool signed = IsSigned(webhook.EventId, hash);
+        if (!signed)
         {
             // Everything but secrets, so a refusal can be traced to the key or the payload without another delivery.
             logger.LogWarning("Accelerate webhook refused: bad signature. EventId={EventId} Event={EventName} Channel={Channel} Reference={Reference} "
                 + "Amount={Amount} TransactionId={TransactionId} HashFrom={HashFrom} SignedWith={SignedWith}",
-                webhook.EventId, webhook.EventName, webhook.Channel, webhook.Data?.MerchantReference, webhook.Data?.Amount, webhook.Data?.TransactionId,
-                headerHash is not null ? "header" : webhook.Hash is not null ? "body" : "none", SignedWith(webhook.EventId, headerHash ?? webhook.Hash));
-            return WebhookOutcome.BadSignature;
+                webhook.EventId, webhook.EventName, webhook.Channel, reference, webhook.Data?.Amount, webhook.Data?.TransactionId,
+                headerHash is not null ? "header" : webhook.Hash is not null ? "body" : "none", SignedWith(webhook.EventId, hash, reference));
         }
 
         if (webhook.EventName != PaymentSuccess)
         {
             logger.LogInformation("Accelerate webhook ignored: event {EventName}. EventId={EventId}", webhook.EventName, webhook.EventId);
-            return WebhookOutcome.Ignored;
+            return signed ? WebhookOutcome.Ignored : WebhookOutcome.BadSignature;
         }
 
-        string? reference = webhook.Data?.MerchantReference;
-        if (string.IsNullOrEmpty(reference) || reference != webhook.EventId)
+        if (signed && !string.IsNullOrEmpty(reference) && reference == webhook.EventId)
         {
-            logger.LogWarning("Accelerate webhook ignored: its event id isn't its reference. EventId={EventId} Reference={Reference}", webhook.EventId, reference);
-            return WebhookOutcome.Ignored;
+            if (!TryKobo(webhook.Data!.Amount, out long paid))
+            {
+                logger.LogWarning("Accelerate webhook ignored: unreadable amount {Amount}. Reference={Reference}", webhook.Data.Amount, reference);
+                return WebhookOutcome.Ignored;
+            }
+
+            return await RecordAsync(() => orders.FindByReferenceAsync(reference, ct), reference, paid, webhook.Data.TransactionId, ct);
         }
 
-        if (!TryKobo(webhook.Data!.Amount, out long paid))
+        WebhookOutcome refused = signed ? WebhookOutcome.Ignored : WebhookOutcome.BadSignature;
+        PaymentOrder? order = reference is not null && OrderKey().Match(reference) is { Success: true } key && key.Groups["ref"].Value == reference
+            ? await orders.FindByReferenceAsync(reference, ct)
+            : null;
+        if (order is null)
         {
-            logger.LogWarning("Accelerate webhook ignored: unreadable amount {Amount}. Reference={Reference}", webhook.Data.Amount, reference);
-            return WebhookOutcome.Ignored;
+            logger.LogWarning("Accelerate webhook ignored: it names no order of ours. EventId={EventId} Reference={Reference}", webhook.EventId, reference);
+            return refused;
         }
 
-        return await RecordAsync(() => orders.FindByReferenceAsync(reference, ct), reference, paid, webhook.Data.TransactionId, ct);
+        if (order.IsPaid)
+        {
+            return WebhookOutcome.Duplicate;
+        }
+
+        if (!CanConfirm(order))
+        {
+            logger.LogWarning("Accelerate webhook ignored: the order never got a payment link. Order={Order} Status={Status}", order.Id, order.Status);
+            return refused;
+        }
+
+        PaymentConfirmation checkedWithAccelerate;
+        try
+        {
+            checkedWithAccelerate = await CheckAsync(order, ct);
+        }
+        catch (CheckoutUnavailableException)
+        {
+            // Answered 503, so Accelerate sends it again and it's asked about then.
+            return WebhookOutcome.TryAgain;
+        }
+
+        logger.LogInformation("Accelerate webhook checked with Accelerate. Order={Order} Signed={Signed} Paid={Paid}", order.Id, signed, checkedWithAccelerate.Paid);
+        return checkedWithAccelerate.Paid ? WebhookOutcome.Recorded : refused;
     }
 
     /// <summary>

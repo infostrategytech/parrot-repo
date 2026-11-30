@@ -205,6 +205,7 @@ public sealed class PaymentConfirmationServiceTests
         Assert.Equal("none of the configured keys", service.SignedWith("e1", Sign("e1", "someone-else")));
         Assert.Equal("not an HMAC-SHA512 hex hash (6 characters)", service.SignedWith("e1", "abc123"));
         Assert.Equal("no hash sent", service.SignedWith("e1", null));
+        Assert.Equal("the SecretKey, over the reference rather than the event id", service.SignedWith("e1", Sign("prt_x", "sk_test_x"), "prt_x"));
     }
 
     [Fact]
@@ -285,6 +286,62 @@ public sealed class PaymentConfirmationServiceTests
         Assert.Equal(WebhookOutcome.Ignored, outcome);
         Assert.Equal(PaymentOrderStatus.Pending, _orders.Get(other.Id).Status);
         Assert.Equal(PaymentOrderStatus.Pending, _orders.Get(paidFor.Id).Status);
+        // Only Accelerate's own answer could have changed that, and it says the other order wasn't paid.
+        Assert.Equal([other.Reference], _provider.Checked);
+    }
+
+    [Fact]
+    public async Task A_webhook_signed_with_a_secret_we_dont_hold_is_recorded_once_accelerate_confirms_it()
+    {
+        PaymentOrder order = Order();
+        _provider.Checks[order.Reference] = new PaymentCheck(true, 800_000, "26113014344870671267", "Successful");
+
+        // As prod saw it: a transfer, Accelerate's transaction id as the event id, a hash from an unknown secret.
+        AccelerateWebhook transfer = Paid(order.Reference, eventId: "26113014344870671267") with { Channel = "Transfer" };
+        WebhookOutcome outcome = await _service.HandleAsync(transfer, Sign("26113014344870671267", "a-secret-we-dont-have"), default);
+
+        Assert.Equal(WebhookOutcome.Recorded, outcome);
+        PaymentOrder saved = _orders.Get(order.Id);
+        Assert.Equal((PaymentOrderStatus.Paid, (long?)800_000, "26113014344870671267"), (saved.Status, saved.PaidMinor, saved.ProviderTransactionId));
+        Assert.Equal(800_000L, Assert.Single(_orders.Credits).AmountMinor);
+        Assert.Single(_notifier.Told);
+
+        // Sent again, it's a duplicate: Accelerate isn't asked twice and nothing more is credited.
+        Assert.Equal(WebhookOutcome.Duplicate, await _service.HandleAsync(transfer, Sign("26113014344870671267", "a-secret-we-dont-have"), default));
+        Assert.Single(_provider.Checked);
+        Assert.Single(_orders.Credits);
+    }
+
+    [Fact]
+    public async Task What_such_a_webhook_says_it_paid_isnt_believed_only_what_accelerate_says()
+    {
+        PaymentOrder order = Order();
+        _provider.Checks[order.Reference] = new PaymentCheck(true, 5_000, "pay-1", "Successful");
+
+        await _service.HandleAsync(Paid(order.Reference, amount: "8000.00", eventId: "evt-1"), Sign("evt-1", "unknown"), default);
+
+        Assert.Equal(PaymentOrderStatus.NeedsAttention, _orders.Get(order.Id).Status);
+        Assert.Equal(5_000L, Assert.Single(_orders.Credits).AmountMinor);
+    }
+
+    [Fact]
+    public async Task A_correctly_signed_transfer_whose_event_id_isnt_our_reference_is_checked_too()
+    {
+        PaymentOrder order = Order();
+        _provider.Checks[order.Reference] = new PaymentCheck(true, 800_000, "evt-1", "Successful");
+
+        Assert.Equal(WebhookOutcome.Recorded, await _service.HandleAsync(Paid(order.Reference, eventId: "evt-1"), Sign("evt-1"), default));
+        Assert.Equal(PaymentOrderStatus.Paid, _orders.Get(order.Id).Status);
+    }
+
+    [Fact]
+    public async Task When_accelerate_cant_be_asked_the_webhook_is_answered_503_to_come_again()
+    {
+        PaymentOrder order = Order();
+        _provider.CheckFailsWith = new PaymentProviderException("Accelerate can't be reached: refused");
+
+        Assert.Equal(WebhookOutcome.TryAgain, await _service.HandleAsync(Paid(order.Reference, eventId: "evt-1"), Sign("evt-1", "unknown"), default));
+        Assert.Equal(PaymentOrderStatus.Pending, _orders.Get(order.Id).Status);
     }
 
     [Fact]
