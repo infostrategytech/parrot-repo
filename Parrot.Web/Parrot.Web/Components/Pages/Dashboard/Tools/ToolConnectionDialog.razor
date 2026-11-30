@@ -132,6 +132,8 @@
                 </section>
                 }
 
+                @if (Store.SupportsAgentAccess)
+                {
                 <section class="tool-dialog__section" aria-labelledby="@($"{_ids}-agents")">
                     <div class="tool-dialog__section-head">
                         <div>
@@ -156,6 +158,7 @@
                         </ul>
                     }
                 </section>
+                }
 
                 <div class="tool-dialog__foot">
                     <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="tool-dialog__disconnect" disabled="@_busy" @onclick="() => Go(Step.Disconnect)">@($"Disconnect {Tool.Name}")</Button>
@@ -332,7 +335,7 @@
     private bool ChoosesAgentHere => !WasConnected;
     // Calendly, Google Calendar and Sheets only show what was found or what the agent does (designer, 2 November
     // 2026); their agents are chosen after, in Manage.
-    private bool AsksWho => ChoosesAgentHere && Tool.Id is not ("calendly" or "google-calendar" or "google-sheets");
+    private bool AsksWho => Store.SupportsAgentAccess && ChoosesAgentHere && Tool.Id is not ("calendly" or "google-calendar" or "google-sheets");
     private string Title => _step switch
     {
         Step.Authorization or Step.Keys => $"Connect {Tool.Name}",

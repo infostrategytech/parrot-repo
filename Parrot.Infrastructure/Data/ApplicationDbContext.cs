@@ -45,6 +45,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<WorkspaceSourceState> WorkspaceSourceStates => Set<WorkspaceSourceState>();
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
 
+    public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
+
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
@@ -505,6 +507,21 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_CheckoutMinutes", "\"CheckoutMinutes\" BETWEEN 5 AND 1440");
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_PaymentMinutes", "\"PaymentMinutes\" BETWEEN 5 AND 120");
             });
+        });
+
+        // An app a workspace connected for its agents (Google Calendar, …): one per tool per workspace.
+        builder.Entity<ToolConnection>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).ValueGeneratedNever();
+            entity.Property(c => c.WorkspaceId).IsRequired().HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(c => c.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(c => c.ToolId).IsRequired().HasMaxLength(64);
+            entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(c => c.AccountName).HasMaxLength(320);
+            entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
+            entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
         });
 
         // One row per independently identifiable business resource on a connected channel.

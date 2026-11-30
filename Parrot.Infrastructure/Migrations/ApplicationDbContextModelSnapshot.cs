@@ -1082,6 +1082,55 @@ namespace Parrot.Infrastructure.Migrations
                     b.ToTable("TikTokConnections");
                 });
 
+            modelBuilder.Entity("Parrot.Domain.Entities.ToolConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccountName")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<DateTime?>("ConnectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("GrantedActions")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ToolId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WorkspaceId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ToolId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
+
+                    b.ToTable("ToolConnections");
+                });
+
             modelBuilder.Entity("Parrot.Domain.Entities.WalletTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1724,6 +1773,15 @@ namespace Parrot.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("Parrot.Domain.Entities.TikTokConnection", b =>
+                {
+                    b.HasOne("Parrot.Domain.Entities.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Parrot.Domain.Entities.ToolConnection", b =>
                 {
                     b.HasOne("Parrot.Domain.Entities.Workspace", null)
                         .WithMany()

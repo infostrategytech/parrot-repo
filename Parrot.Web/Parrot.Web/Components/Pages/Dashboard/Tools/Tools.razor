@@ -74,7 +74,7 @@
                                     </ul>
                                 }
                             </div>
-                            @if (current.Status == ToolConnectionStatus.Connected && agents == 0)
+                            @if (Store.SupportsAgentAccess && current.Status == ToolConnectionStatus.Connected && agents == 0)
                             {
                                 <Button Variant="ButtonVariant.Primary" Size="ButtonSize.Small" disabled="@(!snapshot.CanManage)" aria-label="@($"Choose an agent for {tool.Name}")" @onclick="() => OpenAccess(current)">Choose an agent</Button>
                             }
@@ -114,8 +114,9 @@
                                 </p>
                             }
                             <footer>
-                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(!Store.Available || !snapshot.CanManage)"
-                                        aria-label="@($"Connect {tool.Name}")" @onclick="() => Open(current, null)">@(!Store.Available ? "Coming soon" : _notConnected.ContainsKey(tool.Id) ? "Try again" : "Connect")</Button></footer>
+                                @* Only what the server can connect now; the rest are "Coming soon". *@
+                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(!snapshot.CanConnect(tool.Id) || !snapshot.CanManage)"
+                                        aria-label="@($"Connect {tool.Name}")" @onclick="() => Open(current, null)">@(!snapshot.CanConnect(tool.Id) ? "Coming soon" : _notConnected.ContainsKey(tool.Id) ? "Try again" : "Connect")</Button></footer>
                         </article>
                     }
                 </div>
@@ -205,14 +206,15 @@
         try
         {
             var snapshot = await Store.ReadAsync(ct);
-            if (Store.Available) await AgentsState.LoadAsync();
+            // Agents are only needed where they can be given a tool.
+            if (Store.SupportsAgentAccess) await AgentsState.LoadAsync();
             if (!ct.IsCancellationRequested && !_disposed)
             {
                 _snapshot = snapshot;
                 _agents = AgentsState.Agents.Select(agent => new ToolAgentOption(agent.Id, agent.Name, AgentUseCase.NameOf(agent.Settings), agent.Settings.UseCase,
                     agent.Mascot ?? AgentBuilderCopy.Mascots[agent.Name.Sum(c => c) % AgentBuilderCopy.Mascots.Count])).ToArray();
                 if (_connection is { } current) _connection = snapshot.Connections.FirstOrDefault(connection => connection.Id == current.Id);
-                if (AgentsState.LoadFailed) _error = "Your connections loaded, but agents couldn't be loaded. Try again before changing access.";
+                if (Store.SupportsAgentAccess && AgentsState.LoadFailed) _error = "Your connections loaded, but agents couldn't be loaded. Try again before changing access.";
             }
         }
         catch (OperationCanceledException) { }

@@ -74,7 +74,12 @@ public sealed record ToolSetup(Guid Id, Guid ConnectionId, string ToolId, string
     DateTimeOffset ExpiresAt, int ConnectionRevision);
 public sealed record ConfigureToolRequest(ToolSettings? Settings, int ExpectedRevision);
 public sealed record ToolAgentAccess(string AgentId, Guid ConnectionId, IReadOnlyList<string> Actions, ToolActionMode Mode, int Revision);
-public sealed record WorkspaceToolsSnapshot(IReadOnlyList<ToolConnection> Connections, IReadOnlyList<ToolAgentAccess> AgentAccess, bool CanManage);
+/// <summary>Connectable: the tool ids the server can connect now; the rest say "Coming soon".</summary>
+public sealed record WorkspaceToolsSnapshot(IReadOnlyList<ToolConnection> Connections, IReadOnlyList<ToolAgentAccess> AgentAccess, bool CanManage,
+    IReadOnlyList<string>? Connectable = null)
+{
+    public bool CanConnect(string toolId) => Connectable?.Contains(toolId) == true;
+}
 /// <summary>An agent to choose for a tool. Look: its face, as the business chose it.</summary>
 public sealed record ToolAgentOption(string Id, string Name, string Job, string? UseCase = null, string? Look = null);
 
@@ -158,6 +163,9 @@ public interface IWorkspaceTools
 {
     bool Available { get; }
     bool IsPreview { get; }
+
+    /// <summary>Agents can be given a tool. Off while tools are used by people only: the agent parts of the screens stay hidden.</summary>
+    bool SupportsAgentAccess { get; }
     Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default);
 
     /// <summary>Starts connecting, or changing a connection. A connection that's still allowed comes back already
@@ -181,6 +189,7 @@ public sealed class UnavailableWorkspaceTools : IWorkspaceTools
 {
     public bool Available => false;
     public bool IsPreview => false;
+    public bool SupportsAgentAccess => false;
     public Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default) => Task.FromResult(new WorkspaceToolsSnapshot([], [], false));
     public Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSetup> CheckAuthorizationAsync(Guid setupId, CancellationToken ct = default) => throw new NotSupportedException();

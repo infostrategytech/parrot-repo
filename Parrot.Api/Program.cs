@@ -42,6 +42,8 @@ using Parrot.Infrastructure.Storage;
 using Parrot.Api.Mcp;
 using Parrot.Application.Payments;
 using Parrot.Infrastructure.Payments;
+using Parrot.Application.Tools;
+using Parrot.Infrastructure.Tools;
 using Parrot.Api.Middleware;
 using Parrot.Api.Monitoring;
 using Parrot.Api.OpenApi;
@@ -550,6 +552,9 @@ builder.Services.AddHttpClient<IPaymentProvider, AccelerateClient>((sp, client) 
 builder.Services.AddSingleton<IPaymentOrderRepository, EfPaymentOrderRepository>();
 builder.Services.AddSingleton<IWorkspacePaymentSettingsRepository, EfWorkspacePaymentSettingsRepository>();
 builder.Services.AddScoped<WorkspacePaymentSettingsService>();
+// Tools: the apps a workspace connects for its agents, and which agents may use them.
+builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
+builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();

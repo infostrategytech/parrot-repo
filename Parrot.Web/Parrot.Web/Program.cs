@@ -225,8 +225,14 @@ builder.Services.AddScoped<QaInsightsState>();
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore, Parrot.Web.Features.Dashboard.TaskRequests.ApiTaskStore>();
 // The person's own time zone, read from their browser, so "Today" is their today.
 builder.Services.AddScoped<Parrot.Web.Services.UserClock>();
-// Tools: the screens are ready, the API isn't yet, so these say so rather than pretend (integrations backend requests).
-builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.UnavailableWorkspaceTools>();
+// Tools: on (Tools__Enabled), the page reads and changes connections through the API; off, it says they aren't
+// available yet. A malformed value fails here, at startup. Running tool actions isn't built, so that still says so.
+Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions =
+    builder.Configuration.GetSection(Parrot.Web.Features.Dashboard.Tools.ToolsOptions.SectionName).Get<Parrot.Web.Features.Dashboard.Tools.ToolsOptions>() ?? new();
+if (toolsOptions.Enabled)
+    builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.ApiWorkspaceTools>();
+else
+    builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.UnavailableWorkspaceTools>();
 builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IToolActionRequests, Parrot.Web.Features.Dashboard.Tools.UnavailableToolActionRequests>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.IBusinessDetailsStore, Parrot.Web.Features.Settings.UnavailableBusinessDetails>();
 builder.Services.AddScoped<TeamState>();
@@ -265,6 +271,9 @@ app.Logger.LogInformation("knowledge.page Source={Source} OmniBaseUrl={OmniBaseU
         : Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "Knowledge:Preview") ? "preview (this browser only)"
         : "placeholder (OmniAi:Knowledge is off)",
     omniBaseUrl?.ToString() ?? "(OmniAi:BaseUrl not set)");
+
+// The same for Tools: the "aren't available in this workspace yet" banner is this switch being off.
+app.Logger.LogInformation("tools.page Source={Source}", toolsOptions.Enabled ? "api" : "placeholder (Tools:Enabled is off)");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
