@@ -440,11 +440,14 @@ public sealed class AiOperationsService(
             .ToList();
         Dictionary<string, AgentActivityRecord> byTurn = latest.Where(t => t.TurnId is not null).ToDictionary(t => t.TurnId!, StringComparer.Ordinal);
 
-        int conversations = latest.Select(t => t.ConversationKey ?? t.TurnId ?? string.Empty).Distinct(StringComparer.Ordinal).Count();
-        int answered = latest.Count(t => t.Status == AgentActivityTypes.TurnStatus.Completed);
-        int passed = latest.Count(t => t.Status is AgentActivityTypes.TurnStatus.Escalated
-            or AgentActivityTypes.TurnStatus.AwaitingApproval
-            or AgentActivityTypes.TurnStatus.Failed);
+        // By conversation, not by reply: an agent answers several times in one chat, and counting replies put "answered
+        // on its own" over 100% of the conversations. One the team was brought into at any point today is passed to
+        // the team; one the agents answered without that is answered on its own. Each counts once.
+        List<IGrouping<string, AgentActivityRecord>> chats = latest
+            .GroupBy(t => t.ConversationKey ?? t.TurnId ?? string.Empty, StringComparer.Ordinal).ToList();
+        int conversations = chats.Count;
+        int passed = chats.Count(chat => chat.Any(IsPassedToTeam));
+        int answered = chats.Count(chat => !chat.Any(IsPassedToTeam) && chat.Any(t => t.Status == AgentActivityTypes.TurnStatus.Completed));
         int tasks = latest.Count(t => !string.IsNullOrEmpty(t.EscalationId));
 
         List<double> waits = requests
@@ -482,6 +485,10 @@ public sealed class AiOperationsService(
             .GroupBy(t => t.TurnId ?? t.EventKey, StringComparer.Ordinal)
             .Select(g => g.OrderByDescending(t => t.OccurredAt).First())
             .ToList();
+
+    private static bool IsPassedToTeam(AgentActivityRecord turn) => turn.Status is AgentActivityTypes.TurnStatus.Escalated
+        or AgentActivityTypes.TurnStatus.AwaitingApproval
+        or AgentActivityTypes.TurnStatus.Failed;
 
     private static bool Matches(AgentActivityRecord turn, string? agentId, string? channel) =>
         (string.IsNullOrWhiteSpace(agentId) || IsByAgent(turn, agentId))
