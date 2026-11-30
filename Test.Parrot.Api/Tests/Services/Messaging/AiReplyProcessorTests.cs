@@ -282,6 +282,52 @@ public class AiReplyProcessorTests
         await processor.ProcessAsync(request, default);
     }
 
+    // The AI service names the customer message the reply answers, as it sends it today (messageId) or by a clearer name.
+    [Theory]
+    [InlineData("""{"messageId":"whatsapp:wamid.q"}""", "whatsapp:wamid.q")]
+    [InlineData("""{"messageId":"whatsapp:wamid.q","replyToMessageId":"whatsapp:wamid.named"}""", "whatsapp:wamid.named")]
+    [InlineData("""{"messageId":""}""", null)]
+    [InlineData("""{}""", null)]
+    public void AiReplyRequested_ReadsTheMessageTheReplyAnswers(string fields, string? answers)
+    {
+        string extra = fields[1..^1];
+        string json = $$"""{"workspaceId":"w","connectionId":"{{ValidConnection}}","recipient":"1","requestId":"{{ValidRequest}}","text":"Hi"{{(extra.Length > 0 ? "," + extra : "")}}}""";
+        AiReplyRequested request = JsonSerializer.Deserialize<AiReplyRequested>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        Assert.Equal(answers, request.Answers);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WithTheCustomerMessageItAnswers_QuotesItOnWhatsApp()
+    {
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out _, out _);
+        sender.Setup(x => x.SendReplyAsync("123", "token", ValidRecipient, ValidText, "incoming-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.quoted");
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(new AiReplyRequested
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection, Recipient = ValidRecipient, RequestId = ValidRequest,
+            Text = ValidText, MessageId = "whatsapp:incoming-1",
+        }, default);
+
+        sender.Verify(x => x.SendReplyAsync("123", "token", ValidRecipient, ValidText, "incoming-1", It.IsAny<CancellationToken>()), Times.Once);
+        sender.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WhenTheMessageItAnswersIsntInTheChat_StillSendsTheReply()
+    {
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out _, out _);
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(new AiReplyRequested
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection, Recipient = ValidRecipient, RequestId = ValidRequest,
+            Text = ValidText, MessageId = "whatsapp:wamid.gone",
+        }, default);
+
+        sender.Verify(x => x.SendAsync("123", "token", ValidRecipient, ValidText, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // The AI service's super agent names the agents it asked, with what each was asked and answered.
     private const string TwoHelpers = """
         [{"agentId":"agt_01JC","name":"Tracking","avatar":"tr","useCase":"tracking","input":"Where is ORD-1041?",
@@ -489,6 +535,10 @@ public class AiReplyProcessorTests
         private MessageDocument? _latestIncoming;
 
         public void SetLatestIncoming(MessageDocument doc) => _latestIncoming = doc;
+
+        // The customer's message is the one a reply can quote.
+        public Task<MessageDocument?> FindMessageAsync(string owner, Guid connection, string sender, string messageId, CancellationToken ct) =>
+            Task.FromResult(_latestIncoming is { } incoming && incoming.MessageId == messageId ? incoming : null);
 
         public Task<IReadOnlyList<ConversationSummary>> ListAsync(string owner, int skip, int take, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ConversationSummary>>([]);

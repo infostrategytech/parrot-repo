@@ -137,10 +137,11 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         // A TikTok customer's id is not a phone number, so the reply is routed before WhatsApp's checks.
         if (tikTok is not null && await tikTok.FindConnectionAsync(owner, connectionId, ct) is { } tikTokConnection)
         {
-            // TikTok's API has no way to quote a message, so the customer would not see what this answers.
-            if (request.ReplyToMessageId is not null)
+            // TikTok's API has no way to quote a message, so the customer would not see what this answers. A person is
+            // told; an agent's reply goes without it.
+            if (request.ReplyToMessageId is not null && !isAiReply)
                 throw new ValidationException("TikTok can't show which message you're replying to. Send it without the quote.");
-            return await tikTok.SendAsync(tikTokConnection, recipient, request, ct, isAiReply);
+            return await tikTok.SendAsync(tikTokConnection, recipient, request with { ReplyToMessageId = null }, ct, isAiReply);
         }
 
         if (request.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 4096
@@ -377,7 +378,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
 
         MessageDocument? existing = await store.FindRequestAsync(owner, request.RequestId, ct);
         if (existing is not null) return await ExistingFileAsync(existing, connection.Id, recipient, request.Text, file, ct);
-        MessageReplyTo? quote = await QuoteAsync(owner, connection.Id, recipient, request.ReplyToMessageId, ct);
+        MessageReplyTo? quote = await QuoteAsync(owner, connection.Id, recipient, request.ReplyToMessageId, isAiReply, ct);
 
         if (string.IsNullOrWhiteSpace(connection.AccessTokenEncrypted)
             || string.IsNullOrWhiteSpace(connection.PhoneNumberId) || string.IsNullOrWhiteSpace(connection.WhatsAppBusinessAccountId))
@@ -426,7 +427,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
 
         MessageDocument? existing = await store.FindRequestAsync(owner, request.RequestId, ct);
         if (existing is not null) return await ExistingFileAsync(existing, page.Id, recipient, request.Text, file, ct);
-        MessageReplyTo? quote = await QuoteAsync(owner, page.Id, recipient, request.ReplyToMessageId, ct);
+        MessageReplyTo? quote = await QuoteAsync(owner, page.Id, recipient, request.ReplyToMessageId, isAiReply, ct);
 
         if (string.IsNullOrWhiteSpace(page.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(page.PageId))
             throw new ConflictException("Save the Page and its access token in this Facebook connection's setup before sending.");
@@ -473,7 +474,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
 
         MessageDocument? existing = await store.FindRequestAsync(owner, request.RequestId, ct);
         if (existing is not null) return Match(existing, connection.Id, recipient, request.Text);
-        MessageReplyTo? quote = await QuoteAsync(owner, connection.Id, recipient, request.ReplyToMessageId, ct);
+        MessageReplyTo? quote = await QuoteAsync(owner, connection.Id, recipient, request.ReplyToMessageId, isAiReply, ct);
 
         if (string.IsNullOrWhiteSpace(connection.AccessTokenEncrypted)
             || string.IsNullOrWhiteSpace(connection.PhoneNumberId) || string.IsNullOrWhiteSpace(connection.WhatsAppBusinessAccountId))
@@ -518,7 +519,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
 
         MessageDocument? existing = await store.FindRequestAsync(owner, request.RequestId, ct);
         if (existing is not null) return Match(existing, page.Id, recipient, request.Text);
-        MessageReplyTo? quote = await QuoteAsync(owner, page.Id, recipient, request.ReplyToMessageId, ct);
+        MessageReplyTo? quote = await QuoteAsync(owner, page.Id, recipient, request.ReplyToMessageId, isAiReply, ct);
 
         if (string.IsNullOrWhiteSpace(page.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(page.PageId))
             throw new ConflictException("Save the Page and its access token in this Facebook connection's setup before sending.");
@@ -562,7 +563,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
 
         MessageDocument? existing = await store.FindRequestAsync(owner, request.RequestId, ct);
         if (existing is not null) return Match(existing, account.Id, recipient, request.Text);
-        MessageReplyTo? quote = await QuoteAsync(owner, account.Id, recipient, request.ReplyToMessageId, ct);
+        MessageReplyTo? quote = await QuoteAsync(owner, account.Id, recipient, request.ReplyToMessageId, isAiReply, ct);
 
         if (string.IsNullOrWhiteSpace(account.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(account.AccountId))
             throw new ConflictException("Save the access token in this Instagram connection's setup before sending.");
@@ -603,16 +604,30 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
 
     // The message a reply quotes: one of this conversation's, which the channel knows by an id. A reply of ours
     // that never reached the channel has none, so it cannot be quoted.
-    private async Task<MessageReplyTo?> QuoteAsync(string owner, Guid connection, string recipient, string? replyToMessageId, CancellationToken ct)
+    // A person chose the message, so a quote that can't be shown stops the send and says why. An agent's reply goes
+    // out anyway: the quote is a courtesy, so it is left off and the reason logged.
+    private async Task<MessageReplyTo?> QuoteAsync(string owner, Guid connection, string recipient, string? replyToMessageId,
+        bool isAiReply, CancellationToken ct)
     {
         if (replyToMessageId is null) return null;
         if (string.IsNullOrWhiteSpace(replyToMessageId) || replyToMessageId.Length > 512)
-            throw new ValidationException("Choose the message you're replying to again.");
-        MessageDocument quoted = await store.FindMessageAsync(owner, connection, recipient, replyToMessageId, ct)
-            ?? throw new NotFoundException("The message you're replying to isn't in this conversation.");
-        string providerId = MessageReplies.ProviderIdOf(quoted)
-            ?? throw new ConflictException("That message didn't reach the customer, so it can't be quoted. Send your reply without the quote.");
+            return isAiReply ? QuoteLeftOut(owner, connection, "unreadable") : throw new ValidationException("Choose the message you're replying to again.");
+        MessageDocument? quoted = await store.FindMessageAsync(owner, connection, recipient, replyToMessageId, ct);
+        if (quoted is null)
+            return isAiReply ? QuoteLeftOut(owner, connection, "not_in_conversation")
+                : throw new NotFoundException("The message you're replying to isn't in this conversation.");
+        string? providerId = MessageReplies.ProviderIdOf(quoted);
+        if (providerId is null)
+            return isAiReply ? QuoteLeftOut(owner, connection, "never_reached_customer")
+                : throw new ConflictException("That message didn't reach the customer, so it can't be quoted. Send your reply without the quote.");
         return MessageReplies.Quote(quoted, providerId);
+    }
+
+    private MessageReplyTo? QuoteLeftOut(string owner, Guid connection, string reason)
+    {
+        logger?.LogWarning("ai_reply.quote_left_out OwnerId={OwnerId} ConnectionId={ConnectionId} Reason={Reason}: the reply goes without it",
+            owner, connection, reason);
+        return null;
     }
 
     // The customer's latest message: it must be within 24 hours (WhatsApp's and Messenger's rule

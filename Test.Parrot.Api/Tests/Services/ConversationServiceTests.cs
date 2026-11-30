@@ -536,6 +536,42 @@ public class ConversationServiceTests
             new SendReplyRequest(Guid.NewGuid(), "Hi") { ReplyToMessageId = "outgoing:owner:failed" }, default));
     }
 
+    // The AI service names the customer message an agent's reply answers; the reply quotes it, as a person's would.
+    [Fact]
+    public async Task AnAgentsReply_QuotesTheCustomerMessageItAnswers()
+    {
+        _store.Messages["whatsapp:wamid.question"] = Stored("whatsapp:wamid.question", outgoing: false);
+        _sender.Setup(x => x.SendReplyAsync("123", "connection-token", Recipient, "Yes, we do", "wamid.question", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.answer");
+
+        ConversationMessage sent = await Create().SendAgentReplyAsync(Owner, _connection.Id, Recipient,
+            new SendReplyRequest(Guid.NewGuid(), "Yes, we do") { ReplyToMessageId = "whatsapp:wamid.question" }, default);
+
+        Assert.Equal("Do you deliver to Yaba?", sent.ReplyTo?.Text);
+        Assert.Equal("wamid.question", _store.Messages[sent.Id].ReplyTo?.ProviderMessageId);
+    }
+
+    // A quote is a courtesy on an agent's reply: one that can't be shown is left off, never the reply.
+    [Theory]
+    [InlineData("whatsapp:wamid.other")]
+    [InlineData("outgoing:owner:failed")]
+    [InlineData("whatsapp:wamid.never-stored")]
+    public async Task AnAgentsReply_ToAMessageThatCantBeQuoted_GoesWithoutTheQuote(string answers)
+    {
+        WhatsAppMessageDocument elsewhere = Stored("whatsapp:wamid.other", outgoing: false);
+        elsewhere.From = "2348099999999";
+        _store.Messages[elsewhere.MessageId] = elsewhere;
+        _store.Messages["outgoing:owner:failed"] = Stored("outgoing:owner:failed", outgoing: true, providerId: null);
+        _sender.Setup(x => x.SendAsync("123", "connection-token", Recipient, "Yes, we do", It.IsAny<CancellationToken>())).ReturnsAsync("wamid.plain");
+
+        ConversationMessage sent = await Create().SendAgentReplyAsync(Owner, _connection.Id, Recipient,
+            new SendReplyRequest(Guid.NewGuid(), "Yes, we do") { ReplyToMessageId = answers }, default);
+
+        Assert.Equal("accepted", sent.Status);
+        Assert.Null(sent.ReplyTo);
+        _sender.Verify(x => x.SendReplyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task APlainReply_StillGoesThroughThePlainSend()
     {
