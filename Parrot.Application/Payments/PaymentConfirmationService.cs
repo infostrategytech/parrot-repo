@@ -83,9 +83,10 @@ public sealed partial class PaymentConfirmationService(
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     /// <summary>Whether <paramref name="hash"/> is Accelerate's HMAC-SHA512 of the event id with the client secret.</summary>
-    public bool IsSigned(string? eventId, string? hash)
+    public bool IsSigned(string? eventId, string? hash) => IsSignedWith(settings.Value.Accelerate.ClientSecret, eventId, hash);
+
+    private static bool IsSignedWith(string? secret, string? eventId, string? hash)
     {
-        string? secret = settings.Value.Accelerate.ClientSecret;
         if (string.IsNullOrEmpty(secret) || string.IsNullOrEmpty(eventId) || string.IsNullOrEmpty(hash))
         {
             return false;
@@ -105,11 +106,31 @@ public sealed partial class PaymentConfirmationService(
         return CryptographicOperations.FixedTimeEquals(expected, given);
     }
 
+    /// <summary>
+    /// For the log of a refused webhook: which of the account's keys the hash was made with, if any, so a wrong
+    /// ClientSecret setting shows as one. Names the key, never its value; a match here still doesn't let it in.
+    /// </summary>
+    public string SignedWith(string? eventId, string? hash)
+    {
+        AccelerateSettings keys = settings.Value.Accelerate;
+        if (string.IsNullOrEmpty(hash)) return "no hash sent";
+        if (string.IsNullOrEmpty(eventId)) return "no event id sent";
+        if (string.IsNullOrEmpty(keys.ClientSecret)) return "no ClientSecret set";
+        return IsSignedWith(keys.SecretKey, eventId, hash) ? "the SecretKey (set ClientSecret to it)"
+            : IsSignedWith(keys.PublicKey, eventId, hash) ? "the PublicKey (set ClientSecret to it)"
+            : hash.Trim().Length != 128 ? $"not an HMAC-SHA512 hex hash ({hash.Trim().Length} characters)"
+            : "none of the configured keys";
+    }
+
     public async Task<WebhookOutcome> HandleAsync(AccelerateWebhook webhook, string? headerHash, CancellationToken ct)
     {
         if (!IsSigned(webhook.EventId, headerHash ?? webhook.Hash))
         {
-            logger.LogWarning("Accelerate webhook refused: bad signature. EventId={EventId}", webhook.EventId);
+            // Everything but secrets, so a refusal can be traced to the key or the payload without another delivery.
+            logger.LogWarning("Accelerate webhook refused: bad signature. EventId={EventId} Event={EventName} Channel={Channel} Reference={Reference} "
+                + "Amount={Amount} TransactionId={TransactionId} HashFrom={HashFrom} SignedWith={SignedWith}",
+                webhook.EventId, webhook.EventName, webhook.Channel, webhook.Data?.MerchantReference, webhook.Data?.Amount, webhook.Data?.TransactionId,
+                headerHash is not null ? "header" : webhook.Hash is not null ? "body" : "none", SignedWith(webhook.EventId, headerHash ?? webhook.Hash));
             return WebhookOutcome.BadSignature;
         }
 
