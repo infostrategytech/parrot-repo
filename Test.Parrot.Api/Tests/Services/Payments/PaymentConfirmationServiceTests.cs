@@ -193,7 +193,7 @@ public sealed class PaymentConfirmationServiceTests
     public async Task A_refused_hash_says_which_key_made_it_and_still_doesnt_get_in()
     {
         PaymentSettings settings = new() { Accelerate = new AccelerateSettings { ClientSecret = "ACLR-merchant-code", SecretKey = "sk_test_x", PublicKey = "pk_test_x" } };
-        PaymentConfirmationService service = new(_orders, _stock, _notifier, CheckoutServiceTests.Links(settings, "a-secret-long-enough-for-hmac-sha256-signing!!"),
+        PaymentConfirmationService service = new(_orders, _stock, _notifier, _provider, CheckoutServiceTests.Links(settings, "a-secret-long-enough-for-hmac-sha256-signing!!"),
             Options.Create(settings), TimeProvider.System, NullLogger<PaymentConfirmationService>.Instance);
         PaymentOrder order = Order();
 
