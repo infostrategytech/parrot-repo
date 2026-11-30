@@ -60,6 +60,26 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
         return true;
     }
 
+    public Task<bool> TryCreditConfirmedAsync(PaymentOrder order, WalletTransaction credit, CancellationToken ct)
+    {
+        PaymentOrder stored = Orders.Single(o => o.Id == order.Id);
+        if (stored.PaidAt is null || stored.PaidMinor is not null) return Task.FromResult(false);
+        Orders[Orders.IndexOf(stored)] = Copy(order)!;
+        if (Credits.All(c => c.Reference != credit.Reference))
+        {
+            credit.BalanceAfterMinor = Credits.Where(c => c.WorkspaceId == credit.WorkspaceId).Sum(c => c.AmountMinor) + credit.AmountMinor;
+            Credits.Add(credit);
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public Task<IReadOnlyList<PaymentOrder>> ListUnconfirmedAsync(string workspaceId, DateTime since, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PaymentOrder>>(Orders
+            .Where(o => o.WorkspaceId == workspaceId && o.PaidAt is null && o.PaymentUrl is not null && o.CreatedAt >= since
+                && o.Status is PaymentOrderStatus.Pending or PaymentOrderStatus.Expired or PaymentOrderStatus.Cancelled)
+            .OrderByDescending(o => o.CreatedAt).Take(limit).Select(o => Copy(o)!).ToList());
+
     public Task<bool> TryMoveAsync(PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct)
     {
         PaymentOrder stored = Orders.Single(o => o.Id == order.Id && o.WorkspaceId == order.WorkspaceId);

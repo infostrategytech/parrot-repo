@@ -55,6 +55,110 @@ public sealed class PaymentConfirmationServiceTests
     private static AccelerateWebhook Paid(string reference, string amount = "8000.00", string? eventId = null, string eventName = "payment.success") =>
         new(eventName, new AccelerateWebhookData("txn-1", reference, amount, "11/16/2026 10:00:00"), "Card", eventId ?? reference, Hash: null);
 
+    // ---- Marking a payment by hand -----------------------------------------------------
+
+    [Fact]
+    public async Task Marked_paid_by_hand_it_is_paid_for_everyone_but_the_wallet_waits_for_accelerate()
+    {
+        PaymentOrder order = Order();
+
+        Assert.Equal(WebhookOutcome.Recorded, await _service.MarkPaidAsync(Ws, order.Id, "user-1", default));
+
+        PaymentOrder saved = _orders.Get(order.Id);
+        Assert.Equal(PaymentOrderStatus.Paid, saved.Status);
+        Assert.NotNull(saved.PaidAt);
+        Assert.Null(saved.PaidMinor);
+        Assert.Equal(PaymentConfirmationService.ByHand, saved.AttentionReason);
+        Assert.Equal([order.Reference], _stock.Committed);
+        Assert.Single(_notifier.Told);
+        Assert.Empty(_orders.Credits);
+        Assert.Equal("paid", (await _service.GetStatusAsync(Ws, order.Id, default)).Status);
+
+        // Marking it again changes nothing.
+        Assert.Equal(WebhookOutcome.Duplicate, await _service.MarkPaidAsync(Ws, order.Id, "user-1", default));
+        Assert.Single(_stock.Committed);
+    }
+
+    [Fact]
+    public async Task When_accelerate_then_confirms_it_the_wallet_is_credited_once()
+    {
+        PaymentOrder order = Order();
+        await _service.MarkPaidAsync(Ws, order.Id, "user-1", default);
+
+        Assert.Equal(WebhookOutcome.Recorded, await _service.HandleAsync(Paid(order.Reference), Sign(order.Reference), default));
+        Assert.Equal(WebhookOutcome.Duplicate, await _service.HandleAsync(Paid(order.Reference), Sign(order.Reference), default));
+
+        PaymentOrder saved = _orders.Get(order.Id);
+        Assert.Equal((PaymentOrderStatus.Paid, (long?)800_000, "txn-1", (string?)null), (saved.Status, saved.PaidMinor, saved.ProviderTransactionId, saved.AttentionReason));
+        Assert.Equal(800_000L, Assert.Single(_orders.Credits).AmountMinor);
+        Assert.Single(_stock.Committed);
+        Assert.Single(_notifier.Told);
+    }
+
+    [Fact]
+    public async Task Accelerate_confirming_a_different_amount_flags_the_order_marked_by_hand()
+    {
+        PaymentOrder order = Order();
+        await _service.MarkPaidAsync(Ws, order.Id, "user-1", default);
+
+        await _service.HandleAsync(Paid(order.Reference, amount: "50.00"), Sign(order.Reference), default);
+
+        PaymentOrder saved = _orders.Get(order.Id);
+        Assert.Equal(PaymentOrderStatus.NeedsAttention, saved.Status);
+        Assert.Contains("paid NGN 50.00", saved.AttentionReason);
+        Assert.Equal(5_000L, Assert.Single(_orders.Credits).AmountMinor);
+    }
+
+    [Fact]
+    public async Task A_link_that_ran_out_or_was_replaced_can_be_marked_and_says_so()
+    {
+        PaymentOrder expired = Order(PaymentOrderStatus.Expired);
+        PaymentOrder replaced = Order(PaymentOrderStatus.Cancelled);
+
+        await _service.MarkPaidAsync(Ws, expired.Id, "user-1", default);
+        await _service.MarkPaidAsync(Ws, replaced.Id, "user-1", default);
+
+        Assert.Equal($"{PaymentConfirmationService.ByHand} Paid after the link's time ran out.", _orders.Get(expired.Id).AttentionReason);
+        Assert.StartsWith(PaymentConfirmationService.ByHand, _orders.Get(replaced.Id).AttentionReason);
+        Assert.Equal(PaymentOrderStatus.Paid, _orders.Get(replaced.Id).Status);
+    }
+
+    [Fact]
+    public async Task Only_this_workspaces_orders_that_got_a_payment_link_can_be_marked()
+    {
+        PaymentOrder noLink = Order(PaymentOrderStatus.AwaitingCheckout);
+        noLink.PaymentUrl = null;
+        PaymentOrder failed = Order(PaymentOrderStatus.Failed);
+
+        await Assert.ThrowsAsync<CheckoutRefusedException>(() => _service.MarkPaidAsync(Ws, noLink.Id, "user-1", default));
+        await Assert.ThrowsAsync<CheckoutRefusedException>(() => _service.MarkPaidAsync(Ws, failed.Id, "user-1", default));
+        await Assert.ThrowsAsync<CheckoutNotFoundException>(() => _service.MarkPaidAsync("ws-2", Order().Id, "user-1", default));
+        Assert.Empty(_stock.Committed);
+    }
+
+    [Fact]
+    public async Task The_business_sees_the_payments_it_may_need_to_confirm()
+    {
+        PaymentOrder waiting = Order();
+        PaymentOrder expired = Order(PaymentOrderStatus.Expired);
+        PaymentOrder replaced = Order(PaymentOrderStatus.Cancelled);
+        PaymentOrder notPressed = Order(PaymentOrderStatus.AwaitingCheckout);
+        notPressed.PaymentUrl = null;
+        PaymentOrder paid = Order();
+        await _service.HandleAsync(Paid(paid.Reference), Sign(paid.Reference), default);
+        PaymentOrder old = Order(PaymentOrderStatus.Expired);
+        old.CreatedAt = DateTime.UtcNow.AddDays(-40);
+
+        IReadOnlyList<UnconfirmedPayment> list = await _service.ListUnconfirmedAsync(Ws, default);
+
+        Assert.Equal(
+            [(waiting.Id, "waiting"), (expired.Id, "expired"), (replaced.Id, "replaced")],
+            list.Select(p => (p.OrderId, p.State)).OrderBy(p => p.State == "waiting" ? 0 : p.State == "expired" ? 1 : 2));
+        UnconfirmedPayment first = list.Single(p => p.OrderId == waiting.Id);
+        Assert.Equal(("2 x Quilted bag", 8000m, "NGN", waiting.Reference), (first.Items, first.Total, first.Currency, first.Reference));
+        Assert.Empty(await _service.ListUnconfirmedAsync("ws-2", default));
+    }
+
     [Fact]
     public async Task A_signed_payment_for_the_full_amount_is_recorded_once_and_the_stock_comes_off()
     {

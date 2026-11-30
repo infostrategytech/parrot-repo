@@ -73,7 +73,18 @@
 
             @if (_unconfirmed && view.State != "paid")
             {
-                <InlineError Tone="InlineErrorTone.Info" Message="We haven't had confirmation of your payment yet. If you've paid, don't pay again: the business will confirm it with you." />
+                @* Back from paying and still nothing: the customer can look again whenever they like, rather than reload. *@
+                <div class="checkout__actions">
+                    <InlineError Tone="InlineErrorTone.Info" Message="We haven't had confirmation of your payment yet. If you've paid, don't pay again: the business will confirm it with you." />
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth Busy="_checking" disabled="@_checking" @onclick="CheckAgainAsync">
+                        <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
+                        <ChildContent>I've paid, check again</ChildContent>
+                    </Button>
+                    @if (_checkedAt is { } checkedAt)
+                    {
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__note" aria-live="polite">@($"Still no confirmation at {checkedAt}. It can take a few minutes.")</Typography>
+                    }
+                </div>
             }
 
             @if (!Ended(view.State) || view.State == "paid")
@@ -229,7 +240,8 @@
     private const int PollTimes = 40;
 
     private readonly CancellationTokenSource _stop = new();
-    private bool _waiting, _unconfirmed;
+    private bool _waiting, _unconfirmed, _checking;
+    private string? _checkedAt;
 
     private CheckoutView? _view;
     private bool _invalid, _loading, _paying, _changing;
@@ -271,6 +283,20 @@
         _waiting = false;
         _unconfirmed = _view?.State != "paid";
         StateHasChanged();
+    }
+
+    // One look at the payment, on the customer's word that they've paid: paid clears the notice; otherwise it says when it looked.
+    private async Task CheckAgainAsync()
+    {
+        if (_checking) return;
+        _checking = true;
+        try
+        {
+            await LoadAsync();
+            _unconfirmed = _view?.State != "paid";
+            _checkedAt = _unconfirmed ? Clock.ToLocal(DateTime.UtcNow).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant() : null;
+        }
+        finally { _checking = false; }
     }
 
     public void Dispose()

@@ -48,6 +48,52 @@ else
         </ChildContent>
     </SettingsCard>
 
+    @* Payments Accelerate never confirmed: the business checks each in its Accelerate account and marks it paid.
+       Shown only when there are some. *@
+    @if (_unconfirmed is { Count: > 0 } unconfirmed)
+    {
+        <SettingsCard Title="Waiting for payment confirmation" Description="Customers were sent to pay for these, but no payment has reached us. If you can see the money in your Accelerate account, mark the order paid. It goes into your balance once Accelerate confirms it.">
+            <ChildContent>
+                @if (_markError is not null)
+                {
+                    <InlineError Message="@_markError" />
+                }
+                <DataTable Label="Payments waiting for confirmation">
+                    <ChildContent>
+                        <div class="ds-table__row is-head unconfirmed-row" role="row">
+                            <TableHeading>Date</TableHeading>
+                            <TableHeading>Order</TableHeading>
+                            <TableHeading>Link</TableHeading>
+                            <TableHeading End>Amount</TableHeading>
+                            <TableHeading End><span class="sr-only">Action</span></TableHeading>
+                        </div>
+                        @foreach (var payment in unconfirmed)
+                        {
+                            <div @key="payment.OrderId" class="ds-table__row unconfirmed-row" role="row">
+                                <div class="wallet-row__when" role="cell">
+                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="time" datetime="@payment.CreatedAt.ToString("o")">@WalletText.When(payment.PaymentStartedAt ?? payment.CreatedAt, Clock.Zone)</Typography>
+                                </div>
+                                <div class="wallet-row__text" role="cell">
+                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose>@(string.IsNullOrWhiteSpace(payment.CustomerName) ? payment.Items : $"{payment.CustomerName}: {payment.Items}")</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Regular" As="small" Class="wallet__muted wallet-row__ref">@payment.Reference</Typography>
+                                </div>
+                                <div class="wallet-row__status" role="cell">
+                                    <StatusBadge Tone="@(payment.State == "waiting" ? StatusTone.Warning : StatusTone.Neutral)">@StateLabel(payment.State)</StatusBadge>
+                                </div>
+                                <div class="wallet-row__amount" role="cell">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@WalletText.Money(payment.Total, payment.Currency)</Typography>
+                                </div>
+                                <div class="wallet-row__amount" role="cell">
+                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => AskToMark(payment)">Mark as paid</Button>
+                                </div>
+                            </div>
+                        }
+                    </ChildContent>
+                </DataTable>
+            </ChildContent>
+        </SettingsCard>
+    }
+
     <SettingsCard Title="Transactions" Description="Every credit and debit, whether it went through, who made it, and the balance after each.">
         <HeaderAction>
             <SegmentedControl TValue="string" Label="Show" Options="Types" Value="_type" ValueChanged="ShowAsync" Disabled="_refreshing" />
@@ -110,6 +156,20 @@ else
     </SettingsCard>
 }
 
+@if (_marking is { } marking)
+{
+    <Dialog Open="true" Title="@($"Mark {WalletText.Money(marking.Total, marking.Currency)} as paid?")" Dismissible ConfirmLabel="Mark as paid" CancelLabel="Not yet"
+            Busy="_markBusy" BusyLabel="Marking…" OnConfirm="MarkAsync" OnCancel="() => _marking = null">
+        <Body>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>
+                Only do this if the payment shows in your Accelerate account, with reference @marking.Reference.
+                The customer and your agent will see the order as paid and the stock comes off. The money is added to your
+                balance when Accelerate confirms it.
+            </Typography>
+        </Body>
+    </Dialog>
+}
+
 @code {
     private static readonly IReadOnlyList<SegmentedOption<string>> Types =
     [
@@ -119,6 +179,10 @@ else
     ];
 
     private Wallet? _wallet;
+    private IReadOnlyList<UnconfirmedPayment>? _unconfirmed;
+    private UnconfirmedPayment? _marking;
+    private bool _markBusy;
+    private string? _markError;
     private WalletEntries? _entries;
     private string _type = "";
     private int _page = 1;
@@ -141,6 +205,7 @@ else
         {
             _wallet = await Wallets.ReadAsync();
             await LoadEntriesAsync();
+            await LoadUnconfirmedAsync();
         }
         catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.Forbidden) { _forbidden = true; }
         catch (HttpRequestException) { _loadError = "Your wallet couldn't be loaded. Try again."; }
@@ -153,6 +218,41 @@ else
         catch (HttpRequestException) { _entriesError = "Your transactions couldn't be loaded. Try again."; }
         finally { _refreshing = false; }
     }
+
+    // A list that won't load is left out rather than blocking the wallet.
+    private async Task LoadUnconfirmedAsync()
+    {
+        try { _unconfirmed = await Wallets.UnconfirmedAsync(); }
+        catch (HttpRequestException) { _unconfirmed = null; }
+    }
+
+    private void AskToMark(UnconfirmedPayment payment)
+    {
+        _markError = null;
+        _marking = payment;
+    }
+
+    private async Task MarkAsync()
+    {
+        if (_marking is not { } payment || _markBusy) return;
+        _markBusy = true;
+        try
+        {
+            await Wallets.MarkPaidAsync(payment.OrderId);
+            _marking = null;
+            await LoadUnconfirmedAsync();
+        }
+        catch (ApiException exception) { _markError = exception.UserMessage; _marking = null; }
+        catch (HttpRequestException) { _markError = "The order couldn't be marked paid. Try again."; _marking = null; }
+        finally { _markBusy = false; }
+    }
+
+    private static string StateLabel(string state) => state switch
+    {
+        "waiting" => "Link open",
+        "replaced" => "Replaced",
+        _ => "Link expired",
+    };
 
     private async Task ShowAsync(string type)
     {

@@ -59,6 +59,66 @@ public sealed class PaymentOrderRepositoryPostgresTests : IAsyncLifetime
     };
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task The_payments_to_confirm_are_the_workspaces_recent_unpaid_ones_with_a_link()
+    {
+        EfPaymentOrderRepository repository = Repository();
+        Guid connection = Guid.NewGuid();
+        DateTime now = DateTime.UtcNow;
+        PaymentOrder Linked(string key, PaymentOrderStatus status, string workspace = "ws-1", DateTime? created = null, bool link = true)
+        {
+            PaymentOrder order = Order(workspace, key, connection, status: status);
+            order.PaymentUrl = link ? "https://pay.example/" + key : null;
+            order.CreatedAt = created ?? now;
+            return order;
+        }
+
+        PaymentOrder waiting = Linked("waiting", PaymentOrderStatus.Pending, created: now.AddMinutes(-3));
+        PaymentOrder expired = Linked("expired", PaymentOrderStatus.Expired, created: now.AddMinutes(-2));
+        PaymentOrder replaced = Linked("replaced", PaymentOrderStatus.Cancelled, created: now.AddMinutes(-1));
+        PaymentOrder noLink = Linked("no-link", PaymentOrderStatus.Expired, link: false);
+        PaymentOrder failed = Linked("failed", PaymentOrderStatus.Failed);
+        PaymentOrder old = Linked("old", PaymentOrderStatus.Expired, created: now.AddDays(-40));
+        PaymentOrder elsewhere = Linked("elsewhere", PaymentOrderStatus.Pending, workspace: "ws-2");
+        PaymentOrder paid = Linked("paid", PaymentOrderStatus.Paid);
+        paid.PaidAt = now;
+        foreach (PaymentOrder order in new[] { waiting, expired, replaced, noLink, failed, old, elsewhere, paid })
+            Assert.True(await repository.TryAddAsync(order, default));
+
+        IReadOnlyList<PaymentOrder> found = await repository.ListUnconfirmedAsync("ws-1", now.AddDays(-30), 50, default);
+
+        Assert.Equal([replaced.Id, expired.Id, waiting.Id], found.Select(o => o.Id));
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task Accelerates_confirmation_credits_an_order_marked_paid_by_hand_once()
+    {
+        EfPaymentOrderRepository repository = Repository();
+        PaymentOrder order = Order("ws-1", "key-1", Guid.NewGuid());
+        order.PaidAt = DateTime.UtcNow;
+        order.Status = PaymentOrderStatus.Paid;
+        order.AttentionReason = "by hand";
+        Assert.True(await repository.TryAddAsync(order, default));
+
+        order.PaidMinor = 800_000;
+        order.ProviderTransactionId = "txn-1";
+        order.AttentionReason = null;
+        WalletTransaction Credit() => new()
+        {
+            WorkspaceId = "ws-1", Type = WalletTransactionType.Credit, Status = WalletTransactionStatus.Success, Kind = WalletTransactionKind.Payment,
+            ActionBy = WalletTransaction.AccelerateActor, AmountMinor = 800_000, Currency = "NGN", Reference = order.Reference, PaymentOrderId = order.Id,
+            Description = "Payment", CreatedAt = DateTime.UtcNow,
+        };
+
+        Assert.True(await repository.TryCreditConfirmedAsync(order, Credit(), default));
+        Assert.False(await repository.TryCreditConfirmedAsync(order, Credit(), default));
+
+        PaymentOrder saved = (await repository.FindAsync("ws-1", order.Id, default))!;
+        Assert.Equal(((long?)800_000, "txn-1", (string?)null), (saved.PaidMinor, saved.ProviderTransactionId, saved.AttentionReason));
+        await using ApplicationDbContext db = new(_options!);
+        Assert.Equal(1, await db.WalletTransactions.CountAsync(t => t.Reference == order.Reference));
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
     public async Task The_same_key_saved_twice_at_once_keeps_one_order_per_workspace()
     {
         EfPaymentOrderRepository repository = Repository();
