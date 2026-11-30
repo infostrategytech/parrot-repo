@@ -33,6 +33,9 @@ public sealed record CheckoutView(string State, string Business, string? LogoUrl
 /// </summary>
 public sealed record CheckoutPayment(string? PaymentUrl, DateTime? ExpiresAt, CheckoutView? Checkout = null, string? Message = null, string? ErrorCode = null);
 
+/// <summary>What asking Accelerate found: Paid once the payment is recorded.</summary>
+public sealed record PaymentCheckResult(bool Paid, string Message);
+
 /// <summary>
 /// A customer's checkout link: no session, the token is the key. Failures other than a changed checkout throw an
 /// <see cref="ApiException"/> carrying the API's message (404 for a link that isn't valid, 503 when payments are
@@ -40,6 +43,15 @@ public sealed record CheckoutPayment(string? PaymentUrl, DateTime? ExpiresAt, Ch
 /// </summary>
 public sealed class CheckoutClient(HttpClient http)
 {
+    /// <summary>"I've paid": asks Accelerate about this checkout's payment, which is recorded if it was made.</summary>
+    public async Task<PaymentCheckResult> CheckAsync(string token)
+    {
+        using HttpResponseMessage response = await http.PostAsync($"api/checkout/{Uri.EscapeDataString(token)}/check", null);
+        await response.EnsureApiSuccessAsync();
+        return await response.Content.ReadFromJsonAsync<PaymentCheckResult>()
+            ?? throw new HttpRequestException("The server returned an empty response.");
+    }
+
     public async Task<CheckoutView> GetAsync(string token)
     {
         using HttpResponseMessage response = await http.GetAsync($"api/checkout/{Uri.EscapeDataString(token)}");

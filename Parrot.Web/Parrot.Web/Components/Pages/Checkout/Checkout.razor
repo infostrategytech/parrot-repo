@@ -285,13 +285,16 @@
         StateHasChanged();
     }
 
-    // One look at the payment, on the customer's word that they've paid: paid clears the notice; otherwise it says when it looked.
+    // On the customer's word that they've paid, Accelerate is asked: paid clears the notice; otherwise it says when it looked.
     private async Task CheckAgainAsync()
     {
         if (_checking) return;
         _checking = true;
         try
         {
+            // Asks Accelerate, not only our own record: a lost webhook doesn't leave a paid customer waiting.
+            try { await Checkouts.CheckAsync(Token); }
+            catch (HttpRequestException) { }
             await LoadAsync();
             _unconfirmed = _view?.State != "paid";
             _checkedAt = _unconfirmed ? Clock.ToLocal(DateTime.UtcNow).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant() : null;
