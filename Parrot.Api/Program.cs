@@ -497,6 +497,7 @@ builder.Services.AddSingleton<MonitoringStore>();
 builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
     .AddAspNetCoreInstrumentation()
     .AddMeter(MessageMetrics.MeterName)
+    .AddMeter(ToolMetrics.MeterName)
     .AddPrometheusExporter());
 
 // Services
@@ -569,11 +570,15 @@ builder.Services.AddOptions<GoogleCalendarSettings>()
     })
     .Validate(settings => settings.Problem() is null, "Tools:GoogleCalendar:Enabled needs FrontendSettings:BaseUrl to be an https address with no query (http only on this machine).")
     .ValidateOnStart();
-builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+// Google calls are retried when Google is busy (GoogleRetryHandler) and measured on the Parrot.Tools meter.
+builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
 // Events the team adds from conversations to the workspace's Google Calendar.
 builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
 builder.Services.AddScoped<CalendarEventService>();
-builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new GoogleRetryHandler());
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();

@@ -47,7 +47,7 @@ public sealed class GoogleCalendarClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized, "authError", GoogleCalendarFailure.AccessLost)]
+    [InlineData(HttpStatusCode.Unauthorized, "authError", GoogleCalendarFailure.TokenRejected)]
     [InlineData(HttpStatusCode.Forbidden, "insufficientPermissions", GoogleCalendarFailure.AccessLost)]
     [InlineData(HttpStatusCode.Forbidden, "rateLimitExceeded", GoogleCalendarFailure.Busy)]
     [InlineData(HttpStatusCode.TooManyRequests, "rateLimitExceeded", GoogleCalendarFailure.Busy)]
@@ -79,12 +79,14 @@ public sealed class GoogleCalendarClientTests
     }
 
     [Fact]
-    public async Task RefreshAsync_ReturnsTheAccessToken()
+    public async Task RefreshAsync_ReturnsTheAccessTokenAndHowLongItLasts()
     {
         ControlledHandler handler = new((HttpStatusCode.OK, """{"access_token":"access-9","expires_in":3599}"""));
         GoogleOAuthClient client = new(new HttpClient(handler), Options.Create(new GoogleCalendarSettings { ClientId = "id", ClientSecret = "secret" }));
 
-        Assert.Equal("access-9", await client.RefreshAsync("refresh-1", default));
+        GoogleAccessToken token = await client.RefreshAsync("refresh-1", default);
+
+        Assert.Equal(("access-9", TimeSpan.FromSeconds(3599)), (token.Token, token.Lifetime));
     }
 
     private sealed class ControlledHandler(params (HttpStatusCode Status, string Body)[] replies) : HttpMessageHandler

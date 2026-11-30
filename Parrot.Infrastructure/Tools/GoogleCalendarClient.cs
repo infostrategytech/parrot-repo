@@ -66,7 +66,7 @@ public sealed class GoogleCalendarClient(HttpClient http) : IGoogleCalendarClien
         {
             (HttpStatusCode.TooManyRequests, _) => GoogleCalendarFailure.Busy,
             (HttpStatusCode.Forbidden, "rateLimitExceeded" or "userRateLimitExceeded" or "quotaExceeded") => GoogleCalendarFailure.Busy,
-            (HttpStatusCode.Unauthorized, _) => GoogleCalendarFailure.AccessLost,
+            (HttpStatusCode.Unauthorized, _) => GoogleCalendarFailure.TokenRejected,
             (HttpStatusCode.Forbidden, "insufficientPermissions" or "forbidden" or "accessNotConfigured") => GoogleCalendarFailure.AccessLost,
             (HttpStatusCode.NotFound, _) => GoogleCalendarFailure.AccessLost,
             (>= HttpStatusCode.InternalServerError, _) => GoogleCalendarFailure.Busy,

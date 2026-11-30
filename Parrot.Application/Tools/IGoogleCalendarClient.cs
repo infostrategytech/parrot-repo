@@ -9,6 +9,9 @@ public sealed record GoogleCalendarEvent(string Id, string Summary, string? Desc
 /// <summary>Why Google didn't take an event.</summary>
 public enum GoogleCalendarFailure
 {
+    /// <summary>The access token was refused (401): a fresh one may still work.</summary>
+    TokenRejected,
+
     /// <summary>The account no longer lets Parrot add events: it needs reconnecting.</summary>
     AccessLost,
 

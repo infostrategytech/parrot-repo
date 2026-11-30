@@ -34,7 +34,7 @@ public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSe
         return new GoogleGrant(refreshToken, scopes, email);
     }
 
-    public async Task<string> RefreshAsync(string refreshToken, CancellationToken ct)
+    public async Task<GoogleAccessToken> RefreshAsync(string refreshToken, CancellationToken ct)
     {
         GoogleCalendarSettings google = settings.Value;
         using FormUrlEncodedContent form = new(new Dictionary<string, string>
@@ -45,9 +45,15 @@ public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSe
             ["grant_type"] = "refresh_token",
         });
         using JsonDocument body = await PostAsync(TokenUrl, form, ct);
-        return body.RootElement.TryGetProperty("access_token", out JsonElement access) && access.GetString() is { Length: > 0 } token
-            ? token
-            : throw new GoogleOAuthException("Google's answer had no access token.");
+        JsonElement root = body.RootElement;
+        if (!root.TryGetProperty("access_token", out JsonElement access) || access.GetString() is not { Length: > 0 } token)
+        {
+            throw new GoogleOAuthException("Google's answer had no access token.");
+        }
+
+        // Google says an hour; an answer without it is taken as a short one.
+        int seconds = root.TryGetProperty("expires_in", out JsonElement expires) && expires.TryGetInt32(out int value) ? value : 300;
+        return new GoogleAccessToken(token, TimeSpan.FromSeconds(seconds));
     }
 
     public async Task RevokeAsync(string token, CancellationToken ct)

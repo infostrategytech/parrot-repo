@@ -5,6 +5,9 @@
 #   GRAFANA_URL=https://grafana.example.com GRAFANA_TOKEN=glsa_... \
 #   PROMETHEUS_DATASOURCE_UID=<uid> monitoring/load-alerts.sh
 #
+# ALERTS_FILE picks another rule group in this folder (default message-processor-alerts.json),
+# e.g. ALERTS_FILE=tools-alerts.json for the Google Calendar tool's alerts.
+#
 # GRAFANA_TOKEN: a service account token with the Editor role (Administration ->
 # Service accounts). PROMETHEUS_DATASOURCE_UID: the uid of the Prometheus data
 # source that scrapes Parrot (Connections -> Data sources -> it; the uid is in the URL).
@@ -13,6 +16,8 @@
 set -euo pipefail
 : "${GRAFANA_URL:?}" "${GRAFANA_TOKEN:?}" "${PROMETHEUS_DATASOURCE_UID:?}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+RULES="$HERE/${ALERTS_FILE:-message-processor-alerts.json}"
+GROUP=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["groups"][0]["name"])' "$RULES")
 PAYLOAD="$(mktemp)"
 trap 'rm -f "$PAYLOAD"' EXIT
 
@@ -32,7 +37,7 @@ if [[ -z "$FOLDER_UID" ]]; then
   FOLDER_UID=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["uid"])' "$CREATED")
 fi
 
-python3 - "$HERE/message-processor-alerts.json" "$PROMETHEUS_DATASOURCE_UID" "$FOLDER_UID" > "$PAYLOAD" <<'PY'
+python3 - "$RULES" "$PROMETHEUS_DATASOURCE_UID" "$FOLDER_UID" > "$PAYLOAD" <<'PY'
 import json, sys
 path, ds, folder = sys.argv[1:4]
 group = json.load(open(path))["groups"][0]
@@ -44,6 +49,6 @@ for rule in group["rules"]:
 print(json.dumps({"title": group["name"], "interval": 60, "rules": group["rules"]}))
 PY
 
-api -X PUT "$GRAFANA_URL/api/v1/provisioning/folder/$FOLDER_UID/rule-groups/parrot-message-processing" \
+api -X PUT "$GRAFANA_URL/api/v1/provisioning/folder/$FOLDER_UID/rule-groups/$GROUP" \
   -d @"$PAYLOAD" > /dev/null
-echo "Loaded $(python3 -c 'import json; print(len(json.load(open("'"$HERE"'/message-processor-alerts.json"))["groups"][0]["rules"]))') alert rules into folder Parrot ($FOLDER_UID)."
+echo "Loaded $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["groups"][0]["rules"]))' "$RULES") alert rules ($GROUP) into folder Parrot ($FOLDER_UID)."

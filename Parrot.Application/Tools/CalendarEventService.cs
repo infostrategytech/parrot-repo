@@ -19,8 +19,7 @@ public sealed class CalendarEventService(
     ICalendarEventRepository events,
     IWorkspaceConnectionDirectory channels,
     IConversationNoteStore notes,
-    IToolCredentialProtector protector,
-    IGoogleOAuthClient oauth,
+    IGoogleAccessTokens tokens,
     IGoogleCalendarClient calendar,
     TimeProvider clock,
     IAppLogger<CalendarEventService> logger)
@@ -63,28 +62,30 @@ public sealed class CalendarEventService(
         // Sent again (a retry, a double press): the event is already made.
         if (await events.FindAsync(workspaceId, request.RequestId, ct) is { } earlier)
         {
+            ToolMetrics.CalendarEvent("repeated");
             return ToResponse(earlier);
         }
 
-        ToolConnection connection = await FindCalendarAsync(workspaceId, ct) ?? throw new ValidationException(NotConnected);
-        if (connection.Status == ToolConnectionStatus.NeedsAttention)
+        ToolConnection? found = await FindCalendarAsync(workspaceId, ct);
+        if (found?.Status == ToolConnectionStatus.NeedsAttention)
         {
+            ToolMetrics.CalendarEvent("needs_reconnect");
             throw new ValidationException(Reconnect);
         }
 
-        if (connection.Status != ToolConnectionStatus.Connected || connection.RefreshTokenEncrypted is null)
+        if (found is not { Status: ToolConnectionStatus.Connected, RefreshTokenEncrypted: not null } connection)
         {
+            ToolMetrics.CalendarEvent("not_connected");
             throw new ValidationException(NotConnected);
         }
 
-        string accessToken = await AccessTokenAsync(workspaceId, connection, ct);
+        GoogleCalendarEvent sent = new(request.RequestId.ToString("N"), wanted.Title, wanted.Notes, wanted.Start, wanted.End, wanted.Zone.Id);
         string? link;
         try
         {
-            link = await calendar.InsertEventAsync(
-                accessToken, new GoogleCalendarEvent(request.RequestId.ToString("N"), wanted.Title, wanted.Notes, wanted.Start, wanted.End, wanted.Zone.Id), ct);
+            link = await InsertAsync(workspaceId, connection, sent, ct);
         }
-        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
+        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
         {
             await MarkNeedsAttentionAsync(workspaceId, connection, ex);
             throw new ValidationException(Reconnect);
@@ -93,6 +94,7 @@ public sealed class CalendarEventService(
         {
             logger.LogWarning(ex, "Calendar event not added: Google refused. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
                 workspaceId, connection.Id, ex.Failure);
+            ToolMetrics.CalendarEvent("google_busy");
             throw new ServiceUnavailableException(Busy, ex);
         }
 
@@ -117,6 +119,7 @@ public sealed class CalendarEventService(
             return ToResponse(await events.FindAsync(workspaceId, request.RequestId, ct) ?? saved);
         }
 
+        ToolMetrics.CalendarEvent("added");
         logger.LogInformation("Calendar event added. WorkspaceId={WorkspaceId} EventId={EventId} ChannelConnectionId={ChannelConnectionId} UserId={UserId}",
             workspaceId, saved.Id, channelConnectionId, userId);
         await AddNoteAsync(workspaceId, channelConnectionId, customer, saved, wanted, userId, authorName, ct);
@@ -140,11 +143,26 @@ public sealed class CalendarEventService(
         }
     }
 
+    // A held access token Google refuses (it was revoked early) is dropped and the event tried once more with a fresh
+    // one; the event's own id makes that safe. Refused again, it's taken as the connection's access being gone.
+    private async Task<string?> InsertAsync(string workspaceId, ToolConnection connection, GoogleCalendarEvent sent, CancellationToken ct)
+    {
+        try
+        {
+            return await calendar.InsertEventAsync(await AccessTokenAsync(workspaceId, connection, ct), sent, ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
+        {
+            tokens.Forget(connection);
+            return await calendar.InsertEventAsync(await AccessTokenAsync(workspaceId, connection, ct), sent, ct);
+        }
+    }
+
     private async Task<string> AccessTokenAsync(string workspaceId, ToolConnection connection, CancellationToken ct)
     {
         try
         {
-            return await oauth.RefreshAsync(protector.Unprotect(connection.RefreshTokenEncrypted!), ct);
+            return await tokens.GetAsync(connection, ct);
         }
         catch (Exception ex) when (ex is GoogleAccessRevokedException or CryptographicException)
         {
@@ -155,6 +173,7 @@ public sealed class CalendarEventService(
         catch (GoogleOAuthException ex)
         {
             logger.LogWarning(ex, "Calendar event not added: Google's token endpoint failed. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+            ToolMetrics.CalendarEvent("google_busy");
             throw new ServiceUnavailableException(Busy, ex);
         }
     }
@@ -163,8 +182,14 @@ public sealed class CalendarEventService(
     {
         logger.LogWarning(why, "Google Calendar needs reconnecting. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
 
+        ToolMetrics.CalendarEvent("needs_reconnect");
+        tokens.Forget(connection);
+
         // Not the request's token: the mark should land even if the person has gone.
-        await connections.TryMarkNeedsAttentionAsync(workspaceId, connection.Id, Now, CancellationToken.None);
+        if (await connections.TryMarkNeedsAttentionAsync(workspaceId, connection.Id, Now, CancellationToken.None))
+        {
+            ToolMetrics.NeedsAttention.Add(1);
+        }
     }
 
     private async Task<ToolConnection?> FindCalendarAsync(string workspaceId, CancellationToken ct) =>

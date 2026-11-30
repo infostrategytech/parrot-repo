@@ -21,7 +21,7 @@ public sealed class CalendarEventServiceTests
     private readonly FakeCalendarEventRepository _events = new();
     private readonly FakeConnectionDirectory _channels = new();
     private readonly FakeNoteStore _notes = new();
-    private readonly FakeGoogleOAuthClient _oauth = new();
+    private readonly FakeGoogleAccessTokens _tokens = new(new FakeToolCredentialProtector());
     private readonly FakeGoogleCalendarClient _calendar = new();
     private readonly Guid _whatsApp = Guid.NewGuid();
     private readonly Guid _theirWhatsApp = Guid.NewGuid();
@@ -52,7 +52,7 @@ public sealed class CalendarEventServiceTests
         CalendarEventResponse added = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", request, default);
 
         (string accessToken, GoogleCalendarEvent sent) = Assert.Single(_calendar.Inserted);
-        Assert.Equal("access-refresh-1", accessToken);
+        Assert.Equal("access-refresh-1-1", accessToken);
         Assert.Equal((request.RequestId.ToString("N"), "Appointment with Ada", Lagos), (sent.Id, sent.Summary, sent.TimeZone));
         Assert.Equal((new DateTime(2026, 12, 2, 10, 0, 0), new DateTime(2026, 12, 2, 11, 0, 0)), (sent.Start, sent.End));
         Assert.Equal((new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0)), (added.StartsAt, added.EndsAt));
@@ -99,7 +99,7 @@ public sealed class CalendarEventServiceTests
         Assert.Equal(random.Message, foreign.Message);
         Assert.Equal(CalendarEventService.ConversationNotFound, foreign.Message);
         Assert.Empty(_calendar.Inserted);
-        Assert.Empty(_oauth.Refreshed);
+        Assert.Equal(0, _tokens.Asked);
     }
 
     [Theory]
@@ -124,7 +124,7 @@ public sealed class CalendarEventServiceTests
             Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
 
         Assert.Equal(CalendarEventService.NotConnected, error.Message);
-        Assert.Empty(_oauth.Refreshed);
+        Assert.Equal(0, _tokens.Asked);
     }
 
     [Fact]
@@ -136,13 +136,13 @@ public sealed class CalendarEventServiceTests
             Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
 
         Assert.Equal(CalendarEventService.Reconnect, error.Message);
-        Assert.Empty(_oauth.Refreshed);
+        Assert.Equal(0, _tokens.Asked);
     }
 
     [Fact]
     public async Task CreateAsync_WhenGoogleRevokedAccess_MarksItForReconnectingAndSaysSo()
     {
-        _oauth.RefreshFails = new GoogleAccessRevokedException("Google answered 400 invalid_grant.");
+        _tokens.Fails = new GoogleAccessRevokedException("Google answered 400 invalid_grant.");
 
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
             Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
@@ -165,13 +165,39 @@ public sealed class CalendarEventServiceTests
         Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
     }
 
+    [Fact]
+    public async Task CreateAsync_WhenGoogleRefusesAHeldAccessToken_TriesOnceMoreWithAFreshOne()
+    {
+        _calendar.Fails = GoogleCalendarFailure.TokenRejected;
+        _calendar.FailFirst = 1;
+
+        await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        Assert.Equal(1, _tokens.Forgotten);
+        Assert.Equal("access-refresh-1-2", Assert.Single(_calendar.Inserted).AccessToken);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenGoogleRefusesAFreshTokenToo_MarksItForReconnecting()
+    {
+        _calendar.Fails = GoogleCalendarFailure.TokenRejected;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.Reconnect, error.Message);
+        Assert.Equal(2, _calendar.Calls);
+        Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
+    }
+
     [Theory]
     [InlineData("calendar")]
     [InlineData("token")]
     public async Task CreateAsync_WhenGoogleIsBusy_ThrowsServiceUnavailableKeepsItConnectedAndSavesNothing(string which)
     {
         if (which == "calendar") _calendar.Fails = GoogleCalendarFailure.Busy;
-        else _oauth.RefreshFails = new GoogleOAuthException("Google answered 503 (no error code).");
+        else _tokens.Fails = new GoogleOAuthException("Google answered 503 (no error code).");
 
         ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
             Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
@@ -222,7 +248,7 @@ public sealed class CalendarEventServiceTests
             Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", request, default));
 
         Assert.Equal(message, error.Message);
-        Assert.Empty(_oauth.Refreshed);
+        Assert.Equal(0, _tokens.Asked);
         Assert.Empty(_calendar.Inserted);
     }
 
@@ -241,7 +267,7 @@ public sealed class CalendarEventServiceTests
     private static CreateCalendarEventRequest Request(string? notes = null) =>
         new(Guid.NewGuid(), "Appointment with Ada", new DateTime(2026, 12, 2, 10, 0, 0), 60, Lagos, notes);
 
-    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, new FakeToolCredentialProtector(), _oauth, _calendar,
+    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

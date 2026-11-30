@@ -135,10 +135,12 @@ internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
 
     public List<string> Refreshed { get; } = [];
 
-    public Task<string> RefreshAsync(string refreshToken, CancellationToken ct)
+    public Task<GoogleAccessToken> RefreshAsync(string refreshToken, CancellationToken ct)
     {
         Refreshed.Add(refreshToken);
-        return RefreshFails is { } failure ? Task.FromException<string>(failure) : Task.FromResult("access-" + refreshToken);
+        return RefreshFails is { } failure
+            ? Task.FromException<GoogleAccessToken>(failure)
+            : Task.FromResult(new GoogleAccessToken($"access-{refreshToken}-{Refreshed.Count}", TimeSpan.FromHours(1)));
     }
 
     public Task RevokeAsync(string token, CancellationToken ct)
@@ -148,15 +150,47 @@ internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
     }
 }
 
+/// <summary>Hands out "access-{refresh token}-{n}", a new n after Forget, as the real cache refreshes after being told to forget.</summary>
+internal sealed class FakeGoogleAccessTokens(IToolCredentialProtector protector) : IGoogleAccessTokens
+{
+    private int _generation = 1;
+
+    public Exception? Fails { get; set; }
+
+    public int Asked { get; private set; }
+
+    public int Forgotten { get; private set; }
+
+    public Task<string> GetAsync(ToolConnection connection, CancellationToken ct)
+    {
+        Asked++;
+        return Fails is { } failure
+            ? Task.FromException<string>(failure)
+            : Task.FromResult($"access-{protector.Unprotect(connection.RefreshTokenEncrypted!)}-{_generation}");
+    }
+
+    public void Forget(ToolConnection connection)
+    {
+        Forgotten++;
+        _generation++;
+    }
+}
+
 internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
 {
     public GoogleCalendarFailure? Fails { get; set; }
+
+    /// <summary>Fails only the first this many calls, with <see cref="Fails"/>.</summary>
+    public int? FailFirst { get; set; }
+
+    public int Calls { get; private set; }
 
     public List<(string AccessToken, GoogleCalendarEvent Event)> Inserted { get; } = [];
 
     public Task<string?> InsertEventAsync(string accessToken, GoogleCalendarEvent calendarEvent, CancellationToken ct)
     {
-        if (Fails is { } failure)
+        Calls++;
+        if (Fails is { } failure && (FailFirst is null || Calls <= FailFirst))
         {
             return Task.FromException<string?>(new GoogleCalendarException(failure, $"Google Calendar refused: {failure}."));
         }
