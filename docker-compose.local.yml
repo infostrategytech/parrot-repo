@@ -188,6 +188,8 @@ services:
       Redis__ConnectionString: redis:6379
       GoogleOAuth__ClientId: ${GOOGLE_CLIENT_ID:-local-placeholder.apps.googleusercontent.com}
       GoogleOAuth__ClientSecret: ${GOOGLE_CLIENT_SECRET:-local-placeholder}
+      # Google Calendar on the Tools page (uses the Google client above; Google returns people to the web app).
+      Tools__GoogleCalendar__Enabled: ${TOOLS_GOOGLE_CALENDAR_ENABLED:-false}
       # Facebook sign-in: off until a Facebook app is set (FACEBOOK_APP_ID and FACEBOOK_APP_SECRET).
       FacebookOAuth__AppId: ${FACEBOOK_APP_ID:-}
       FacebookOAuth__AppSecret: ${FACEBOOK_APP_SECRET:-}
@@ -368,6 +370,8 @@ services:
       GrpcSettings__BaseUrl: http://parrot-grpc:8080
       # Must match the API's: with it on, agents live in the API and can be turned on.
       OmniAi__Enabled: ${OMNI_AI_ENABLED:-true}
+      # The Tools page and the inbox's "Create event". Off: the page says tools aren't available yet.
+      Tools__Enabled: ${TOOLS_ENABLED:-false}
       # Shows "Continue with Facebook" on Sign in and Sign up; turn on with the API's Facebook app.
       Sso__Facebook: ${FACEBOOK_SSO_ENABLED:-false}
       OmniAi__OrientationVoice: ${OMNI_ORIENTATION_VOICE:-true}

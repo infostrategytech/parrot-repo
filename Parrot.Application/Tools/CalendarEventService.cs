@@ -28,12 +28,15 @@ public sealed class CalendarEventService(
     public const int MaxNotes = 4000;
     public const int MinMinutes = 5;
     public const int MaxMinutes = 720;
+    public const int MaxSender = 256;
 
     // Same words as the inbox's own check, so a conversation that isn't the workspace's reads like one that doesn't exist.
     public const string ConversationNotFound = "Conversation not found.";
     public const string NotConnected = "Google Calendar isn't connected. The owner can connect it on the Tools page.";
     public const string Reconnect = "Google Calendar needs reconnecting. The owner can reconnect it on the Tools page.";
     public const string Busy = "Google Calendar didn't answer. Try again in a moment.";
+    public const string Refused = "Google Calendar couldn't add this event. Check the time and details, then try again.";
+    public const string NoSuchTime = "That time doesn't exist in your time zone (the clocks change then). Choose another time.";
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -52,7 +55,9 @@ public sealed class CalendarEventService(
         string workspaceId, string? userId, string authorName, Guid channelConnectionId, string? sender, CreateCalendarEventRequest request, CancellationToken ct)
     {
         string customer = sender?.Trim() ?? string.Empty;
-        if (customer.Length == 0 || !(await channels.ListAsync(workspaceId)).Any(channel => channel.Id == channelConnectionId))
+
+        // No conversation has a sender longer than the column that keeps it; it reads like any missing conversation.
+        if (customer.Length is 0 or > MaxSender || !(await channels.ListAsync(workspaceId)).Any(channel => channel.Id == channelConnectionId))
         {
             throw new NotFoundException(ConversationNotFound);
         }
@@ -90,9 +95,16 @@ public sealed class CalendarEventService(
             await MarkNeedsAttentionAsync(workspaceId, connection, ex);
             throw new ValidationException(Reconnect);
         }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.Failed)
+        {
+            // Google refused the event itself (a 400): trying again won't help, so it isn't "busy".
+            logger.LogWarning(ex, "Calendar event not added: Google refused the event. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+            ToolMetrics.CalendarEvent("google_refused");
+            throw new ValidationException(Refused);
+        }
         catch (GoogleCalendarException ex)
         {
-            logger.LogWarning(ex, "Calendar event not added: Google refused. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
+            logger.LogWarning(ex, "Calendar event not added: Google busy or unreachable. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
                 workspaceId, connection.Id, ex.Failure);
             ToolMetrics.CalendarEvent("google_busy");
             throw new ServiceUnavailableException(Busy, ex);
@@ -106,8 +118,8 @@ public sealed class CalendarEventService(
             ChannelConnectionId = channelConnectionId,
             CustomerSender = customer,
             Title = wanted.Title,
-            StartsAt = TimeZoneInfo.ConvertTimeToUtc(wanted.Start, wanted.Zone),
-            EndsAt = TimeZoneInfo.ConvertTimeToUtc(wanted.End, wanted.Zone),
+            StartsAt = wanted.StartUtc,
+            EndsAt = wanted.EndUtc,
             TimeZone = wanted.Zone.Id,
             Link = link,
             CreatedBy = userId,
@@ -231,21 +243,33 @@ public sealed class CalendarEventService(
         }
 
         DateTime start = DateTime.SpecifyKind(request.StartsAt ?? default, DateTimeKind.Unspecified);
+        DateTime end = start.AddMinutes(request.DurationMinutes is >= MinMinutes and <= MaxMinutes ? request.DurationMinutes : MinMinutes);
+        DateTime startUtc = default, endUtc = default;
         if (request.StartsAt is null)
         {
             errors.Add("Choose when it starts.");
         }
         else if (zone is not null)
         {
-            DateTime startUtc = zone.IsInvalidTime(start) ? DateTime.MinValue : TimeZoneInfo.ConvertTimeToUtc(start, zone);
-            // A few minutes' grace for the time spent filling the form.
-            if (startUtc < Now.AddMinutes(-5))
+            // Worked out here, before Google is asked, so nothing can fail after the event is made.
+            if (zone.IsInvalidTime(start) || zone.IsInvalidTime(end))
             {
-                errors.Add("Choose a time from now on.");
+                errors.Add(NoSuchTime);
             }
-            else if (startUtc > Now.AddYears(2))
+            else
             {
-                errors.Add("Choose a time within the next two years.");
+                startUtc = TimeZoneInfo.ConvertTimeToUtc(start, zone);
+                endUtc = TimeZoneInfo.ConvertTimeToUtc(end, zone);
+
+                // A few minutes' grace for the time spent filling the form.
+                if (startUtc < Now.AddMinutes(-5))
+                {
+                    errors.Add("Choose a time from now on.");
+                }
+                else if (startUtc > Now.AddYears(2))
+                {
+                    errors.Add("Choose a time within the next two years.");
+                }
             }
         }
 
@@ -254,11 +278,11 @@ public sealed class CalendarEventService(
             throw errors.Count == 1 ? new ValidationException(errors[0]) : new ValidationException(errors);
         }
 
-        return new Event(title, notes, start, start.AddMinutes(request.DurationMinutes), zone!);
+        return new Event(title, notes, start, end, startUtc, endUtc, zone!);
     }
 
     private static CalendarEventResponse ToResponse(CalendarEvent saved) =>
         new (saved.Id, saved.Title, saved.StartsAt, saved.EndsAt, saved.TimeZone, saved.Link);
 
-    private sealed record Event(string Title, string? Notes, DateTime Start, DateTime End, TimeZoneInfo Zone);
+    private sealed record Event(string Title, string? Notes, DateTime Start, DateTime End, DateTime StartUtc, DateTime EndUtc, TimeZoneInfo Zone);
 }

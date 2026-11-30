@@ -17,8 +17,6 @@ public interface IGoogleOAuthClient
     /// account no longer lets Parrot in (it needs reconnecting), GoogleOAuthException for anything else.</summary>
     Task<GoogleAccessToken> RefreshAsync(string refreshToken, CancellationToken ct);
 
-    /// <summary>Ends Parrot's access with this token. Throws GoogleOAuthException when Google refuses.</summary>
-    Task RevokeAsync(string token, CancellationToken ct);
 }
 
 /// <summary>Google refused or couldn't be reached. The message is for logs; it never carries a token.</summary>

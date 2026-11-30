@@ -118,11 +118,7 @@ internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
 
     public bool Refuses { get; set; }
 
-    public bool RevokeFails { get; set; }
-
     public List<(string Code, string Verifier, string RedirectUri)> Exchanges { get; } = [];
-
-    public List<string> Revoked { get; } = [];
 
     public Task<GoogleGrant> ExchangeCodeAsync(string code, string codeVerifier, string redirectUri, CancellationToken ct)
     {
@@ -141,12 +137,6 @@ internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
         return RefreshFails is { } failure
             ? Task.FromException<GoogleAccessToken>(failure)
             : Task.FromResult(new GoogleAccessToken($"access-{refreshToken}-{Refreshed.Count}", TimeSpan.FromHours(1)));
-    }
-
-    public Task RevokeAsync(string token, CancellationToken ct)
-    {
-        Revoked.Add(token);
-        return RevokeFails ? throw new GoogleOAuthException("Google answered 400 invalid_token.") : Task.CompletedTask;
     }
 }
 

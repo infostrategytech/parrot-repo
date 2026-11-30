@@ -88,6 +88,8 @@
             _requestId = Guid.NewGuid();
             _error = null; _notes = null; _status = null; _minutes = 60; _durationOpen = false;
             _title = CustomerName is { Length: > 0 } name ? $"Appointment with {name}" : "Appointment";
+            // The browser's zone, not the server's: asked once per session, so this is instant after the first time.
+            await Clock.ReadAsync();
             // The next whole hour, in the person's own time.
             DateTime next = Clock.ToLocal(DateTime.UtcNow).AddHours(1);
             _day = DateOnly.FromDateTime(next);

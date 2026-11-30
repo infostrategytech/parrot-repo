@@ -6,6 +6,7 @@
 @inject IWorkspaceTools Store
 @inject AuthState Auth
 @inject NavigationManager Nav
+@inject ILogger<GoogleCalendarCallback> Logger
 @implements IDisposable
 
 @* Where Google sends the person back. The sign-in is finished here, with their own session, so only the person who
@@ -41,8 +42,19 @@
         {
             if (Store.Available) result = await Store.FinishSignInAsync(Code, State, Error);
         }
-        catch (HttpRequestException) { result = new(Guid.Empty, "refused"); }
-        catch (System.Text.Json.JsonException) { result = new(Guid.Empty, "refused"); }
+        catch (HttpRequestException exception)
+        {
+            // The person only sees "wasn't connected"; this says why (a 403 means they aren't the owner).
+            Logger.LogWarning("tools.google_calendar.callback_failed Status={Status} HasCode={HasCode} HasError={HasError}",
+                (int?)exception.StatusCode, !string.IsNullOrEmpty(Code), !string.IsNullOrEmpty(Error));
+            result = new(Guid.Empty, "refused");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Logger.LogWarning("tools.google_calendar.callback_unreadable The API's answer couldn't be read.");
+            result = new(Guid.Empty, "refused");
+        }
+        if (!Store.Available) Logger.LogWarning("tools.google_calendar.callback_while_off Google sent someone back but Tools:Enabled is not true on the web app.");
         if (_disposed) return;
         Nav.NavigateTo($"/dashboard/tools?tool=google-calendar&setup={result.SetupId}&result={Uri.EscapeDataString(result.Result)}", replace: true);
     }

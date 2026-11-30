@@ -6,13 +6,12 @@ using Parrot.Application.Tools;
 namespace Parrot.Infrastructure.Tools;
 
 /// <summary>
-/// Google's token and revoke endpoints, over plain HTTP. Errors are reported by status and Google's error code only:
+/// Google's token endpoint, over plain HTTP. Errors are reported by status and Google's error code only:
 /// a response body can echo a token, so it's never put in a message.
 /// </summary>
 public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSettings> settings) : IGoogleOAuthClient
 {
     private const string TokenUrl = "https://oauth2.googleapis.com/token";
-    private const string RevokeUrl = "https://oauth2.googleapis.com/revoke";
 
     public async Task<GoogleGrant> ExchangeCodeAsync(string code, string codeVerifier, string redirectUri, CancellationToken ct)
     {
@@ -54,12 +53,6 @@ public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSe
         // Google says an hour; an answer without it is taken as a short one.
         int seconds = root.TryGetProperty("expires_in", out JsonElement expires) && expires.TryGetInt32(out int value) ? value : 300;
         return new GoogleAccessToken(token, TimeSpan.FromSeconds(seconds));
-    }
-
-    public async Task RevokeAsync(string token, CancellationToken ct)
-    {
-        using FormUrlEncodedContent form = new(new Dictionary<string, string> { ["token"] = token });
-        using JsonDocument _ = await PostAsync(RevokeUrl, form, ct);
     }
 
     // The ID token came straight from Google's token endpoint over TLS, so its claims are read without checking its

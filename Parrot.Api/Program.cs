@@ -558,18 +558,17 @@ builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionReposit
 builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddScoped<ToolSetupService>();
 builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
-// Google Calendar uses login's Google client and returns people to the web app. Off unless turned on; turned on
-// without a usable web address, startup stops.
+// Google Calendar uses login's Google client and returns people to the web app. Off unless turned on. Nothing here
+// can stop the API starting: a value it can't use (even "yes" for Enabled) leaves Google Calendar off, and the
+// startup line "tools.google_calendar" says why.
 builder.Services.AddOptions<GoogleCalendarSettings>()
-    .Bind(builder.Configuration.GetSection(GoogleCalendarSettings.SectionName))
     .Configure(settings =>
     {
-        settings.ClientId ??= builder.Configuration["GoogleOAuth:ClientId"];
-        settings.ClientSecret ??= builder.Configuration["GoogleOAuth:ClientSecret"];
-        settings.WebBaseUrl ??= builder.Configuration["FrontendSettings:BaseUrl"];
-    })
-    .Validate(settings => settings.Problem() is null, "Tools:GoogleCalendar:Enabled needs FrontendSettings:BaseUrl to be an https address with no query (http only on this machine).")
-    .ValidateOnStart();
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{GoogleCalendarSettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration["GoogleOAuth:ClientId"];
+        settings.ClientSecret = builder.Configuration["GoogleOAuth:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
 // Google calls are retried when Google is busy (GoogleRetryHandler) and measured on the Parrot.Tools meter.
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .AddHttpMessageHandler(() => new GoogleRetryHandler());
@@ -821,6 +820,15 @@ bool googleSecretSet = !string.IsNullOrWhiteSpace(builder.Configuration["GoogleO
 string frontendBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"] ?? "(not set)";
 string? fbAppId = builder.Configuration["FacebookOAuth:AppId"];
 bool fbSecretSet = !string.IsNullOrWhiteSpace(builder.Configuration["FacebookOAuth:AppSecret"]);
+
+// Whether Google Calendar can be connected, and if not why: the Tools page shows "Coming soon" either way, so this
+// is where to look. The redirect is what must be in Google Cloud's Authorized redirect URIs. No secret is logged.
+GoogleCalendarSettings googleCalendar = app.Services.GetRequiredService<IOptions<GoogleCalendarSettings>>().Value;
+app.Logger.LogInformation(
+    "tools.google_calendar Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    googleCalendar.IsConfigured,
+    googleCalendar.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(googleCalendar.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : googleCalendar.RedirectUri);
 
 bool googlePlaceholder = string.IsNullOrWhiteSpace(googleClientId)
     || googleClientId.Contains("your-google", StringComparison.OrdinalIgnoreCase);

@@ -8,8 +8,8 @@ namespace Parrot.Infrastructure.Tools;
 /// <summary>
 /// Under both Google clients: tries a call again when Google says it's busy (429, a rate limit, 5xx) or can't be
 /// reached, waiting a little longer each time (or as long as Retry-After says, up to a cap), and records every call on
-/// the Parrot.Tools meter. Everything Parrot sends Google is safe to send twice: token calls don't change anything,
-/// and an event carries its own id. Anything else (a refusal, a bad request) is returned at once.
+/// the Parrot.Tools meter. Only what is safe to send twice is retried: refreshing a token, and an event (it carries its
+/// own id). Swapping a sign-in code isn't: a code works once. Anything else (a refusal, a bad request) is returned at once.
 /// </summary>
 public sealed class GoogleRetryHandler : DelegatingHandler
 {
@@ -29,6 +29,7 @@ public sealed class GoogleRetryHandler : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         string operation = Operation(request);
+        int retries = await IsCodeExchangeAsync(request) ? 0 : _waits.Count;
         KeyValuePair<string, object?> operationTag = new("operation", operation);
         long started = Stopwatch.GetTimestamp();
         string outcome = "network_error";
@@ -45,7 +46,7 @@ public sealed class GoogleRetryHandler : DelegatingHandler
                     outcome = await OutcomeAsync(response, cancellationToken);
                     retryAfter = response.Headers.RetryAfter?.Delta;
                 }
-                catch (HttpRequestException) when (attempt < _waits.Count)
+                catch (HttpRequestException) when (attempt < retries)
                 {
                     // Tried again below.
                 }
@@ -55,7 +56,7 @@ public sealed class GoogleRetryHandler : DelegatingHandler
                     return response;
                 }
 
-                if (attempt >= _waits.Count)
+                if (attempt >= retries)
                 {
                     // Out of tries: hand back Google's last answer for the client to read.
                     return response ?? throw new HttpRequestException("Google couldn't be reached.");
@@ -74,6 +75,10 @@ public sealed class GoogleRetryHandler : DelegatingHandler
         }
     }
 
+    private static async Task<bool> IsCodeExchangeAsync(HttpRequestMessage request) =>
+        request.RequestUri?.AbsolutePath == "/token" && request.Content is not null
+        && (await request.Content.ReadAsStringAsync()).Contains("grant_type=authorization_code", StringComparison.Ordinal);
+
     private static bool Retries(string outcome) => outcome is "rate_limited" or "server_error" or "network_error";
 
     // Up to a quarter longer, so many instances retrying at once don't all land together.
@@ -85,7 +90,6 @@ public sealed class GoogleRetryHandler : DelegatingHandler
         return path switch
         {
             "/token" => "token",
-            "/revoke" => "revoke",
             _ when path.Contains("/events", StringComparison.Ordinal) => request.Method == HttpMethod.Get ? "get_event" : "insert_event",
             _ => "other",
         };

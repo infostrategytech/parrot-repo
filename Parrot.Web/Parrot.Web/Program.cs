@@ -225,10 +225,12 @@ builder.Services.AddScoped<QaInsightsState>();
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore, Parrot.Web.Features.Dashboard.TaskRequests.ApiTaskStore>();
 // The person's own time zone, read from their browser, so "Today" is their today.
 builder.Services.AddScoped<Parrot.Web.Services.UserClock>();
-// Tools: on (Tools__Enabled), the page reads and changes connections through the API; off, it says they aren't
-// available yet. A malformed value fails here, at startup. Running tool actions isn't built, so that still says so.
-Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions =
-    builder.Configuration.GetSection(Parrot.Web.Features.Dashboard.Tools.ToolsOptions.SectionName).Get<Parrot.Web.Features.Dashboard.Tools.ToolsOptions>() ?? new();
+// Tools: on (Tools__Enabled=true), the Tools page and the inbox's "Create event" use the API; anything else, even a
+// value it can't read, leaves them off without stopping the app. The startup line "tools.page" says which.
+Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions = new()
+{
+    Enabled = bool.TryParse(builder.Configuration[$"{Parrot.Web.Features.Dashboard.Tools.ToolsOptions.SectionName}:Enabled"], out bool toolsEnabled) && toolsEnabled,
+};
 builder.Services.AddSingleton(toolsOptions);
 // Events the team adds from a conversation to the workspace's Google Calendar; offered with the same switch.
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient>();
@@ -276,7 +278,8 @@ app.Logger.LogInformation("knowledge.page Source={Source} OmniBaseUrl={OmniBaseU
     omniBaseUrl?.ToString() ?? "(OmniAi:BaseUrl not set)");
 
 // The same for Tools: the "aren't available in this workspace yet" banner is this switch being off.
-app.Logger.LogInformation("tools.page Source={Source}", toolsOptions.Enabled ? "api" : "placeholder (Tools:Enabled is off)");
+app.Logger.LogInformation("tools.page Source={Source} CreateEvent={CreateEvent}",
+    toolsOptions.Enabled ? "api" : "placeholder (Tools:Enabled is not true)", toolsOptions.Enabled ? "offered" : "hidden");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

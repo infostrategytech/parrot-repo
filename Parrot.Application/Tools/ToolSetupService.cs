@@ -13,8 +13,10 @@ namespace Parrot.Application.Tools;
 /// state is sealed (connection, workspace, the person who started it and a PKCE verifier) and travels through Google,
 /// so any API instance can finish it. Google returns the person to the web app, which finishes it with their own
 /// session: a sign-in finished by anyone else, in any other workspace, is refused before Google's code is used, so a
-/// link can't be used to attach someone's calendar to another workspace. The token is encrypted before it's stored,
-/// and the one it replaces is revoked.
+/// link can't be used to attach someone's calendar to another workspace. The token is encrypted before it's stored.
+/// Nothing is revoked at Google: revoking ends the account's whole grant to the Google client (login's too), so it
+/// would also cut off the token just saved, or the same account connected in another workspace. A replaced or unused
+/// token is simply never used again, and Google retires it.
 /// </summary>
 public sealed class ToolSetupService(
     IToolConnectionRepository connections,
@@ -46,6 +48,8 @@ public sealed class ToolSetupService(
     {
         if (request.ToolId != ToolCatalog.GoogleCalendar || !settings.Value.IsConfigured)
         {
+            logger.LogInformation("Tool sign-in not started: it can't be connected on this server. WorkspaceId={WorkspaceId} ToolId={ToolId} Reason={Reason}",
+                workspaceId, request.ToolId, request.ToolId == ToolCatalog.GoogleCalendar ? settings.Value.Missing() : "not a tool this server connects");
             throw new ValidationException(NotAvailable);
         }
 
@@ -106,7 +110,7 @@ public sealed class ToolSetupService(
         Guid connectionId = signIn.ConnectionId;
         if (!string.IsNullOrEmpty(request.Error) || string.IsNullOrEmpty(request.Code))
         {
-            logger.LogInformation("Google Calendar sign-in declined. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Error={Error}", workspaceId, connectionId, request.Error);
+            logger.LogInformation("Google Calendar sign-in declined. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Error={Error}", workspaceId, connectionId, request.Error?.Length > 64 ? request.Error[..64] : request.Error);
             return new ToolSignInResponse(connectionId, Refused);
         }
 
@@ -123,9 +127,8 @@ public sealed class ToolSetupService(
 
         if (grant.RefreshToken is null || !grant.Scopes.Contains(EventsScope))
         {
-            // Unticked on Google's screen: nothing Parrot can use, so give back what was given.
+            // Unticked on Google's screen: nothing Parrot can use, so nothing is kept.
             logger.LogInformation("Google Calendar sign-in without permission to add events. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
-            await RevokeQuietlyAsync(grant.RefreshToken, workspaceId, connectionId, ct);
             return new ToolSignInResponse(connectionId, Refused);
         }
 
@@ -133,14 +136,8 @@ public sealed class ToolSetupService(
         if (connection is null
             || !await connections.TrySaveGrantAsync(workspaceId, connectionId, grant.Email, ["create-events"], protector.Protect(grant.RefreshToken), Now, ct))
         {
-            // Disconnected while the person was on Google's screens.
-            await RevokeQuietlyAsync(grant.RefreshToken, workspaceId, connectionId, ct);
+            // Disconnected while the person was on Google's screens: nothing is kept.
             return new ToolSignInResponse(connectionId, Expired);
-        }
-
-        if (connection.RefreshTokenEncrypted is { } replaced)
-        {
-            await RevokeQuietlyAsync(Unprotect(replaced, workspaceId, connectionId), workspaceId, connectionId, ct);
         }
 
         logger.LogInformation("Google Calendar signed in. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
@@ -203,37 +200,6 @@ public sealed class ToolSetupService(
         {
             // Altered, or older than the sign-in lifetime.
             return false;
-        }
-    }
-
-    private string? Unprotect(string encrypted, string workspaceId, Guid connectionId)
-    {
-        try
-        {
-            return protector.Unprotect(encrypted);
-        }
-        catch (CryptographicException ex)
-        {
-            logger.LogWarning(ex, "Replaced Google token couldn't be read to revoke it. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
-            return null;
-        }
-    }
-
-    // Best effort: the connection is already right without it, and Google ends an unused token by itself in time.
-    private async Task RevokeQuietlyAsync(string? token, string workspaceId, Guid connectionId, CancellationToken ct)
-    {
-        if (token is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await google.RevokeAsync(token, ct);
-        }
-        catch (GoogleOAuthException ex)
-        {
-            logger.LogWarning(ex, "Google token not revoked. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
         }
     }
 

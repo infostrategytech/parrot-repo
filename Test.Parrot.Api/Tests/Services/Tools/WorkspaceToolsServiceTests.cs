@@ -7,14 +7,13 @@ using Parrot.Domain.Exceptions;
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
 // The rules of a workspace's tools: another workspace's connection answers exactly like a missing one, a disconnect
-// made from an old screen is refused, and disconnecting ends Parrot's access at Google.
+// made from an old screen is refused, and disconnecting removes the stored token without revoking at Google.
 public sealed class WorkspaceToolsServiceTests
 {
     private const string Mine = "ws-mine";
     private const string Theirs = "ws-theirs";
 
     private readonly FakeToolConnectionRepository _repository = new();
-    private readonly FakeGoogleOAuthClient _google = new();
     private readonly GoogleCalendarSettings _settings = new();
     private readonly ToolConnection _calendar = Connection(Mine);
     private readonly ToolConnection _theirCalendar = Connection(Theirs);
@@ -24,7 +23,7 @@ public sealed class WorkspaceToolsServiceTests
     [Fact]
     public async Task GetAsync_ReturnsOnlyThisWorkspacesConnectionsWithoutTheirTokens()
     {
-        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, canManage: true, default);
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
 
         ToolConnectionResponse connection = Assert.Single(tools.Connections);
         Assert.Equal((_calendar.Id, "calendar@example.test", 2), (connection.Id, connection.AccountName, connection.Revision));
@@ -35,7 +34,7 @@ public sealed class WorkspaceToolsServiceTests
     [Fact]
     public async Task GetAsync_WhenGoogleIsNotSetUp_ListsNoToolAsConnectable()
     {
-        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, canManage: true, default);
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
 
         Assert.Empty(tools.Connectable);
     }
@@ -48,28 +47,17 @@ public sealed class WorkspaceToolsServiceTests
         _settings.ClientId = "123-abc.apps.googleusercontent.com";
         _settings.ClientSecret = "controlled-secret";
 
-        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, canManage: true, default);
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
 
         Assert.Equal([ToolCatalog.GoogleCalendar], tools.Connectable);
     }
 
     [Fact]
-    public async Task DisconnectAsync_WithTheRevisionRead_RemovesTheConnectionAndRevokesItsToken()
+    public async Task DisconnectAsync_WithTheRevisionRead_RemovesTheConnectionAndItsToken()
     {
         await Service().DisconnectAsync(Mine, "owner", _calendar.Id, _calendar.Revision, default);
 
         Assert.Equal([_theirCalendar], _repository.Connections);
-        Assert.Equal(["refresh-1"], _google.Revoked);
-    }
-
-    [Fact]
-    public async Task DisconnectAsync_WhenGoogleWontRevoke_StillDisconnects()
-    {
-        _google.RevokeFails = true;
-
-        await Service().DisconnectAsync(Mine, "owner", _calendar.Id, _calendar.Revision, default);
-
-        Assert.DoesNotContain(_calendar, _repository.Connections);
     }
 
     [Fact]
@@ -83,18 +71,16 @@ public sealed class WorkspaceToolsServiceTests
         Assert.Equal(random.Message, foreign.Message);
         Assert.Equal(WorkspaceToolsService.ConnectionNotFound, foreign.Message);
         Assert.Contains(_theirCalendar, _repository.Connections);
-        Assert.Empty(_google.Revoked);
     }
 
     [Fact]
-    public async Task DisconnectAsync_WhenRevisionIsStale_ThrowsConflictKeepsTheConnectionAndRevokesNothing()
+    public async Task DisconnectAsync_WhenRevisionIsStale_ThrowsConflictAndKeepsTheConnection()
     {
         ConflictException error = await Assert.ThrowsAsync<ConflictException>(() =>
             Service().DisconnectAsync(Mine, "owner", _calendar.Id, _calendar.Revision - 1, default));
 
         Assert.Equal(WorkspaceToolsService.ConnectionChanged, error.Message);
         Assert.Contains(_calendar, _repository.Connections);
-        Assert.Empty(_google.Revoked);
     }
 
     private static ToolConnection Connection(string workspace) => new()
@@ -110,5 +96,5 @@ public sealed class WorkspaceToolsServiceTests
     };
 
     private WorkspaceToolsService Service() =>
-        new(_repository, new FakeToolCredentialProtector(), _google, Options.Create(_settings), new NullAppLogger<WorkspaceToolsService>());
+        new(_repository, Options.Create(_settings), new NullAppLogger<WorkspaceToolsService>());
 }

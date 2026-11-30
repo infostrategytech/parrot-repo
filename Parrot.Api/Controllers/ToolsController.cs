@@ -27,10 +27,9 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
     [EndpointDescription("connections: the tools connected (status SetupIncomplete, Connected or NeedsAttention; granted: the action ids the provider allowed). canManage: the caller may connect and disconnect them. connectable: the tool ids that can be connected now.")]
     [ProducesResponseType(typeof(WorkspaceToolsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<WorkspaceToolsResponse>> GetTools(CancellationToken ct) =>
-        Ok(await tools.GetAsync(WorkspaceId, HttpContext.WorkspaceAccess().Can(WorkspacePermissions.WorkspaceManage), ct));
+        Ok(await tools.GetAsync(WorkspaceId, ct));
 
     [HttpPost("setups")]
-    [Monitor(Area = "tools", SlowMs = 1000)]
     [EndpointSummary("Start connecting a tool")]
     [EndpointDescription("toolId: only google-calendar so far. Makes the workspace's connection (setup incomplete) the first time. authorizationUrl: where to send the browser to sign in with Google; null when the tool is connected and signInAgain is false. Google sends the browser back to the web app's callback page, which finishes it through setups/complete.")]
     [ProducesResponseType(typeof(ToolSetupResponse), StatusCodes.Status200OK)]
@@ -67,7 +66,7 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
 
     [HttpDelete("connections/{connectionId:guid}")]
     [EndpointSummary("Disconnect a tool")]
-    [EndpointDescription("Removes the connection and ends Parrot's access at the provider. Events it already made stay there. expectedRevision is the connection's revision last read: a change made meanwhile is a 409. A connection that isn't this workspace's is a 404, the same as one that doesn't exist.")]
+    [EndpointDescription("Removes the connection and its token. Events it already made stay in the provider. expectedRevision is the connection's revision last read: a change made meanwhile is a 409. A connection that isn't this workspace's is a 404, the same as one that doesn't exist.")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]

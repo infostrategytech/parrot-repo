@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Logging;
@@ -13,8 +12,6 @@ namespace Parrot.Application.Tools;
 /// </summary>
 public sealed class WorkspaceToolsService(
     IToolConnectionRepository connections,
-    IToolCredentialProtector protector,
-    IGoogleOAuthClient google,
     IOptions<GoogleCalendarSettings> googleCalendar,
     IAppLogger<WorkspaceToolsService> logger)
 {
@@ -23,16 +20,19 @@ public sealed class WorkspaceToolsService(
 
     public const string ConnectionChanged = "This tool changed since you opened it. Close this window and try again.";
 
-    public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, bool canManage, CancellationToken ct)
+    /// <summary>Only the owner reads this (the Tools page), so it can always manage what it reads.</summary>
+    public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct)
     {
         IReadOnlyList<ToolConnection> found = await connections.GetByWorkspaceAsync(workspaceId, ct);
         return new WorkspaceToolsResponse(
             [.. found.Select(ToResponse)],
-            canManage,
+            true,
             googleCalendar.Value.IsConfigured ? [ToolCatalog.GoogleCalendar] : []);
     }
 
-    /// <summary>Removes the connection, then ends Parrot's access at the provider. Events already made stay there.</summary>
+    /// <summary>Removes the connection and its token, so Parrot can't use the account any more. Events already made
+    /// stay in Google. Nothing is revoked at Google: that would end the account's grant everywhere it's connected,
+    /// login included.</summary>
     public async Task DisconnectAsync(string workspaceId, string? userId, Guid connectionId, int expectedRevision, CancellationToken ct)
     {
         ToolConnection connection = await connections.FindAsync(workspaceId, connectionId, ct)
@@ -48,20 +48,6 @@ public sealed class WorkspaceToolsService(
             connectionId,
             connection.ToolId,
             userId);
-
-        if (connection.RefreshTokenEncrypted is { } encrypted)
-        {
-            // Best effort: the row is gone, so Parrot can't use the token either way. Google drops it when revoked,
-            // or the person can remove yára from their Google account.
-            try
-            {
-                await google.RevokeAsync(protector.Unprotect(encrypted), ct);
-            }
-            catch (Exception ex) when (ex is GoogleOAuthException or CryptographicException)
-            {
-                logger.LogWarning(ex, "Google token not revoked on disconnect. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
-            }
-        }
     }
 
     internal static ToolConnectionResponse ToResponse(ToolConnection connection) =>

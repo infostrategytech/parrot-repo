@@ -9,7 +9,8 @@ using Parrot.Domain.Exceptions;
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
 // Connecting a workspace's Google Calendar: Google is asked for one permission only, the sign-in can't be altered,
-// reused late or finished in another workspace, the token is stored encrypted, and a replaced token is revoked.
+// reused late or finished by anyone else, the token is stored encrypted, and nothing is revoked at Google (that would
+// end the account's whole grant, including the token just saved).
 public sealed class ToolSetupServiceTests
 {
     private const string Mine = "ws-mine";
@@ -184,7 +185,7 @@ public sealed class ToolSetupServiceTests
     }
 
     [Fact]
-    public async Task CompleteAsync_WhenAddingEventsWasUnticked_GivesTheTokenBackAndSaysRefused()
+    public async Task CompleteAsync_WhenAddingEventsWasUnticked_KeepsNothingAndSaysRefused()
     {
         (_, string state) = await StartAsync();
         _google.Grant = new GoogleGrant("refresh-new", ["openid", "email"], "owner@business.test");
@@ -192,7 +193,6 @@ public sealed class ToolSetupServiceTests
         ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
         Assert.Equal("refused", to.Result);
-        Assert.Equal(["refresh-new"], _google.Revoked);
         Assert.Null(_repository.Connections[0].RefreshTokenEncrypted);
     }
 
@@ -209,33 +209,21 @@ public sealed class ToolSetupServiceTests
     }
 
     [Fact]
-    public async Task CompleteAsync_WhenReconnecting_RevokesTheReplacedToken()
+    public async Task CompleteAsync_WhenReconnecting_KeepsTheNewTokenAndRevokesNothing()
     {
         ToolConnection connection = Connected(Mine);
         connection.Status = ToolConnectionStatus.NeedsAttention;
         ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(connection.Id), default);
 
-        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", Query(new Uri(setup.AuthorizationUrl!))["state"], null), default);
-
-        Assert.Equal(["refresh-old"], _google.Revoked);
-        Assert.Equal("enc:refresh-new", _repository.Connections[0].RefreshTokenEncrypted);
-    }
-
-    [Fact]
-    public async Task CompleteAsync_WhenTheReplacedTokenCantBeRevoked_StillKeepsTheNewOne()
-    {
-        ToolConnection connection = Connected(Mine);
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(connection.Id, signInAgain: true), default);
-        _google.RevokeFails = true;
-
         ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", Query(new Uri(setup.AuthorizationUrl!))["state"], null), default);
 
         Assert.Equal("allowed", to.Result);
         Assert.Equal("enc:refresh-new", _repository.Connections[0].RefreshTokenEncrypted);
+        Assert.DoesNotContain(typeof(IGoogleOAuthClient).GetMethods(), method => method.Name.Contains("Revoke", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task CompleteAsync_WhenDisconnectedMeanwhile_GivesTheNewTokenBackAndSaysExpired()
+    public async Task CompleteAsync_WhenDisconnectedMeanwhile_KeepsNothingAndSaysExpired()
     {
         (_, string state) = await StartAsync();
         _repository.Connections.Clear();
@@ -243,7 +231,6 @@ public sealed class ToolSetupServiceTests
         ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
         Assert.Equal("expired", to.Result);
-        Assert.Equal(["refresh-new"], _google.Revoked);
         Assert.Empty(_repository.Connections);
     }
 

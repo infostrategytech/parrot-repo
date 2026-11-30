@@ -49,26 +49,29 @@ public sealed class GoogleOAuthClientTests
         Assert.DoesNotContain("refresh-secret-echo", error.Message);
     }
 
-    [Fact]
-    public async Task RevokeAsync_PostsTheTokenToGooglesRevokeEndpoint()
-    {
-        ControlledHandler handler = new(HttpStatusCode.OK, string.Empty);
-
-        await Client(handler).RevokeAsync("refresh-1", default);
-
-        Assert.Equal(("https://oauth2.googleapis.com/revoke", "token=refresh-1"), (handler.Url, handler.Body));
-    }
+    [Theory]
+    [InlineData("https://app.example.test", false)]
+    [InlineData("http://localhost:5255", false)]
+    [InlineData("http://parrot-web.dev.localhost:5255", false)]
+    [InlineData(null, true)]
+    [InlineData("http://app.example.test", true)]
+    [InlineData("https://app.example.test/?x=1", true)]
+    public void Problem_NeedsAnHttpsWebAddressOrThisMachine(string? webBaseUrl, bool refused) =>
+        Assert.Equal(refused, new GoogleCalendarSettings { WebBaseUrl = webBaseUrl }.Problem() is not null);
 
     [Theory]
-    [InlineData(false, null, false)]
-    [InlineData(true, "https://app.example.test", false)]
-    [InlineData(true, "http://localhost:5255", false)]
-    [InlineData(true, "http://parrot-web.dev.localhost:5255", false)]
-    [InlineData(true, null, true)]
-    [InlineData(true, "http://app.example.test", true)]
-    [InlineData(true, "https://app.example.test/?x=1", true)]
-    public void Problem_WhenOn_NeedsAnHttpsWebAddressOrThisMachine(bool enabled, string? webBaseUrl, bool refused) =>
-        Assert.Equal(refused, new GoogleCalendarSettings { Enabled = enabled, WebBaseUrl = webBaseUrl }.Problem() is not null);
+    [InlineData(false, "123-abc.apps.googleusercontent.com", "s", "https://app.example.test", "Tools:GoogleCalendar:Enabled is not true")]
+    [InlineData(true, "not-configured.apps.googleusercontent.com", "s", "https://app.example.test", "GoogleOAuth:ClientId is not set to a real Google client")]
+    [InlineData(true, "123-abc.apps.googleusercontent.com", "not-configured", "https://app.example.test", "GoogleOAuth:ClientSecret is not set")]
+    [InlineData(true, "123-abc.apps.googleusercontent.com", "s", "http://app.example.test", "FrontendSettings:BaseUrl is not an https address with no query (http only on this machine)")]
+    [InlineData(true, "123-abc.apps.googleusercontent.com", "s", "https://app.example.test", null)]
+    public void Missing_SaysTheFirstThingStoppingItForTheStartupLog(bool enabled, string clientId, string secret, string webBaseUrl, string? reason)
+    {
+        GoogleCalendarSettings settings = new() { Enabled = enabled, ClientId = clientId, ClientSecret = secret, WebBaseUrl = webBaseUrl };
+
+        Assert.Equal(reason, settings.Missing());
+        Assert.Equal(reason is null, settings.IsConfigured);
+    }
 
     [Theory]
     [InlineData("your-google-client-id.apps.googleusercontent.com")]

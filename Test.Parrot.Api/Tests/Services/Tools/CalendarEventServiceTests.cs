@@ -209,6 +209,42 @@ public sealed class CalendarEventServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_WhenGoogleRefusesTheEventItself_SaysSoWithoutCallingItBusy()
+    {
+        _calendar.Fails = GoogleCalendarFailure.Failed;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.Refused, error.Message);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status);
+        Assert.Empty(_events.Events);
+    }
+
+    [Theory]
+    [InlineData(2027, 3, 28, 0, 30, 60)] // ends at 01:30, which London skips that night
+    [InlineData(2027, 3, 28, 1, 15, 30)] // starts in the gap
+    public async Task CreateAsync_WhenATimeDoesntExistBecauseTheClocksChange_SaysSoBeforeAskingGoogle(int year, int month, int day, int hour, int minute, int length)
+    {
+        CreateCalendarEventRequest request = Request() with { StartsAt = new DateTime(year, month, day, hour, minute, 0), DurationMinutes = length, TimeZone = "Europe/London" };
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", request, default));
+
+        Assert.Equal(CalendarEventService.NoSuchTime, error.Message);
+        Assert.Empty(_calendar.Inserted);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithASenderLongerThanAnyConversations_ThrowsNotFoundBeforeAskingGoogle()
+    {
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, new string('9', 257), Request(), default));
+
+        Assert.Empty(_calendar.Inserted);
+    }
+
+    [Fact]
     public async Task CreateAsync_WhenTheNoteCantBeAdded_StillReturnsTheEvent()
     {
         _notes.Fails = true;

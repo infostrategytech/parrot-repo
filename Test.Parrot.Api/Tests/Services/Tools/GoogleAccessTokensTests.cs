@@ -101,7 +101,5 @@ public sealed class GoogleAccessTokensTests
         }
 
         public Task<GoogleGrant> ExchangeCodeAsync(string code, string codeVerifier, string redirectUri, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task RevokeAsync(string token, CancellationToken ct) => throw new NotSupportedException();
     }
 }

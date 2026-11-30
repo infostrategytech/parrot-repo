@@ -43,6 +43,17 @@ public sealed class GoogleRetryHandlerTests
     }
 
     [Fact]
+    public async Task SendAsync_ForASignInCode_NeverTriesAgainBecauseACodeWorksOnce()
+    {
+        Google google = new((HttpStatusCode.ServiceUnavailable, "busy"));
+
+        HttpResponseMessage response = await Client(google).PostAsync("https://oauth2.googleapis.com/token",
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["code"] = "c", ["grant_type"] = "authorization_code" }));
+
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, 1), (response.StatusCode, google.Calls));
+    }
+
+    [Fact]
     public async Task SendAsync_WhenGoogleCantBeReached_TriesAgain()
     {
         Google google = new((null, ""), (HttpStatusCode.OK, "{}"));
