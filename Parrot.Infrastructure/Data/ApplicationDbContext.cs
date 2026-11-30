@@ -520,6 +520,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(c => c.ToolId).IsRequired().HasMaxLength(64);
             entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(32);
             entity.Property(c => c.AccountName).HasMaxLength(320);
+            // Encrypted with Data Protection, so a long text column.
+            entity.Property(c => c.RefreshTokenEncrypted);
+            entity.Property(c => c.ConnectedBy).HasMaxLength(450);
             entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
             entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
         });

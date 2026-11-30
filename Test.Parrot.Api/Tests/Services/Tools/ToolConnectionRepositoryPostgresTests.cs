@@ -89,6 +89,51 @@ public sealed class ToolConnectionRepositoryPostgresTests : IAsyncLifetime
         Assert.NotNull(await repository.FindAsync("ws-2", _theirCalendar.Id, default));
     }
 
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task GetOrAddAsync_StartedTwiceAtOnce_GivesBothTheSameNewRow()
+    {
+        EfToolConnectionRepository repository = Repository();
+        await using (ApplicationDbContext db = new(_options!))
+        {
+            db.Workspaces.Add(new Workspace { Id = "ws-3", OwnerId = "owner" });
+            await db.SaveChangesAsync();
+        }
+
+        ToolConnection[] rows = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            repository.GetOrAddAsync("ws-3", ToolCatalog.GoogleCalendar, DateTime.UtcNow, default)));
+
+        Assert.Single(rows.Select(row => row.Id).Distinct());
+        Assert.Equal(ToolConnectionStatus.SetupIncomplete, rows[0].Status);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task TrySaveGrantAsync_KeepsTheTokenAndAccountAndBumpsTheRevisionButNotTheStatus()
+    {
+        EfToolConnectionRepository repository = Repository();
+
+        Assert.True(await repository.TrySaveGrantAsync("ws-1", _calendar.Id, "owner@business.test", ["create-events"], "encrypted-token", DateTime.UtcNow, default));
+
+        ToolConnection saved = (await repository.FindAsync("ws-1", _calendar.Id, default))!;
+        Assert.Equal(("encrypted-token", "owner@business.test", _calendar.Revision + 1), (saved.RefreshTokenEncrypted, saved.AccountName, saved.Revision));
+        Assert.Equal(_calendar.Status, saved.Status);
+        Assert.False(await repository.TrySaveGrantAsync("ws-1", _theirCalendar.Id, "x@y.test", ["create-events"], "other", DateTime.UtcNow, default));
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task TryConnectAsync_OnlyWithATokenAndTheRevisionRead()
+    {
+        EfToolConnectionRepository repository = Repository();
+        ToolConnection added = await repository.GetOrAddAsync("ws-1", "other-tool", DateTime.UtcNow, default);
+
+        Assert.False(await repository.TryConnectAsync("ws-1", added.Id, added.Revision, "owner", DateTime.UtcNow, default));
+        Assert.True(await repository.TrySaveGrantAsync("ws-1", added.Id, "owner@business.test", ["create-events"], "encrypted-token", DateTime.UtcNow, default));
+        Assert.False(await repository.TryConnectAsync("ws-1", added.Id, added.Revision, "owner", DateTime.UtcNow, default));
+        Assert.True(await repository.TryConnectAsync("ws-1", added.Id, added.Revision + 1, "owner", DateTime.UtcNow, default));
+
+        ToolConnection connected = (await repository.FindAsync("ws-1", added.Id, default))!;
+        Assert.Equal((ToolConnectionStatus.Connected, "owner"), (connected.Status, connected.ConnectedBy));
+    }
+
     private static ToolConnection Connection(string workspace) => new()
     {
         WorkspaceId = workspace,

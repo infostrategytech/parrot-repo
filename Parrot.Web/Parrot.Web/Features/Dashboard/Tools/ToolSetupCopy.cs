@@ -23,9 +23,8 @@ public static class ToolSetupCopy
             [new("check-availability", "See your profile, event types and available times", true),
              new("create-bookings", "Book meetings and create booking links")]),
         "google-calendar" => new("Google", "Continue", true,
-            // Two permissions, not three: yára uses the main calendar, so it never needs the calendar list.
-            [new("check-availability", "View your availability in your calendars", true),
-             new("create-events", "See, create, change and delete events on Google calendars you own")]),
+            // One permission: your team adds events from conversations, and nothing reads the calendar (30 November 2026).
+            [new("create-events", "See, create, change and delete events on Google calendars you own", true)]),
         _ => new("Google", "Continue", true,
             [new("find-information", "See, edit, create and delete only the specific Google Drive files you use with this app", true)]),
     };

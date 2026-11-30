@@ -1094,11 +1094,18 @@ namespace Parrot.Infrastructure.Migrations
                     b.Property<DateTime?>("ConnectedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ConnectedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("GrantedActions")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RefreshTokenEncrypted")
                         .HasColumnType("text");
 
                     b.Property<int>("Revision")

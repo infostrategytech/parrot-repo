@@ -27,7 +27,7 @@ public static class ToolCatalog
             [new("check-availability", "Offer available times", "Share open times for the services you chose.", false),
              new("create-bookings", "Book appointments", "Book the time a customer picks, or send the booking link.", true, CanAskFirst: true)]),
         new("google-calendar", "Google Calendar", "Appointments", "Keep appointments in the right place",
-            "Your agent offers times you're free and adds each booking to your calendar.", ToolSignIn.Provider,
+            "Add appointments to your calendar straight from your conversations.", ToolSignIn.Provider,
             [new("check-availability", "Offer available times", "Share times you're free, within your opening hours.", false),
              new("create-events", "Book appointments", "Add the agreed appointment to your calendar.", true, CanAskFirst: true)]),
         // A place to look things up, never a record of the work: Tasks already is that (designer, 2 November 2026).

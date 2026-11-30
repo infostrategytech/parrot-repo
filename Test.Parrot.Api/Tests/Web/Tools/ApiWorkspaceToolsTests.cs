@@ -73,17 +73,65 @@ public sealed class ApiWorkspaceToolsTests
     }
 
     [Fact]
-    public async Task BeginAsync_BeforeSignInIsBuilt_FailsWithWordsTheWindowShowsAndSendsNothing()
+    public async Task BeginAsync_PostsTheToolAndReadsGooglesSignInAddress()
+    {
+        (ApiWorkspaceTools store, ControlledHandler handler) = Store(Setup(authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=s", authorized: false));
+
+        ToolSetup setup = await store.BeginAsync("google-calendar", ConnectionId, signInAgain: true);
+
+        Assert.Equal((HttpMethod.Post, "/api/tools/setups"), (handler.Method, handler.Path));
+        Assert.Contains("\"toolId\":\"google-calendar\"", handler.Body);
+        Assert.Contains("\"signInAgain\":true", handler.Body);
+        Assert.Equal(("https://accounts.google.com/o/oauth2/v2/auth?state=s", false), (setup.AuthorizationUrl, setup.Authorized));
+    }
+
+    [Fact]
+    public async Task CheckAuthorizationAsync_ReadsTheAccountAndTheMainCalendar()
+    {
+        (ApiWorkspaceTools store, ControlledHandler handler) = Store(Setup(authorizationUrl: null, authorized: true));
+
+        ToolSetup setup = await store.CheckAuthorizationAsync(ConnectionId);
+
+        Assert.Equal((HttpMethod.Get, $"/api/tools/setups/{ConnectionId}"), (handler.Method, handler.Path));
+        Assert.Equal(("owner@business.test", true, 4), (setup.AccountName, setup.Authorized, setup.ConnectionRevision));
+        Assert.True(Assert.Single(setup.Resources).Main);
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_SendsOnlyTheRevisionAndReadsTheConnection()
+    {
+        (ApiWorkspaceTools store, ControlledHandler handler) = Store(new
+        {
+            id = ConnectionId, toolId = "google-calendar", accountName = "owner@business.test", granted = new[] { "create-events" },
+            status = "Connected", connectedAt = "2026-11-30T10:00:00Z", revision = 5,
+        });
+
+        ToolConnection connection = await store.ConfigureAsync(ConnectionId, new ConfigureToolRequest(null, 4));
+
+        Assert.Equal((HttpMethod.Post, $"/api/tools/setups/{ConnectionId}/configure"), (handler.Method, handler.Path));
+        Assert.Equal("{\"expectedRevision\":4}", handler.Body);
+        Assert.Equal((ToolConnectionStatus.Connected, 5), (connection.Status, connection.Revision));
+    }
+
+    [Fact]
+    public async Task ReadSheetAsync_ForAToolNotBuiltYet_FailsWithWordsTheWindowShowsAndSendsNothing()
     {
         (ApiWorkspaceTools store, ControlledHandler handler) = Store(new { });
 
-        HttpRequestException error = await Assert.ThrowsAnyAsync<HttpRequestException>(() => store.BeginAsync("google-calendar"));
+        HttpRequestException error = await Assert.ThrowsAnyAsync<HttpRequestException>(() => store.ReadSheetAsync(Guid.NewGuid(), "sheet-1"));
 
         // Under 500, so the connect window shows these words rather than "check your connection".
         Assert.True((int)error.StatusCode! < 500);
         Assert.Equal(ApiWorkspaceTools.NotYet, error.Message);
         Assert.Null(handler.Path);
     }
+
+    private static object Setup(string? authorizationUrl, bool authorized) => new
+    {
+        id = ConnectionId, connectionId = ConnectionId, toolId = "google-calendar", authorizationUrl, accountName = "owner@business.test", authorized,
+        granted = new[] { "create-events" }, resources = new[] { new { id = "primary", name = "Main calendar", main = true } },
+        expiresAt = "2026-11-30T10:15:00Z", connectionRevision = 4,
+    };
 
     [Fact]
     public void CanConnect_WhenTheStoreListsNothing_OffersNoTool()

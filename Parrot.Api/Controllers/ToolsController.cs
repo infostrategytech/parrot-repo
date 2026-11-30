@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Parrot.Api.Middleware;
+using Parrot.Api.Monitoring;
 using Parrot.Api.Security;
 using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Teams;
@@ -17,7 +18,7 @@ namespace Parrot.Api.Controllers;
 [Route("api/tools")]
 [Authorize]
 [RequirePermission(WorkspacePermissions.WorkspaceManage)]
-public sealed class ToolsController(WorkspaceToolsService tools) : ControllerBase
+public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupService setups) : ControllerBase
 {
     private string WorkspaceId => User.WorkspaceId() ?? throw new UnauthorizedException("Sign in to continue.");
 
@@ -28,9 +29,37 @@ public sealed class ToolsController(WorkspaceToolsService tools) : ControllerBas
     public async Task<ActionResult<WorkspaceToolsResponse>> GetTools(CancellationToken ct) =>
         Ok(await tools.GetAsync(WorkspaceId, HttpContext.WorkspaceAccess().Can(WorkspacePermissions.WorkspaceManage), ct));
 
+    [HttpPost("setups")]
+    [Monitor(Area = "tools", SlowMs = 1000)]
+    [EndpointSummary("Start connecting a tool")]
+    [EndpointDescription("toolId: only google-calendar so far. Makes the workspace's connection (setup incomplete) the first time. authorizationUrl: where to send the browser to sign in with Google; null when the tool is connected and signInAgain is false. Google sends the browser back to the Tools page with tool, setup and result (allowed, refused or expired).")]
+    [ProducesResponseType(typeof(ToolSetupResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ToolSetupResponse>> BeginSetup([FromBody] BeginToolSetupRequest request, CancellationToken ct) =>
+        Ok(await setups.BeginAsync(WorkspaceId, request, ct));
+
+    [HttpGet("setups/{setupId:guid}")]
+    [EndpointSummary("Where connecting a tool has got to")]
+    [EndpointDescription("authorized: the provider allowed it; accountName: the account signed in; resources: where events go. A setup that isn't this workspace's is a 404, the same as one that doesn't exist.")]
+    [ProducesResponseType(typeof(ToolSetupResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ToolSetupResponse>> GetSetup(Guid setupId, CancellationToken ct) =>
+        Ok(await setups.GetAsync(WorkspaceId, setupId, ct));
+
+    [HttpPost("setups/{setupId:guid}/configure")]
+    [EndpointSummary("Finish connecting a tool")]
+    [EndpointDescription("Marks the connection connected once the provider has allowed it. expectedRevision is the connectionRevision last read: a change made meanwhile is a 409.")]
+    [ProducesResponseType(typeof(ToolConnectionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ToolConnectionResponse>> ConfigureSetup(Guid setupId, [FromBody] ConfigureToolRequest request, CancellationToken ct) =>
+        Ok(await setups.ConfigureAsync(WorkspaceId, User.UserId(), setupId, request, ct));
+
     [HttpDelete("connections/{connectionId:guid}")]
     [EndpointSummary("Disconnect a tool")]
-    [EndpointDescription("Removes the connection. Events it already made stay in the provider. expectedRevision is the connection's revision last read: a change made meanwhile is a 409. A connection that isn't this workspace's is a 404, the same as one that doesn't exist.")]
+    [EndpointDescription("Removes the connection and ends Parrot's access at the provider. Events it already made stay there. expectedRevision is the connection's revision last read: a change made meanwhile is a 409. A connection that isn't this workspace's is a 404, the same as one that doesn't exist.")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]

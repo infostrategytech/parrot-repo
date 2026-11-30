@@ -36,7 +36,13 @@ public class ToolConnection
     /// <summary>The action ids the provider allowed ("create-events"). Google lets people untick permissions.</summary>
     public List<string> GrantedActions { get; set; } = [];
 
+    /// <summary>The provider's long-lived token, encrypted. Null until the business signs in. Never returned.</summary>
+    public string? RefreshTokenEncrypted { get; set; }
+
     public DateTime? ConnectedAt { get; set; }
+
+    /// <summary>The user who finished connecting it.</summary>
+    public string? ConnectedBy { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

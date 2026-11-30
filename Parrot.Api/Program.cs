@@ -555,6 +555,19 @@ builder.Services.AddScoped<WorkspacePaymentSettingsService>();
 // Tools: the apps a workspace connects for its agents, and which agents may use them.
 builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
 builder.Services.AddScoped<WorkspaceToolsService>();
+builder.Services.AddScoped<ToolSetupService>();
+builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
+// Google Calendar uses login's Google client. Without a callback address it simply can't be connected; a bad one stops startup.
+builder.Services.AddOptions<GoogleCalendarSettings>()
+    .Bind(builder.Configuration.GetSection(GoogleCalendarSettings.SectionName))
+    .Configure(settings =>
+    {
+        settings.ClientId ??= builder.Configuration["GoogleOAuth:ClientId"];
+        settings.ClientSecret ??= builder.Configuration["GoogleOAuth:ClientSecret"];
+    })
+    .Validate(settings => settings.Problem() is null, "Tools:GoogleCalendar:CallbackBaseUrl must be an https address with no query (http only for localhost).")
+    .ValidateOnStart();
+builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();
