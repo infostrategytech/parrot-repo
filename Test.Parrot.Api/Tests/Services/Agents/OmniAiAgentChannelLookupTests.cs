@@ -1,10 +1,8 @@
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Moq;
 using Parrot.Application.Agents;
 using Parrot.Application.Conversations;
-using Parrot.Application.Integrations;
 using Parrot.Domain.Exceptions;
 using Parrot.Infrastructure.Agents;
 
@@ -20,11 +18,11 @@ public class OmniAiAgentChannelLookupTests
     private readonly Mock<IAgentOrchestratorClient> _orchestrator = new();
 
     [Fact]
-    public async Task IsAgentLiveAsync_WithSharedChannels_AnswersForTheNumberTheMessageCameIn()
+    public async Task IsAgentLiveAsync_AnswersForTheNumberTheMessageCameIn()
     {
         _orchestrator.Setup(o => o.GetConnectionAgentsAsync(Workspace, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<ConversationAgentRef>> { [Answered] = [Tolu] });
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: true);
+        OmniAiAgentChannelLookup lookup = Lookup();
 
         Assert.True(await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Answered, CancellationToken.None));
         // Another WhatsApp number of the same workspace, with no agent on it.
@@ -33,23 +31,11 @@ public class OmniAiAgentChannelLookupTests
     }
 
     [Fact]
-    public async Task IsAgentLiveAsync_WithoutSharedChannels_AnswersForTheChannelKindAsBefore()
+    public async Task IsAgentLiveAsync_WithNoNumber_AnswersForTheChannelKind()
     {
         _orchestrator.Setup(o => o.GetChannelAgentMapAsync(Workspace, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, ConversationAgentRef> { ["whatsapp"] = Tolu });
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: false);
-
-        Assert.True(await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Unanswered, CancellationToken.None));
-        Assert.False(await lookup.IsAgentLiveAsync(Workspace, "instagram", Unanswered, CancellationToken.None));
-        _orchestrator.Verify(o => o.GetConnectionAgentsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task IsAgentLiveAsync_WithSharedChannelsAndNoNumber_AnswersForTheChannelKind()
-    {
-        _orchestrator.Setup(o => o.GetChannelAgentMapAsync(Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, ConversationAgentRef> { ["whatsapp"] = Tolu });
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: true);
+        OmniAiAgentChannelLookup lookup = Lookup();
 
         Assert.True(await lookup.IsAgentLiveAsync(Workspace, "whatsapp", null, CancellationToken.None));
     }
@@ -59,17 +45,17 @@ public class OmniAiAgentChannelLookupTests
     {
         _orchestrator.Setup(o => o.GetConnectionAgentsAsync(Workspace, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ServiceUnavailableException("The AI service could not be reached.", new HttpRequestException()));
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: true);
+        OmniAiAgentChannelLookup lookup = Lookup();
 
         Assert.False(await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Answered, CancellationToken.None));
     }
 
     [Fact]
-    public async Task IsAgentLiveAsync_WithSharedChannels_AsksTheAiServiceOncePerWorkspaceWhileFresh()
+    public async Task IsAgentLiveAsync_AsksTheAiServiceOncePerWorkspaceWhileFresh()
     {
         _orchestrator.Setup(o => o.GetConnectionAgentsAsync(Workspace, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<ConversationAgentRef>> { [Answered] = [Tolu] });
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: true);
+        OmniAiAgentChannelLookup lookup = Lookup();
 
         await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Answered, CancellationToken.None);
         await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Unanswered, CancellationToken.None);
@@ -77,43 +63,8 @@ public class OmniAiAgentChannelLookupTests
         _orchestrator.Verify(o => o.GetConnectionAgentsAsync(Workspace, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // With the server setting off, no workspace's switch is read: every one routes by channel kind.
-    [Fact]
-    public async Task IsAgentLiveAsync_WhenTheServerTakesTheSwitchAway_AnswersForTheChannelKindWhateverItsSwitchSays()
-    {
-        _orchestrator.Setup(o => o.GetChannelAgentMapAsync(Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, ConversationAgentRef> { ["whatsapp"] = Tolu });
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: true, serverAllows: false);
-
-        Assert.True(await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Unanswered, CancellationToken.None));
-        _orchestrator.Verify(o => o.GetConnectionAgentsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        _switches.Verify(s => s.IsOnAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    // A switch that can't be read is off: messages still route as with one agent per number.
-    [Fact]
-    public async Task IsAgentLiveAsync_WhenTheSwitchCantBeRead_AnswersForTheChannelKind()
-    {
-        _orchestrator.Setup(o => o.GetChannelAgentMapAsync(Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, ConversationAgentRef> { ["whatsapp"] = Tolu });
-        OmniAiAgentChannelLookup lookup = Lookup(sharesChannels: true);
-        _switches.Setup(s => s.IsOnAsync(Workspace, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException("MongoDB did not answer."));
-
-        Assert.True(await lookup.IsAgentLiveAsync(Workspace, "whatsapp", Unanswered, CancellationToken.None));
-        _orchestrator.Verify(o => o.GetConnectionAgentsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    private readonly Mock<IMultiAgentSwitchStore> _switches = new();
-
-    // sharesChannels is whether the workspace's switch is on.
-    private OmniAiAgentChannelLookup Lookup(bool sharesChannels, bool serverAllows = true)
-    {
-        _switches.Setup(s => s.IsOnAsync(Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(sharesChannels);
-        return new OmniAiAgentChannelLookup(
-            _orchestrator.Object,
-            _switches.Object,
-            new MemoryCache(new MemoryCacheOptions()),
-            Options.Create(new OmniAiSettings { Enabled = true, MultiAgentEnabled = serverAllows }),
-            NullLogger<OmniAiAgentChannelLookup>.Instance);
-    }
+    private OmniAiAgentChannelLookup Lookup() => new(
+        _orchestrator.Object,
+        new MemoryCache(new MemoryCacheOptions()),
+        NullLogger<OmniAiAgentChannelLookup>.Instance);
 }
