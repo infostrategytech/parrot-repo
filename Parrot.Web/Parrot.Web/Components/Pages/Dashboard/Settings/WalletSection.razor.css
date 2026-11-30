@@ -57,3 +57,10 @@
 @media (max-width: 760px) {
   .wallet__totals { gap: var(--spacing-lg); }
 }
+
+/* The payment to look for in Accelerate, laid out so the amount and reference can be matched at a glance. */
+.confirm-payment { display: grid; gap: var(--spacing-md); }
+.confirm-payment__facts { display: grid; gap: var(--spacing-sm); margin: var(--spacing-none); padding: var(--spacing-md); background: var(--colors-surface-muted); border-radius: var(--radius-radius-lg); }
+.confirm-payment__facts > div { display: flex; gap: var(--spacing-md); justify-content: space-between; align-items: baseline; }
+.confirm-payment__facts ::deep dd { margin: var(--spacing-none); color: var(--colors-text-primary); text-align: end; min-width: 0; }
+::deep .confirm-payment__ref { overflow-wrap: anywhere; }

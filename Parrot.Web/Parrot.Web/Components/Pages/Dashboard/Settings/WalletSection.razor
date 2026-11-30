@@ -52,7 +52,7 @@ else
        Shown only when there are some. *@
     @if (_unconfirmed is { Count: > 0 } unconfirmed)
     {
-        <SettingsCard Title="Waiting for payment confirmation" Description="Customers were sent to pay for these, but no payment has reached us. If you can see the money in your Accelerate account, mark the order paid. It goes into your balance once Accelerate confirms it.">
+        <SettingsCard Title="Waiting for payment confirmation" Description="Customers were sent to pay for these, but no payment has reached us. If you can see the money in your Accelerate account, confirm the payment. It goes into your balance once Accelerate confirms it to us.">
             <ChildContent>
                 @if (_markError is not null)
                 {
@@ -84,7 +84,7 @@ else
                                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@WalletText.Money(payment.Total, payment.Currency)</Typography>
                                 </div>
                                 <div class="wallet-row__amount" role="cell">
-                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => AskToMark(payment)">Mark as paid</Button>
+                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => AskToMark(payment)">Confirm payment</Button>
                                 </div>
                             </div>
                         }
@@ -158,14 +158,21 @@ else
 
 @if (_marking is { } marking)
 {
-    <Dialog Open="true" Title="@($"Mark {WalletText.Money(marking.Total, marking.Currency)} as paid?")" Dismissible ConfirmLabel="Mark as paid" CancelLabel="Not yet"
-            Busy="_markBusy" BusyLabel="Marking…" OnConfirm="MarkAsync" OnCancel="() => _marking = null">
+    <Dialog Open="true" Title="Confirm payment from Accelerate" Subtitle="@($"{WalletText.Money(marking.Total, marking.Currency)}{(string.IsNullOrWhiteSpace(marking.CustomerName) ? "" : $" from {marking.CustomerName}")}")"
+            Dismissible ConfirmLabel="Yes, I've confirmed it" CancelLabel="Not yet" Busy="_markBusy" BusyLabel="Confirming…" OnConfirm="MarkAsync" OnCancel="() => _marking = null">
         <Body>
-            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>
-                Only do this if the payment shows in your Accelerate account, with reference @marking.Reference.
-                The customer and your agent will see the order as paid and the stock comes off. The money is added to your
-                balance when Accelerate confirms it.
-            </Typography>
+            <div class="confirm-payment">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Before you confirm, open your Accelerate account and check that this payment arrived:</Typography>
+                <dl class="confirm-payment__facts">
+                    <div><Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__muted">Amount</Typography><Typography TextStyle="TextStyle.BodySmallSemibold" As="dd">@WalletText.Money(marking.Total, marking.Currency)</Typography></div>
+                    <div><Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__muted">Reference</Typography><Typography TextStyle="TextStyle.BodySmallSemibold" As="dd" Class="confirm-payment__ref">@marking.Reference</Typography></div>
+                    <div><Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__muted">Items</Typography><Typography TextStyle="TextStyle.BodySmallMedium" As="dd" Prose>@marking.Items</Typography></div>
+                </dl>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="wallet__muted">
+                    Once confirmed, the customer and your agent see the order as paid and the stock comes off. The money is added
+                    to your balance when Accelerate confirms it to us.
+                </Typography>
+            </div>
         </Body>
     </Dialog>
 }
@@ -243,7 +250,7 @@ else
             await LoadUnconfirmedAsync();
         }
         catch (ApiException exception) { _markError = exception.UserMessage; _marking = null; }
-        catch (HttpRequestException) { _markError = "The order couldn't be marked paid. Try again."; _marking = null; }
+        catch (HttpRequestException) { _markError = "The payment couldn't be confirmed. Try again."; _marking = null; }
         finally { _markBusy = false; }
     }
 
