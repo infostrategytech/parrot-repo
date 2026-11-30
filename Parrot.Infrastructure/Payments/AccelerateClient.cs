@@ -133,7 +133,7 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
 
         string? state = data.TransactionState?.Trim();
         bool paid = state is { Length: > 0 }
-            ? PaidStates.Contains(state)
+            ? IsPaidState(state)
             : data.PaidAt is { Year: > 2000 };
         decimal amount = data.Amount is > 0 ? data.Amount.Value : data.AccumulatedAmount ?? 0;
         // The ticket was made in naira; should Accelerate answer in kobo, its ticket_amount equals the order's total.
@@ -143,11 +143,26 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
         return new PaymentCheck(paid && paidMinor is > 0, paidMinor, transaction, state ?? answer.Message);
     }
 
-    /// <summary>Accelerate's words for a payment that went through.</summary>
-    private static readonly HashSet<string> PaidStates = new (StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// Whether Accelerate's transaction_state means the money arrived. Its words vary and aren't spelled the same way
+    /// twice ("payment_succesful" on prod), so the state is read by its stem: success, complete, paid, approved,
+    /// settled or fulfilled is paid, unless it also says failed, unsuccessful, pending, cancelled, reversed, declined,
+    /// abandoned, expired or not paid.
+    /// </summary>
+    public static bool IsPaidState(string state)
     {
-        "success", "successful", "succeeded", "completed", "complete", "paid", "approved", "settled", "fulfilled", "fulfiled",
-    };
+        string word = new (state.ToLowerInvariant().Where(char.IsAsciiLetterLower).ToArray());
+        if (NotPaidStems.Any(word.Contains))
+        {
+            return false;
+        }
+
+        return PaidStems.Any(word.Contains);
+    }
+
+    private static readonly string[] PaidStems = ["succes", "complet", "paid", "approv", "settl", "fulfil"];
+
+    private static readonly string[] NotPaidStems = ["fail", "unsucces", "notsucces", "pend", "cancel", "revers", "declin", "abandon", "expir", "notpaid", "unpaid", "refund", "incomplet", "partial"];
 
     private async Task<HttpResponseMessage> GetAsync(string path, string token, CancellationToken ct)
     {
@@ -229,6 +244,8 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
     public static string ForLog(string raw)
     {
         string hidden = TokenValue().Replace(raw, m => $"\"{m.Groups["name"].Value}\":\"(hidden)\"");
+        // A checkout link opens the customer's order and its payment, so its token is hidden too.
+        hidden = CheckoutToken().Replace(hidden, "/checkout/(hidden)");
         return hidden.Length <= MaxLoggedBody ? hidden : hidden[..MaxLoggedBody] + "…";
     }
 
@@ -251,6 +268,9 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
     // "token": "…", "session_token": "…", "access_token": "…" and the like.
     [GeneratedRegex(@"""(?<name>[A-Za-z_]*token)""\s*:\s*""[^""]*""", RegexOptions.IgnoreCase)]
     private static partial Regex TokenValue();
+
+    [GeneratedRegex(@"/checkout/[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+")]
+    private static partial Regex CheckoutToken();
 
     // Only the fields used are read, so a field we ignore (login's status, the token's
     // expires_in) can't fail the parse by arriving in a different type.

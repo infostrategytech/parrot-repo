@@ -261,6 +261,51 @@ public sealed class AccelerateClientTests
     }
 
     [Fact]
+    public async Task Prods_answer_for_a_bank_transfer_is_paid()
+    {
+        // Accelerate's answer on prod for a ₦100 transfer, word for word but the checkout link.
+        const string answer = """
+            {"success":true,"message":"Transaction found","operation_code":"0000","data":{"client_id":"fed11470-874b-45a6-b894-63cdecb753a2",
+            "order_id":"prt_1","payment_id":"26113014344870671267","payment_method":"bank_transfer","amount":100,"accumulated_amount":100,
+            "ticket_amount":100,"amount_dispensed":98.7,"complete_time":"2026-11-30T15:52:54","transaction_state":"payment_succesful",
+            "redirect_url":"https://app.example/checkout/eyJhbGciOiJIUzI1NiJ9.eyJvcmQiOiJ4In0.sig-part?paid=1",
+            "payer_info":{"payerName":null,"payerEmail":null,"channelInfo":null},"metadata":null,"paidAt":"2026-11-30T15:52:54",
+            "createdAt":"2026-11-30T15:34:43","fees":1.3},"provider":null}
+            """;
+        _accelerate.Answer("api/v1/auth/api-client/token", Login);
+        _accelerate.Answer("api/merchant/verify-payment/prt_1", answer);
+
+        PaymentCheck check = await Client().CheckAsync("prt_1", 10_000, default);
+
+        Assert.Equal(new PaymentCheck(true, 10_000, "26113014344870671267", "payment_succesful"), check);
+    }
+
+    [Theory]
+    [InlineData("payment_succesful", true)]
+    [InlineData("payment_successful", true)]
+    [InlineData("SUCCESS", true)]
+    [InlineData("Completed", true)]
+    [InlineData("paid", true)]
+    [InlineData("payment_failed", false)]
+    [InlineData("unsuccessful", false)]
+    [InlineData("payment_pending", false)]
+    [InlineData("partially_paid", false)]
+    [InlineData("not_paid", false)]
+    [InlineData("incomplete", false)]
+    [InlineData("reversed", false)]
+    [InlineData("initiated", false)]
+    public void Accelerates_states_are_read_by_their_stem(string state, bool paid) =>
+        Assert.Equal(paid, AccelerateClient.IsPaidState(state));
+
+    [Fact]
+    public void A_checkout_link_in_an_answer_is_hidden_in_the_log()
+    {
+        string logged = AccelerateClient.ForLog("""{"redirect_url":"https://app.example/checkout/eyJhbGciOiJIUzI1NiJ9.eyJvcmQiOiJ4In0.sig-part?paid=1"}""");
+
+        Assert.Equal("""{"redirect_url":"https://app.example/checkout/(hidden)?paid=1"}""", logged);
+    }
+
+    [Fact]
     public void Without_keys_it_is_not_configured()
     {
         Assert.True(Client().IsConfigured);
