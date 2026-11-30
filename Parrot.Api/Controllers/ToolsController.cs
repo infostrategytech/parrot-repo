@@ -32,12 +32,20 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
     [HttpPost("setups")]
     [Monitor(Area = "tools", SlowMs = 1000)]
     [EndpointSummary("Start connecting a tool")]
-    [EndpointDescription("toolId: only google-calendar so far. Makes the workspace's connection (setup incomplete) the first time. authorizationUrl: where to send the browser to sign in with Google; null when the tool is connected and signInAgain is false. Google sends the browser back to the Tools page with tool, setup and result (allowed, refused or expired).")]
+    [EndpointDescription("toolId: only google-calendar so far. Makes the workspace's connection (setup incomplete) the first time. authorizationUrl: where to send the browser to sign in with Google; null when the tool is connected and signInAgain is false. Google sends the browser back to the web app's callback page, which finishes it through setups/complete.")]
     [ProducesResponseType(typeof(ToolSetupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ToolSetupResponse>> BeginSetup([FromBody] BeginToolSetupRequest request, CancellationToken ct) =>
-        Ok(await setups.BeginAsync(WorkspaceId, request, ct));
+        Ok(await setups.BeginAsync(WorkspaceId, User.UserId(), request, ct));
+
+    [HttpPost("setups/complete")]
+    [Monitor(Area = "tools", SlowMs = 3000)] // a round trip to Google
+    [EndpointSummary("Finish a provider sign-in")]
+    [EndpointDescription("The web app's callback page passes on what Google gave it (code, state, error) with the person's own session. Only the person who started the sign-in, in the same workspace, can finish it; anyone else gets refused and Google's code is never used. result: allowed, refused or expired; setupId: the connection to carry on with.")]
+    [ProducesResponseType(typeof(ToolSignInResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ToolSignInResponse>> CompleteSignIn([FromBody] CompleteToolSignInRequest request, CancellationToken ct) =>
+        Ok(await setups.CompleteAsync(WorkspaceId, User.UserId(), request, ct));
 
     [HttpGet("setups/{setupId:guid}")]
     [EndpointSummary("Where connecting a tool has got to")]

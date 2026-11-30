@@ -61,6 +61,14 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
         return await ReadAsync<ToolSetup>(response, ct);
     }
 
+    public async Task<ToolSignInResult> FinishSignInAsync(string? code, string? state, string? error, CancellationToken ct = default)
+    {
+        using HttpRequestMessage request = Authorized(HttpMethod.Post, "api/tools/setups/complete");
+        request.Content = JsonContent.Create(new { code, state, error }, options: Json);
+        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        return await ReadAsync<ToolSignInResult>(response, ct);
+    }
+
     public Task<ToolSetup> SubmitKeysAsync(Guid setupId, string publicKey, string secretKey, CancellationToken ct = default) => throw NotBuilt();
 
     public Task<SheetDetails> ReadSheetAsync(Guid setupId, string spreadsheetId, CancellationToken ct = default) => throw NotBuilt();

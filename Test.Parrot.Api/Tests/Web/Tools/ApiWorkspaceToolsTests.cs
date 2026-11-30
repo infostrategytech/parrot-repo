@@ -86,6 +86,19 @@ public sealed class ApiWorkspaceToolsTests
     }
 
     [Fact]
+    public async Task FinishSignInAsync_PassesOnGooglesAnswerWithTheSessionAndReadsTheResult()
+    {
+        (ApiWorkspaceTools store, ControlledHandler handler) = Store(new { setupId = ConnectionId, result = "allowed" });
+
+        ToolSignInResult result = await store.FinishSignInAsync("code-1", "sealed-state", null);
+
+        Assert.Equal((HttpMethod.Post, "/api/tools/setups/complete", "controlled-test-token"), (handler.Method, handler.Path, handler.Token));
+        Assert.Contains("\"code\":\"code-1\"", handler.Body);
+        Assert.Contains("\"state\":\"sealed-state\"", handler.Body);
+        Assert.Equal((ConnectionId, "allowed"), (result.SetupId, result.Result));
+    }
+
+    [Fact]
     public async Task CheckAuthorizationAsync_ReadsTheAccountAndTheMainCalendar()
     {
         (ApiWorkspaceTools store, ControlledHandler handler) = Store(Setup(authorizationUrl: null, authorized: true));

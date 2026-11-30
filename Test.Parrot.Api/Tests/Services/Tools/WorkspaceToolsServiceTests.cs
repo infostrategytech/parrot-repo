@@ -43,7 +43,8 @@ public sealed class WorkspaceToolsServiceTests
     [Fact]
     public async Task GetAsync_WhenGoogleIsSetUp_ListsGoogleCalendarAsConnectable()
     {
-        _settings.CallbackBaseUrl = "https://api.example.test";
+        _settings.Enabled = true;
+        _settings.WebBaseUrl = "https://app.example.test";
         _settings.ClientId = "123-abc.apps.googleusercontent.com";
         _settings.ClientSecret = "controlled-secret";
 

@@ -557,15 +557,17 @@ builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionReposit
 builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddScoped<ToolSetupService>();
 builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
-// Google Calendar uses login's Google client. Without a callback address it simply can't be connected; a bad one stops startup.
+// Google Calendar uses login's Google client and returns people to the web app. Off unless turned on; turned on
+// without a usable web address, startup stops.
 builder.Services.AddOptions<GoogleCalendarSettings>()
     .Bind(builder.Configuration.GetSection(GoogleCalendarSettings.SectionName))
     .Configure(settings =>
     {
         settings.ClientId ??= builder.Configuration["GoogleOAuth:ClientId"];
         settings.ClientSecret ??= builder.Configuration["GoogleOAuth:ClientSecret"];
+        settings.WebBaseUrl ??= builder.Configuration["FrontendSettings:BaseUrl"];
     })
-    .Validate(settings => settings.Problem() is null, "Tools:GoogleCalendar:CallbackBaseUrl must be an https address with no query (http only for localhost).")
+    .Validate(settings => settings.Problem() is null, "Tools:GoogleCalendar:Enabled needs FrontendSettings:BaseUrl to be an https address with no query (http only on this machine).")
     .ValidateOnStart();
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
 // Events the team adds from conversations to the workspace's Google Calendar.

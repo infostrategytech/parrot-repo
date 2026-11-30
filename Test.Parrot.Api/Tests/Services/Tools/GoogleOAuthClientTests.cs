@@ -12,7 +12,8 @@ public sealed class GoogleOAuthClientTests
 {
     private static readonly GoogleCalendarSettings Settings = new()
     {
-        CallbackBaseUrl = "https://api.example.test",
+        Enabled = true,
+        WebBaseUrl = "https://app.example.test",
         ClientId = "123-abc.apps.googleusercontent.com",
         ClientSecret = "controlled-secret",
     };
@@ -59,20 +60,30 @@ public sealed class GoogleOAuthClientTests
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("https://api.example.test", false)]
-    [InlineData("http://localhost:5222", false)]
-    [InlineData("http://api.example.test", true)]
-    [InlineData("https://api.example.test/?x=1", true)]
-    public void Problem_OnlyAcceptsHttpsOrLocalhostWithoutAQuery(string? callbackBaseUrl, bool refused) =>
-        Assert.Equal(refused, new GoogleCalendarSettings { CallbackBaseUrl = callbackBaseUrl }.Problem() is not null);
+    [InlineData(false, null, false)]
+    [InlineData(true, "https://app.example.test", false)]
+    [InlineData(true, "http://localhost:5255", false)]
+    [InlineData(true, "http://parrot-web.dev.localhost:5255", false)]
+    [InlineData(true, null, true)]
+    [InlineData(true, "http://app.example.test", true)]
+    [InlineData(true, "https://app.example.test/?x=1", true)]
+    public void Problem_WhenOn_NeedsAnHttpsWebAddressOrThisMachine(bool enabled, string? webBaseUrl, bool refused) =>
+        Assert.Equal(refused, new GoogleCalendarSettings { Enabled = enabled, WebBaseUrl = webBaseUrl }.Problem() is not null);
 
     [Theory]
     [InlineData("your-google-client-id.apps.googleusercontent.com")]
     [InlineData("local-placeholder.apps.googleusercontent.com")]
     [InlineData("not-configured.apps.googleusercontent.com")]
     public void IsConfigured_WithAPlaceholderClient_IsFalse(string clientId) =>
-        Assert.False(new GoogleCalendarSettings { CallbackBaseUrl = "https://api.example.test", ClientId = clientId, ClientSecret = "s" }.IsConfigured);
+        Assert.False(new GoogleCalendarSettings { Enabled = true, WebBaseUrl = "https://app.example.test", ClientId = clientId, ClientSecret = "s" }.IsConfigured);
+
+    [Fact]
+    public void IsConfigured_WhenOff_IsFalseEvenWithARealClient() =>
+        Assert.False(new GoogleCalendarSettings { WebBaseUrl = "https://app.example.test", ClientId = "123-abc.apps.googleusercontent.com", ClientSecret = "s" }.IsConfigured);
+
+    [Fact]
+    public void RedirectUri_IsTheWebAppsCallbackPage() =>
+        Assert.Equal("https://app.example.test/dashboard/tools/google-calendar/callback", new GoogleCalendarSettings { WebBaseUrl = "https://app.example.test/" }.RedirectUri);
 
     private static GoogleOAuthClient Client(ControlledHandler handler) => new(new HttpClient(handler), Options.Create(Settings));
 

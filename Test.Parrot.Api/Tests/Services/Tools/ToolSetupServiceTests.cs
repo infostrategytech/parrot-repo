@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
-using Parrot.Application.Auth;
 using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
@@ -15,14 +14,15 @@ public sealed class ToolSetupServiceTests
 {
     private const string Mine = "ws-mine";
     private const string Theirs = "ws-theirs";
-    private const string Redirect = "https://api.example.test/api/tools/google-calendar/callback";
+    private const string Redirect = "https://app.example.test/dashboard/tools/google-calendar/callback";
 
     private readonly FakeToolConnectionRepository _repository = new();
     private readonly FakeToolCredentialProtector _protector = new();
     private readonly FakeGoogleOAuthClient _google = new();
     private readonly GoogleCalendarSettings _settings = new()
     {
-        CallbackBaseUrl = "https://api.example.test",
+        Enabled = true,
+        WebBaseUrl = "https://app.example.test",
         ClientId = "123-abc.apps.googleusercontent.com",
         ClientSecret = "controlled-secret",
     };
@@ -30,9 +30,9 @@ public sealed class ToolSetupServiceTests
     [Fact]
     public async Task BeginAsync_WhenGoogleIsNotSetUp_ThrowsNotAvailableAndMakesNothing()
     {
-        _settings.CallbackBaseUrl = null;
+        _settings.Enabled = false;
 
-        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().BeginAsync(Mine, Begin(), default));
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().BeginAsync(Mine, "owner", Begin(), default));
 
         Assert.Equal(ToolSetupService.NotAvailable, error.Message);
         Assert.Empty(_repository.Connections);
@@ -42,7 +42,7 @@ public sealed class ToolSetupServiceTests
     public async Task BeginAsync_ForAToolNotBuiltYet_ThrowsNotAvailable()
     {
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
-            Service().BeginAsync(Mine, new BeginToolSetupRequest("calendly", null, false), default));
+            Service().BeginAsync(Mine, "owner", new BeginToolSetupRequest("calendly", null, false), default));
 
         Assert.Equal(ToolSetupService.NotAvailable, error.Message);
     }
@@ -50,7 +50,7 @@ public sealed class ToolSetupServiceTests
     [Fact]
     public async Task BeginAsync_FirstTime_MakesAnUnfinishedConnectionAndAsksGoogleOnlyToAddEvents()
     {
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(), default);
 
         ToolConnection connection = Assert.Single(_repository.Connections);
         Assert.Equal((Mine, ToolConnectionStatus.SetupIncomplete), (connection.WorkspaceId, connection.Status));
@@ -67,12 +67,12 @@ public sealed class ToolSetupServiceTests
     [Fact]
     public async Task BeginAsync_SealsTheConnectionWorkspaceAndAVerifierWhoseHashGoesToGoogle()
     {
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(), default);
 
         Dictionary<string, string> query = Query(new Uri(setup.AuthorizationUrl!));
         string[] sealedParts = _protector.UnprotectState(query["state"]).Split('|');
-        Assert.Equal((setup.ConnectionId.ToString("N"), Mine), (sealedParts[0], sealedParts[1]));
-        string expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(sealedParts[2]))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        Assert.Equal((setup.ConnectionId.ToString("N"), Mine, "owner"), (sealedParts[0], sealedParts[1], sealedParts[2]));
+        string expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(sealedParts[3]))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         Assert.Equal(expected, query["code_challenge"]);
     }
 
@@ -81,7 +81,7 @@ public sealed class ToolSetupServiceTests
     {
         ToolConnection connection = Connected(Mine);
 
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(connection.Id), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(connection.Id), default);
 
         Assert.Null(setup.AuthorizationUrl);
         Assert.True(setup.Authorized);
@@ -96,7 +96,7 @@ public sealed class ToolSetupServiceTests
         ToolConnection connection = Connected(Mine);
         connection.Status = status;
 
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(connection.Id, signInAgain), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(connection.Id, signInAgain), default);
 
         Assert.NotNull(setup.AuthorizationUrl);
     }
@@ -106,8 +106,8 @@ public sealed class ToolSetupServiceTests
     {
         ToolConnection theirs = Connected(Theirs);
 
-        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() => Service().BeginAsync(Mine, Begin(theirs.Id), default));
-        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() => Service().BeginAsync(Mine, Begin(Guid.NewGuid()), default));
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() => Service().BeginAsync(Mine, "owner", Begin(theirs.Id), default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() => Service().BeginAsync(Mine, "owner", Begin(Guid.NewGuid()), default));
 
         Assert.Equal(random.Message, foreign.Message);
         Assert.Equal((3, "enc:refresh-old"), (theirs.Revision, theirs.RefreshTokenEncrypted));
@@ -118,9 +118,9 @@ public sealed class ToolSetupServiceTests
     {
         (Guid connectionId, string state) = await StartAsync();
 
-        string to = await Service().CompleteAsync(state, "code-1", null, default);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
-        Assert.Equal($"https://app.example.test/dashboard/tools?tool=google-calendar&setup={connectionId}&result=allowed", to);
+        Assert.Equal((connectionId, "allowed"), (to.SetupId, to.Result));
         ToolConnection connection = Assert.Single(_repository.Connections);
         Assert.Equal(("enc:refresh-new", "owner@business.test"), (connection.RefreshTokenEncrypted, connection.AccountName));
         Assert.Equal(["create-events"], connection.GrantedActions);
@@ -128,13 +128,28 @@ public sealed class ToolSetupServiceTests
         Assert.Equal(ToolConnectionStatus.SetupIncomplete, connection.Status);
     }
 
+    [Theory]
+    [InlineData(Mine, "someone-else")] // another person in the same workspace
+    [InlineData(Theirs, "owner")] // the same user id, in another workspace
+    public async Task CompleteAsync_FinishedByAnyoneButWhoStartedIt_IsRefusedWithoutUsingGooglesCode(string workspace, string user)
+    {
+        // Someone starts a sign-in and sends the Google link to another person, who allows it with their own account.
+        (_, string state) = await StartAsync();
+
+        ToolSignInResponse to = await Service().CompleteAsync(workspace, user, new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal((Guid.Empty, "refused"), (to.SetupId, to.Result));
+        Assert.Empty(_google.Exchanges);
+        Assert.All(_repository.Connections, connection => Assert.Null(connection.RefreshTokenEncrypted));
+    }
+
     [Fact]
     public async Task CompleteAsync_GivesGoogleTheSealedVerifierAndTheSameRedirect()
     {
         (_, string state) = await StartAsync();
-        string verifier = _protector.UnprotectState(state).Split('|')[2];
+        string verifier = _protector.UnprotectState(state).Split('|')[3];
 
-        await Service().CompleteAsync(state, "code-1", null, default);
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
         Assert.Equal(("code-1", verifier, Redirect), Assert.Single(_google.Exchanges));
     }
@@ -147,9 +162,11 @@ public sealed class ToolSetupServiceTests
         (_, string state) = await StartAsync();
         _protector.StatesExpired = which == "expired";
 
-        string to = await Service().CompleteAsync(which == "altered" ? state.Replace("sealed:", "forged:") : state, "code-1", null, default);
+        string sent = which == "altered" ? state.Replace("sealed:", "forged:") : state;
 
-        Assert.EndsWith($"setup={Guid.Empty}&result=expired", to);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", sent, null), default);
+
+        Assert.Equal((Guid.Empty, "expired"), (to.SetupId, to.Result));
         Assert.Empty(_google.Exchanges);
         Assert.Null(_repository.Connections[0].RefreshTokenEncrypted);
     }
@@ -159,9 +176,9 @@ public sealed class ToolSetupServiceTests
     {
         (_, string state) = await StartAsync();
 
-        string to = await Service().CompleteAsync(state, null, "access_denied", default);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest(null, state, "access_denied"), default);
 
-        Assert.EndsWith("result=refused", to);
+        Assert.Equal("refused", to.Result);
         Assert.Empty(_google.Exchanges);
         Assert.Null(_repository.Connections[0].RefreshTokenEncrypted);
     }
@@ -172,9 +189,9 @@ public sealed class ToolSetupServiceTests
         (_, string state) = await StartAsync();
         _google.Grant = new GoogleGrant("refresh-new", ["openid", "email"], "owner@business.test");
 
-        string to = await Service().CompleteAsync(state, "code-1", null, default);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
-        Assert.EndsWith("result=refused", to);
+        Assert.Equal("refused", to.Result);
         Assert.Equal(["refresh-new"], _google.Revoked);
         Assert.Null(_repository.Connections[0].RefreshTokenEncrypted);
     }
@@ -185,9 +202,9 @@ public sealed class ToolSetupServiceTests
         (_, string state) = await StartAsync();
         _google.Refuses = true;
 
-        string to = await Service().CompleteAsync(state, "code-1", null, default);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
-        Assert.EndsWith("result=refused", to);
+        Assert.Equal("refused", to.Result);
         Assert.Null(_repository.Connections[0].RefreshTokenEncrypted);
     }
 
@@ -196,9 +213,9 @@ public sealed class ToolSetupServiceTests
     {
         ToolConnection connection = Connected(Mine);
         connection.Status = ToolConnectionStatus.NeedsAttention;
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(connection.Id), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(connection.Id), default);
 
-        await Service().CompleteAsync(Query(new Uri(setup.AuthorizationUrl!))["state"], "code-1", null, default);
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", Query(new Uri(setup.AuthorizationUrl!))["state"], null), default);
 
         Assert.Equal(["refresh-old"], _google.Revoked);
         Assert.Equal("enc:refresh-new", _repository.Connections[0].RefreshTokenEncrypted);
@@ -208,12 +225,12 @@ public sealed class ToolSetupServiceTests
     public async Task CompleteAsync_WhenTheReplacedTokenCantBeRevoked_StillKeepsTheNewOne()
     {
         ToolConnection connection = Connected(Mine);
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(connection.Id, signInAgain: true), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(connection.Id, signInAgain: true), default);
         _google.RevokeFails = true;
 
-        string to = await Service().CompleteAsync(Query(new Uri(setup.AuthorizationUrl!))["state"], "code-1", null, default);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", Query(new Uri(setup.AuthorizationUrl!))["state"], null), default);
 
-        Assert.EndsWith("result=allowed", to);
+        Assert.Equal("allowed", to.Result);
         Assert.Equal("enc:refresh-new", _repository.Connections[0].RefreshTokenEncrypted);
     }
 
@@ -223,9 +240,9 @@ public sealed class ToolSetupServiceTests
         (_, string state) = await StartAsync();
         _repository.Connections.Clear();
 
-        string to = await Service().CompleteAsync(state, "code-1", null, default);
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
-        Assert.EndsWith("result=expired", to);
+        Assert.Equal("expired", to.Result);
         Assert.Equal(["refresh-new"], _google.Revoked);
         Assert.Empty(_repository.Connections);
     }
@@ -245,7 +262,7 @@ public sealed class ToolSetupServiceTests
     public async Task ConfigureAsync_AfterSigningIn_MarksItConnectedByThePerson()
     {
         (Guid connectionId, string state) = await StartAsync();
-        await Service().CompleteAsync(state, "code-1", null, default);
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
         int revision = (await Service().GetAsync(Mine, connectionId, default)).ConnectionRevision;
 
         ToolConnectionResponse connected = await Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(revision), default);
@@ -269,7 +286,7 @@ public sealed class ToolSetupServiceTests
     public async Task ConfigureAsync_WithAStaleRevision_ThrowsConflictAndLeavesItUnfinished()
     {
         (Guid connectionId, string state) = await StartAsync();
-        await Service().CompleteAsync(state, "code-1", null, default);
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
         await Assert.ThrowsAsync<ConflictException>(() => Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(1), default));
 
@@ -298,12 +315,11 @@ public sealed class ToolSetupServiceTests
         url.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=', 2))
             .ToDictionary(pair => pair[0], pair => Uri.UnescapeDataString(pair[1]));
 
-    private ToolSetupService Service() => new(_repository, _protector, _google, Options.Create(_settings),
-        Options.Create(new FrontendSettings { BaseUrl = "https://app.example.test" }), TimeProvider.System, new NullAppLogger<ToolSetupService>());
+    private ToolSetupService Service() => new(_repository, _protector, _google, Options.Create(_settings), TimeProvider.System, new NullAppLogger<ToolSetupService>());
 
     private async Task<(Guid ConnectionId, string State)> StartAsync()
     {
-        ToolSetupResponse setup = await Service().BeginAsync(Mine, Begin(), default);
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(), default);
         return (setup.ConnectionId, Query(new Uri(setup.AuthorizationUrl!))["state"]);
     }
 

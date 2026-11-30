@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
-using Parrot.Application.Auth;
 using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Logging;
 using Parrot.Domain.Entities;
@@ -11,21 +10,27 @@ namespace Parrot.Application.Tools;
 
 /// <summary>
 /// Connecting a workspace's Google Calendar. Nothing is kept between starting and Google's answer: the sign-in's
-/// state is sealed (connection, workspace and PKCE verifier) and travels through Google, so any API instance can
-/// finish it. The token Google gives is encrypted before it's stored, and the one it replaces is revoked.
+/// state is sealed (connection, workspace, the person who started it and a PKCE verifier) and travels through Google,
+/// so any API instance can finish it. Google returns the person to the web app, which finishes it with their own
+/// session: a sign-in finished by anyone else, in any other workspace, is refused before Google's code is used, so a
+/// link can't be used to attach someone's calendar to another workspace. The token is encrypted before it's stored,
+/// and the one it replaces is revoked.
 /// </summary>
 public sealed class ToolSetupService(
     IToolConnectionRepository connections,
     IToolCredentialProtector protector,
     IGoogleOAuthClient google,
     IOptions<GoogleCalendarSettings> settings,
-    IOptions<FrontendSettings> frontend,
     TimeProvider clock,
     IAppLogger<ToolSetupService> logger)
 {
     public const string EventsScope = "https://www.googleapis.com/auth/calendar.events.owned";
     public const string NotAvailable = "Connecting this tool isn't available yet.";
     public const string SignInFirst = "Sign in with Google first, then save.";
+
+    public const string Allowed = "allowed";
+    public const string Refused = "refused";
+    public const string Expired = "expired";
 
     // How long the person has on Google's screens.
     public static readonly TimeSpan SignInLifetime = TimeSpan.FromMinutes(15);
@@ -37,7 +42,7 @@ public sealed class ToolSetupService(
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    public async Task<ToolSetupResponse> BeginAsync(string workspaceId, BeginToolSetupRequest request, CancellationToken ct)
+    public async Task<ToolSetupResponse> BeginAsync(string workspaceId, string? userId, BeginToolSetupRequest request, CancellationToken ct)
     {
         if (request.ToolId != ToolCatalog.GoogleCalendar || !settings.Value.IsConfigured)
         {
@@ -57,7 +62,7 @@ public sealed class ToolSetupService(
         }
 
         string verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
-        string state = protector.ProtectState(string.Join('|', connection.Id.ToString("N"), workspaceId, verifier), SignInLifetime);
+        string state = protector.ProtectState(string.Join('|', connection.Id.ToString("N"), workspaceId, userId ?? string.Empty, verifier), SignInLifetime);
         string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         GoogleCalendarSettings google = settings.Value;
         string url = AuthorizeUrl + "?" + string.Join('&', new (string Key, string Value)[]
@@ -78,29 +83,42 @@ public sealed class ToolSetupService(
         return ToSetup(connection, url);
     }
 
-    /// <summary>Google's answer. Always returns where to send the browser: the Tools page, saying how it went.</summary>
-    public async Task<string> CompleteAsync(string? state, string? code, string? error, CancellationToken ct)
+    /// <summary>
+    /// Google's answer, passed on by the web app from the person's own session. Says which setup it was and how it
+    /// went: allowed, refused (declined, not allowed to add events, or finished by someone other than who started it)
+    /// or expired (too slow, altered, or disconnected meanwhile).
+    /// </summary>
+    public async Task<ToolSignInResponse> CompleteAsync(string workspaceId, string? userId, CompleteToolSignInRequest request, CancellationToken ct)
     {
-        if (!TryOpenState(state, out Guid connectionId, out string workspaceId, out string verifier))
+        if (!TryOpenState(request.State, out SignIn signIn))
         {
-            return ReturnTo(Guid.Empty, "expired");
+            return new ToolSignInResponse(Guid.Empty, Expired);
         }
 
-        if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
+        if (signIn.WorkspaceId != workspaceId || signIn.UserId != (userId ?? string.Empty))
         {
-            logger.LogInformation("Google Calendar sign-in declined. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Error={Error}", workspaceId, connectionId, error);
-            return ReturnTo(connectionId, "refused");
+            // Someone else's sign-in link. Google's code is never used, so nothing of theirs is attached here or there.
+            logger.LogWarning("Google Calendar sign-in finished by someone other than who started it; refused. WorkspaceId={WorkspaceId} StartedInWorkspaceId={StartedInWorkspaceId}",
+                workspaceId, signIn.WorkspaceId);
+            return new ToolSignInResponse(Guid.Empty, Refused);
+        }
+
+        Guid connectionId = signIn.ConnectionId;
+        if (!string.IsNullOrEmpty(request.Error) || string.IsNullOrEmpty(request.Code))
+        {
+            logger.LogInformation("Google Calendar sign-in declined. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Error={Error}", workspaceId, connectionId, request.Error);
+            return new ToolSignInResponse(connectionId, Refused);
         }
 
         GoogleGrant grant;
         try
         {
-            grant = await google.ExchangeCodeAsync(code, verifier, settings.Value.RedirectUri, ct);
+            grant = await google.ExchangeCodeAsync(request.Code, signIn.Verifier, settings.Value.RedirectUri, ct);
         }
         catch (GoogleOAuthException ex)
         {
             logger.LogWarning(ex, "Google Calendar sign-in not completed: Google refused the code. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
-            return ReturnTo(connectionId, "refused");
+            return new ToolSignInResponse(connectionId, Refused);
         }
 
         if (grant.RefreshToken is null || !grant.Scopes.Contains(EventsScope))
@@ -108,7 +126,7 @@ public sealed class ToolSetupService(
             // Unticked on Google's screen: nothing Parrot can use, so give back what was given.
             logger.LogInformation("Google Calendar sign-in without permission to add events. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
             await RevokeQuietlyAsync(grant.RefreshToken, workspaceId, connectionId, ct);
-            return ReturnTo(connectionId, "refused");
+            return new ToolSignInResponse(connectionId, Refused);
         }
 
         ToolConnection? connection = await connections.FindAsync(workspaceId, connectionId, ct);
@@ -117,7 +135,7 @@ public sealed class ToolSetupService(
         {
             // Disconnected while the person was on Google's screens.
             await RevokeQuietlyAsync(grant.RefreshToken, workspaceId, connectionId, ct);
-            return ReturnTo(connectionId, "expired");
+            return new ToolSignInResponse(connectionId, Expired);
         }
 
         if (connection.RefreshTokenEncrypted is { } replaced)
@@ -126,7 +144,7 @@ public sealed class ToolSetupService(
         }
 
         logger.LogInformation("Google Calendar signed in. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
-        return ReturnTo(connectionId, "allowed");
+        return new ToolSignInResponse(connectionId, Allowed);
     }
 
     public async Task<ToolSetupResponse> GetAsync(string workspaceId, Guid setupId, CancellationToken ct) =>
@@ -162,10 +180,9 @@ public sealed class ToolSetupService(
             connection.GrantedActions, authorized ? [MainCalendar] : [], Now.Add(SignInLifetime), connection.Revision);
     }
 
-    private bool TryOpenState(string? state, out Guid connectionId, out string workspaceId, out string verifier)
+    private bool TryOpenState(string? state, out SignIn signIn)
     {
-        connectionId = Guid.Empty;
-        workspaceId = verifier = string.Empty;
+        signIn = new SignIn(Guid.Empty, string.Empty, string.Empty, string.Empty);
         if (string.IsNullOrEmpty(state))
         {
             return false;
@@ -174,12 +191,12 @@ public sealed class ToolSetupService(
         try
         {
             string[] parts = protector.UnprotectState(state).Split('|');
-            if (parts.Length != 3 || !Guid.TryParseExact(parts[0], "N", out connectionId))
+            if (parts.Length != 4 || !Guid.TryParseExact(parts[0], "N", out Guid connectionId))
             {
                 return false;
             }
 
-            (workspaceId, verifier) = (parts[1], parts[2]);
+            signIn = new SignIn(connectionId, parts[1], parts[2], parts[3]);
             return true;
         }
         catch (CryptographicException)
@@ -188,9 +205,6 @@ public sealed class ToolSetupService(
             return false;
         }
     }
-
-    private string ReturnTo(Guid connectionId, string result) =>
-        $"{frontend.Value.BaseUrl}/dashboard/tools?tool={ToolCatalog.GoogleCalendar}&setup={connectionId}&result={result}";
 
     private string? Unprotect(string encrypted, string workspaceId, Guid connectionId)
     {
@@ -222,4 +236,6 @@ public sealed class ToolSetupService(
             logger.LogWarning(ex, "Google token not revoked. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
         }
     }
+
+    private sealed record SignIn(Guid ConnectionId, string WorkspaceId, string UserId, string Verifier);
 }

@@ -72,6 +72,8 @@ public sealed record ToolConnection(Guid Id, string ToolId, string? AccountName,
 public sealed record ToolSetup(Guid Id, Guid ConnectionId, string ToolId, string? AuthorizationUrl, string? AccountName,
     bool Authorized, IReadOnlyList<string> Granted, IReadOnlyList<ToolResource> Resources, bool BooksInChat,
     DateTimeOffset ExpiresAt, int ConnectionRevision);
+/// <summary>How a provider sign-in went. SetupId: the connection to carry on with, or empty.</summary>
+public sealed record ToolSignInResult(Guid SetupId, string Result);
 public sealed record ConfigureToolRequest(ToolSettings? Settings, int ExpectedRevision);
 public sealed record ToolAgentAccess(string AgentId, Guid ConnectionId, IReadOnlyList<string> Actions, ToolActionMode Mode, int Revision);
 /// <summary>Connectable: the tool ids the server can connect now; the rest say "Coming soon".</summary>
@@ -174,6 +176,10 @@ public interface IWorkspaceTools
     Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default);
     Task<ToolSetup> CheckAuthorizationAsync(Guid setupId, CancellationToken ct = default);
 
+    /// <summary>Back from the provider: passes on what it gave the callback page, with this session. Only the person who
+    /// started the sign-in can finish it. Result: allowed, refused or expired, as the Tools page's return expects.</summary>
+    Task<ToolSignInResult> FinishSignInAsync(string? code, string? state, string? error, CancellationToken ct = default);
+
     /// <summary>Accelerate: the keys are sent once, checked and kept on the server, and never returned.</summary>
     Task<ToolSetup> SubmitKeysAsync(Guid setupId, string publicKey, string secretKey, CancellationToken ct = default);
 
@@ -193,6 +199,7 @@ public sealed class UnavailableWorkspaceTools : IWorkspaceTools
     public Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default) => Task.FromResult(new WorkspaceToolsSnapshot([], [], false));
     public Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSetup> CheckAuthorizationAsync(Guid setupId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<ToolSignInResult> FinishSignInAsync(string? code, string? state, string? error, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSetup> SubmitKeysAsync(Guid setupId, string publicKey, string secretKey, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<SheetDetails> ReadSheetAsync(Guid setupId, string spreadsheetId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolConnection> ConfigureAsync(Guid setupId, ConfigureToolRequest request, CancellationToken ct = default) => throw new NotSupportedException();
