@@ -10,9 +10,16 @@ public interface IGoogleOAuthClient
     /// <summary>Swaps the code Google sent back for tokens. Throws GoogleOAuthException when Google refuses.</summary>
     Task<GoogleGrant> ExchangeCodeAsync(string code, string codeVerifier, string redirectUri, CancellationToken ct);
 
+    /// <summary>A short-lived access token for calling Google's APIs. Throws GoogleAccessRevokedException when the
+    /// account no longer lets Parrot in (it needs reconnecting), GoogleOAuthException for anything else.</summary>
+    Task<string> RefreshAsync(string refreshToken, CancellationToken ct);
+
     /// <summary>Ends Parrot's access with this token. Throws GoogleOAuthException when Google refuses.</summary>
     Task RevokeAsync(string token, CancellationToken ct);
 }
 
 /// <summary>Google refused or couldn't be reached. The message is for logs; it never carries a token.</summary>
-public sealed class GoogleOAuthException(string message, Exception? inner = null) : Exception(message, inner);
+public class GoogleOAuthException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Google says the token is no good any more (access removed, password changed, unused too long).</summary>
+public sealed class GoogleAccessRevokedException(string message) : GoogleOAuthException(message);

@@ -23,5 +23,8 @@ public interface IToolConnectionRepository
     /// <summary>Marks it connected, if it has a token and is still at <paramref name="expectedRevision"/>.</summary>
     Task<bool> TryConnectAsync(string workspaceId, Guid connectionId, int expectedRevision, string? userId, DateTime now, CancellationToken ct);
 
+    /// <summary>Marks a connected tool as needing reconnection (the provider stopped accepting it), and bumps the revision.</summary>
+    Task<bool> TryMarkNeedsAttentionAsync(string workspaceId, Guid connectionId, DateTime now, CancellationToken ct);
+
     Task<bool> TryDeleteAsync(string workspaceId, Guid connectionId, int expectedRevision, CancellationToken ct);
 }

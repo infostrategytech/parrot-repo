@@ -229,6 +229,9 @@ builder.Services.AddScoped<Parrot.Web.Services.UserClock>();
 // available yet. A malformed value fails here, at startup. Running tool actions isn't built, so that still says so.
 Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions =
     builder.Configuration.GetSection(Parrot.Web.Features.Dashboard.Tools.ToolsOptions.SectionName).Get<Parrot.Web.Features.Dashboard.Tools.ToolsOptions>() ?? new();
+builder.Services.AddSingleton(toolsOptions);
+// Events the team adds from a conversation to the workspace's Google Calendar; offered with the same switch.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient>();
 if (toolsOptions.Enabled)
     builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.ApiWorkspaceTools>();
 else

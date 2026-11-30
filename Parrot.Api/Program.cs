@@ -568,6 +568,10 @@ builder.Services.AddOptions<GoogleCalendarSettings>()
     .Validate(settings => settings.Problem() is null, "Tools:GoogleCalendar:CallbackBaseUrl must be an https address with no query (http only for localhost).")
     .ValidateOnStart();
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+// Events the team adds from conversations to the workspace's Google Calendar.
+builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
+builder.Services.AddScoped<CalendarEventService>();
+builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();

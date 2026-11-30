@@ -40,7 +40,8 @@ public sealed class GoogleOAuthClientTests
     {
         ControlledHandler handler = new(HttpStatusCode.BadRequest, """{"error":"invalid_grant","error_description":"Bad code refresh-secret-echo"}""");
 
-        GoogleOAuthException error = await Assert.ThrowsAsync<GoogleOAuthException>(() =>
+        // invalid_grant comes back as its narrower kind; the sign-in treats every GoogleOAuthException the same.
+        GoogleOAuthException error = await Assert.ThrowsAnyAsync<GoogleOAuthException>(() =>
             Client(handler).ExchangeCodeAsync("code-1", "verifier-1", "https://api.example.test/cb", default));
 
         Assert.Contains("invalid_grant", error.Message);

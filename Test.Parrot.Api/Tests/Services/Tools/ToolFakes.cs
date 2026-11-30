@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
+using Parrot.Application.Conversations;
 using Parrot.Application.Logging;
+using Parrot.Application.Teams;
+using Parrot.Domain.Enums;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
 
@@ -62,6 +65,19 @@ internal sealed class FakeToolConnectionRepository : IToolConnectionRepository
         return Task.FromResult(true);
     }
 
+    public Task<bool> TryMarkNeedsAttentionAsync(string workspaceId, Guid connectionId, DateTime now, CancellationToken ct)
+    {
+        ToolConnection? row = Find(workspaceId, connectionId);
+        if (row is null || row.Status != ToolConnectionStatus.Connected)
+        {
+            return Task.FromResult(false);
+        }
+
+        row.Status = ToolConnectionStatus.NeedsAttention;
+        row.Revision++;
+        return Task.FromResult(true);
+    }
+
     public Task<bool> TryDeleteAsync(string workspaceId, Guid connectionId, int expectedRevision, CancellationToken ct)
     {
         ToolConnection? row = Connections.FirstOrDefault(c => c.WorkspaceId == workspaceId && c.Id == connectionId && c.Revision == expectedRevision);
@@ -114,11 +130,94 @@ internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
         return Refuses ? throw new GoogleOAuthException("Google answered 400 invalid_grant.") : Task.FromResult(Grant);
     }
 
+    /// <summary>What refreshing does: null hands out an access token; otherwise this is thrown.</summary>
+    public Exception? RefreshFails { get; set; }
+
+    public List<string> Refreshed { get; } = [];
+
+    public Task<string> RefreshAsync(string refreshToken, CancellationToken ct)
+    {
+        Refreshed.Add(refreshToken);
+        return RefreshFails is { } failure ? Task.FromException<string>(failure) : Task.FromResult("access-" + refreshToken);
+    }
+
     public Task RevokeAsync(string token, CancellationToken ct)
     {
         Revoked.Add(token);
         return RevokeFails ? throw new GoogleOAuthException("Google answered 400 invalid_token.") : Task.CompletedTask;
     }
+}
+
+internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
+{
+    public GoogleCalendarFailure? Fails { get; set; }
+
+    public List<(string AccessToken, GoogleCalendarEvent Event)> Inserted { get; } = [];
+
+    public Task<string?> InsertEventAsync(string accessToken, GoogleCalendarEvent calendarEvent, CancellationToken ct)
+    {
+        if (Fails is { } failure)
+        {
+            return Task.FromException<string?>(new GoogleCalendarException(failure, $"Google Calendar refused: {failure}."));
+        }
+
+        Inserted.Add((accessToken, calendarEvent));
+        return Task.FromResult<string?>($"https://www.google.com/calendar/event?eid={calendarEvent.Id}");
+    }
+}
+
+internal sealed class FakeCalendarEventRepository : ICalendarEventRepository
+{
+    public List<CalendarEvent> Events { get; } = [];
+
+    public Task<CalendarEvent?> FindAsync(string workspaceId, Guid id, CancellationToken ct) =>
+        Task.FromResult(Events.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.Id == id));
+
+    public Task<bool> TryAddAsync(CalendarEvent calendarEvent, CancellationToken ct)
+    {
+        if (Events.Any(e => e.WorkspaceId == calendarEvent.WorkspaceId && e.Id == calendarEvent.Id))
+        {
+            return Task.FromResult(false);
+        }
+
+        Events.Add(calendarEvent);
+        return Task.FromResult(true);
+    }
+}
+
+/// <summary>Each workspace's channel connections.</summary>
+internal sealed class FakeConnectionDirectory : IWorkspaceConnectionDirectory
+{
+    public Dictionary<string, List<Guid>> Channels { get; } = [];
+
+    public Task<IReadOnlyList<(Guid Id, MessagingPlatform Platform)>> ListAsync(string workspaceId) =>
+        Task.FromResult<IReadOnlyList<(Guid Id, MessagingPlatform Platform)>>(
+            [.. Channels.GetValueOrDefault(workspaceId, []).Select(id => (id, MessagingPlatform.WhatsApp))]);
+
+    public Task<string?> ChatLinkAsync(string workspaceId, Guid connectionId, CancellationToken ct = default) => Task.FromResult<string?>(null);
+}
+
+internal sealed class FakeNoteStore : IConversationNoteStore
+{
+    public bool Fails { get; set; }
+
+    public List<(string Owner, Guid Connection, string Sender, string Text, string AuthorName)> Added { get; } = [];
+
+    public Task<IReadOnlyList<ConversationNote>> ListAsync(string owner, Guid connection, string sender, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ConversationNote>>([]);
+
+    public Task<ConversationNote> AddAsync(string owner, Guid connection, string sender, string text, string authorId, string authorName, CancellationToken ct)
+    {
+        if (Fails)
+        {
+            return Task.FromException<ConversationNote>(new InvalidOperationException("Mongo is down."));
+        }
+
+        Added.Add((owner, connection, sender, text, authorName));
+        return Task.FromResult(new ConversationNote("note-1", text, authorId, authorName, DateTime.UtcNow));
+    }
+
+    public Task<bool> DeleteAsync(string owner, Guid connection, string sender, string noteId, CancellationToken ct) => Task.FromResult(false);
 }
 
 internal sealed class NullAppLogger<T> : IAppLogger<T>

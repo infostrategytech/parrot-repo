@@ -34,6 +34,22 @@ public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSe
         return new GoogleGrant(refreshToken, scopes, email);
     }
 
+    public async Task<string> RefreshAsync(string refreshToken, CancellationToken ct)
+    {
+        GoogleCalendarSettings google = settings.Value;
+        using FormUrlEncodedContent form = new(new Dictionary<string, string>
+        {
+            ["refresh_token"] = refreshToken,
+            ["client_id"] = google.ClientId ?? string.Empty,
+            ["client_secret"] = google.ClientSecret ?? string.Empty,
+            ["grant_type"] = "refresh_token",
+        });
+        using JsonDocument body = await PostAsync(TokenUrl, form, ct);
+        return body.RootElement.TryGetProperty("access_token", out JsonElement access) && access.GetString() is { Length: > 0 } token
+            ? token
+            : throw new GoogleOAuthException("Google's answer had no access token.");
+    }
+
     public async Task RevokeAsync(string token, CancellationToken ct)
     {
         using FormUrlEncodedContent form = new(new Dictionary<string, string> { ["token"] = token });
@@ -84,7 +100,10 @@ public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSe
             string text = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                throw new GoogleOAuthException($"Google answered {(int)response.StatusCode} {ErrorCodeOf(text)}.");
+                string code = ErrorCodeOf(text);
+                throw code == "invalid_grant"
+                    ? new GoogleAccessRevokedException($"Google answered {(int)response.StatusCode} {code}.")
+                    : new GoogleOAuthException($"Google answered {(int)response.StatusCode} {code}.");
             }
 
             try

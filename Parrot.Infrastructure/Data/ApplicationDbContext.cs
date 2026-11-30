@@ -46,6 +46,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
 
     public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -525,6 +526,20 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(c => c.ConnectedBy).HasMaxLength(450);
             entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
             entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
+        });
+
+        // An event the team added to the workspace's Google Calendar from a conversation. The notes stay in Google.
+        builder.Entity<CalendarEvent>(entity =>
+        {
+            entity.HasKey(e => new { e.WorkspaceId, e.Id });
+            entity.Property(e => e.WorkspaceId).HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(e => e.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(e => e.CustomerSender).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.TimeZone).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Link).HasMaxLength(2048);
+            entity.Property(e => e.CreatedBy).HasMaxLength(450);
         });
 
         // One row per independently identifiable business resource on a connected channel.

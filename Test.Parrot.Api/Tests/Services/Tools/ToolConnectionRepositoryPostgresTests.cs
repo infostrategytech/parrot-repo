@@ -134,6 +134,49 @@ public sealed class ToolConnectionRepositoryPostgresTests : IAsyncLifetime
         Assert.Equal((ToolConnectionStatus.Connected, "owner"), (connected.Status, connected.ConnectedBy));
     }
 
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task TryMarkNeedsAttentionAsync_OnlyMarksThisWorkspacesConnectedTool()
+    {
+        EfToolConnectionRepository repository = Repository();
+
+        Assert.False(await repository.TryMarkNeedsAttentionAsync("ws-1", _theirCalendar.Id, DateTime.UtcNow, default));
+        Assert.True(await repository.TryMarkNeedsAttentionAsync("ws-1", _calendar.Id, DateTime.UtcNow, default));
+        Assert.False(await repository.TryMarkNeedsAttentionAsync("ws-1", _calendar.Id, DateTime.UtcNow, default));
+
+        Assert.Equal(ToolConnectionStatus.NeedsAttention, (await repository.FindAsync("ws-1", _calendar.Id, default))!.Status);
+        Assert.Equal(ToolConnectionStatus.Connected, (await repository.FindAsync("ws-2", _theirCalendar.Id, default))!.Status);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task CalendarEvents_AreOnePerRequestPerWorkspaceAndReadOnlyByTheirWorkspace()
+    {
+        EfCalendarEventRepository events = new(new Contexts(_options!));
+        Guid requestId = Guid.NewGuid();
+
+        Assert.True(await events.TryAddAsync(Event("ws-1", requestId), default));
+        Assert.False(await events.TryAddAsync(Event("ws-1", requestId), default));
+        // Another workspace sending the same id gets its own event; neither can read the other's.
+        Assert.True(await events.TryAddAsync(Event("ws-2", requestId), default));
+
+        CalendarEvent mine = (await events.FindAsync("ws-1", requestId, default))!;
+        Assert.Equal(("ws-1", "Appointment with Ada", new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc)), (mine.WorkspaceId, mine.Title, mine.StartsAt));
+        Assert.Null(await events.FindAsync("ws-3", requestId, default));
+    }
+
+    private static CalendarEvent Event(string workspace, Guid id) => new()
+    {
+        Id = id,
+        WorkspaceId = workspace,
+        ToolConnectionId = Guid.NewGuid(),
+        ChannelConnectionId = Guid.NewGuid(),
+        CustomerSender = "2348012345678",
+        Title = "Appointment with Ada",
+        StartsAt = new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc),
+        EndsAt = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc),
+        TimeZone = "Africa/Lagos",
+        Link = "https://www.google.com/calendar/event?eid=abc",
+    };
+
     private static ToolConnection Connection(string workspace) => new()
     {
         WorkspaceId = workspace,

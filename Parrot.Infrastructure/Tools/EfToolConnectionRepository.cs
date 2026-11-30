@@ -84,6 +84,17 @@ public sealed class EfToolConnectionRepository(IDbContextFactory<ApplicationDbCo
                 .SetProperty(c => c.Revision, expectedRevision + 1), ct) == 1;
     }
 
+    public async Task<bool> TryMarkNeedsAttentionAsync(string workspaceId, Guid connectionId, DateTime now, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.ToolConnections
+            .Where(c => c.WorkspaceId == workspaceId && c.Id == connectionId && c.Status == ToolConnectionStatus.Connected)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.Status, ToolConnectionStatus.NeedsAttention)
+                .SetProperty(c => c.UpdatedAt, now)
+                .SetProperty(c => c.Revision, c => c.Revision + 1), ct) == 1;
+    }
+
     public async Task<bool> TryDeleteAsync(string workspaceId, Guid connectionId, int expectedRevision, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
