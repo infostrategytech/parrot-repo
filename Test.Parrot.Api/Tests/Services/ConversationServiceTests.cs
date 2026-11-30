@@ -1037,6 +1037,42 @@ public class ConversationServiceTests
         Assert.Empty(takeover.TouchCalls);
     }
 
+    // The customer sees their messages read when the agent answers, not only once someone opens the chat in Parrot.
+    private ConversationService CreateWithChannelReads() => new(_store, _connections.Object, _sender.Object,
+        _protector, _sequence, _pages.Object, _facebookSender.Object, new PageProtector(),
+        _instagramAccounts.Object, _instagramSender.Object, new AccountProtector(), receipts: _receipts.Object,
+        channelReads: new ChannelReadReceipts(_connections.Object, _sender.Object, _protector, _pages.Object, _facebookSender.Object,
+            new PageProtector(), _instagramAccounts.Object, _instagramSender.Object, new AccountProtector(),
+            Microsoft.Extensions.Options.Options.Create(new InboxSettings()), Mock.Of<IAppLogger<ChannelReadReceipts>>()));
+
+    [Fact]
+    public async Task SendAgentReplyAsync_TellsWhatsAppTheCustomersNewestMessageWasRead_OnceForARedeliveredReply()
+    {
+        _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, _connection.Id)).ReturnsAsync(_connection);
+        _sender.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.agent-reply");
+        ConversationService service = CreateWithChannelReads();
+        SendReplyRequest reply = new(Guid.NewGuid(), "Here's the answer");
+
+        await service.SendAgentReplyAsync(Owner, _connection.Id, Recipient, reply, default);
+        await service.SendAgentReplyAsync(Owner, _connection.Id, Recipient, reply, default);
+
+        _sender.Verify(x => x.MarkReadAsync("123", "connection-token", "wamid.incoming", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // A teammate's reply is sent from the open chat, which already told the channel when it was read.
+    [Fact]
+    public async Task SendAsync_FromATeammate_LeavesTheReadToOpeningTheChat()
+    {
+        _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, _connection.Id)).ReturnsAsync(_connection);
+        _sender.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.human");
+
+        await CreateWithChannelReads().SendAsync(Owner, _connection.Id, Recipient, new SendReplyRequest(Guid.NewGuid(), "Hi"), default);
+
+        _sender.Verify(x => x.MarkReadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task SendAgentReplyAsync_PublishesAgentToUserEvent()
     {

@@ -22,7 +22,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     IOutboundJobPublisher? outboundJobs = null, IOptions<OutboundSettings>? outboundSettings = null,
     IHumanTakeoverStore? humanTakeover = null, IAppLogger<ConversationService>? logger = null,
     IMessagePersistedPublisher? publisher = null, ITenantIdLookup? tenantLookup = null,
-    IMediaLinkSigner? mediaLinks = null)
+    IMediaLinkSigner? mediaLinks = null, ChannelReadReceipts? channelReads = null)
 {
     // A picture or file is queued for the send worker instead of being sent before the request answers.
     private bool DeferFileSends => outboundJobs is not null && outboundSettings?.Value.DeferFileSends == true;
@@ -73,8 +73,22 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     {
         bool first = await store.FindRequestAsync(owner, request.RequestId, ct) is null;
         ConversationMessage result = await SendCoreAsync(owner, connectionId, recipient, request, ct, isAiReply: true);
-        if (first) await PublishSentAsync(owner, connectionId, request.RequestId, CommsType.AgentToUser, ct);
+        if (first)
+        {
+            await PublishSentAsync(owner, connectionId, request.RequestId, CommsType.AgentToUser, ct);
+            await TellChannelAgentReadAsync(owner, connectionId, recipient, ct);
+        }
         return result;
+    }
+
+    // The agent has read what it answered, so the customer sees their messages read (WhatsApp's ticks, Messenger and
+    // Instagram's "Seen") with the reply, not only once someone opens the chat in Parrot. The team's own unread counts
+    // stay: nobody there has seen it yet. Best-effort, as ChannelReadReceipts is: the reply has already gone.
+    private async Task TellChannelAgentReadAsync(string owner, Guid connectionId, string recipient, CancellationToken ct)
+    {
+        if (channelReads is null) return;
+        if (await store.LatestIncomingAsync(owner, connectionId, recipient, ct) is not { } newest) return;
+        await channelReads.SendAsync(owner, new ReadAdvance(connectionId, recipient, newest.Platform, newest.MessageId), ct);
     }
 
     /// <summary>The agents that helped write an AI reply already sent under this request id, kept with it for the inbox.</summary>

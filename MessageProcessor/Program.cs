@@ -141,6 +141,9 @@ builder.Services.AddScoped<IFacebookConnectionRepository, FacebookConnectionRepo
 builder.Services.AddScoped<IInstagramConnectionRepository, InstagramConnectionRepository>();
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(AppLogger<>));
 builder.Services.AddScoped<ConversationService>();
+// An agent's reply also tells the customer's channel their messages were read.
+builder.Services.Configure<InboxSettings>(builder.Configuration.GetSection(InboxSettings.SectionName));
+builder.Services.AddScoped<ChannelReadReceipts>();
 builder.Services.AddSingleton<AiReplyProcessor>();
 // The product photos the AI sends with a reply are downloaded here, then sent like a teammate's picture.
 builder.Services.AddHttpClient<IAgentPhotoFetcher, Parrot.Infrastructure.Messaging.HttpAgentPhotoFetcher>(client =>
