@@ -200,12 +200,27 @@ public sealed class PaymentConfirmationServiceTests
         Assert.Equal(WebhookOutcome.BadSignature, await service.HandleAsync(Paid(order.Reference), Sign(order.Reference, "sk_test_x"), default));
         Assert.Equal(PaymentOrderStatus.Pending, _orders.Get(order.Id).Status);
 
-        Assert.Equal("the SecretKey (set ClientSecret to it)", service.SignedWith("26113012423437765256", Sign("26113012423437765256", "sk_test_x")));
-        Assert.Equal("the PublicKey (set ClientSecret to it)", service.SignedWith("e1", Sign("e1", "pk_test_x")));
+        Assert.Equal("the SecretKey (set WebhookSecret to it)", service.SignedWith("26113012423437765256", Sign("26113012423437765256", "sk_test_x")));
+        Assert.Equal("the PublicKey (set WebhookSecret to it)", service.SignedWith("e1", Sign("e1", "pk_test_x")));
         Assert.Equal("none of the configured keys", service.SignedWith("e1", Sign("e1", "someone-else")));
         Assert.Equal("not an HMAC-SHA512 hex hash (6 characters)", service.SignedWith("e1", "abc123"));
         Assert.Equal("no hash sent", service.SignedWith("e1", null));
         Assert.Equal("the SecretKey, over the reference rather than the event id", service.SignedWith("e1", Sign("prt_x", "sk_test_x"), "prt_x"));
+    }
+
+    [Fact]
+    public async Task With_a_webhook_secret_set_webhooks_are_checked_with_it_not_the_client_secret()
+    {
+        PaymentSettings settings = new() { Accelerate = new AccelerateSettings { ClientSecret = Secret, WebhookSecret = "whsec-from-accelerate" } };
+        PaymentConfirmationService service = new(_orders, _stock, _notifier, _provider, CheckoutServiceTests.Links(settings, "a-secret-long-enough-for-hmac-sha256-signing!!"),
+            Options.Create(settings), TimeProvider.System, NullLogger<PaymentConfirmationService>.Instance);
+
+        Assert.True(service.IsSigned("e1", Sign("e1", "whsec-from-accelerate")));
+        Assert.False(service.IsSigned("e1", Sign("e1")));
+        Assert.Equal("the ClientSecret (set WebhookSecret to it)", service.SignedWith("e1", Sign("e1")));
+
+        PaymentOrder order = Order();
+        Assert.Equal(WebhookOutcome.Recorded, await service.HandleAsync(Paid(order.Reference), Sign(order.Reference, "whsec-from-accelerate"), default));
     }
 
     [Fact]

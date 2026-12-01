@@ -101,8 +101,8 @@ public sealed partial class PaymentConfirmationService(
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    /// <summary>Whether <paramref name="hash"/> is Accelerate's HMAC-SHA512 of the event id with the client secret.</summary>
-    public bool IsSigned(string? eventId, string? hash) => IsSignedWith(settings.Value.Accelerate.ClientSecret, eventId, hash);
+    /// <summary>Whether <paramref name="hash"/> is Accelerate's HMAC-SHA512 of the event id with the webhook secret.</summary>
+    public bool IsSigned(string? eventId, string? hash) => IsSignedWith(settings.Value.Accelerate.SigningSecret, eventId, hash);
 
     private static bool IsSignedWith(string? secret, string? eventId, string? hash)
     {
@@ -127,19 +127,23 @@ public sealed partial class PaymentConfirmationService(
 
     /// <summary>
     /// For the log of a refused webhook: which of the account's keys the hash was made with, if any, so a wrong
-    /// ClientSecret setting shows as one. Names the key, never its value; a match here still doesn't let it in.
+    /// WebhookSecret setting shows as one. Names the key, never its value; a match here still doesn't let it in.
     /// </summary>
     public string SignedWith(string? eventId, string? hash, string? reference = null)
     {
         AccelerateSettings keys = settings.Value.Accelerate;
         if (string.IsNullOrEmpty(hash)) return "no hash sent";
         if (string.IsNullOrEmpty(eventId)) return "no event id sent";
-        if (string.IsNullOrEmpty(keys.ClientSecret)) return "no ClientSecret set";
-        if (IsSignedWith(keys.SecretKey, eventId, hash)) return "the SecretKey (set ClientSecret to it)";
-        if (IsSignedWith(keys.PublicKey, eventId, hash)) return "the PublicKey (set ClientSecret to it)";
+        if (string.IsNullOrEmpty(keys.SigningSecret)) return "no WebhookSecret set";
+        if (!string.IsNullOrEmpty(keys.WebhookSecret) && IsSignedWith(keys.ClientSecret, eventId, hash)) return "the ClientSecret (set WebhookSecret to it)";
+        if (IsSignedWith(keys.SecretKey, eventId, hash)) return "the SecretKey (set WebhookSecret to it)";
+        if (IsSignedWith(keys.PublicKey, eventId, hash)) return "the PublicKey (set WebhookSecret to it)";
 
         // The docs say the event id is signed; should Accelerate sign the reference instead, say with which key.
-        foreach ((string name, string? key) in new[] { ("ClientSecret", keys.ClientSecret), ("SecretKey", keys.SecretKey), ("PublicKey", keys.PublicKey) })
+        foreach ((string name, string? key) in new[]
+                 {
+                     ("WebhookSecret", keys.WebhookSecret), ("ClientSecret", keys.ClientSecret), ("SecretKey", keys.SecretKey), ("PublicKey", keys.PublicKey),
+                 })
         {
             if (!string.IsNullOrEmpty(reference) && IsSignedWith(key, reference, hash)) return $"the {name}, over the reference rather than the event id";
         }
