@@ -231,6 +231,7 @@ services:
       Payments__Accelerate__PublicKey: ${ACCELERATE_PUBLIC_KEY:-}
       Payments__Accelerate__SecretKey: ${ACCELERATE_SECRET_KEY:-}
       Payments__Accelerate__ClientSecret: ${ACCELERATE_CLIENT_SECRET:-}
+      Payments__Accelerate__WebhookSecret: ${ACCELERATE_WEBHOOK_SECRET:-}
       # The AI orchestrator (Omni-AI): on, so agents are its own and answer customers,
       # and the AI Operations figures show. OMNI_AI_ENABLED=false runs without one.
       OmniAi__Enabled: ${OMNI_AI_ENABLED:-true}
