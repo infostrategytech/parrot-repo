@@ -198,8 +198,9 @@ public class WorkspaceToolsTests
     [Fact]
     public void GoogleShowsATickBoxPerPermissionOnlyWhenItAsksForMoreThanOne()
     {
-        Assert.True(ToolSetupCopy.For("google-calendar").Tickable);
-        Assert.Equal(new[] { "check-availability", "create-events" }, ToolSetupCopy.For("google-calendar").Permissions.Select(permission => permission.Key));
+        // Google Calendar asks only to add events (30 November 2026), so there's nothing to untick.
+        Assert.False(ToolSetupCopy.For("google-calendar").Tickable);
+        Assert.Equal(new[] { "create-events" }, ToolSetupCopy.For("google-calendar").Permissions.Select(permission => permission.Key));
         Assert.False(ToolSetupCopy.For("google-sheets").Tickable);
         Assert.False(ToolSetupCopy.For("calendly").Tickable);
         Assert.Contains("only the specific Google Drive files", ToolSetupCopy.For("google-sheets").Permissions.Single().Text);

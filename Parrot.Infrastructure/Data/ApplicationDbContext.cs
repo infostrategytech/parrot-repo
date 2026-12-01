@@ -45,6 +45,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<WorkspaceSourceState> WorkspaceSourceStates => Set<WorkspaceSourceState>();
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
 
+    public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
+
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
@@ -505,6 +508,38 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_CheckoutMinutes", "\"CheckoutMinutes\" BETWEEN 5 AND 1440");
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_PaymentMinutes", "\"PaymentMinutes\" BETWEEN 5 AND 120");
             });
+        });
+
+        // An app a workspace connected for its agents (Google Calendar, …): one per tool per workspace.
+        builder.Entity<ToolConnection>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).ValueGeneratedNever();
+            entity.Property(c => c.WorkspaceId).IsRequired().HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(c => c.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(c => c.ToolId).IsRequired().HasMaxLength(64);
+            entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(c => c.AccountName).HasMaxLength(320);
+            // Encrypted with Data Protection, so a long text column.
+            entity.Property(c => c.RefreshTokenEncrypted);
+            entity.Property(c => c.ConnectedBy).HasMaxLength(450);
+            entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
+            entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
+        });
+
+        // An event the team added to the workspace's Google Calendar from a conversation. The notes stay in Google.
+        builder.Entity<CalendarEvent>(entity =>
+        {
+            entity.HasKey(e => new { e.WorkspaceId, e.Id });
+            entity.Property(e => e.WorkspaceId).HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(e => e.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(e => e.CustomerSender).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.TimeZone).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Link).HasMaxLength(2048);
+            entity.Property(e => e.CreatedBy).HasMaxLength(450);
         });
 
         // One row per independently identifiable business resource on a connected channel.

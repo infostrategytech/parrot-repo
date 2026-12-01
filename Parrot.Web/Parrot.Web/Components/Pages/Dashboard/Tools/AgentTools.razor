@@ -5,13 +5,13 @@
 @inject ToastService Toasts
 @implements IDisposable
 
-@if (Store.Available && SummaryOnly && Readiness is { } summary)
+@if (Store.SupportsAgentAccess && SummaryOnly && Readiness is { } summary)
 {
     <InlineError Tone="InlineErrorTone.Info" Message="@summary">
         <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenTools">Choose a booking tool</Button></Action>
     </InlineError>
 }
-else if (Store.Available && !SummaryOnly)
+else if (Store.SupportsAgentAccess && !SummaryOnly)
 {
     @* What it can do with the business's tools (designer, 2 November 2026): one row per connected tool, in plain words,
        with one switch. A tool that acts keeps one choice under it: ask first, or go straight ahead. The same access as
@@ -113,7 +113,7 @@ else if (Store.Available && !SummaryOnly)
 
     protected override Task OnParametersSetAsync()
     {
-        if (!Store.Available || AgentId == _forAgent) return Task.CompletedTask;
+        if (!Store.SupportsAgentAccess || AgentId == _forAgent) return Task.CompletedTask;
         _snapshot = null; _modeOpen = null;
         _forAgent = AgentId; return LoadAsync();
     }

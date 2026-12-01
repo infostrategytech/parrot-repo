@@ -1,0 +1,139 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.Conversations
+@using Parrot.Web.Features.Dashboard.Tools
+@inject CalendarEventsClient Events
+@inject Parrot.Web.Services.UserClock Clock
+
+@* An event for the workspace's Google Calendar, from the open conversation (30 November 2026): a title, when, how
+   long and notes. It goes to the business's main calendar; the customer isn't sent anything, so the person still
+   replies to them as usual. One request id per opening, so saving twice never adds two events. *@
+<ContentModal Open="Open" Title="New event" Subtitle="@Subtitle" Busy="_saving"
+              OnClose="CloseAsync" OnSubmit="SaveAsync" InitialFocusId="new-event-title" FocusKey="@_requestId.ToString()">
+    <ChildContent>
+        @if (_status == CalendarStatus.NotConnected)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="Google Calendar isn't connected. The owner can connect it on the Tools page." />
+        }
+        else if (_status == CalendarStatus.NeedsAttention)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="Google Calendar needs reconnecting. The owner can reconnect it on the Tools page." />
+        }
+        @if (_error is not null)
+        {
+            <InlineError Message="@_error" />
+        }
+        <fieldset class="new-event" disabled="@(!CanSave)">
+            <Input Id="new-event-title" Label="Title" Value="@_title" ValueChanged="value => _title = value" />
+            <div class="new-event__when">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="span">When</Typography>
+                <CalendarPicker Today="Clock.Today" Date="_day" DateChanged="day => _day = day" Time="_time" TimeChanged="time => _time = time" AllowNone="false" />
+            </div>
+            <SelectField FloatingLabel="How long" Value="@DurationWords(_minutes)" Open="_durationOpen" OpenChanged="open => _durationOpen = open">
+                @foreach (int minutes in Durations)
+                {
+                    int current = minutes;
+                    <PopoverOption Label="@DurationWords(current)" Active="@(_minutes == current)" OnSelect="() => { _minutes = current; _durationOpen = false; }" />
+                }
+            </SelectField>
+            <TextArea Id="new-event-notes" Value="@_notes" ValueChanged="value => _notes = value" Rows="4" MaxLength="4000"
+                      AriaLabel="Notes" Placeholder="Notes for your calendar, such as what it's for and anything to bring" />
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="new-event__zone">@($"Times are in your time zone ({Clock.Zone.Id}).")</Typography>
+        </fieldset>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" Busy="_saving" disabled="@(!CanSave)">@(_saving ? "Adding…" : "Add to calendar")</Button>
+    </Footer>
+</ContentModal>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public Guid ConnectionId { get; set; }
+    [Parameter] public string Sender { get; set; } = "";
+    [Parameter] public string? CustomerName { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<CalendarEvent> OnCreated { get; set; }
+
+    public static IReadOnlyList<int> Durations { get; } = [15, 30, 45, 60, 90, 120, 180, 240];
+
+    private bool _wasOpen, _saving, _durationOpen;
+    private CalendarStatus? _status;
+    private string? _error, _title, _notes;
+    private DateOnly? _day;
+    private TimeOnly? _time;
+    private int _minutes = 60;
+    private Guid _requestId;
+    private CancellationTokenSource? _open;
+
+    private string Subtitle => CustomerName is { Length: > 0 } name
+        ? $"For your Google Calendar. {name} isn't sent anything."
+        : "For your Google Calendar. The customer isn't sent anything.";
+
+    // Until the status is known the form waits; it stays shut while there's no calendar to add to.
+    private bool CanSave => _status == CalendarStatus.Connected && !_saving;
+
+    public static string DurationWords(int minutes) => minutes switch
+    {
+        < 60 => $"{minutes} minutes",
+        60 => "1 hour",
+        _ when minutes % 60 == 0 => $"{minutes / 60} hours",
+        _ => $"{minutes / 60} hour{(minutes / 60 == 1 ? "" : "s")} {minutes % 60} minutes",
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Open && !_wasOpen)
+        {
+            _wasOpen = true;
+            _open?.Cancel(); _open?.Dispose(); _open = new();
+            _requestId = Guid.NewGuid();
+            _error = null; _notes = null; _status = null; _minutes = 60; _durationOpen = false;
+            _title = CustomerName is { Length: > 0 } name ? $"Appointment with {name}" : "Appointment";
+            // The browser's zone, not the server's: asked once per session, so this is instant after the first time.
+            await Clock.ReadAsync();
+            // The next whole hour, in the person's own time.
+            DateTime next = Clock.ToLocal(DateTime.UtcNow).AddHours(1);
+            _day = DateOnly.FromDateTime(next);
+            _time = new TimeOnly(next.Hour, 0);
+            await ReadStatusAsync(_open.Token);
+        }
+        else if (!Open && _wasOpen)
+        {
+            _wasOpen = false;
+            _open?.Cancel();
+        }
+    }
+
+    private async Task ReadStatusAsync(CancellationToken ct)
+    {
+        try { _status = await Events.StatusAsync(ct); }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { _error = "Your Google Calendar couldn't be checked. Close this window and try again."; }
+        catch (System.Text.Json.JsonException) { _error = "Your Google Calendar couldn't be checked. Close this window and try again."; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        if (string.IsNullOrWhiteSpace(_title)) { _error = "Give the event a title."; return; }
+        if (_day is not { } day || _time is not { } time) { _error = "Choose a day and a time."; return; }
+        _saving = true; _error = null;
+        try
+        {
+            CalendarEvent added = await Events.CreateAsync(ConnectionId, Sender,
+                new NewCalendarEvent(_requestId, _title.Trim(), day.ToDateTime(time), _minutes, Clock.Zone.Id, _notes), _open?.Token ?? CancellationToken.None);
+            await OnCreated.InvokeAsync(added);
+        }
+        catch (OperationCanceledException) { }
+        catch (Parrot.Web.Services.ApiException exception) when ((int)exception.StatusCode! < 500) { _error = exception.UserMessage; }
+        catch (HttpRequestException exception) when (exception.StatusCode is System.Net.HttpStatusCode.ServiceUnavailable)
+        {
+            // Safe to press again: the same request id never adds a second event.
+            _error = exception is Parrot.Web.Services.ApiException api ? api.UserMessage : "Google Calendar didn't answer. Try again in a moment.";
+        }
+        catch (HttpRequestException) { _error = "The event couldn't be added. Check your connection and try again."; }
+        catch (System.Text.Json.JsonException) { _error = "The event may have been added. Check your Google Calendar before trying again."; }
+        finally { _saving = false; }
+    }
+
+    private Task CloseAsync() => _saving ? Task.CompletedTask : OnClose.InvokeAsync();
+}

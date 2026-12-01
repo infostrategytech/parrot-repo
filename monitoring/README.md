@@ -135,3 +135,22 @@ The guide's reconciliation job finds exactly which messages are missing. It need
 - `messages_reconciliation_missing_total`, and an alert on it
 
 That adds a write to the webhook's hot path, so it is left as its own change. Until then, the dashboard's Unaccounted number is the approximate signal.
+
+## Tools: Google Calendar
+
+The API records the Google Calendar tool on its own meter, `Parrot.Tools` (`Parrot.Application/Tools/ToolMetrics.cs`), on the same `:8080/metrics`. No label carries a workspace, account, token or event detail.
+
+| Metric | Type | Labels |
+|---|---|---|
+| `google_api_requests_total` | counter | `operation`: token, insert_event, get_event; `outcome` (how the last try ended): ok, conflict, rate_limited, server_error, network_error, unauthorized, forbidden, bad_request |
+| `google_api_retries_total` | counter | `operation` (tries made again because Google was busy or unreachable) |
+| `google_api_request_duration_seconds` | histogram | `operation` (retries included) |
+| `google_access_tokens_total` | counter | `source`: cache, refreshed (a high refreshed share means tokens aren't being reused) |
+| `calendar_events_total` | counter | `outcome`: added, repeated, not_connected, needs_reconnect, google_busy, google_refused (Google rejected the event itself) |
+| `tool_connections_needing_attention_total` | counter | — (connections marked for reconnecting because Google stopped accepting them) |
+
+`tools-alerts.json` holds two Grafana rules: many connections lost in an hour (warning), and more than 20% of Google calls failing for 10 minutes (critical). Load them the same way as the message alerts, naming the file:
+
+```
+ALERTS_FILE=tools-alerts.json GRAFANA_URL=... GRAFANA_TOKEN=... PROMETHEUS_DATASOURCE_UID=... monitoring/load-alerts.sh
+```

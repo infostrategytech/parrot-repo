@@ -225,8 +225,19 @@ builder.Services.AddScoped<QaInsightsState>();
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore, Parrot.Web.Features.Dashboard.TaskRequests.ApiTaskStore>();
 // The person's own time zone, read from their browser, so "Today" is their today.
 builder.Services.AddScoped<Parrot.Web.Services.UserClock>();
-// Tools: the screens are ready, the API isn't yet, so these say so rather than pretend (integrations backend requests).
-builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.UnavailableWorkspaceTools>();
+// Tools: on (Tools__Enabled=true), the Tools page and the inbox's "Create event" use the API; anything else, even a
+// value it can't read, leaves them off without stopping the app. The startup line "tools.page" says which.
+Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions = new()
+{
+    Enabled = bool.TryParse(builder.Configuration[$"{Parrot.Web.Features.Dashboard.Tools.ToolsOptions.SectionName}:Enabled"], out bool toolsEnabled) && toolsEnabled,
+};
+builder.Services.AddSingleton(toolsOptions);
+// Events the team adds from a conversation to the workspace's Google Calendar; offered with the same switch.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient>();
+if (toolsOptions.Enabled)
+    builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.ApiWorkspaceTools>();
+else
+    builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.UnavailableWorkspaceTools>();
 builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IToolActionRequests, Parrot.Web.Features.Dashboard.Tools.UnavailableToolActionRequests>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.IBusinessDetailsStore, Parrot.Web.Features.Settings.UnavailableBusinessDetails>();
 builder.Services.AddScoped<TeamState>();
@@ -265,6 +276,10 @@ app.Logger.LogInformation("knowledge.page Source={Source} OmniBaseUrl={OmniBaseU
         : Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "Knowledge:Preview") ? "preview (this browser only)"
         : "placeholder (OmniAi:Knowledge is off)",
     omniBaseUrl?.ToString() ?? "(OmniAi:BaseUrl not set)");
+
+// The same for Tools: the "aren't available in this workspace yet" banner is this switch being off.
+app.Logger.LogInformation("tools.page Source={Source} CreateEvent={CreateEvent}",
+    toolsOptions.Enabled ? "api" : "placeholder (Tools:Enabled is not true)", toolsOptions.Enabled ? "offered" : "hidden");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

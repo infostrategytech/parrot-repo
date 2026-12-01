@@ -27,7 +27,7 @@ public static class ToolCatalog
             [new("check-availability", "Offer available times", "Share open times for the services you chose.", false),
              new("create-bookings", "Book appointments", "Book the time a customer picks, or send the booking link.", true, CanAskFirst: true)]),
         new("google-calendar", "Google Calendar", "Appointments", "Keep appointments in the right place",
-            "Your agent offers times you're free and adds each booking to your calendar.", ToolSignIn.Provider,
+            "Add appointments to your calendar straight from your conversations.", ToolSignIn.Provider,
             [new("check-availability", "Offer available times", "Share times you're free, within your opening hours.", false),
              new("create-events", "Book appointments", "Add the agreed appointment to your calendar.", true, CanAskFirst: true)]),
         // A place to look things up, never a record of the work: Tasks already is that (designer, 2 November 2026).
@@ -72,9 +72,16 @@ public sealed record ToolConnection(Guid Id, string ToolId, string? AccountName,
 public sealed record ToolSetup(Guid Id, Guid ConnectionId, string ToolId, string? AuthorizationUrl, string? AccountName,
     bool Authorized, IReadOnlyList<string> Granted, IReadOnlyList<ToolResource> Resources, bool BooksInChat,
     DateTimeOffset ExpiresAt, int ConnectionRevision);
+/// <summary>How a provider sign-in went. SetupId: the connection to carry on with, or empty.</summary>
+public sealed record ToolSignInResult(Guid SetupId, string Result);
 public sealed record ConfigureToolRequest(ToolSettings? Settings, int ExpectedRevision);
 public sealed record ToolAgentAccess(string AgentId, Guid ConnectionId, IReadOnlyList<string> Actions, ToolActionMode Mode, int Revision);
-public sealed record WorkspaceToolsSnapshot(IReadOnlyList<ToolConnection> Connections, IReadOnlyList<ToolAgentAccess> AgentAccess, bool CanManage);
+/// <summary>Connectable: the tool ids the server can connect now; the rest say "Coming soon".</summary>
+public sealed record WorkspaceToolsSnapshot(IReadOnlyList<ToolConnection> Connections, IReadOnlyList<ToolAgentAccess> AgentAccess, bool CanManage,
+    IReadOnlyList<string>? Connectable = null)
+{
+    public bool CanConnect(string toolId) => Connectable?.Contains(toolId) == true;
+}
 /// <summary>An agent to choose for a tool. Look: its face, as the business chose it.</summary>
 public sealed record ToolAgentOption(string Id, string Name, string Job, string? UseCase = null, string? Look = null);
 
@@ -158,6 +165,9 @@ public interface IWorkspaceTools
 {
     bool Available { get; }
     bool IsPreview { get; }
+
+    /// <summary>Agents can be given a tool. Off while tools are used by people only: the agent parts of the screens stay hidden.</summary>
+    bool SupportsAgentAccess { get; }
     Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default);
 
     /// <summary>Starts connecting, or changing a connection. A connection that's still allowed comes back already
@@ -165,6 +175,10 @@ public interface IWorkspaceTools
     /// to use another account (chosen in the provider's own window).</summary>
     Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default);
     Task<ToolSetup> CheckAuthorizationAsync(Guid setupId, CancellationToken ct = default);
+
+    /// <summary>Back from the provider: passes on what it gave the callback page, with this session. Only the person who
+    /// started the sign-in can finish it. Result: allowed, refused or expired, as the Tools page's return expects.</summary>
+    Task<ToolSignInResult> FinishSignInAsync(string? code, string? state, string? error, CancellationToken ct = default);
 
     /// <summary>Accelerate: the keys are sent once, checked and kept on the server, and never returned.</summary>
     Task<ToolSetup> SubmitKeysAsync(Guid setupId, string publicKey, string secretKey, CancellationToken ct = default);
@@ -181,9 +195,11 @@ public sealed class UnavailableWorkspaceTools : IWorkspaceTools
 {
     public bool Available => false;
     public bool IsPreview => false;
+    public bool SupportsAgentAccess => false;
     public Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default) => Task.FromResult(new WorkspaceToolsSnapshot([], [], false));
     public Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSetup> CheckAuthorizationAsync(Guid setupId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<ToolSignInResult> FinishSignInAsync(string? code, string? state, string? error, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSetup> SubmitKeysAsync(Guid setupId, string publicKey, string secretKey, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<SheetDetails> ReadSheetAsync(Guid setupId, string spreadsheetId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolConnection> ConfigureAsync(Guid setupId, ConfigureToolRequest request, CancellationToken ct = default) => throw new NotSupportedException();

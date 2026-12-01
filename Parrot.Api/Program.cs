@@ -42,6 +42,8 @@ using Parrot.Infrastructure.Storage;
 using Parrot.Api.Mcp;
 using Parrot.Application.Payments;
 using Parrot.Infrastructure.Payments;
+using Parrot.Application.Tools;
+using Parrot.Infrastructure.Tools;
 using Parrot.Api.Middleware;
 using Parrot.Api.Monitoring;
 using Parrot.Api.OpenApi;
@@ -495,6 +497,7 @@ builder.Services.AddSingleton<MonitoringStore>();
 builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
     .AddAspNetCoreInstrumentation()
     .AddMeter(MessageMetrics.MeterName)
+    .AddMeter(ToolMetrics.MeterName)
     .AddPrometheusExporter());
 
 // Services
@@ -550,6 +553,31 @@ builder.Services.AddHttpClient<IPaymentProvider, AccelerateClient>((sp, client) 
 builder.Services.AddSingleton<IPaymentOrderRepository, EfPaymentOrderRepository>();
 builder.Services.AddSingleton<IWorkspacePaymentSettingsRepository, EfWorkspacePaymentSettingsRepository>();
 builder.Services.AddScoped<WorkspacePaymentSettingsService>();
+// Tools: the apps a workspace connects for its agents, and which agents may use them.
+builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
+builder.Services.AddScoped<WorkspaceToolsService>();
+builder.Services.AddScoped<ToolSetupService>();
+builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
+// Google Calendar uses login's Google client and returns people to the web app. Off unless turned on. Nothing here
+// can stop the API starting: a value it can't use (even "yes" for Enabled) leaves Google Calendar off, and the
+// startup line "tools.google_calendar" says why.
+builder.Services.AddOptions<GoogleCalendarSettings>()
+    .Configure(settings =>
+    {
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{GoogleCalendarSettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration["GoogleOAuth:ClientId"];
+        settings.ClientSecret = builder.Configuration["GoogleOAuth:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
+// Google calls are retried when Google is busy (GoogleRetryHandler) and measured on the Parrot.Tools meter.
+builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
+// Events the team adds from conversations to the workspace's Google Calendar.
+builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
+builder.Services.AddScoped<CalendarEventService>();
+builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new GoogleRetryHandler());
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();
@@ -792,6 +820,15 @@ bool googleSecretSet = !string.IsNullOrWhiteSpace(builder.Configuration["GoogleO
 string frontendBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"] ?? "(not set)";
 string? fbAppId = builder.Configuration["FacebookOAuth:AppId"];
 bool fbSecretSet = !string.IsNullOrWhiteSpace(builder.Configuration["FacebookOAuth:AppSecret"]);
+
+// Whether Google Calendar can be connected, and if not why: the Tools page shows "Coming soon" either way, so this
+// is where to look. The redirect is what must be in Google Cloud's Authorized redirect URIs. No secret is logged.
+GoogleCalendarSettings googleCalendar = app.Services.GetRequiredService<IOptions<GoogleCalendarSettings>>().Value;
+app.Logger.LogInformation(
+    "tools.google_calendar Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    googleCalendar.IsConfigured,
+    googleCalendar.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(googleCalendar.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : googleCalendar.RedirectUri);
 
 bool googlePlaceholder = string.IsNullOrWhiteSpace(googleClientId)
     || googleClientId.Contains("your-google", StringComparison.OrdinalIgnoreCase);

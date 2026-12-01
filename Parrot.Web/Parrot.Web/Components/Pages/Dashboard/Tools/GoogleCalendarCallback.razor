@@ -1,0 +1,67 @@
+@page "/dashboard/tools/google-calendar/callback"
+@attribute [RequiresAccess(AccessRules.Business)]
+@layout DashboardLayout
+@namespace Parrot.Web.Components.Pages.Dashboard.Tools
+@using Parrot.Web.Features.Dashboard.Tools
+@inject IWorkspaceTools Store
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject ILogger<GoogleCalendarCallback> Logger
+@implements IDisposable
+
+@* Where Google sends the person back. The sign-in is finished here, with their own session, so only the person who
+   started it can finish it; then they're on the Tools page, which says how it went. The address bar is replaced, so
+   Google's code isn't kept in the browser's history. *@
+<PageTitle>Connecting Google Calendar · yára</PageTitle>
+
+<LoadingState Title="Connecting Google Calendar" Description="Finishing up with Google." />
+
+@code {
+    [SupplyParameterFromQuery(Name = "code")] public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "state")] public string? State { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+
+    private bool _started, _disposed;
+
+    protected override void OnInitialized() => Auth.OnChange += AuthChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Auth.IsAuthenticated) await FinishAsync();
+    }
+
+    // The session may be restored after the first render.
+    private void AuthChanged() => _ = InvokeAsync(async () => { if (Auth.IsAuthenticated) await FinishAsync(); });
+
+    private async Task FinishAsync()
+    {
+        if (_started || _disposed) return;
+        _started = true;
+        ToolSignInResult result = new(Guid.Empty, "expired");
+        try
+        {
+            if (Store.Available) result = await Store.FinishSignInAsync(Code, State, Error);
+        }
+        catch (HttpRequestException exception)
+        {
+            // The person only sees "wasn't connected"; this says why (a 403 means they aren't the owner).
+            Logger.LogWarning("tools.google_calendar.callback_failed Status={Status} HasCode={HasCode} HasError={HasError}",
+                (int?)exception.StatusCode, !string.IsNullOrEmpty(Code), !string.IsNullOrEmpty(Error));
+            result = new(Guid.Empty, "refused");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Logger.LogWarning("tools.google_calendar.callback_unreadable The API's answer couldn't be read.");
+            result = new(Guid.Empty, "refused");
+        }
+        if (!Store.Available) Logger.LogWarning("tools.google_calendar.callback_while_off Google sent someone back but Tools:Enabled is not true on the web app.");
+        if (_disposed) return;
+        Nav.NavigateTo($"/dashboard/tools?tool=google-calendar&setup={result.SetupId}&result={Uri.EscapeDataString(result.Result)}", replace: true);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Auth.OnChange -= AuthChanged;
+    }
+}

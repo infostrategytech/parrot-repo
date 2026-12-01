@@ -1,0 +1,12 @@
+.new-event {
+    display: grid;
+    gap: var(--spacing-lg);
+    margin: var(--spacing-none);
+    padding: var(--spacing-none);
+    border: 0;
+    min-width: 0;
+}
+
+.new-event__when { display: grid; gap: var(--spacing-sm); }
+
+.new-event ::deep .new-event__zone { color: var(--colors-text-muted); }
