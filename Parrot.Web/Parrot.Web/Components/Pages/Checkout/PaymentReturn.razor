@@ -1,0 +1,259 @@
+@page "/checkout/{Token}/paid"
+@layout BareLayout
+@using System.Globalization
+@using Parrot.Web.Features.Checkout
+@inject CheckoutClient Checkouts
+@inject NavigationManager Navigation
+@inject UserClock Clock
+@implements IDisposable
+
+<PageTitle>@(_view is null ? "Your payment" : $"Your payment · {_view.Business}")</PageTitle>
+
+@* Where Accelerate sends the customer after paying (CheckoutLinks.ReturnFor). It doesn't take the customer's word
+   or the redirect's: it asks Accelerate straight away (api/checkout/{token}/check, which records the payment if it
+   was made, as the webhook would), then watches the checkout for the webhook. Still nothing after that, and the
+   customer can ask again with "I've paid, check again". The cart itself is /checkout/{token}; this page never
+   offers to pay, so a customer who has paid isn't led to pay twice. *@
+<main class="payment-return">
+    <div class="payment-return__panel">
+        @if (_invalid)
+        {
+            <EmptyState Title="This payment link isn't valid" Glyph="IconName.RiLinksFill"
+                        Description="Check you opened the whole link, or ask the business for help." />
+        }
+        else if (_view is null && _loadError is not null)
+        {
+            <EmptyState Title="We couldn't open your payment" Glyph="IconName.RiErrorWarningFill" Description="@_loadError">
+                <Action><Button Variant="ButtonVariant.Secondary" Busy="_loading" @onclick="StartAsync">Try again</Button></Action>
+            </EmptyState>
+        }
+        else if (_view is null)
+        {
+            <div class="payment-return__loading" aria-busy="true" aria-label="Loading your payment">
+                <Skeleton Shape="SkeletonShape.Circle" Width="var(--spacing-4xl)" Height="var(--spacing-4xl)" />
+                <Skeleton Shape="SkeletonShape.Line" Width="60%" Order="1" />
+                <Skeleton Shape="SkeletonShape.Block" Order="2" />
+            </div>
+        }
+        else
+        {
+            var view = _view;
+            <header class="payment-return__head">
+                @if (!string.IsNullOrWhiteSpace(view.LogoUrl))
+                {
+                    <img class="payment-return__logo" src="@view.LogoUrl" alt="" />
+                }
+                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1" Prose>@view.Business</Typography>
+            </header>
+
+            <section class="@($"payment-return__status payment-return__status--{Tone(view)}")" role="status" aria-busy="@(_waiting ? "true" : "false")">
+                <span class="payment-return__icon"><Icon Name="@Glyph(view)" Size="IconSize.Lg" /></span>
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">@Title(view)</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@Description(view)</Typography>
+            </section>
+
+            @if (Unconfirmed(view))
+            {
+                <div class="payment-return__actions">
+                    <Button Size="ButtonSize.Large" FullWidth Busy="_checking" disabled="@_checking" @onclick="CheckAgainAsync">
+                        <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
+                        <ChildContent>I've paid, check again</ChildContent>
+                    </Button>
+                    @if (_checkedAt is { } checkedAt)
+                    {
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="payment-return__note" aria-live="polite">@($"Still no confirmation at {checkedAt}. It can take a few minutes.")</Typography>
+                    }
+                </div>
+            }
+            else if (view.State == "open")
+            {
+                @* Came back without paying (closed the payment page, say): the cart is where to pay. *@
+                <div class="payment-return__actions">
+                    <Button Size="ButtonSize.Large" FullWidth @onclick="ToCheckout">
+                        <IconLeft><Icon Name="IconName.RiShoppingBag3Fill" /></IconLeft>
+                        <ChildContent>Back to checkout</ChildContent>
+                    </Button>
+                </div>
+            }
+
+            @if (view.State == "paid")
+            {
+                <section class="payment-return__card" aria-label="Your order">
+                    <ul class="payment-return__lines">
+                        @foreach (var line in view.Lines)
+                        {
+                            <li class="payment-return__line">
+                                <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose>@LineName(line)</Typography>
+                                @if (line.LineTotal is { } lineTotal)
+                                {
+                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="payment-return__muted">@Money(lineTotal)</Typography>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    <div class="payment-return__total">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="span">Paid</Typography>
+                        <Typography TextStyle="TextStyle.HeadingH4Semibold" As="span">@Money(view.Total)</Typography>
+                    </div>
+                </section>
+            }
+
+            @if (!_waiting && !string.IsNullOrWhiteSpace(view.ChatUrl))
+            {
+                <div class="payment-return__actions">
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth @onclick="() => Go(view.ChatUrl)">
+                        <IconLeft><Icon Name="@ChatGlyph(view.ChatUrl)" /></IconLeft>
+                        <ChildContent>Back to chat</ChildContent>
+                    </Button>
+                </div>
+            }
+        }
+    </div>
+</main>
+
+@code {
+    [Parameter] public string Token { get; set; } = "";
+
+    // How often, and for how long, to look for the webhook after asking Accelerate.
+    private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(3);
+    private const int PollTimes = 20;
+
+    private readonly CancellationTokenSource _stop = new();
+    private CheckoutView? _view;
+    private bool _invalid, _loading, _waiting, _checking;
+    private string? _loadError, _checkedAt;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Clock.ReadAsync();
+        await StartAsync();
+    }
+
+    // Load, and when it's on its way to being paid (or ran out on our side while being paid), ask Accelerate at once,
+    // then watch for the webhook; once more at the end before handing over to the customer's button.
+    private async Task StartAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
+        if (_view?.State is not ("paying" or "expired")) return;
+
+        _waiting = true;
+        StateHasChanged();
+        try
+        {
+            await AskAccelerateAsync();
+            for (int i = 0; i < PollTimes && _view?.State != "paid"; i++)
+            {
+                await Task.Delay(PollEvery, _stop.Token);
+                await LoadAsync();
+                StateHasChanged();
+            }
+
+            if (_view?.State != "paid") await AskAccelerateAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        _waiting = false;
+        StateHasChanged();
+    }
+
+    private async Task CheckAgainAsync()
+    {
+        if (_checking) return;
+        _checking = true;
+        try
+        {
+            await AskAccelerateAsync();
+            _checkedAt = _view?.State == "paid" ? null : Clock.ToLocal(DateTime.UtcNow).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
+        }
+        finally { _checking = false; }
+    }
+
+    // Asks Accelerate, not only our own record, so a lost webhook doesn't leave a paid customer waiting. A failed ask
+    // (Accelerate down, too many tries) only means the page reads our record as it is.
+    private async Task AskAccelerateAsync()
+    {
+        try { await Checkouts.CheckAsync(Token); }
+        catch (HttpRequestException) { }
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_loading) return;
+        _loading = true; _loadError = null;
+        try
+        {
+            _view = await Checkouts.GetAsync(Token);
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound) { _invalid = true; }
+        catch (HttpRequestException exception) when (exception.StatusCode is null) { if (_view is null) _loadError = "We couldn't reach the server. Check your internet connection and try again."; }
+        catch (HttpRequestException) { if (_view is null) _loadError = "Something went wrong on our side. Try again in a moment."; }
+        finally { _loading = false; }
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+
+    // Asked and watched, and still not recorded: paid as far as the customer knows, so never "pay again".
+    private bool Unconfirmed(CheckoutView view) => !_waiting && view.State is "paying" or "expired";
+
+    private string Tone(CheckoutView view) =>
+        view.State == "paid" ? "paid" : _waiting ? "waiting" : view.State is "paying" or "expired" ? "unconfirmed" : view.State;
+
+    private IconName Glyph(CheckoutView view) => Tone(view) switch
+    {
+        "paid" => IconName.RiCheckboxCircleFill,
+        "waiting" or "unconfirmed" => IconName.RiTimerFill,
+        "open" => IconName.RiShoppingBag3Fill,
+        "replaced" => IconName.RiExchangeBoxFill,
+        _ => IconName.RiErrorWarningFill,
+    };
+
+    private string Title(CheckoutView view) => Tone(view) switch
+    {
+        "paid" => "Payment confirmed",
+        "waiting" => "Confirming your payment…",
+        "unconfirmed" => "We haven't had confirmation yet",
+        "open" => "No payment yet",
+        "replaced" => "There's a newer checkout",
+        _ => "This checkout can't be paid",
+    };
+
+    private string Description(CheckoutView view) => Tone(view) switch
+    {
+        "paid" => $"{view.Business} has your payment. You can close this page.",
+        "waiting" => "We're checking with the payment provider. This usually takes a few seconds.",
+        "unconfirmed" => "If you've paid, don't pay again. Press the button below to check again, or message the business: they can confirm it too.",
+        "open" => "This order hasn't been paid. Go back to the checkout to pay.",
+        "replaced" => "The business sent you a newer checkout. Open that one instead.",
+        _ => view.Message ?? "Ask the business for help with your order.",
+    };
+
+    private void ToCheckout() => Navigation.NavigateTo($"checkout/{Uri.EscapeDataString(Token)}");
+
+    // A whole page load: the chat is another site.
+    private void Go(string? url)
+    {
+        if (!string.IsNullOrWhiteSpace(url)) Navigation.NavigateTo(url, forceLoad: true);
+    }
+
+    private string Money(decimal amount) => CheckoutMoney.Format(amount, _view?.Currency);
+
+    private static string LineName(CheckoutLine line) =>
+        $"{line.Quantity} × {line.Name}{(string.IsNullOrWhiteSpace(line.VariantName) ? "" : $" ({line.VariantName})")}";
+
+    private static IconName ChatGlyph(string url) =>
+        url.StartsWith("https://wa.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiWhatsappFill
+        : url.StartsWith("https://ig.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiInstagramFill
+        : url.StartsWith("https://m.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiFacebookCircleFill
+        : IconName.RiChat3Fill;
+}

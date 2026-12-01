@@ -5,7 +5,6 @@
 @inject CheckoutClient Checkouts
 @inject NavigationManager Navigation
 @inject UserClock Clock
-@implements IDisposable
 
 <PageTitle>@(_view is null ? "Checkout" : $"Checkout · {_view.Business}")</PageTitle>
 
@@ -13,8 +12,8 @@
    and one button to pay. Opened on a phone, signed out (Routes lets /checkout/ through), so it is the business's
    page, not yára's: no app chrome. The prices come from the API as they are now; when they differ from what the
    business sent, the old one is struck through beside the new.
-   After paying, Accelerate sends the customer back here with ?paid=1: the page then waits for the payment to be
-   confirmed (the provider's webhook), rather than offering to pay again. *@
+   After paying, Accelerate sends the customer to /checkout/{token}/paid (PaymentReturn), which confirms the
+   payment; links made before that came back here with ?paid=1, and are sent on there. *@
 <main class="checkout">
     <div class="checkout__panel">
         @if (_invalid)
@@ -52,15 +51,7 @@
                 }
             </header>
 
-            @if (_waiting)
-            {
-                <section class="checkout__status checkout__status--paying" role="status" aria-busy="true">
-                    <span class="checkout__status-icon"><Icon Name="IconName.RiTimerFill" Size="IconSize.Lg" /></span>
-                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">Finishing your payment…</Typography>
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>We're waiting for the payment to be confirmed. This usually takes a few seconds.</Typography>
-                </section>
-            }
-            else if (Ended(view.State))
+            @if (Ended(view.State))
             {
                 @* Paid, expired, replaced or no longer available: what happened is the page. A paid one keeps its
                    items, as a receipt. *@
@@ -69,22 +60,6 @@
                     <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">@StateTitle(view.State)</Typography>
                     <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@(view.Message ?? StateFallback(view.State))</Typography>
                 </section>
-            }
-
-            @if (_unconfirmed && view.State != "paid")
-            {
-                @* Back from paying and still nothing: the customer can look again whenever they like, rather than reload. *@
-                <div class="checkout__actions">
-                    <InlineError Tone="InlineErrorTone.Info" Message="We haven't had confirmation of your payment yet. If you've paid, don't pay again: the business will confirm it with you." />
-                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth Busy="_checking" disabled="@_checking" @onclick="CheckAgainAsync">
-                        <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
-                        <ChildContent>I've paid, check again</ChildContent>
-                    </Button>
-                    @if (_checkedAt is { } checkedAt)
-                    {
-                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__note" aria-live="polite">@($"Still no confirmation at {checkedAt}. It can take a few minutes.")</Typography>
-                    }
-                </div>
             }
 
             @if (!Ended(view.State) || view.State == "paid")
@@ -165,7 +140,7 @@
                 </section>
             }
 
-            @if (!Ended(view.State) && !_waiting)
+            @if (!Ended(view.State))
             {
                 <div class="checkout__actions">
                     @* Why the last Pay didn't go through (the total changed, say): above everything else it bears on. *@
@@ -216,7 +191,7 @@
 
             @* Back to the chat the link came in: to add something while it's open, or to ask for help or a new
                link once it isn't. The agent changes this same checkout, so the link stays the one to pay. *@
-            @if (!_waiting && !string.IsNullOrWhiteSpace(view.ChatUrl))
+            @if (!string.IsNullOrWhiteSpace(view.ChatUrl))
             {
                 <div class="checkout__actions">
                     <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth @onclick="() => Go(view.ChatUrl)">
@@ -232,80 +207,25 @@
 @code {
     [Parameter] public string Token { get; set; } = "";
 
-    // Set on the address Accelerate sends the customer back to after paying.
+    // Set on the address Accelerate sent customers back to before PaymentReturn: those go on there.
     [SupplyParameterFromQuery(Name = "paid")] public string? Paid { get; set; }
-
-    // Back from paying: how often, and for how long, to look for the payment's confirmation.
-    private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(3);
-    private const int PollTimes = 40;
-
-    private readonly CancellationTokenSource _stop = new();
-    private bool _waiting, _unconfirmed, _checking;
-    private string? _checkedAt;
 
     private CheckoutView? _view;
     private bool _invalid, _loading, _paying, _changing;
     private string? _loadError, _payError, _notice;
 
+    protected override void OnInitialized()
+    {
+        if (Paid == "1") Navigation.NavigateTo($"checkout/{Uri.EscapeDataString(Token)}/paid", replace: true);
+    }
+
     // Read after the first render, as the invite page does: the browser's time zone is known only then.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender || Paid == "1") return;
         await Clock.ReadAsync();
         await LoadAsync();
         StateHasChanged();
-        if (Paid == "1" && _view?.State is "paying" or "expired")
-        {
-            await WaitForPaymentAsync();
-        }
-    }
-
-    // Back from the payment page before its webhook has arrived: look again every few seconds until it's paid.
-    // A link that ran out on our side can still have been paid there, so an expired checkout is waited on too.
-    private async Task WaitForPaymentAsync()
-    {
-        _waiting = true;
-        StateHasChanged();
-        try
-        {
-            for (int i = 0; i < PollTimes && _view?.State != "paid"; i++)
-            {
-                await Task.Delay(PollEvery, _stop.Token);
-                await LoadAsync();
-                StateHasChanged();
-            }
-        }
-        catch (TaskCanceledException)
-        {
-            return;
-        }
-
-        _waiting = false;
-        _unconfirmed = _view?.State != "paid";
-        StateHasChanged();
-    }
-
-    // On the customer's word that they've paid, Accelerate is asked: paid clears the notice; otherwise it says when it looked.
-    private async Task CheckAgainAsync()
-    {
-        if (_checking) return;
-        _checking = true;
-        try
-        {
-            // Asks Accelerate, not only our own record: a lost webhook doesn't leave a paid customer waiting.
-            try { await Checkouts.CheckAsync(Token); }
-            catch (HttpRequestException) { }
-            await LoadAsync();
-            _unconfirmed = _view?.State != "paid";
-            _checkedAt = _unconfirmed ? Clock.ToLocal(DateTime.UtcNow).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant() : null;
-        }
-        finally { _checking = false; }
-    }
-
-    public void Dispose()
-    {
-        _stop.Cancel();
-        _stop.Dispose();
     }
 
     private async Task LoadAsync()
@@ -385,7 +305,7 @@
 
     // Open and not on its way to being paid: the customer can still change how many they want.
     private bool Editable(CheckoutView view, CheckoutLine line) =>
-        view.State == "open" && !_waiting && line.ProductId is not null && line.MaxQuantity is not null;
+        view.State == "open" && line.ProductId is not null && line.MaxQuantity is not null;
 
     // A whole page load: the payment page is another site.
     private void Go(string? url)
