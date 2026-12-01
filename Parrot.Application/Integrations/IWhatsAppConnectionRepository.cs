@@ -12,5 +12,8 @@ public interface IWhatsAppConnectionRepository
     Task<WhatsAppConnection?> GetByOwnerAndIdAsync(string workspaceId, Guid id);
     Task<WhatsAppConnection?> GetActiveByIdentifierAsync(string identifier);
     Task<bool> MarkWebhookVerifiedAsync(Guid id, DateTime verifiedAt);
+
+    /// <summary>Stores the number Meta shows for the connection, when it differs from the one held.</summary>
+    Task SaveDisplayPhoneNumberAsync(Guid id, string displayPhoneNumber);
     Task DisableAsync(Guid id, string workspaceId, DateTime disabledAt);
 }
