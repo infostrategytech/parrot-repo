@@ -5,8 +5,8 @@
 @* A task's status, changed in place: its dot and its name, a menu of the states its type offers, in its type's
    words (designer, 2 December 2026: an order is Delivered, a quote Sent, a booking Confirmed). The same on a row
    of the list and in the task's panel. *@
-<div class="task-status @TaskWords.ToneClass(Kind, State)">
-    <FilterPopover Label="@TaskWords.Label(Kind, State)"
+<div class="task-status @(Expired ? "is-warning" : TaskWords.ToneClass(Kind, State))">
+    <FilterPopover Label="@(Expired ? "Expired" : TaskWords.Label(Kind, State))"
                    Title="Status"
                    Subtitle="Where it has got to"
                    Quiet
@@ -36,6 +36,9 @@
     /// <summary>The task's type, which names its states and picks the ones offered.</summary>
     [Parameter, EditorRequired] public TaskKind Kind { get; set; }
     [Parameter, EditorRequired] public TaskState State { get; set; }
+
+    /// <summary>A sent quote past its last day: it reads Expired, in amber (its menu still says where it is).</summary>
+    [Parameter] public bool Expired { get; set; }
     [Parameter] public bool AlignEnd { get; set; }
 
     /// <summary>A change is saving: the menu waits.</summary>

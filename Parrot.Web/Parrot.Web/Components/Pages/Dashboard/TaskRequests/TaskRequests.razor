@@ -170,6 +170,7 @@
            Look="@(Selected is { } open ? TaskWords.AgentLook(open, Agents.Agents) : null)"
            OnClose="ClosePanel" />
 
+<TaskCollectDialog Item="_askPaid" OnClose="() => _askPaid = null" />
 <NewTaskDialog Open="_creating" OnClose="() => _creating = false" OnCreated="CreatedAsync" />
 
 @code {
@@ -425,7 +426,11 @@
         var moved = TaskWords.Toast(task.Kind, state, wasClosed);
         if (moved is not null)
             Toasts.Show(new ToastMessage(moved, ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
+        // Delivered and paying on delivery: did they pay the rider?
+        if (state == TaskState.Done && task.Payment?.State == TaskPaymentState.PayOnDelivery) _askPaid = task;
     }
+
+    private TaskRequest? _askPaid;
 
     private Task UndoStateAsync(TaskRequest task, TaskState before) =>
         SaveAsync("state-" + task.Id, () => Store.SetStateAsync(task.Id, before), "Couldn't undo that.", () => UndoStateAsync(task, before));

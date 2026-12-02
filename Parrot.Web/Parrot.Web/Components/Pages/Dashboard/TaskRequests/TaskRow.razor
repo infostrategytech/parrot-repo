@@ -43,7 +43,7 @@ else
                     @if (Item.Payment is { } payment)
                     {
                         <span aria-hidden="true">·</span>
-                        <span class="@(payment.State == TaskPaymentState.Paid ? "task-row__paid" : "task-row__check")">@(payment.State == TaskPaymentState.Paid ? "Paid" : "Check payment")</span>
+                        <span class="@(payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "task-row__paid", TaskPaymentState.ToCheck => "task-row__check", _ => "task-row__owed" })">@(payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "Paid", TaskPaymentState.ToCheck => "Check payment", _ => "Pay on delivery" })</span>
                     }
                     @if (QuestionNote is { } note) { <span aria-hidden="true">·</span><span class="task-row__question">@note</span> }
                     <span aria-hidden="true">·</span>
@@ -105,7 +105,7 @@ else
         }
 
         <div class="task-row__status" role="cell">
-            <TaskStatusMenu Kind="Item.Kind" State="Item.State" AlignEnd Busy="StatusBusy" Open="MenuOpen" OpenChanged="MenuOpenChanged" OnState="OnState" />
+            <TaskStatusMenu Kind="Item.Kind" State="Item.State" Expired="@Item.IsExpired(Now)" AlignEnd Busy="StatusBusy" Open="MenuOpen" OpenChanged="MenuOpenChanged" OnState="OnState" />
         </div>
     </div>
 }

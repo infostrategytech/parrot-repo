@@ -40,20 +40,24 @@ public sealed record TaskItem(string Name, decimal? Price, string? CurrencyCode 
 /// a yára checkout is known: the AI sends the link, the wallet confirms it. Paid is confirmed in full; ToCheck arrived
 /// but doesn't match (the wrong amount, or items sold out meanwhile), so a person looks before sending anything.
 /// Kept apart from the task's status: a paid order can still be waiting to go out, and a cancelled one isn't refunded.
+/// Pay on delivery (designer, 2 December 2026: some vendors offer it): the customer pays the rider, so nothing is
+/// owed until it's delivered, and it's only paid once a person says so (Collected). Never claimed by the wallet.
 /// </summary>
-public enum TaskPaymentState { Paid, ToCheck }
+public enum TaskPaymentState { Paid, ToCheck, PayOnDelivery, Collected }
 
-/// <summary>A payment the wallet confirmed, with what identifies it there.</summary>
+/// <summary>A payment on a task: confirmed by the wallet (with what identifies it there), or paid on delivery.</summary>
 public sealed record TaskPayment(
     TaskPaymentState State,
     decimal Amount,
-    DateTime PaidAt,
-    string Reference,
-    string TransactionId,
+    DateTime? PaidAt = null,
+    string? Reference = null,
+    string? TransactionId = null,
     string? CurrencyCode = null,
     string? Problem = null,
     /// <summary>The transaction's page in the wallet, which "View transaction" opens.</summary>
-    string? TransactionUrl = null);
+    string? TransactionUrl = null,
+    /// <summary>Who said a pay-on-delivery order was paid.</summary>
+    string? CollectedBy = null);
 
 /// <summary>A person on the team: who a task is assigned to.</summary>
 public sealed record TaskPerson(string Id, string Name);
@@ -115,6 +119,15 @@ public sealed class TaskRequest
 
     /// <summary>The payment the wallet confirmed for it; null when it wasn't paid through a yára checkout.</summary>
     public TaskPayment? Payment { get; set; }
+
+    /// <summary>
+    /// A quote's last day (designer, 2 December 2026): optional, as prices hold for a week or a month depending on the
+    /// business. Once it has passed, a sent quote reads Expired. Null: it never expires.
+    /// </summary>
+    public DateTime? ValidUntil { get; set; }
+
+    /// <summary>A sent quote whose last day has passed.</summary>
+    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && State == TaskState.Waiting && ValidUntil is { } until && until < now;
 
     public List<TaskEvent> History { get; init; } = [];
     public DateTime LastActivityAt { get; set; }

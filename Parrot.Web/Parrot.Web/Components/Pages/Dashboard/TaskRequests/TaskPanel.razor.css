@@ -166,3 +166,7 @@
 .task-panel__footer-main ::deep .task-panel__reply .ds-button__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) { .task-panel__footer-main { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { .task-panel__payment.is-paid .task-panel__payment-mark { animation: none; } }
+
+/* Pay on delivery: owed, nothing wrong yet, so quiet (the truck in the secondary colour). Two actions sit together. */
+.task-panel__payment.is-delivery .task-panel__payment-mark { color: var(--colors-icon-secondary); }
+.task-panel__payment-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); justify-content: flex-end; }
