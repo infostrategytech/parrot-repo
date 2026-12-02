@@ -21,6 +21,7 @@ using Parrot.Infrastructure.Customers;
 using Parrot.Infrastructure.Data;
 using Parrot.Infrastructure.MessageBus;
 using Parrot.Infrastructure.Messaging;
+using Parrot.Infrastructure.Payments;
 using Parrot.Infrastructure.SocialMediaIntegrations;
 using Parrot.Infrastructure.Storage;
 
@@ -177,6 +178,12 @@ if (roles.HasFlag(WorkerRoles.Outbound)) builder.Services.AddHostedService<Outbo
 if (roles.HasFlag(WorkerRoles.AiReply)) builder.Services.AddHostedService<AiReplyWorker>();
 if (roles.HasFlag(WorkerRoles.SourcesOutbox)) builder.Services.AddHostedService<SourcesOutboxWorker>();
 if (roles.HasFlag(WorkerRoles.BusinessKnowledge)) builder.Services.AddHostedService<BusinessKnowledgeWorker>();
+if (roles.HasFlag(WorkerRoles.PaymentEvents))
+{
+    builder.Services.AddSingleton<PaymentEventRelay>();
+    builder.Services.AddHostedService<PaymentEventsOutboxWorker>();
+}
+
 if (roles.HasFlag(WorkerRoles.Media | WorkerRoles.Outbound))
 {
     builder.Services.AddSingleton<PendingSweeper>(sp => ActivatorUtilities.CreateInstance<PendingSweeper>(sp));
@@ -206,10 +213,10 @@ host.Services.GetRequiredService<MongoMessageRepository>();
 static string OnOff(WorkerRoles roles, WorkerRoles role) => roles.HasFlag(role) ? "on" : "off";
 host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("MessageProcessor.WorkerRoles").LogInformation(
     "worker.roles Configured={Configured} Messages={Messages} Media={Media} Outbound={Outbound} AiReplies={AiReplies} " +
-    "SourcesOutbox={SourcesOutbox} BusinessKnowledge={BusinessKnowledge}",
+    "SourcesOutbox={SourcesOutbox} BusinessKnowledge={BusinessKnowledge} PaymentEvents={PaymentEvents}",
     builder.Configuration[WorkerRoleSettings.Key] ?? "(not set, so all)",
     OnOff(roles, WorkerRoles.Messages), OnOff(roles, WorkerRoles.Media), OnOff(roles, WorkerRoles.Outbound),
-    OnOff(roles, WorkerRoles.AiReply), OnOff(roles, WorkerRoles.SourcesOutbox), OnOff(roles, WorkerRoles.BusinessKnowledge));
+    OnOff(roles, WorkerRoles.AiReply), OnOff(roles, WorkerRoles.SourcesOutbox), OnOff(roles, WorkerRoles.BusinessKnowledge), OnOff(roles, WorkerRoles.PaymentEvents));
 
 // The meter provider must exist first: measurements made before it are dropped.
 host.Services.GetRequiredService<MeterProvider>();

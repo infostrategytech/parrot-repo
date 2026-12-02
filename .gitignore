@@ -142,3 +142,6 @@ TestResults/
 # nginx config is managed directly on the live server and must not be overwritten on deploy.
 nginx.conf
 infra/ec2/nginx/
+
+# The payment.events contract ships with the code that publishes it.
+!docs/PAYMENT_EVENTS.md

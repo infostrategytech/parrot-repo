@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Parrot.Application.Models;
+using Parrot.Application.Payments;
 using Parrot.Application.Wallets;
 using Parrot.Domain.Entities;
 using Parrot.Infrastructure.Data;
@@ -90,6 +91,15 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
         return paid;
     }
 
+    private static PaymentEventOutbox Event(PaymentOrder order) =>
+        PaymentEvents.ToOutbox(PaymentEvents.ConfirmedMessage(PaidCopy(order), PaymentConfirmedVia.Webhook, null, DateTime.UtcNow, "trace"), DateTime.UtcNow);
+
+    private async Task<List<PaymentEventOutbox>> EventsAsync()
+    {
+        await using ApplicationDbContext db = new(_options!);
+        return await db.PaymentEventOutbox.AsNoTracking().ToListAsync();
+    }
+
     private static WalletTransaction Credit(PaymentOrder order, string? workspace = null) => new()
     {
         WorkspaceId = workspace ?? order.WorkspaceId,
@@ -117,7 +127,7 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
         PaymentOrder order = await PendingAsync();
         WalletTransaction credit = Credit(order);
 
-        Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(order), PaymentOrderStatus.Pending, credit, default));
+        Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(order), PaymentOrderStatus.Pending, credit, Event(order), default));
 
         Assert.Equal(800_000, credit.BalanceAfterMinor);
         Assert.Equal(PaymentOrderStatus.Paid, (await Orders().FindAsync("ws-1", order.Id, default))!.Status);
@@ -127,6 +137,9 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
         Assert.Equal((WalletTransactionType.Credit, WalletTransactionStatus.Success, WalletTransactionKind.Payment, 800_000L, 800_000L),
             (saved.Type, saved.Status, saved.Kind, saved.AmountMinor, saved.BalanceAfterMinor));
         Assert.Equal((order.Reference, (Guid?)order.Id, WalletTransaction.AccelerateActor), (saved.Reference, saved.PaymentOrderId, saved.ActionBy));
+        PaymentEventOutbox queued = Assert.Single(await EventsAsync());
+        Assert.Equal((PaymentEvents.EventId(order.Id, PaymentEvents.Confirmed), order.Id, "payment.confirmed", (DateTime?)null),
+            (queued.Id, queued.OrderId, queued.Type, queued.PublishedAt));
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
@@ -135,12 +148,13 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
         PaymentOrder order = await PendingAsync();
 
         bool[] recorded = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
-            Orders().TryRecordPaymentAsync(PaidCopy(order), PaymentOrderStatus.Pending, Credit(order), default)));
+            Orders().TryRecordPaymentAsync(PaidCopy(order), PaymentOrderStatus.Pending, Credit(order), Event(order), default)));
 
         Assert.Single(recorded, r => r);
         (long balance, List<WalletTransaction> entries) = await WalletAsync("ws-1");
         Assert.Equal(800_000, balance);
         Assert.Single(entries);
+        Assert.Single(await EventsAsync());
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
@@ -148,7 +162,7 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
     {
         PaymentOrder[] orders = await Task.WhenAll(Enumerable.Range(1, 8).Select(i => PendingAsync(total: i * 100_000)));
 
-        await Task.WhenAll(orders.Select(o => Orders().TryRecordPaymentAsync(PaidCopy(o), PaymentOrderStatus.Pending, Credit(o), default)));
+        await Task.WhenAll(orders.Select(o => Orders().TryRecordPaymentAsync(PaidCopy(o), PaymentOrderStatus.Pending, Credit(o), Event(o), default)));
 
         (long balance, List<WalletTransaction> entries) = await WalletAsync("ws-1");
         Assert.Equal(3_600_000, balance);
@@ -169,11 +183,11 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
     {
         PaymentOrder paid = await PendingAsync(total: 300_000);
         PaymentOrder failed = await PendingAsync(total: 500_000);
-        Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(paid), PaymentOrderStatus.Pending, Credit(paid), default));
+        Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(paid), PaymentOrderStatus.Pending, Credit(paid), Event(paid), default));
         WalletTransaction notThrough = Credit(failed);
         notThrough.Status = WalletTransactionStatus.Failed;
 
-        Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(failed), PaymentOrderStatus.Pending, notThrough, default));
+        Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(failed), PaymentOrderStatus.Pending, notThrough, Event(failed), default));
 
         Assert.Equal(300_000, notThrough.BalanceAfterMinor);
         (long balance, List<WalletTransaction> entries) = await WalletAsync("ws-1");
@@ -190,12 +204,13 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
 
         // A credit for a workspace that doesn't exist can't be saved, and takes the order's update back with it.
         await Assert.ThrowsAnyAsync<NpgsqlException>(() =>
-            Orders().TryRecordPaymentAsync(PaidCopy(order), PaymentOrderStatus.Pending, Credit(order, workspace: "no-such-workspace"), default));
+            Orders().TryRecordPaymentAsync(PaidCopy(order), PaymentOrderStatus.Pending, Credit(order, workspace: "no-such-workspace"), Event(order), default));
 
         PaymentOrder found = (await Orders().FindAsync("ws-1", order.Id, default))!;
         Assert.Equal((PaymentOrderStatus.Pending, (DateTime?)null), (found.Status, found.PaidAt));
         await using ApplicationDbContext db = new(_options!);
         Assert.Equal(0, await db.WalletTransactions.CountAsync());
+        Assert.Equal(0, await db.PaymentEventOutbox.CountAsync());
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
@@ -206,7 +221,7 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
         PaymentOrder elsewhere = await PendingAsync("ws-2", 999_900);
         foreach (PaymentOrder o in new[] { first, second, elsewhere })
         {
-            Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(o), PaymentOrderStatus.Pending, Credit(o), default));
+            Assert.True(await Orders().TryRecordPaymentAsync(PaidCopy(o), PaymentOrderStatus.Pending, Credit(o), Event(o), default));
         }
 
         // A hand-made debit, as a payout will be, so both ways show.
