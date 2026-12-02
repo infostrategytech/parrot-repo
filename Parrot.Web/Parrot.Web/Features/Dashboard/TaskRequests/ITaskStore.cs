@@ -10,8 +10,8 @@ public interface ITaskStore
     bool Available { get; }
 
     /// <summary>
-    /// Whether tasks can be On its way, Ready for pickup (an order) or Confirmed (a booking) (designer, 2 December
-    /// 2026). The API keeps five states and has none of these yet (tasks-backend request 26), so only the demo offers them.
+    /// Whether tasks can pay on delivery (an order) and have a last day (a quote) (designer, 2 December 2026). The API
+    /// keeps neither yet (tasks-backend requests 27 and 28), so only a demo store offers them.
     /// </summary>
     bool HasNewStates => false;
 
@@ -45,7 +45,8 @@ public interface ITaskStore
     /// <summary>Changes what a person entered (title, type, what's needed, customer, where, items, total).</summary>
     Task EditAsync(string id, TaskDraft draft, CancellationToken cancellationToken = default);
 
-    Task SetStateAsync(string id, TaskState state, CancellationToken cancellationToken = default);
+    /// <summary>Moves it to one of its type's statuses, by code (TaskWords.Menu).</summary>
+    Task SetStateAsync(string id, string stage, CancellationToken cancellationToken = default);
     Task SetUrgentAsync(string id, bool urgent, CancellationToken cancellationToken = default);
     Task SetDueAsync(string id, DateTime? dueAt, bool hasTime, CancellationToken cancellationToken = default);
     Task AssignAsync(string id, TaskPerson? assignee, CancellationToken cancellationToken = default);

@@ -75,8 +75,8 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
     public Task EditAsync(string id, TaskDraft draft, CancellationToken cancellationToken = default) =>
         ChangeAsync(HttpMethod.Put, Path(id), ToRequest(draft), cancellationToken);
 
-    public Task SetStateAsync(string id, TaskState state, CancellationToken cancellationToken = default) =>
-        ChangeAsync(HttpMethod.Put, Path(id) + "/state", new SetTaskStateRequest(state.ToString()), cancellationToken);
+    public Task SetStateAsync(string id, string stage, CancellationToken cancellationToken = default) =>
+        ChangeAsync(HttpMethod.Put, Path(id) + "/state", new SetTaskStateRequest(stage), cancellationToken);
 
     public Task SetUrgentAsync(string id, bool urgent, CancellationToken cancellationToken = default) =>
         ChangeAsync(HttpMethod.Put, Path(id) + "/urgent", new SetTaskUrgentRequest(urgent), cancellationToken);
@@ -157,7 +157,8 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         RaisedAt = t.RaisedAt,
         RaisedInMessageId = t.RaisedInMessageId,
         Assignee = t.Assignee is { } a ? new TaskPerson(a.Id, a.Name) : null,
-        State = Enum.TryParse<TaskState>(t.State, out var state) ? state : TaskState.Open,
+        // An API from before statuses had types sends only the state: it reads as the type's first status in it.
+        Stage = t.Stage is { Length: > 0 } stage ? stage : t.State,
         Urgent = t.Urgent,
         DueAt = t.DueAt,
         DueHasTime = t.DueHasTime,
@@ -165,7 +166,20 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         Total = t.Total,
         History = t.History.Select(e => new TaskEvent(e.At, TaskWords.What(e, Enum.TryParse<TaskKind>(t.Kind, out var named) ? named : TaskKind.Other), e.Who, e.Action == WorkTaskActions.Note ? e.Note ?? "" : null)).ToList(),
         LastActivityAt = t.LastActivityAt,
+        Payment = t.Payment is { } paid ? ToPayment(paid) : null,
     };
+
+    // The wallet's record of a checkout payment: paid in full, or arrived but to check.
+    private static TaskPayment ToPayment(TaskPaymentResponse paid) => new(
+        paid.State == nameof(WorkTaskPaymentState.ToCheck) ? TaskPaymentState.ToCheck : TaskPaymentState.Paid,
+        paid.Amount,
+        paid.PaidAt,
+        paid.Reference,
+        paid.TransactionId,
+        paid.Currency,
+        paid.Problem,
+        // The wallet lists every payment in and out; a transaction has no page of its own yet.
+        TransactionUrl: "/dashboard/settings/wallet");
 
     private async Task<T?> RequestAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
