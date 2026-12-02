@@ -337,6 +337,7 @@
 @if (_selected is not null)
 {
     <Parrot.Web.Components.Pages.Dashboard.TaskRequests.NewTaskDialog Open="_taskOpen" Customer="TaskCustomer(_selected)"
+                                                                      ConnectionId="_selected.ConnectionId" Sender="@_selected.Sender" CustomerName="@_selected.CustomerName"
                                                                       OnClose="() => _taskOpen = false" OnCreated="TaskAddedAsync" />
 
 }
