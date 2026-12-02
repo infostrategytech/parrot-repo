@@ -590,6 +590,7 @@ builder.Services.AddHttpClient<ICatalogStockClient, HttpCatalogStockClient>((sp,
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
 });
 builder.Services.AddScoped<IPaymentNotifier, TaskPaymentNotifier>();
+builder.Services.AddSingleton<IPaymentConversationLookup, MongoPaymentConversationLookup>();
 builder.Services.AddScoped<PaymentConfirmationService>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.PaymentExpiryService>();
 

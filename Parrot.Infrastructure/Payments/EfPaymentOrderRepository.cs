@@ -60,7 +60,7 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
         return await UpdateFromAsync(db, order, expected, ct);
     }
 
-    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, CancellationToken ct)
+    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
@@ -71,6 +71,16 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
 
         // Only one webhook can get past the order's update, so this credit is new; its reference stops a second one regardless.
         await WalletLedger.PostAsync(db, credit, ct);
+
+        // The event for Omni-AI goes with the payment. Its id is the event id, so a second one for the order adds nothing.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO "PaymentEventOutbox" ("Id", "WorkspaceId", "OrderId", "Type", "Key", "Payload", "CreatedAt", "AttemptCount")
+            VALUES ({paymentEvent.Id}, {paymentEvent.WorkspaceId}, {paymentEvent.OrderId}, {paymentEvent.Type}, {paymentEvent.Key},
+                {paymentEvent.Payload}, {paymentEvent.CreatedAt}, 0)
+            ON CONFLICT ("Id") DO NOTHING
+            """,
+            ct);
         await transaction.CommitAsync(ct);
         return true;
     }

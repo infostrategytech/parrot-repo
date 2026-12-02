@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Parrot.Application.Messaging;
 using Parrot.Domain.Entities;
 
 namespace Parrot.Application.Payments;
@@ -92,7 +93,8 @@ public sealed partial class PaymentConfirmationService(
     CheckoutLinks links,
     IOptions<PaymentSettings> settings,
     TimeProvider clock,
-    ILogger<PaymentConfirmationService> logger)
+    ILogger<PaymentConfirmationService> logger,
+    IPaymentConversationLookup? conversations = null)
 {
     public const string PaymentSuccess = "payment.success";
 
@@ -186,7 +188,7 @@ public sealed partial class PaymentConfirmationService(
                 return WebhookOutcome.Ignored;
             }
 
-            return await RecordAsync(() => orders.FindByReferenceAsync(reference, ct), reference, paid, webhook.Data.TransactionId, ct);
+            return await RecordAsync(() => orders.FindByReferenceAsync(reference, ct), reference, paid, webhook.Data.TransactionId, PaymentConfirmedVia.Webhook, ct);
         }
 
         WebhookOutcome refused = signed ? WebhookOutcome.Ignored : WebhookOutcome.BadSignature;
@@ -213,7 +215,7 @@ public sealed partial class PaymentConfirmationService(
         PaymentConfirmation checkedWithAccelerate;
         try
         {
-            checkedWithAccelerate = await CheckAsync(order, ct);
+            checkedWithAccelerate = await CheckAsync(order, PaymentConfirmedVia.Webhook, ct);
         }
         catch (CheckoutUnavailableException)
         {
@@ -243,7 +245,7 @@ public sealed partial class PaymentConfirmationService(
         }
 
         logger.LogInformation("Payment check asked for from the dashboard. Workspace={Workspace} Order={Order} By={By}", workspaceId, orderId, userId);
-        return await CheckAsync(order, ct);
+        return await CheckAsync(order, PaymentConfirmedVia.Dashboard, ct);
     }
 
     /// <summary>
@@ -256,12 +258,12 @@ public sealed partial class PaymentConfirmationService(
     {
         (Guid orderId, string workspaceId) = links.Read(token) ?? throw new CheckoutNotFoundException();
         PaymentOrder order = await orders.FindAsync(workspaceId, orderId, ct) ?? throw new CheckoutNotFoundException();
-        return order.IsPaid || CanConfirm(order) ? await CheckAsync(order, ct) : new PaymentConfirmation(false, NotPaidYet);
+        return order.IsPaid || CanConfirm(order) ? await CheckAsync(order, PaymentConfirmedVia.Checkout, ct) : new PaymentConfirmation(false, NotPaidYet);
     }
 
     private const string NotPaidYet = "Accelerate hasn't received this payment yet.";
 
-    private async Task<PaymentConfirmation> CheckAsync(PaymentOrder order, CancellationToken ct)
+    private async Task<PaymentConfirmation> CheckAsync(PaymentOrder order, PaymentConfirmedVia via, CancellationToken ct)
     {
         if (order.IsPaid)
         {
@@ -285,7 +287,7 @@ public sealed partial class PaymentConfirmationService(
             return new PaymentConfirmation(false, NotPaidYet);
         }
 
-        WebhookOutcome outcome = await RecordAsync(() => orders.FindAsync(order.WorkspaceId, order.Id, ct), order.Reference, paid, check.TransactionId, ct);
+        WebhookOutcome outcome = await RecordAsync(() => orders.FindAsync(order.WorkspaceId, order.Id, ct), order.Reference, paid, check.TransactionId, via, ct);
         return outcome switch
         {
             WebhookOutcome.TryAgain => throw new CheckoutUnavailableException("Accelerate confirmed the payment, but it couldn't be recorded just now. Try again in a minute."),
@@ -325,8 +327,12 @@ public sealed partial class PaymentConfirmationService(
     /// <paramref name="find"/> reads. The sweep may expire the order meanwhile: whoever saves first wins, and the
     /// other tries again.
     /// </summary>
-    private async Task<WebhookOutcome> RecordAsync(Func<Task<PaymentOrder?>> find, string reference, long paid, string? transactionId, CancellationToken ct)
+    private async Task<WebhookOutcome> RecordAsync(
+        Func<Task<PaymentOrder?>> find, string reference, long paid, string? transactionId, PaymentConfirmedVia via, CancellationToken ct)
     {
+        PaymentConversation? conversation = null;
+        bool lookedUp = false;
+
         for (int attempt = 0; attempt < 3; attempt++)
         {
             PaymentOrder? order = await find();
@@ -410,10 +416,19 @@ public sealed partial class PaymentConfirmationService(
 
             // Whatever the order's state, the money arrived: the business's wallet gets what was paid.
             WalletTransaction credit = CreditFor(order, paid);
-            if (await orders.TryRecordPaymentAsync(order, before, credit, ct))
+
+            // The agent hears about it through payment.events, queued with the payment itself.
+            if (!lookedUp)
             {
-                logger.LogInformation("Payment recorded. Workspace={Workspace} Order={Order} Status={Status} PaidMinor={Paid} Transaction={Transaction} WalletBalanceMinor={Balance}",
-                    order.WorkspaceId, order.Id, order.Status, paid, order.ProviderTransactionId, credit.BalanceAfterMinor);
+                conversation = await FindConversationAsync(order, ct);
+                lookedUp = true;
+            }
+
+            PaymentEventMessage paymentEvent = PaymentEvents.ConfirmedMessage(order, via, conversation, Now, InboundMessagePublisher.CurrentCorrelationId());
+            if (await orders.TryRecordPaymentAsync(order, before, credit, PaymentEvents.ToOutbox(paymentEvent, Now), ct))
+            {
+                logger.LogInformation("Payment recorded. Workspace={Workspace} Order={Order} Status={Status} PaidMinor={Paid} Transaction={Transaction} WalletBalanceMinor={Balance} Via={Via} EventId={EventId}",
+                    order.WorkspaceId, order.Id, order.Status, paid, order.ProviderTransactionId, credit.BalanceAfterMinor, via, paymentEvent.EventId);
                 await NotifyQuietlyAsync(order);
                 return WebhookOutcome.Recorded;
             }
@@ -494,6 +509,26 @@ public sealed partial class PaymentConfirmationService(
             status == PaymentOrderStatus.Pending ? order.PaymentUrl : null,
             status == PaymentOrderStatus.AwaitingCheckout && links.IsConfigured ? links.For(order) : null,
             order.ExpiresAt, order.PaidAt, guidance);
+    }
+
+    // The order's conversation, for the event's key and reply window. Never stops a payment being recorded:
+    // without it the event still goes, keyed by the order, and the agent finds the chat by connection and sender.
+    private async Task<PaymentConversation?> FindConversationAsync(PaymentOrder order, CancellationToken ct)
+    {
+        if (conversations is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await conversations.FindAsync(order.WorkspaceId, order.ConnectionId, order.CustomerSender, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Payment event goes without its conversation: the lookup failed. Order={Order}", order.Id);
+            return null;
+        }
     }
 
     private async Task NotifyQuietlyAsync(PaymentOrder order)
