@@ -687,7 +687,6 @@
             else
             {
                 TaskRequest created = await Store.CreateAsync(draft);
-                string? calendarNote = null;
                 if (_calendarChecked && _calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.Connected
                     && ConnectionId is { } connId && Sender is { } senderValue
                     && _eventDay is { } eventDay && _eventTime is { } eventTime)
@@ -698,7 +697,7 @@
                             new Parrot.Web.Features.Dashboard.Tools.NewCalendarEvent(
                                 _calendarRequestId, _eventTitle.Trim(), eventDay.ToDateTime(eventTime),
                                 _eventMinutes, Clock.Zone.Id, _eventNotes), CancellationToken.None);
-                        calendarNote = "Event added to your Google Calendar.";
+                        Toasts.Show("Event added to your Google Calendar.");
                     }
                     catch (OperationCanceledException) { }
                     catch (Parrot.Web.Services.ApiException exception) when ((int)exception.StatusCode! < 500)
@@ -708,7 +707,6 @@
                     catch (System.Text.Json.JsonException)
                     { Toasts.ShowError("The event may have been added — check your Google Calendar."); }
                 }
-                Toasts.Show(calendarNote is not null ? $"Task added. {calendarNote}" : "Task added.");
                 await OnCreated.InvokeAsync(created);
             }
         }
