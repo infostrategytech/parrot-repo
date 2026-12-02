@@ -13,26 +13,25 @@ namespace Parrot.Application.Tools;
 public sealed class WorkspaceToolsService(
     IToolConnectionRepository connections,
     IOptions<GoogleCalendarSettings> googleCalendar,
+    IOptions<CalendlySettings> calendly,
     IAppLogger<WorkspaceToolsService> logger)
 {
     // The same words for a missing row and another workspace's, so ids can't be probed.
     public const string ConnectionNotFound = "Tool connection not found.";
-
     public const string ConnectionChanged = "This tool changed since you opened it. Close this window and try again.";
 
     /// <summary>Only the owner reads this (the Tools page), so it can always manage what it reads.</summary>
     public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct)
     {
         IReadOnlyList<ToolConnection> found = await connections.GetByWorkspaceAsync(workspaceId, ct);
-        return new WorkspaceToolsResponse(
-            [.. found.Select(ToResponse)],
-            true,
-            googleCalendar.Value.IsConfigured ? [ToolCatalog.GoogleCalendar] : []);
+        List<string> connectable = [];
+        if (googleCalendar.Value.IsConfigured) connectable.Add(ToolCatalog.GoogleCalendar);
+        if (calendly.Value.IsConfigured) connectable.Add(ToolCatalog.Calendly);
+        return new WorkspaceToolsResponse([.. found.Select(ToResponse)], true, connectable);
     }
 
     /// <summary>Removes the connection and its token, so Parrot can't use the account any more. Events already made
-    /// stay in Google. Nothing is revoked at Google: that would end the account's grant everywhere it's connected,
-    /// login included.</summary>
+    /// stay in the provider. Nothing is revoked at the provider.</summary>
     public async Task DisconnectAsync(string workspaceId, string? userId, Guid connectionId, int expectedRevision, CancellationToken ct)
     {
         ToolConnection connection = await connections.FindAsync(workspaceId, connectionId, ct)
@@ -50,6 +49,26 @@ public sealed class WorkspaceToolsService(
             userId);
     }
 
-    internal static ToolConnectionResponse ToResponse(ToolConnection connection) =>
-        new (connection.Id, connection.ToolId, connection.AccountName, connection.GrantedActions, connection.Status, connection.ConnectedAt, connection.Revision);
+    internal static ToolConnectionResponse ToResponse(ToolConnection connection)
+    {
+        bool booksInChat = false;
+        string? settingsJson = null;
+
+        if (connection.ToolId == ToolCatalog.Calendly && CalendlyConnectionSettings.TryParse(connection.SettingsJson) is { Pending: false } settings)
+        {
+            booksInChat = settings.BooksInChat;
+            settingsJson = connection.SettingsJson;
+        }
+
+        return new ToolConnectionResponse(
+            connection.Id,
+            connection.ToolId,
+            connection.AccountName,
+            connection.GrantedActions,
+            connection.Status,
+            connection.ConnectedAt,
+            connection.Revision,
+            booksInChat,
+            settingsJson);
+    }
 }

@@ -16,6 +16,7 @@
 @inject Parrot.Web.Services.InboxUnreadState Unread
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore Tasks
 @inject Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient CalendarEvents
+@inject Parrot.Web.Features.Dashboard.Tools.BookingLinksClient BookingLinks
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskQuestions TaskQuestions
 @inject Parrot.Web.Features.Dashboard.AiAgents.State.AiAgentsState AgentSetup
 
@@ -299,12 +300,16 @@
                         {
                             <ActionMenuItem Label="Create task" Glyph="IconName.RiClipboardFill" OnClick="StartTask" />
                         }
+                        @if (BookingLinks.Available)
+                        {
+                            <ActionMenuItem Label="Send booking link" Glyph="IconName.RiCalendarCheckFill" OnClick="StartBooking" />
+                        }
                     </ActionMenu>
                 </div>
             </header>
             <div class="inbox-conversation__content">
                 <div class="inbox-conversation__body">
-                    <ConversationTimeline @key="_selected.Id" Conversation="@_selected"
+                    <ConversationTimeline @ref="_timeline" @key="_selected.Id" Conversation="@_selected"
                                           AuthorName="@AuthorName" AuthorSeed="@AuthorSeed" Busy="@_busy"
                                           OnLoadOlder="LoadOlderAsync" OnSent="RefreshAsync" OnChanged="RefreshAsync"
                                           OnCustomerDetails="OpenCustomerDetailsAsync" FocusMessageId="@FocusMessage"
@@ -343,6 +348,11 @@
 }
 
 
+@if (_selected is not null && BookingLinks.Available)
+{
+    <NewBookingDialog Open="_bookingOpen" OnClose="() => _bookingOpen = false" OnLinkCreated="BookingLinkCreatedAsync" />
+}
+
 @* A chat's task, over the chat: its details, status and actions without leaving the Inbox. *@
 <Parrot.Web.Components.Pages.Dashboard.TaskRequests.TaskPanel Item="OpenTask" Team="_taskTeam" Now="DateTime.UtcNow"
     Look="@(OpenTask is { } shown ? Parrot.Web.Features.Dashboard.TaskRequests.TaskWords.AgentLook(shown, AgentSetup.Agents) : null)"
@@ -351,6 +361,14 @@
 @code {
     private bool _taskOpen;
     private void StartTask() => _taskOpen = true;
+
+    private bool _bookingOpen;
+    private ConversationTimeline? _timeline;
+    private void StartBooking() => _bookingOpen = true;
+    private async Task BookingLinkCreatedAsync(string url)
+    {
+        if (_timeline is not null) await _timeline.PrefillReplyAsync(url);
+    }
 
     private static Parrot.Web.Features.Dashboard.TaskRequests.TaskCustomer TaskCustomer(ConversationItem conversation) =>
         new(conversation.CustomerName, conversation.Channel,

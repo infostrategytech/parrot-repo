@@ -1,0 +1,65 @@
+@page "/dashboard/tools/calendly/callback"
+@attribute [RequiresAccess(AccessRules.Business)]
+@layout DashboardLayout
+@namespace Parrot.Web.Components.Pages.Dashboard.Tools
+@using Parrot.Web.Features.Dashboard.Tools
+@inject IWorkspaceTools Store
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject ILogger<CalendlyCallback> Logger
+@implements IDisposable
+
+@* Where Calendly sends the person back. The sign-in is finished here, with their own session, so only the person who
+   started it can finish it; then they're on the Tools page, which says how it went. The address bar is replaced, so
+   Calendly's code isn't kept in the browser's history. *@
+<PageTitle>Connecting Calendly · yára</PageTitle>
+
+<LoadingState Title="Connecting Calendly" Description="Finishing up with Calendly." />
+
+@code {
+    [SupplyParameterFromQuery(Name = "code")] public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "state")] public string? State { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+
+    private bool _started, _disposed;
+
+    protected override void OnInitialized() => Auth.OnChange += AuthChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Auth.IsAuthenticated) await FinishAsync();
+    }
+
+    private void AuthChanged() => _ = InvokeAsync(async () => { if (Auth.IsAuthenticated) await FinishAsync(); });
+
+    private async Task FinishAsync()
+    {
+        if (_started || _disposed) return;
+        _started = true;
+        ToolSignInResult result = new(Guid.Empty, "expired");
+        try
+        {
+            if (Store.Available) result = await Store.FinishSignInAsync(Code, State, Error);
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogWarning("tools.calendly.callback_failed Status={Status} HasCode={HasCode} HasError={HasError}",
+                (int?)exception.StatusCode, !string.IsNullOrEmpty(Code), !string.IsNullOrEmpty(Error));
+            result = new(Guid.Empty, "refused");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Logger.LogWarning("tools.calendly.callback_unreadable The API's answer couldn't be read.");
+            result = new(Guid.Empty, "refused");
+        }
+        if (!Store.Available) Logger.LogWarning("tools.calendly.callback_while_off Calendly sent someone back but Tools:Enabled is not true on the web app.");
+        if (_disposed) return;
+        Nav.NavigateTo($"/dashboard/tools?tool=calendly&setup={result.SetupId}&result={Uri.EscapeDataString(result.Result)}", replace: true);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Auth.OnChange -= AuthChanged;
+    }
+}
