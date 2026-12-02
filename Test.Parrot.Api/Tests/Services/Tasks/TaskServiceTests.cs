@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Moq;
 using Parrot.Application.Agents;
+using Parrot.Application.Conversations;
 using Parrot.Application.Models;
 using Parrot.Application.Tasks;
 using Parrot.Application.Teams;
@@ -273,6 +274,60 @@ public sealed class TaskServiceTests
         Assert.Null(task.RaisedById);
     }
 
+    private TaskService WithAgents(FakeTaskAgentDirectory directory) =>
+        new(_tasks, _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections), _connections, _users.Object, TimeProvider.System, directory);
+
+    [Fact]
+    public async Task Raise_WithOnlyTheAgentsId_IsNamedFromTheAiService()
+    {
+        FakeTaskAgentDirectory directory = new() { ById = { ["agt_kora"] = "Kora" } };
+
+        TaskResponse task = await WithAgents(directory).RaiseAsync(Ws, new RaiseTaskRequest("agt_kora", "Order", "Paid: 1 x A cup", _whatsApp, "234"), default);
+
+        Assert.Equal(("Kora", "agt_kora"), (task.RaisedBy, task.RaisedById));
+        Assert.Equal("Kora", Assert.Single(task.History).Who);
+    }
+
+    [Fact]
+    public async Task Raise_WithNoAgent_IsPutDownToTheOneAgentOnTheConversationsChannel()
+    {
+        FakeTaskAgentDirectory directory = new() { ByConnection = { [_whatsApp] = new ConversationAgentRef("agt_ada", "Ada") } };
+
+        TaskResponse task = await WithAgents(directory).RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Confirm", _whatsApp, "234"), default);
+
+        Assert.Equal(("Ada", "agt_ada"), (task.RaisedBy, task.RaisedById));
+    }
+
+    [Fact]
+    public async Task Raise_WithAnIdTheAiServiceDoesntKnow_KeepsTheIdAndIsNeverPutDownToAnotherAgent()
+    {
+        FakeTaskAgentDirectory directory = new() { ByConnection = { [_whatsApp] = new ConversationAgentRef("agt_ada", "Ada") } };
+
+        TaskResponse task = await WithAgents(directory).RaiseAsync(Ws, new RaiseTaskRequest("agt_gone", "Order", "Confirm", _whatsApp, "234"), default);
+
+        Assert.Equal((TaskService.AgentFallbackName, "agt_gone"), (task.RaisedBy, task.RaisedById));
+    }
+
+    [Fact]
+    public async Task Raise_WithAName_IsTakenAsNamedWithoutAsking()
+    {
+        FakeTaskAgentDirectory directory = new() { ById = { ["agt_kora"] = "Someone else" } };
+
+        TaskResponse task = await WithAgents(directory).RaiseAsync(Ws,
+            new RaiseTaskRequest("agt_kora", "Order", "Confirm", _whatsApp, "234", AgentName: "Kora"), default);
+
+        Assert.Equal("Kora", task.RaisedBy);
+        Assert.Empty(directory.Asked);
+    }
+
+    [Fact]
+    public async Task Raise_WhenTheAiServiceDoesntKnow_IsStillRaisedByTheAiAgent()
+    {
+        TaskResponse task = await WithAgents(new FakeTaskAgentDirectory()).RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Confirm", _whatsApp, "234"), default);
+
+        Assert.Equal((TaskService.AgentFallbackName, (string?)null), (task.RaisedBy, task.RaisedById));
+    }
+
     [Fact]
     public async Task Raise_FromAnotherWorkspacesConversation_IsRefused()
     {
@@ -309,5 +364,24 @@ public sealed class FakeWorkTaskRepository : IWorkTaskRepository
         WorkTaskEvent? entry = change(task);
         if (entry is not null) task.History.Add(entry);
         return Task.FromResult<WorkTask?>(task);
+    }
+}
+
+/// <summary>Agents as the AI service would name them: by id, or the one agent on a connection.</summary>
+public sealed class FakeTaskAgentDirectory : ITaskAgentDirectory
+{
+    public Dictionary<string, string> ById { get; } = [];
+
+    public Dictionary<Guid, ConversationAgentRef> ByConnection { get; } = [];
+
+    public List<(string? AgentId, Guid Connection)> Asked { get; } = [];
+
+    public Task<ConversationAgentRef?> FindAsync(string workspaceId, string? agentId, Guid connectionId, CancellationToken ct)
+    {
+        Asked.Add((agentId, connectionId));
+        ConversationAgentRef? found = agentId is not null
+            ? ById.TryGetValue(agentId, out string? name) ? new ConversationAgentRef(agentId, name) : null
+            : ByConnection.GetValueOrDefault(connectionId);
+        return Task.FromResult(found);
     }
 }

@@ -130,6 +130,15 @@ public sealed class AgentOrchestratorClient(
                     .ToList());
     }
 
+    public async Task<IReadOnlyList<ConversationAgentRef>> ListAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default)
+    {
+        if (!settings.Value.Enabled || http.BaseAddress is null)
+            return [];
+
+        List<AgentItemWire> agents = await ListAllAsync<AgentItemWire>("api/v1/agents", ownerUserId, cancellationToken);
+        return agents.Select(a => new ConversationAgentRef(a.AgentId, a.Name, a.Avatar)).ToList();
+    }
+
     // Every page of a cursor list ({items, next_cursor}): a workspace with many links spans several. Bounded, so a
     // cursor that never ends can't hold a message up.
     private async Task<List<T>> ListAllAsync<T>(string path, string ownerUserId, CancellationToken cancellationToken)

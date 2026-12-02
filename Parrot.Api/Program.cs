@@ -509,6 +509,7 @@ builder.Services.AddScoped<IConnectionService, ConnectionService>();
 builder.Services.AddSingleton<ICustomerRepository, EfCustomerRepository>();
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddSingleton<Parrot.Application.Tasks.IWorkTaskRepository, Parrot.Infrastructure.Tasks.EfWorkTaskRepository>();
+builder.Services.AddScoped<Parrot.Application.Tasks.ITaskAgentDirectory, Parrot.Infrastructure.Agents.OmniAiTaskAgentDirectory>();
 builder.Services.AddScoped<Parrot.Application.Tasks.TaskService>();
 builder.Services.AddScoped<IAiOperationsService, AiOperationsService>();
 

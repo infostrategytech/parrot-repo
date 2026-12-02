@@ -22,7 +22,8 @@ public sealed class TaskService(
     IWorkspaceAccessService access,
     IWorkspaceConnectionDirectory connections,
     UserManager<ApplicationUser> users,
-    TimeProvider clock)
+    TimeProvider clock,
+    ITaskAgentDirectory? agents = null)
 {
     /// <summary>How many closed tasks the list carries: the latest, for the Closed view.</summary>
     public const int ClosedShown = 200;
@@ -97,8 +98,21 @@ public sealed class TaskService(
     {
         // Agents live in Omni, so the agent is taken as named; the service token already names the workspace,
         // and the conversation is checked to be the workspace's below.
-        string agentName = Trimmed(request.AgentName) is { } name ? name[..Math.Min(name.Length, 256)] : AgentFallbackName;
+        string? agentName = Trimmed(request.AgentName) is { } name ? name[..Math.Min(name.Length, 256)] : null;
         string? agentId = Trimmed(request.AgentId) is { } id ? id[..Math.Min(id.Length, 64)] : null;
+
+        // Not named (a payment's task carries only the id the agent gave its cart; an agent may send neither): the AI
+        // service names it by id, or else the one agent answering on the conversation's connection.
+        // An id that names no agent stays as it is: the task is never put down to some other agent instead.
+        if (agentName is null && agents is not null
+            && await agents.FindAsync(workspaceId, agentId, request.ConnectionId, ct) is { } found
+            && Trimmed(found.Name) is { } foundName)
+        {
+            agentId ??= Trimmed(found.Id) is { } foundId ? foundId[..Math.Min(foundId.Length, 64)] : null;
+            agentName = foundName[..Math.Min(foundName.Length, 256)];
+        }
+
+        agentName ??= AgentFallbackName;
 
         TaskCustomerDto customer = new(
             string.IsNullOrWhiteSpace(request.CustomerName) ? request.Sender : request.CustomerName,

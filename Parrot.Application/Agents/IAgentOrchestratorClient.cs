@@ -44,4 +44,10 @@ public interface IAgentOrchestratorClient
     /// the service leaves it out of its agent list, and it has no channel links. Empty when OmniAi is not enabled.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>>> GetConnectionAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every agent of the workspace, live or not, with its name: for naming an agent by its id after the fact (one
+    /// switched off since still raised what it raised). Empty when OmniAi is not enabled.
+    /// </summary>
+    Task<IReadOnlyList<ConversationAgentRef>> ListAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default);
 }
