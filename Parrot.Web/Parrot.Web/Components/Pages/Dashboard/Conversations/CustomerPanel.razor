@@ -75,7 +75,7 @@
                                 <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose Class="customer-task__title">@task.Title</Typography>
                                 @* Who raised it at a glance: an agent with the look the business chose for it (designer, 21 October 2026). *@
                                 <span class="customer-task__meta">
-                                    <Typography TextStyle="TextStyle.Small12Medium" As="span">@($"{TaskWords.Label(task.State)} · {(task.RaisedByAgent ? "Raised by" : "Added by")}")</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="span">@($"{TaskWords.Label(task.Kind, task.State)} · {(task.RaisedByAgent ? "Raised by" : "Added by")}")</Typography>
                                     @if (TaskWords.AgentLook(task, Agents.Agents) is { } look)
                                     {
                                         <span class="customer-task__look"><Parrot.Web.Components.Pages.Dashboard.AiAgents.AgentFace Look="@look" /></span>

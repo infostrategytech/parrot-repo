@@ -9,6 +9,12 @@ public interface ITaskStore
     /// <summary>False when there is nowhere to keep tasks: the page says they are on the way.</summary>
     bool Available { get; }
 
+    /// <summary>
+    /// Whether tasks can be On its way, Ready for pickup (an order) or Confirmed (a booking) (designer, 2 December
+    /// 2026). The API keeps five states and has none of these yet (tasks-backend request 26), so only the demo offers them.
+    /// </summary>
+    bool HasNewStates => false;
+
     /// <summary>The person using the app, for the record and for "Mine".</summary>
     TaskPerson Me { get; }
 

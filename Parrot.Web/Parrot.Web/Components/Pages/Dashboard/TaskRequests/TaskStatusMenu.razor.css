@@ -21,3 +21,6 @@
 ::deep .task-status__dot.is-warning { background: var(--colors-feedback-warning-text); }
 .task-status.is-success ::deep .filter-popover__leading .task-status__dot,
 ::deep .task-status__dot.is-success { background: var(--colors-feedback-success-text); }
+/* A step of In progress (On its way, Ready for pickup) sits indented under it, the whole row. */
+::deep .task-status__mark { display: grid; place-items: center; }
+::deep .popover-option:has(.task-status__mark.is-step) { padding-inline-start: calc(var(--spacing-sm) + var(--spacing-xl)); }

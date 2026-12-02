@@ -308,7 +308,7 @@
         View.All => "All open",
         View.Mine => "Mine",
         View.Unassigned => "Unassigned",
-        View.Waiting => "Waiting on customer",
+        View.Waiting => "Waiting",
         _ => "Closed",
     };
 
@@ -336,7 +336,7 @@
         View.All => "Nothing to do right now",
         View.Mine => "Nothing on your list",
         View.Unassigned => "Everything has someone on it",
-        View.Waiting => "Not waiting on anyone",
+        View.Waiting => "Nothing waiting",
         _ => "Nothing closed yet",
     };
 
@@ -345,7 +345,7 @@
         View.All => "When an agent needs you to act on a conversation, or someone adds a task, it shows here.",
         View.Mine => "Tasks given to you, and questions your team asked you, show here.",
         View.Unassigned => "New tasks nobody has taken on show here.",
-        View.Waiting => "When you've asked a customer something and are waiting to hear back, set the task to Waiting on customer.",
+        View.Waiting => "Quotes you've sent and anything waiting on a customer show here.",
         _ => "Done and cancelled tasks are kept here.",
     };
 
@@ -419,16 +419,10 @@
         _openMenu = null;
         var before = task.State;
         if (before == state) return;
+        var wasClosed = task.IsClosed;
         if (!await SaveAsync("state-" + task.Id, () => Store.SetStateAsync(task.Id, state),
-                TaskWords.StateFailed(state, task.IsClosed), () => SetStateAsync(task, state))) return;
-        var moved = state switch
-        {
-            TaskState.Done => "Marked done.",
-            TaskState.Cancelled => "Cancelled.",
-            TaskState.Waiting => "Moved to Waiting on customer.",
-            _ when before is TaskState.Done or TaskState.Cancelled => "Opened again.",
-            _ => null,
-        };
+                TaskWords.StateFailed(task.Kind, state, wasClosed), () => SetStateAsync(task, state))) return;
+        var moved = TaskWords.Toast(task.Kind, state, wasClosed);
         if (moved is not null)
             Toasts.Show(new ToastMessage(moved, ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
     }
