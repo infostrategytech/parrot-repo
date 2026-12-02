@@ -238,6 +238,9 @@ internal sealed class FakeCalendlyClient : ICalendlyClient
 
     public bool SchedulingLinkSupported { get; set; } = true;
 
+    /// <summary>When set, CreateSchedulingLinkAsync throws TokenRejected for this event type URI.</summary>
+    public string? TokenRejectedFor { get; set; }
+
     public List<string> LinksCreated { get; } = [];
 
     public Task<CalendlyUser> GetCurrentUserAsync(string accessToken, CancellationToken ct) => Task.FromResult(User);
@@ -247,6 +250,11 @@ internal sealed class FakeCalendlyClient : ICalendlyClient
 
     public Task<CalendlySchedulingLink> CreateSchedulingLinkAsync(string accessToken, string eventTypeUri, CancellationToken ct)
     {
+        if (TokenRejectedFor == eventTypeUri)
+        {
+            return Task.FromException<CalendlySchedulingLink>(new CalendlyException(CalendlyFailure.TokenRejected, "Token rejected."));
+        }
+
         if (!SchedulingLinkSupported)
         {
             return Task.FromException<CalendlySchedulingLink>(new CalendlyException(CalendlyFailure.PlanNotSupported, "Upgrade required."));

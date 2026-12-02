@@ -557,6 +557,7 @@ builder.Services.AddScoped<WorkspacePaymentSettingsService>();
 builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
 builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddScoped<ToolSetupService>();
+builder.Services.AddScoped<BookingLinkService>();
 builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
 // Google Calendar uses login's Google client and returns people to the web app. Off unless turned on. Nothing here
 // can stop the API starting: a value it can't use (even "yes" for Enabled) leaves Google Calendar off, and the
