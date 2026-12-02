@@ -91,6 +91,7 @@ services:
         create ai.reply.requested 24
         create ai.reply.requested.dlq 3
         create business.knowledge.sources 6
+        create payment.events 6
     restart: "no"
     networks: [parrot]
 
@@ -213,7 +214,7 @@ services:
       # Checkouts (create_cart): the customer pays from the checkout page, through the
       # platform's Accelerate account (the sandbox unless ACCELERATE_BASE_URL says otherwise).
       # The keys come from the shell (ACCELERATE_PUBLIC_KEY / ACCELERATE_SECRET_KEY, and
-      # ACCELERATE_CLIENT_SECRET for webhooks), never this file. Without them checkouts are
+      # ACCELERATE_WEBHOOK_SECRET for webhooks), never this file. Without them checkouts are
       # still made, but Pay is refused. PAYMENT_LINKS_ENABLED=false turns checkouts off.
       FeatureFlags__PaymentLinks: ${PAYMENT_LINKS_ENABLED:-true}
       Payments__CallbackUrl: ${PAYMENT_CALLBACK_URL:-http://localhost:5255/payment/complete}
@@ -222,6 +223,7 @@ services:
       Payments__Accelerate__PublicKey: ${ACCELERATE_PUBLIC_KEY:-}
       Payments__Accelerate__SecretKey: ${ACCELERATE_SECRET_KEY:-}
       Payments__Accelerate__ClientSecret: ${ACCELERATE_CLIENT_SECRET:-}
+      Payments__Accelerate__WebhookSecret: ${ACCELERATE_WEBHOOK_SECRET:-}
       # The object store for image uploads. The app writes to MinIO over the
       # compose network; the URLs it hands back are read by the browser
       # through the published port, so the two bases are not the same host.
@@ -288,7 +290,8 @@ services:
   # One program, four jobs, each its own service so each scales on its own backlog (Worker__Roles):
   #   message-processor: messages.inbound -> MongoDB -> messages.persisted, the only thing that stores incoming messages.
   #     It also reads each channel's business profile (businessknowledge) and sends the snapshots to
-  #     business.knowledge.sources (sourcesoutbox); both take rows by lease, so running several is safe.
+  #     business.knowledge.sources (sourcesoutbox), and publishes payment events to payment.events (paymentevents);
+  #     all take rows by lease, so running several is safe.
   #   media-worker: copies customers' pictures and files into private storage (messages.media).
   #   outbound-worker: hands agents' pictures and files to WhatsApp or Messenger (messages.outbound).
   #   ai-reply-worker: consumes ai.reply.requested events and routes AI-generated replies back through the channel.
@@ -300,7 +303,7 @@ services:
     restart: unless-stopped
     environment: &message-worker-env
       DOTNET_ENVIRONMENT: Development
-      Worker__Roles: messages,sourcesoutbox,businessknowledge
+      Worker__Roles: messages,sourcesoutbox,businessknowledge,paymentevents
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=parrot;Username=postgres;Password=${POSTGRES_PASSWORD:-parrot_dev_password}
       Kafka__BootstrapServers: kafka:9092
       MongoDB__ConnectionString: mongodb://mongodb:27017

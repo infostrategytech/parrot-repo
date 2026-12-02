@@ -67,6 +67,7 @@ public sealed class AccelerateClientTests
 
     [Theory]
     [InlineData("https://app.example/payment/complete", "https://app.example/payment/…")]
+    [InlineData("https://app.example/checkout/eyJ.tok.sig/paid", "https://app.example/checkout/…")]
     [InlineData("https://app.example/paid", "https://app.example/paid")]
     [InlineData("https://app.example", "https://app.example/")]
     [InlineData("not a url", "(not an absolute URL)")]
@@ -297,12 +298,14 @@ public sealed class AccelerateClientTests
     public void Accelerates_states_are_read_by_their_stem(string state, bool paid) =>
         Assert.Equal(paid, AccelerateClient.IsPaidState(state));
 
-    [Fact]
-    public void A_checkout_link_in_an_answer_is_hidden_in_the_log()
+    [Theory]
+    [InlineData("?paid=1")]
+    [InlineData("/paid")]
+    public void A_checkout_link_in_an_answer_is_hidden_in_the_log(string after)
     {
-        string logged = AccelerateClient.ForLog("""{"redirect_url":"https://app.example/checkout/eyJhbGciOiJIUzI1NiJ9.eyJvcmQiOiJ4In0.sig-part?paid=1"}""");
+        string logged = AccelerateClient.ForLog($$"""{"redirect_url":"https://app.example/checkout/eyJhbGciOiJIUzI1NiJ9.eyJvcmQiOiJ4In0.sig-part{{after}}"}""");
 
-        Assert.Equal("""{"redirect_url":"https://app.example/checkout/(hidden)?paid=1"}""", logged);
+        Assert.Equal($$"""{"redirect_url":"https://app.example/checkout/(hidden){{after}}"}""", logged);
     }
 
     [Fact]

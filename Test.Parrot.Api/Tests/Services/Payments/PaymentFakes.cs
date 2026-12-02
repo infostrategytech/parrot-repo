@@ -51,9 +51,13 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     /// <summary>Wallet credits recorded with payments, in order, each with its balance after.</summary>
     public List<WalletTransaction> Credits { get; } = [];
 
-    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, CancellationToken ct)
+    /// <summary>Payment events queued with payments, in order.</summary>
+    public List<PaymentEventOutbox> Events { get; } = [];
+
+    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct)
     {
         if (!await TryUpdateFromAsync(order, expected, ct)) return false;
+        if (Events.All(e => e.Id != paymentEvent.Id)) Events.Add(paymentEvent);
         if (Credits.Any(c => c.Reference == credit.Reference)) return true;
         credit.BalanceAfterMinor = Credits.Where(c => c.WorkspaceId == credit.WorkspaceId).Sum(c => c.AmountMinor) + credit.AmountMinor;
         Credits.Add(credit);

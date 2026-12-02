@@ -26,10 +26,11 @@ public interface IPaymentOrderRepository
     /// <summary>
     /// As <see cref="TryUpdateFromAsync"/> for a payment, and credits the workspace's wallet with
     /// <paramref name="credit"/> in the same transaction: the order is never paid without the money in
-    /// the wallet, nor the other way round. Fills in the credit's BalanceAfterMinor. False, with nothing
-    /// saved, when the order has moved on.
+    /// the wallet, nor the other way round. Fills in the credit's BalanceAfterMinor. The payment event
+    /// <paramref name="paymentEvent"/> is queued in that transaction too, so it exists exactly when the payment
+    /// does. False, with nothing saved, when the order has moved on.
     /// </summary>
-    Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, CancellationToken ct);
+    Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct);
 
     /// <summary>
     /// The workspace's unpaid orders that got a payment link since <paramref name="since"/> (waiting, run out or replaced),
