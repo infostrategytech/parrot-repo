@@ -20,5 +20,6 @@ public sealed record ToolSetupResponse(
     bool BooksInChat = false);
 
 /// <summary>Something found in the connected account. Main: the account's main calendar. Hidden: a Calendly event type
-/// kept off the public booking page. Paid: takes a deposit on Calendly.</summary>
-public sealed record ToolResourceResponse(string Id, string Name, bool Main, bool Hidden = false, bool Paid = false);
+/// kept off the public booking page. Paid: takes a deposit on Calendly. Detail: short descriptor shown under the name
+/// (e.g. "30 min" for a Calendly event type).</summary>
+public sealed record ToolResourceResponse(string Id, string Name, bool Main, bool Hidden = false, bool Paid = false, string? Detail = null);

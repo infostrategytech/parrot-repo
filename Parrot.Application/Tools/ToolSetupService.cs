@@ -360,7 +360,7 @@ public sealed class ToolSetupService(
         {
             CalendlyConnectionSettings? settings = CalendlyConnectionSettings.TryParse(connection.SettingsJson);
             IReadOnlyList<ToolResourceResponse> resources = settings is not null
-                ? [.. settings.EventTypes.Select(et => new ToolResourceResponse(et.Uri, et.Name, false, et.Hidden, et.Paid))]
+                ? [.. settings.EventTypes.Select(et => new ToolResourceResponse(et.Uri, et.Name, false, et.Hidden, et.Paid, $"{et.DurationMinutes} min"))]
                 : [];
             bool booksInChat = settings?.BooksInChat ?? false;
             return new ToolSetupResponse(connection.Id, connection.Id, connection.ToolId, authorizationUrl, connection.AccountName, authorized,

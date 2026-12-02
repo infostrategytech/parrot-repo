@@ -32,7 +32,27 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
         using HttpRequestMessage request = Authorized(HttpMethod.Get, "api/tools");
         using HttpResponseMessage response = await http.SendAsync(request, ct);
         ToolsReply reply = await ReadAsync<ToolsReply>(response, ct);
-        return new WorkspaceToolsSnapshot(reply.Connections ?? [], [], reply.CanManage, reply.Connectable ?? []);
+        List<ToolConnection> connections = [.. (reply.Connections ?? []).Select(MapConnection)];
+        return new WorkspaceToolsSnapshot(connections, [], reply.CanManage, reply.Connectable ?? []);
+    }
+
+    private static ToolConnection MapConnection(ApiConnection api)
+    {
+        ToolSettings? settings = null;
+        if (api.ToolId == "calendly" && api.SettingsJson is { } json)
+        {
+            try
+            {
+                ApiCalendlySettings? parsed = JsonSerializer.Deserialize<ApiCalendlySettings>(json, Json);
+                if (parsed?.EventTypes is { } types)
+                {
+                    settings = new ToolSettings(Services: [.. types.Select(et =>
+                        new ToolResource(et.Uri ?? "", et.Name ?? "", $"{et.DurationMinutes} min", Hidden: et.Hidden, Paid: et.Paid))]);
+                }
+            }
+            catch (JsonException) { }
+        }
+        return new ToolConnection(api.Id, api.ToolId, api.AccountName, null, settings, api.Granted, api.BooksInChat, api.Status, api.ConnectedAt, api.Revision);
     }
 
     public async Task DisconnectAsync(Guid connectionId, int expectedRevision, CancellationToken ct = default)
@@ -73,13 +93,16 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
 
     public Task<SheetDetails> ReadSheetAsync(Guid setupId, string spreadsheetId, CancellationToken ct = default) => throw NotBuilt();
 
-    /// <summary>Google Calendar has nothing to choose (events go to the main calendar), so only the revision is sent.</summary>
+    /// <summary>Sends the revision and, for Calendly, the selected service URIs.</summary>
     public async Task<ToolConnection> ConfigureAsync(Guid setupId, ConfigureToolRequest request, CancellationToken ct = default)
     {
         using HttpRequestMessage message = Authorized(HttpMethod.Post, $"api/tools/setups/{setupId}/configure");
-        message.Content = JsonContent.Create(new { expectedRevision = request.ExpectedRevision }, options: Json);
+        string[]? selectedServiceUris = request.Settings?.Services is { } services ? [.. services.Select(s => s.Id)] : null;
+        message.Content = selectedServiceUris is null
+            ? JsonContent.Create(new { expectedRevision = request.ExpectedRevision }, options: Json)
+            : JsonContent.Create(new { expectedRevision = request.ExpectedRevision, selectedServiceUris }, options: Json);
         using HttpResponseMessage response = await http.SendAsync(message, ct);
-        return await ReadAsync<ToolConnection>(response, ct);
+        return MapConnection(await ReadAsync<ApiConnection>(response, ct));
     }
 
     // A 4xx, so a window shows the words rather than "check your connection".
@@ -101,5 +124,15 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
         return request;
     }
 
-    private sealed record ToolsReply(IReadOnlyList<ToolConnection>? Connections, bool CanManage, IReadOnlyList<string>? Connectable);
+    private sealed record ToolsReply(IReadOnlyList<ApiConnection>? Connections, bool CanManage, IReadOnlyList<string>? Connectable);
+
+    // Mirrors the api/tools connection response, including fields the web ToolConnection record doesn't have.
+    private sealed record ApiConnection(
+        Guid Id, string ToolId, string? AccountName, IReadOnlyList<string> Granted,
+        ToolConnectionStatus Status, DateTimeOffset? ConnectedAt, int Revision,
+        bool BooksInChat = false, string? SettingsJson = null);
+
+    // Minimal structure for deserialising the Calendly SettingsJson stored on the connection.
+    private sealed record ApiCalendlySettings(IReadOnlyList<ApiCalendlyEventType>? EventTypes);
+    private sealed record ApiCalendlyEventType(string? Uri, string? Name, int DurationMinutes, bool Hidden, bool Paid);
 }
