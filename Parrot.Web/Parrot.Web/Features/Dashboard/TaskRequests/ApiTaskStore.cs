@@ -163,7 +163,7 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         DueHasTime = t.DueHasTime,
         Lines = t.Lines.Select(line => new TaskLine(line.Name, line.Quantity, line.Price, line.Note, line.Charge)).ToList(),
         Total = t.Total,
-        History = t.History.Select(e => new TaskEvent(e.At, TaskWords.What(e), e.Who, e.Action == WorkTaskActions.Note ? e.Note ?? "" : null)).ToList(),
+        History = t.History.Select(e => new TaskEvent(e.At, TaskWords.What(e, Enum.TryParse<TaskKind>(t.Kind, out var named) ? named : TaskKind.Other), e.Who, e.Action == WorkTaskActions.Note ? e.Note ?? "" : null)).ToList(),
         LastActivityAt = t.LastActivityAt,
     };
 

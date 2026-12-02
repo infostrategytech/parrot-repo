@@ -9,6 +9,21 @@ public interface ITaskStore
     /// <summary>False when there is nowhere to keep tasks: the page says they are on the way.</summary>
     bool Available { get; }
 
+    /// <summary>
+    /// Whether tasks can be On its way, Ready for pickup (an order) or Confirmed (a booking) (designer, 2 December
+    /// 2026). The API keeps five states and has none of these yet (tasks-backend request 26), so only the demo offers them.
+    /// </summary>
+    bool HasNewStates => false;
+
+    /// <summary>
+    /// Pay on delivery and its collection (designer, 2 December 2026): set by a person on an order, paid once they
+    /// say so. Null clears it. Demo only, with HasNewStates, until the API keeps a payment method (tasks-backend 27).
+    /// </summary>
+    Task SetPaymentAsync(string id, TaskPayment? payment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    /// <summary>A quote's last day; null for no end. Demo only until the API keeps it (tasks-backend 28).</summary>
+    Task SetValidUntilAsync(string id, DateTime? validUntil, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     /// <summary>The person using the app, for the record and for "Mine".</summary>
     TaskPerson Me { get; }
 

@@ -1,0 +1,42 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.TaskRequests
+@using Parrot.Web.Features.Dashboard.TaskRequests
+@inject ITaskStore Store
+@inject ToastService Toasts
+
+@* Asked once, as a pay-on-delivery order is marked delivered (designer, 2 December 2026): did the customer pay the
+   rider? Yes marks it paid on delivery; Not yet keeps it owed, said on the task, so money never goes missing quietly.
+   The same from the task's panel and from a row's status menu. *@
+@if (Item is { } task && task.Payment is { State: TaskPaymentState.PayOnDelivery } payment)
+{
+    var amount = CurrencyAmount.Format(payment.Amount, payment.CurrencyCode ?? task.CurrencyCode);
+    var who = task.Customer?.Name ?? "the customer";
+    <Dialog Open="true" Title="@($"Did {who} pay {amount}?")" Subtitle="They were paying on delivery."
+            ConfirmLabel="Yes, they paid" CancelLabel="Not yet" Busy="_busy" OnConfirm="() => PaidAsync(task, payment)" OnCancel="OnClose">
+        <GlyphContent><Icon Name="IconName.RiTruckFill" Size="IconSize.Md" /></GlyphContent>
+        <Body><Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>If not, it stays on the task as money still to collect.</Typography></Body>
+    </Dialog>
+}
+
+@code {
+    /// <summary>The order just marked delivered; null when there's nothing to ask.</summary>
+    [Parameter] public TaskRequest? Item { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    private bool _busy;
+
+    private async Task PaidAsync(TaskRequest task, TaskPayment payment)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await Store.SetPaymentAsync(task.Id, payment with { State = TaskPaymentState.Collected, PaidAt = DateTime.UtcNow, CollectedBy = Store.Me.Name });
+            Toasts.Show("Marked paid on delivery.");
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or NotSupportedException)
+        {
+            Toasts.ShowError("Couldn't mark it paid. Try again from the task.");
+        }
+        finally { _busy = false; }
+        await OnClose.InvokeAsync();
+    }
+}

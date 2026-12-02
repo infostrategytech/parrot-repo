@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Parrot.Domain.Entities;
 using Parrot.SharedComponents.DesignSystem;
+using Parrot.SharedComponents.Features.Tasks;
 using Parrot.Web.Components.Pages.Dashboard.AiAgents;
 
 namespace Parrot.Web.Features.Dashboard.TaskRequests;
@@ -11,9 +12,6 @@ public static partial class TaskWords
 {
     // Question stays readable for legacy records, but unknown AI answers are handled in Inbox, not created as tasks.
     public static readonly TaskKind[] Kinds = [TaskKind.Order, TaskKind.Quote, TaskKind.Booking, TaskKind.Issue, TaskKind.CallBack, TaskKind.Other];
-
-    /// <summary>The states a person can move a task to, in the order the menu lists them.</summary>
-    public static readonly TaskState[] States = [TaskState.Open, TaskState.InProgress, TaskState.Waiting, TaskState.Done, TaskState.Cancelled];
 
     public static string Label(TaskKind kind) => kind switch
     {
@@ -103,35 +101,31 @@ public static partial class TaskWords
     [GeneratedRegex(@"(\r?\n)+|(?<=[.!?])\s+(?=[A-Z0-9₦])")]
     private static partial Regex FirstBreak();
 
-    public static string Label(TaskState state) => state switch
-    {
-        TaskState.Open => "New",
-        TaskState.InProgress => "In progress",
-        TaskState.Waiting => "Waiting on customer",
-        TaskState.Done => "Done",
-        _ => "Cancelled",
-    };
+    // A task's status in its type's words (designer, 2 December 2026): Delivered, Sent, To confirm. See TaskStages.
+    private static string Name(TaskKind kind) => kind.ToString();
 
-    public static string Describe(TaskState state) => state switch
-    {
-        TaskState.Open => "Nobody has started it yet",
-        TaskState.InProgress => "Someone is on it",
-        TaskState.Waiting => "Waiting for the customer to reply",
-        TaskState.Done => "Finished",
-        _ => "Not going ahead",
-    };
+    /// <summary>The states its menu offers: its type's, and where it is now if that isn't one of them.</summary>
+    public static IEnumerable<TaskState> Menu(TaskKind kind, TaskState current, bool onItsWay) =>
+        TaskStages.Menu(Name(kind), current.ToString(), onItsWay).Select(Enum.Parse<TaskState>);
 
-    public static StatusTone Tone(TaskState state) => state switch
-    {
-        TaskState.Open => StatusTone.Info,
-        TaskState.InProgress => StatusTone.Brand,
-        TaskState.Waiting => StatusTone.Warning,
-        TaskState.Done => StatusTone.Success,
-        _ => StatusTone.Neutral,
-    };
+    /// <summary>A step of another state, listed indented under it: an order's On its way and Ready for pickup.</summary>
+    public static bool IsStep(TaskState state) => TaskStages.Parent(state.ToString()) is not null;
+
+    public static string Label(TaskKind kind, TaskState state) => TaskStages.Label(Name(kind), state.ToString());
+
+    public static StatusTone Tone(TaskKind kind, TaskState state) => TaskStages.Tone(Name(kind), state.ToString());
 
     /// <summary>The modifier that colours a state's dot: the same tones as its badge.</summary>
-    public static string ToneClass(TaskState state) => "is-" + Tone(state).ToString().ToLowerInvariant();
+    public static string ToneClass(TaskKind kind, TaskState state) => "is-" + Tone(kind, state).ToString().ToLowerInvariant();
+
+    /// <summary>What someone did, for the history: "Marked it delivered", "Marked it sent".</summary>
+    public static string Moved(TaskKind kind, TaskState state, bool wasClosed) => TaskStages.Moved(Name(kind), state.ToString(), wasClosed);
+
+    /// <summary>The toast after a change: "Marked delivered."; null when nothing needs saying.</summary>
+    public static string? Toast(TaskKind kind, TaskState state, bool wasClosed) => TaskStages.Toast(Name(kind), state.ToString(), wasClosed);
+
+    /// <summary>The panel's finishing button: "Mark delivered", "Mark accepted", "Mark done".</summary>
+    public static string Finish(TaskKind kind) => TaskStages.Finish(Name(kind));
 
     /// <summary>
     /// The look the business chose for the agent that raised a task (designer, 20 October 2026: it helps
@@ -152,19 +146,12 @@ public static partial class TaskWords
     /// What a history entry says happened, to follow who did it: "Kora raised it from Kemi's Kitchen's
     /// conversation", "Adaeze moved it to In progress". The server records the change; the words are here.
     /// </summary>
-    public static string What(Parrot.Application.Tasks.TaskEventResponse entry) => entry.Action switch
+    public static string What(Parrot.Application.Tasks.TaskEventResponse entry, TaskKind kind) => entry.Action switch
     {
         WorkTaskActions.Raised => entry.Value is { Length: > 0 } customer ? $"Raised it from {customer}'s conversation" : "Raised it",
         WorkTaskActions.Added => "Added it",
         WorkTaskActions.Edited => "Edited the details",
-        WorkTaskActions.State => Enum.TryParse<TaskState>(entry.Value, out var state)
-            ? state switch
-            {
-                TaskState.Done => "Marked it done",
-                TaskState.Cancelled => "Cancelled it",
-                _ => $"Moved it to {Label(state)}",
-            }
-            : "Changed the status",
+        WorkTaskActions.State => Enum.TryParse<TaskState>(entry.Value, out var state) ? Moved(kind, state, wasClosed: false) : "Changed the status",
         WorkTaskActions.Assigned => entry.TargetId is not null && entry.TargetId == entry.WhoId ? "Took it on" : $"Gave it to {entry.Value}",
         WorkTaskActions.Unassigned => "Unassigned it",
         WorkTaskActions.Due => entry.Value == "cleared" ? "Took the due date off" : "Changed the due date",
@@ -233,14 +220,8 @@ public static partial class TaskWords
     public static DateTime DueMoment(DateOnly day, TimeOnly? time, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(time ?? new TimeOnly(18, 0), DateTimeKind.Unspecified), zone);
 
-    /// <summary>What a status change that didn't save was for: "Couldn't mark it done."</summary>
-    public static string StateFailed(TaskState state, bool wasClosed) => state switch
-    {
-        TaskState.Done => "Couldn't mark it done.",
-        TaskState.Cancelled => "Couldn't cancel it.",
-        TaskState.Open when wasClosed => "Couldn't open it again.",
-        _ => $"Couldn't move it to {Label(state)}.",
-    };
+    /// <summary>What a status change that didn't save was for: "Couldn't mark it delivered."</summary>
+    public static string StateFailed(TaskKind kind, TaskState state, bool wasClosed) => TaskStages.Failed(Name(kind), state.ToString(), wasClosed);
 
     /// <summary>What an assignment that didn't save was for: "Couldn't give it to Chinedu."</summary>
     public static string AssignFailed(TaskPerson? person, string meId) =>

@@ -4,6 +4,7 @@
 @inject Parrot.Web.Services.UserClock Clock
 @inject NavigationManager Nav
 @inject ToastService Toasts
+@inject IJSRuntime JS
 @using Parrot.Web.Features.Dashboard.AiAgents.State
 
 @* One task, over the list (the list stays the context). Its facts first, as one aligned list: the ones
@@ -20,7 +21,7 @@
                     <div class="task-panel__prop">
                         <dt><Typography TextStyle="TextStyle.Small12Medium" As="span">Status</Typography></dt>
                         <dd>
-                            <TaskStatusMenu State="task.State" LabelStyle="TextStyle.BodySmallMedium" Busy="@(_saving.Contains("state") || _toolPending)" Open='@(_openMenu == "state")'
+                            <TaskStatusMenu Kind="task.Kind" State="task.State" Expired="@task.IsExpired(Now)" LabelStyle="TextStyle.BodySmallMedium" Busy="@(_saving.Contains("state") || _toolPending)" Open='@(_openMenu == "state")'
                                             OpenChanged="@(open => _openMenu = open ? "state" : null)"
                                             OnState="state => SetStateAsync(task, state)" />
                         </dd>
@@ -65,6 +66,27 @@
                             </FilterPopover>
                         </dd>
                     </div>
+                    @if (task.Kind == TaskKind.Quote && Store.HasNewStates)
+                    {
+                        @* A quote's last day (designer, 2 December 2026): optional, as prices hold for a week in one
+                           business and a month in another; once it passes, a sent quote reads Expired. *@
+                        <div class="task-panel__prop">
+                            <dt><Typography TextStyle="TextStyle.Small12Medium" As="span">Valid until</Typography></dt>
+                            <dd class="@(task.IsExpired(Now) ? "task-panel__due is-today" : task.ValidUntil is null ? "task-panel__due is-none" : "task-panel__due")">
+                                <FilterPopover Label="@ValidLabel(task)" Title="Valid until" Subtitle="How long the price holds"
+                                               Quiet LabelStyle="TextStyle.BodySmallMedium" Busy="@_saving.Contains("valid")"
+                                               Open='@(_openMenu == "valid")' OpenChanged="@(open => _openMenu = open ? "valid" : null)">
+                                    <Leading><Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /></Leading>
+                                    <ChildContent>
+                                        <PopoverOption Label="No end date" Active="@(task.ValidUntil is null)" OnSelect="() => SetValidUntilAsync(task, null)" />
+                                        <PopoverOption Label="1 week from today" Active="false" OnSelect="() => SetValidUntilAsync(task, 7)" />
+                                        <PopoverOption Label="2 weeks from today" Active="false" OnSelect="() => SetValidUntilAsync(task, 14)" />
+                                        <PopoverOption Label="1 month from today" Active="false" OnSelect="() => SetValidUntilAsync(task, 30)" />
+                                    </ChildContent>
+                                </FilterPopover>
+                            </dd>
+                        </div>
+                    }
                     <div class="task-panel__prop">
                         <dt><Typography TextStyle="TextStyle.Small12Medium" As="span">Urgent</Typography></dt>
                         <dd><Toggle Checked="task.Urgent" CheckedChanged="urgent => SetUrgentAsync(task, urgent)" Disabled="@_saving.Contains("urgent")" Size="ToggleSize.Sm" AriaLabel="Urgent" /></dd>
@@ -173,12 +195,68 @@
                                 </div>
                             }
                         </div>
-                        @if (task.Total is not null)
+                        @if (task.Payment is { State: TaskPaymentState.PayOnDelivery or TaskPaymentState.Collected } onDelivery)
                         {
-                            @* Recorded, never claimed: the panel doesn't know whether money arrived. *@
-                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">
-                                Payments aren't tracked here yet. Check them in your bank app.
-                            </Typography>
+                            @* Pay on delivery (designer, 2 December 2026): owed until a person says it was paid, never
+                               claimed by the wallet. Collected is good news, so it's the green card. *@
+                            var collected = onDelivery.State == TaskPaymentState.Collected;
+                            var owed = CurrencyAmount.Format(onDelivery.Amount, onDelivery.CurrencyCode ?? task.CurrencyCode);
+                            <div class="task-panel__payment @(collected ? "is-paid" : "is-delivery")">
+                                <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="@(collected ? IconName.RiCheckFill : IconName.RiTruckFill)" Size="IconSize.Sm" /></span>
+                                <div class="task-panel__payment-words">
+                                    <Typography TextStyle="@(collected ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallSemibold)" As="p" Prose Class="task-panel__payment-title">@(collected ? $"Paid {owed} on delivery" : $"Pay on delivery · {owed}")</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">
+                                        @(collected ? $"Marked paid by {onDelivery.CollectedBy ?? "your team"}" : task.State == TaskState.Done ? "Delivered, and still to collect." : "The customer pays when it's delivered.")
+                                    </Typography>
+                                </div>
+                                @if (!collected)
+                                {
+                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@_saving.Contains("payment")" @onclick="() => MarkCollectedAsync(task, onDelivery)">Mark paid</Button>
+                                }
+                            </div>
+                        }
+                        else if (task.Payment is { } payment)
+                        {
+                            @* Paid through a yára checkout (designer, 2 December 2026): the wallet confirmed it, so the
+                               panel can say so, with the transaction to look it up by. One that doesn't match (the
+                               wrong amount, items sold out meanwhile) says what to check. Kept apart from the
+                               status: paid isn't sent. *@
+                            var paid = payment.State == TaskPaymentState.Paid;
+                            var amount = CurrencyAmount.Format(payment.Amount, payment.CurrencyCode ?? task.CurrencyCode);
+                            <div class="task-panel__payment @(paid ? "is-paid" : "is-check")">
+                                <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="@(paid ? IconName.RiCheckFill : IconName.RiErrorWarningFill)" Size="IconSize.Sm" /></span>
+                                <div class="task-panel__payment-words">
+                                    <Typography TextStyle="@(paid ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallSemibold)" As="p" Prose Class="task-panel__payment-title">@(paid ? $"Paid {amount}" : $"{amount} paid. Check it before you send anything")</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">
+                                        @(paid ? $"Confirmed by your wallet {TaskWords.Ago(payment.PaidAt ?? task.RaisedAt, Now, Clock.Zone).ToLowerInvariant()}" : payment.Problem ?? "It doesn't match the order.")
+                                    </Typography>
+                                </div>
+                                @* The transaction's own page is in the wallet (designer, 2 December 2026), opened in a new tab. *@
+                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" aria-label="View transaction in your wallet" @onclick="() => ViewTransactionAsync(payment)">
+                                    <ChildContent>View transaction</ChildContent>
+                                    <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
+                                </Button>
+                            </div>
+                        }
+                        else if (task.Total is not null && task.Kind != TaskKind.Quote)
+                        {
+                            @* Not paid through a yára checkout (a transfer, cash): the wallet can't see it, so it's never
+                               claimed, and creating a wallet is the way to have it tracked (designer, 2 December 2026). A
+                               quote's amount is an estimate: nothing to pay yet. *@
+                            <div class="task-panel__payment is-untracked">
+                                <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="IconName.RiBankCardFill" Size="IconSize.Sm" /></span>
+                                <div class="task-panel__payment-words">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose>Payment not tracked</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">Create a wallet so your AI collects and confirms payments in the chat.</Typography>
+                                </div>
+                                <div class="task-panel__payment-actions">
+                                    @if (task.Kind == TaskKind.Order && Store.HasNewStates)
+                                    {
+                                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="@_saving.Contains("payment")" @onclick="() => PayOnDeliveryAsync(task)">Pays on delivery</Button>
+                                    }
+                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="@(() => Nav.NavigateTo("/dashboard/tools"))">Create wallet</Button>
+                                </div>
+                            </div>
                         }
                     </section>
                 }
@@ -273,7 +351,8 @@
                         }
                         else
                         {
-                            <Button Variant="ButtonVariant.Secondary" @onclick="() => OpenConversation(task)">
+                            @* A long name shortens ("Reply to Damilola Ade…") so the footer stays one row; the whole name on hover. *@
+                            <Button Variant="ButtonVariant.Secondary" Class="task-panel__reply" title="@($"Reply to {task.Customer.Name}")" @onclick="() => OpenConversation(task)">
                                 <IconLeft><Icon Name="IconName.RiMessage2Fill" /></IconLeft>
                                 <ChildContent>@($"Reply to {task.Customer.Name}")</ChildContent>
                             </Button>
@@ -287,7 +366,7 @@
                     {
                         <Button Busy="@_saving.Contains("state")" disabled="@_toolPending" title="@(_toolPending ? "Review the tool action first" : null)" @onclick="() => SetStateAsync(task, TaskState.Done)">
                             <IconLeft><Icon Name="IconName.RiCheckFill" /></IconLeft>
-                            <ChildContent>Mark done</ChildContent>
+                            <ChildContent>@TaskWords.Finish(task.Kind)</ChildContent>
                         </Button>
                     }
                 </div>
@@ -297,6 +376,7 @@
 </SidePanel>
 
 <NewTaskDialog Open="@(_editing && Item is not null)" Editing="Item" OnClose="() => _editing = false" OnCreated="_ => _editing = false" />
+<TaskCollectDialog Item="_askPaid" OnClose="() => _askPaid = null" />
 <PassOnDialog Open="_passing" Item="Item" OnClose="() => _passing = false" OnPassed="PassedAsync" />
 
 @code {
@@ -315,6 +395,13 @@
 
     private string? _openMenu;
     private bool _toolPending;
+    // The payment's page in the wallet, in a new tab so the task stays open. Until the wallet gives one (tasks-backend
+    // request 21), the demo says where it would go.
+    private async Task ViewTransactionAsync(TaskPayment payment)
+    {
+        if (payment.TransactionUrl is { } url) await JS.InvokeVoidAsync("open", url, "_blank", "noopener");
+        else Toasts.Show($"Opens transaction {payment.TransactionId} in your wallet.");
+    }
 
     // Changes saving now ("state", "assign", "due", "urgent"): their controls wait until it's done.
     private readonly HashSet<string> _saving = [];
@@ -387,13 +474,41 @@
         _openMenu = null;
         var before = task.State;
         if (before == state) return;
-        if (!await SaveAsync("state", () => Store.SetStateAsync(task.Id, state), TaskWords.StateFailed(state, task.IsClosed), () => SetStateAsync(task, state))) return;
-        if (state == TaskState.Done)
-            Toasts.Show(new ToastMessage("Marked done.", ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
-        else if (state == TaskState.Cancelled)
-            Toasts.Show(new ToastMessage("Cancelled the task.", ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
-        else if (before is TaskState.Done or TaskState.Cancelled)
+        var wasClosed = task.IsClosed;
+        if (!await SaveAsync("state", () => Store.SetStateAsync(task.Id, state), TaskWords.StateFailed(task.Kind, state, wasClosed), () => SetStateAsync(task, state))) return;
+        // Closing says so in the type's words ("Marked delivered."), with Undo; opening again just says it.
+        if (state is TaskState.Done or TaskState.Cancelled)
+            Toasts.Show(new ToastMessage(TaskWords.Toast(task.Kind, state, wasClosed)!, ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
+        else if (wasClosed)
             Toasts.Show("Opened again.");
+        // Delivered and paying on delivery: did they pay the rider?
+        if (state == TaskState.Done && task.Payment?.State == TaskPaymentState.PayOnDelivery) _askPaid = task;
+    }
+
+    private TaskRequest? _askPaid;
+
+    private Task PayOnDeliveryAsync(TaskRequest task) =>
+        SaveAsync("payment", () => Store.SetPaymentAsync(task.Id, new(TaskPaymentState.PayOnDelivery, task.Total ?? 0, CurrencyCode: task.CurrencyCode)),
+            "Couldn't set it to pay on delivery.", () => PayOnDeliveryAsync(task));
+
+    private Task MarkCollectedAsync(TaskRequest task, TaskPayment payment) =>
+        SaveAsync("payment", () => Store.SetPaymentAsync(task.Id, payment with { State = TaskPaymentState.Collected, PaidAt = DateTime.UtcNow, CollectedBy = Store.Me.Name }),
+            "Couldn't mark it paid.", () => MarkCollectedAsync(task, payment));
+
+    // "No end date", "12 Dec", "Expired 1 Dec": by the person's own calendar.
+    private string ValidLabel(TaskRequest task)
+    {
+        if (task.ValidUntil is not { } until) return "No end date";
+        var day = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(until, DateTimeKind.Utc), Clock.Zone).ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture);
+        return task.IsExpired(Now) ? $"Expired {day}" : day;
+    }
+
+    // To the end of that day, in the person's zone.
+    private Task SetValidUntilAsync(TaskRequest task, int? days)
+    {
+        _openMenu = null;
+        DateTime? until = days is { } count ? TaskWords.DueMoment(Clock.Today.AddDays(count), new TimeOnly(23, 59), Clock.Zone) : null;
+        return SaveAsync("valid", () => Store.SetValidUntilAsync(task.Id, until), "Couldn't change how long it's valid.", () => SetValidUntilAsync(task, days));
     }
 
     private Task UndoStateAsync(TaskRequest task, TaskState before) =>
