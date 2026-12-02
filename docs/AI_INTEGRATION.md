@@ -49,6 +49,10 @@ The API stores the three orchestrator types as they arrive (the columns above pl
 
 `agent.config.changed` is published after every create, update, live switch and delete. It is best effort: the row is saved first, and the orchestrator reads the row (through the resolve endpoint) on its next cache miss, so a missed event costs at most one cache lifetime of the old settings.
 
+## Events: `payment.events`
+
+Parrot publishes `payment.confirmed` once per paid order, so the agent can tell the customer without being asked. The contract, the consumer's rules and the expected customer messages are in [PAYMENT_EVENTS.md](PAYMENT_EVENTS.md).
+
 ## Service tokens
 
 Both sides mint HS256 JWTs with the shared `JwtSettings`. Claims: `sub` = owner user id, `tenant_id` = owner user id, `scope` = space-separated scopes, `svc` = who minted it (`omni-ai` or `parrot-api`), `jti`, `iat` (a number; the orchestrator refuses a token without it), `exp` five minutes out. The API's `ServiceTokenFactory` mints them with `scope = "agent:service"`; the orchestrator's carry `agent:service catalog:ai-tools`.
