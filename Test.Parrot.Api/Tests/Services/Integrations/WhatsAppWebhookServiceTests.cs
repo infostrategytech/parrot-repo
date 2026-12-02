@@ -108,6 +108,46 @@ public class WhatsAppWebhookServiceTests
         Assert.Equal("owner-1", message.OwnerUserId);
     }
 
+    [Fact]
+    public async Task ProcessConnectionEventAsync_SavesTheDisplayNumberMetaSends()
+    {
+        Guid connectionId = Guid.NewGuid();
+        _connectionRepositoryMock.Setup(r => r.GetActiveByIdentifierAsync("reference")).ReturnsAsync(NewConnection(connectionId));
+        WhatsAppWebhookPayload payload = BuildPayload(
+            "business-account-1", "phone-123", "15550009999", [("15550001111", "msg-001", "text", "Hello")]);
+
+        Assert.True(await _sut.ProcessConnectionEventAsync("reference", payload, RawBody));
+
+        _connectionRepositoryMock.Verify(r => r.SaveDisplayPhoneNumberAsync(connectionId, "15550009999"), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessConnectionEventAsync_DoesNotRewriteAnUnchangedDisplayNumber()
+    {
+        WhatsAppConnection connection = NewConnection(Guid.NewGuid());
+        connection.DisplayPhoneNumber = "15550009999";
+        _connectionRepositoryMock.Setup(r => r.GetActiveByIdentifierAsync("reference")).ReturnsAsync(connection);
+        WhatsAppWebhookPayload payload = BuildPayload(
+            "business-account-1", "phone-123", "15550009999", [("15550001111", "msg-001", "text", "Hello")]);
+
+        Assert.True(await _sut.ProcessConnectionEventAsync("reference", payload, RawBody));
+
+        _connectionRepositoryMock.Verify(r => r.SaveDisplayPhoneNumberAsync(It.IsAny<Guid>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessConnectionEventAsync_StillPublishesWhenSavingTheNumberFails()
+    {
+        _connectionRepositoryMock.Setup(r => r.GetActiveByIdentifierAsync("reference")).ReturnsAsync(NewConnection(Guid.NewGuid()));
+        _connectionRepositoryMock.Setup(r => r.SaveDisplayPhoneNumberAsync(It.IsAny<Guid>(), It.IsAny<string>()))
+            .ThrowsAsync(new InvalidOperationException("db down"));
+        WhatsAppWebhookPayload payload = BuildPayload(
+            "business-account-1", "phone-123", "15550009999", [("15550001111", "msg-001", "text", "Hello")]);
+
+        Assert.True(await _sut.ProcessConnectionEventAsync("reference", payload, RawBody));
+        Assert.Single(_published);
+    }
+
     [Theory]
     [InlineData("other-business", "phone-123")]
     [InlineData("business-account-1", "other-phone")]
