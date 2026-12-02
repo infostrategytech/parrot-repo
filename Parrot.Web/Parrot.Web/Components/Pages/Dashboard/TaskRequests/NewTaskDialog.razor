@@ -661,6 +661,12 @@
             _focusRevision++;
             return;
         }
+        // Validate calendar fields before creating the task so it can be shown in the form.
+        if (_calendarChecked && _calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.Connected)
+        {
+            if (string.IsNullOrWhiteSpace(_eventTitle)) { _calendarError = "Give the event a title."; return; }
+            if (_eventDay is null || _eventTime is null) { _calendarError = "Choose a day and a time for the event."; return; }
+        }
         var (title, rest) = TaskWords.Split(_text);
         var draft = new TaskDraft(
             _kind, title, rest, ChosenCustomer, _address,
@@ -680,8 +686,29 @@
             }
             else
             {
-                var created = await Store.CreateAsync(draft);
-                Toasts.Show("Task added.");
+                TaskRequest created = await Store.CreateAsync(draft);
+                string? calendarNote = null;
+                if (_calendarChecked && _calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.Connected
+                    && ConnectionId is { } connId && Sender is { } senderValue
+                    && _eventDay is { } eventDay && _eventTime is { } eventTime)
+                {
+                    try
+                    {
+                        await CalendarEvents.CreateAsync(connId, senderValue,
+                            new Parrot.Web.Features.Dashboard.Tools.NewCalendarEvent(
+                                _calendarRequestId, _eventTitle.Trim(), eventDay.ToDateTime(eventTime),
+                                _eventMinutes, Clock.Zone.Id, _eventNotes), CancellationToken.None);
+                        calendarNote = "Event added to your Google Calendar.";
+                    }
+                    catch (OperationCanceledException) { }
+                    catch (Parrot.Web.Services.ApiException exception) when ((int)exception.StatusCode! < 500)
+                    { Toasts.ShowError(exception.UserMessage); }
+                    catch (HttpRequestException)
+                    { Toasts.ShowError("The event couldn't be added to Google Calendar. Try adding it from the conversation."); }
+                    catch (System.Text.Json.JsonException)
+                    { Toasts.ShowError("The event may have been added — check your Google Calendar."); }
+                }
+                Toasts.Show(calendarNote is not null ? $"Task added. {calendarNote}" : "Task added.");
                 await OnCreated.InvokeAsync(created);
             }
         }
