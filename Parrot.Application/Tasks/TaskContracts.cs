@@ -22,9 +22,24 @@ public sealed record TaskEventResponse(
     string? Note);
 
 /// <summary>
+/// A task's payment, as the wallet recorded it. <paramref name="State"/> is Paid, or ToCheck when it doesn't match
+/// the order and <paramref name="Problem"/> says how.
+/// </summary>
+public sealed record TaskPaymentResponse(
+    string State,
+    decimal Amount,
+    string Currency,
+    DateTime PaidAt,
+    string Reference,
+    string? TransactionId,
+    Guid OrderId,
+    string? Problem);
+
+/// <summary>
 /// A task as the screens read it. <paramref name="Kind"/> and <paramref name="State"/>
 /// are the names of <see cref="WorkTaskKind"/> and <see cref="WorkTaskState"/>; the
-/// history is newest first.
+/// history is newest first. <paramref name="Stage"/> is its status in its type's words, by code
+/// (one of <see cref="WorkTaskStages.For"/>), and <paramref name="StageLabel"/> how the screens name it.
 /// </summary>
 public sealed record TaskResponse(
     Guid Id,
@@ -47,7 +62,23 @@ public sealed record TaskResponse(
     List<WorkTaskLine> Lines,
     decimal? Total,
     List<TaskEventResponse> History,
-    DateTime LastActivityAt);
+    DateTime LastActivityAt,
+    string Stage = "",
+    string StageLabel = "",
+    TaskPaymentResponse? Payment = null);
+
+/// <summary>A status a type of task can have, as the menus list it, with what it means for the agent.</summary>
+public sealed record TaskStageResponse(
+    string Code,
+    string Label,
+    string State,
+    string? Under,
+    string Meaning,
+    string ForCustomer,
+    bool HandOver);
+
+/// <summary>A type of task and its statuses, in menu order.</summary>
+public sealed record TaskKindStagesResponse(string Kind, List<TaskStageResponse> Stages);
 
 /// <summary>Who tasks can be given to in the workspace, and which of them is asking.</summary>
 public sealed record TaskTeamResponse(TaskPersonResponse Me, List<TaskPersonResponse> People);
@@ -74,7 +105,9 @@ public sealed record SaveTaskRequest(
 /// A task an agent raises from a conversation it is answering. The customer's
 /// name and contact are as the agent knows them. The agent is named as Omni
 /// names it (agt_…) and, if it says, by its name; neither is looked up, as
-/// agents live in Omni. The conversation must be the workspace's.
+/// agents live in Omni. The conversation must be the workspace's. <c>Stage</c> is where it
+/// starts, as one of its type's statuses (a booking the agent already put in the calendar is
+/// Confirmed); left out, or not one of the type's, it starts at the type's first.
 /// </summary>
 public sealed record RaiseTaskRequest(
     string? AgentId,
@@ -92,8 +125,13 @@ public sealed record RaiseTaskRequest(
     bool Urgent = false,
     DateTime? DueAt = null,
     bool DueHasTime = false,
-    string? AgentName = null);
+    string? AgentName = null,
+    string? Stage = null);
 
+/// <summary>
+/// Where to move a task: one of its type's statuses by code (InFulfillment, NoAnswer), or one of the five states
+/// (Open, InProgress, Waiting, Done, Cancelled), which moves it to its type's first status in that state.
+/// </summary>
 public sealed record SetTaskStateRequest(string State);
 
 public sealed record SetTaskUrgentRequest(bool Urgent);

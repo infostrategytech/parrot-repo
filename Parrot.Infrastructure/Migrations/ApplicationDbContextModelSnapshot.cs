@@ -1467,6 +1467,9 @@ namespace Parrot.Infrastructure.Migrations
                     b.Property<int>("Number")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Payment")
+                        .HasColumnType("jsonb");
+
                     b.Property<DateTime>("RaisedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1485,6 +1488,10 @@ namespace Parrot.Infrastructure.Migrations
                     b.Property<string>("RaisedInMessageId")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Stage")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("State")
                         .IsRequired()

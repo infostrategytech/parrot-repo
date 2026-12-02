@@ -34,6 +34,10 @@ public sealed class TasksController(TaskService tasks) : ControllerBase
     public async Task<IActionResult> List(CancellationToken cancellationToken = default) =>
         Ok(await tasks.ListAsync(Workspace, Reach, cancellationToken));
 
+    /// <summary>Every type of task and its statuses, in menu order, with what each means.</summary>
+    [HttpGet("stages")]
+    public IActionResult Stages() => Ok(TaskService.Stages());
+
     /// <summary>Who tasks can be given to, and the person asking.</summary>
     [HttpGet("team")]
     public async Task<IActionResult> Team(CancellationToken cancellationToken = default) =>

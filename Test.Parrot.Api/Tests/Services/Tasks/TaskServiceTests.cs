@@ -159,7 +159,7 @@ public sealed class TaskServiceTests
         Assert.NotNull(_tasks.Rows.Single().ClosedAt);
         Assert.Equal(2, again.History.Count);
         Assert.Equal(WorkTaskActions.State, again.History[0].Action);
-        Assert.Equal("Done", again.History[0].Value);
+        Assert.Equal("Accepted", again.History[0].Value);
     }
 
     [Fact]
@@ -171,6 +171,148 @@ public sealed class TaskServiceTests
         await _service.SetStateAsync(Ws, Owner, null, task.Number, "Open", default);
 
         Assert.Null(_tasks.Rows.Single().ClosedAt);
+    }
+
+    [Fact]
+    public async Task Create_StartsAtItsTypesFirstStatus()
+    {
+        TaskResponse quote = await _service.CreateAsync(Ws, Owner, null, Draft(), default);
+        TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
+
+        Assert.Equal(("Draft", "Draft", "Open"), (quote.Stage, quote.StageLabel, quote.State));
+        Assert.Equal(("Created", "Open"), (order.Stage, order.State));
+    }
+
+    [Fact]
+    public async Task SetState_ToATypesStatus_MovesItIntoThatStatusesState_AndRecordsTheStatus()
+    {
+        TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
+
+        TaskResponse onItsWay = await _service.SetStateAsync(Ws, Owner, null, order.Number, "onitsway", default);
+        TaskResponse held = await _service.SetStateAsync(Ws, Owner, null, order.Number, "OnHold", default);
+
+        Assert.Equal(("OnItsWay", "On its way", "InProgress"), (onItsWay.Stage, onItsWay.StageLabel, onItsWay.State));
+        Assert.Equal(("OnHold", "Waiting"), (held.Stage, held.State));
+        Assert.Equal("OnItsWay", held.History[1].Value);
+        Assert.Equal("OnHold", held.History[0].Value);
+    }
+
+    [Fact]
+    public async Task SetState_ToAStatusAnotherTypeHas_IsRefused_AndChangesNothing()
+    {
+        TaskResponse quote = await _service.CreateAsync(Ws, Owner, null, Draft(), default);
+
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetStateAsync(Ws, Owner, null, quote.Number, "OnItsWay", default));
+
+        Assert.Equal("Draft", _tasks.Rows.Single().Stage);
+    }
+
+    [Fact]
+    public async Task SetState_BetweenClosedStatuses_KeepsWhenItFirstClosed()
+    {
+        TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
+        await _service.SetStateAsync(Ws, Owner, null, order.Number, "Cancelled", default);
+        DateTime? closed = _tasks.Rows.Single().ClosedAt;
+
+        TaskResponse failed = await _service.SetStateAsync(Ws, Owner, null, order.Number, "Failed", default);
+
+        Assert.Equal(("Failed", "Cancelled"), (failed.Stage, failed.State));
+        Assert.Equal(closed, _tasks.Rows.Single().ClosedAt);
+    }
+
+    [Fact]
+    public async Task ATaskSavedBeforeStatuses_ReadsAsItsTypesFirstStatusInItsState()
+    {
+        TaskResponse task = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "CallBack" }, default);
+        WorkTask row = _tasks.Rows.Single();
+        (row.Stage, row.State) = (null, WorkTaskState.Waiting);
+
+        TaskResponse read = (await _service.ListAsync(Ws, null, default)).Single();
+
+        Assert.Equal(("NoAnswer", "No answer"), (read.Stage, read.StageLabel));
+    }
+
+    [Fact]
+    public async Task Edit_ToAnotherType_KeepsAStatusOfTheSameName_ElseTakesTheFirstInTheSameState()
+    {
+        TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
+        await _service.SetStateAsync(Ws, Owner, null, order.Number, "Confirmed", default);
+
+        TaskResponse booking = await _service.EditAsync(Ws, Owner, null, order.Number, Draft() with { Kind = "Booking" }, default);
+        TaskResponse issue = await _service.EditAsync(Ws, Owner, null, order.Number, Draft() with { Kind = "Issue" }, default);
+
+        Assert.Equal(("Confirmed", "InProgress"), (booking.Stage, booking.State));
+        Assert.Equal(("UnderReview", "InProgress"), (issue.Stage, issue.State));
+    }
+
+    [Theory]
+    [InlineData("Confirmed", "Confirmed")]
+    [InlineData("NotAStatus", "Requested")]
+    [InlineData("Completed", "Requested")]
+    [InlineData(null, "Requested")]
+    public async Task Raise_StartsWhereTheAgentSays_IfItsTheTypesAndStillOpen(string? stage, string expected)
+    {
+        TaskResponse task = await _service.RaiseAsync(Ws, new RaiseTaskRequest("agt_kora", "Booking", "Braids on Friday", _whatsApp, "234", Stage: stage), default);
+
+        Assert.Equal(expected, task.Stage);
+        Assert.Null(_tasks.Rows.Single().ClosedAt);
+    }
+
+    [Fact]
+    public async Task Raise_WithAPayment_CarriesIt()
+    {
+        Guid orderId = Guid.NewGuid();
+        WorkTaskPayment payment = new(WorkTaskPaymentState.ToCheck, 32_000m, "NGN", DateTime.UtcNow, "prt_1", "txn_1", orderId, "₦5,000 short.");
+
+        TaskResponse task = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Payment to check", _whatsApp, "234"), default, payment);
+
+        Assert.Equal(new TaskPaymentResponse("ToCheck", 32_000m, "NGN", payment.PaidAt, "prt_1", "txn_1", orderId, "₦5,000 short."), task.Payment);
+    }
+
+    [Fact]
+    public async Task ForCustomer_IsTheirOpenTasksAndRecentlyClosedOnes_InWordsForTheAgent()
+    {
+        TaskResponse order = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "2 totes", _whatsApp, "234",
+            Lines: [new WorkTaskLine("Sand Tote", 2, 18_500m, "Initials VO"), new WorkTaskLine("Delivery", 1, 2_500m, Charge: true)]), default);
+        await _service.SetStateAsync(Ws, Owner, null, order.Number, "OnItsWay", default);
+        TaskResponse old = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Issue", "Refund", _whatsApp, "234"), default);
+        await _service.SetStateAsync(Ws, Owner, null, old.Number, "Resolved", default);
+        _tasks.Rows.Single(t => t.Number == old.Number).ClosedAt = DateTime.UtcNow.AddDays(-31);
+        await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Someone else's", _whatsApp, "999"), default);
+
+        CustomerTasksView view = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default);
+
+        CustomerTaskView only = Assert.Single(view.Tasks);
+        Assert.Equal(("T-1", "order", "in_progress"), (only.Number, only.Type, only.Phase));
+        Assert.Equal("OnItsWay", only.Status.Code);
+        Assert.Contains("on its way", only.Status.ForTheCustomer);
+        Assert.Equal([new CustomerTaskItemView("Sand Tote", 2, "Initials VO")], only.Items);
+        Assert.Contains("never make one up", view.ForTheAgent);
+    }
+
+    [Fact]
+    public async Task ForCustomer_InAnotherWorkspace_FindsNothing()
+    {
+        await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "2 totes", _whatsApp, "234"), default);
+
+        CustomerTasksView view = await _service.ForCustomerAsync("ws-2", _whatsApp, "234", default);
+
+        Assert.Empty(view.Tasks);
+    }
+
+    [Fact]
+    public void EveryType_HasStatusesInEveryClosedWay_AndUniqueCodes()
+    {
+        foreach (WorkTaskKind kind in Enum.GetValues<WorkTaskKind>())
+        {
+            IReadOnlyList<WorkTaskStage> stages = WorkTaskStages.For(kind);
+            Assert.Equal(WorkTaskState.Open, stages[0].State);
+            Assert.Contains(stages, s => s.State == WorkTaskState.Done);
+            Assert.Contains(stages, s => s.State == WorkTaskState.Cancelled);
+            Assert.Equal(stages.Count, stages.Select(s => s.Code).Distinct().Count());
+            Assert.All(stages, s => Assert.True(s.Code.Length <= WorkTaskStages.MaxCode && s.Meaning.Length > 0 && s.ForCustomer.Length > 0));
+            Assert.All(stages.Where(s => s.Under is not null), s => Assert.Contains(stages, p => p.Code == s.Under));
+        }
     }
 
     [Fact]
@@ -348,6 +490,14 @@ public sealed class FakeWorkTaskRepository : IWorkTaskRepository
         Task.FromResult(Rows
             .Where(t => t.WorkspaceId == workspaceId)
             .Where(t => connections is null || t.ConnectionId is null || connections.Contains(t.ConnectionId.Value))
+            .ToList());
+
+    public Task<List<WorkTask>> ListForCustomerAsync(string workspaceId, Guid connectionId, string sender, DateTime closedSince, int limit, CancellationToken ct) =>
+        Task.FromResult(Rows
+            .Where(t => t.WorkspaceId == workspaceId && t.ConnectionId == connectionId && t.CustomerSender == sender)
+            .Where(t => !t.IsClosed || t.ClosedAt >= closedSince)
+            .OrderByDescending(t => t.LastActivityAt)
+            .Take(limit)
             .ToList());
 
     public Task AddAsync(WorkTask task, CancellationToken ct)
