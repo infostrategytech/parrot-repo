@@ -40,10 +40,20 @@ public sealed class ToolSetupServiceTests
     }
 
     [Fact]
-    public async Task BeginAsync_ForAToolNotBuiltYet_ThrowsNotAvailable()
+    public async Task BeginAsync_ForAnUnknownTool_ThrowsNotAvailable()
     {
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
-            Service().BeginAsync(Mine, "owner", new BeginToolSetupRequest("calendly", null, false), default));
+            Service().BeginAsync(Mine, "owner", new BeginToolSetupRequest("unknown-tool", null, false), default));
+
+        Assert.Equal(ToolSetupService.NotAvailable, error.Message);
+    }
+
+    [Fact]
+    public async Task BeginAsync_WhenCalendlyIsNotSetUp_ThrowsNotAvailable()
+    {
+        // CalendlySettings.Enabled is false in the default Service() factory.
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().BeginAsync(Mine, "owner", new BeginToolSetupRequest(ToolCatalog.Calendly, null, false), default));
 
         Assert.Equal(ToolSetupService.NotAvailable, error.Message);
     }
@@ -66,14 +76,15 @@ public sealed class ToolSetupServiceTests
     }
 
     [Fact]
-    public async Task BeginAsync_SealsTheConnectionWorkspaceAndAVerifierWhoseHashGoesToGoogle()
+    public async Task BeginAsync_SealsTheToolConnectionWorkspaceAndAVerifierWhoseHashGoesToGoogle()
     {
         ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", Begin(), default);
 
         Dictionary<string, string> query = Query(new Uri(setup.AuthorizationUrl!));
         string[] sealedParts = _protector.UnprotectState(query["state"]).Split('|');
-        Assert.Equal((setup.ConnectionId.ToString("N"), Mine, "owner"), (sealedParts[0], sealedParts[1], sealedParts[2]));
-        string expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(sealedParts[3]))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        // Format: toolId|connectionId|workspaceId|userId|verifier
+        Assert.Equal((ToolCatalog.GoogleCalendar, setup.ConnectionId.ToString("N"), Mine, "owner"), (sealedParts[0], sealedParts[1], sealedParts[2], sealedParts[3]));
+        string expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(sealedParts[4]))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         Assert.Equal(expected, query["code_challenge"]);
     }
 
@@ -148,7 +159,7 @@ public sealed class ToolSetupServiceTests
     public async Task CompleteAsync_GivesGoogleTheSealedVerifierAndTheSameRedirect()
     {
         (_, string state) = await StartAsync();
-        string verifier = _protector.UnprotectState(state).Split('|')[3];
+        string verifier = _protector.UnprotectState(state).Split('|')[4]; // format: toolId|connectionId|workspaceId|userId|verifier
 
         await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
 
@@ -302,7 +313,12 @@ public sealed class ToolSetupServiceTests
         url.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=', 2))
             .ToDictionary(pair => pair[0], pair => Uri.UnescapeDataString(pair[1]));
 
-    private ToolSetupService Service() => new(_repository, _protector, _google, Options.Create(_settings), TimeProvider.System, new NullAppLogger<ToolSetupService>());
+    private readonly FakeCalendlyOAuthClient _calendlyOAuth = new();
+    private readonly FakeCalendlyClient _calendlyApi = new();
+    private readonly CalendlySettings _calendlySettings = new(); // Enabled = false by default
+
+    private ToolSetupService Service() => new(_repository, _protector, _google, _calendlyOAuth, _calendlyApi,
+        Options.Create(_settings), Options.Create(_calendlySettings), TimeProvider.System, new NullAppLogger<ToolSetupService>());
 
     private async Task<(Guid ConnectionId, string State)> StartAsync()
     {

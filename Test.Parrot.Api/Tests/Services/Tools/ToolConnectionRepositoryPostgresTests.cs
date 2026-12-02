@@ -111,12 +111,12 @@ public sealed class ToolConnectionRepositoryPostgresTests : IAsyncLifetime
     {
         EfToolConnectionRepository repository = Repository();
 
-        Assert.True(await repository.TrySaveGrantAsync("ws-1", _calendar.Id, "owner@business.test", ["create-events"], "encrypted-token", DateTime.UtcNow, default));
+        Assert.True(await repository.TrySaveGrantAsync("ws-1", _calendar.Id, "owner@business.test", ["create-events"], "encrypted-token", null, DateTime.UtcNow, default));
 
         ToolConnection saved = (await repository.FindAsync("ws-1", _calendar.Id, default))!;
         Assert.Equal(("encrypted-token", "owner@business.test", _calendar.Revision + 1), (saved.RefreshTokenEncrypted, saved.AccountName, saved.Revision));
         Assert.Equal(_calendar.Status, saved.Status);
-        Assert.False(await repository.TrySaveGrantAsync("ws-1", _theirCalendar.Id, "x@y.test", ["create-events"], "other", DateTime.UtcNow, default));
+        Assert.False(await repository.TrySaveGrantAsync("ws-1", _theirCalendar.Id, "x@y.test", ["create-events"], "other", null, DateTime.UtcNow, default));
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
@@ -126,7 +126,7 @@ public sealed class ToolConnectionRepositoryPostgresTests : IAsyncLifetime
         ToolConnection added = await repository.GetOrAddAsync("ws-1", "other-tool", DateTime.UtcNow, default);
 
         Assert.False(await repository.TryConnectAsync("ws-1", added.Id, added.Revision, "owner", DateTime.UtcNow, default));
-        Assert.True(await repository.TrySaveGrantAsync("ws-1", added.Id, "owner@business.test", ["create-events"], "encrypted-token", DateTime.UtcNow, default));
+        Assert.True(await repository.TrySaveGrantAsync("ws-1", added.Id, "owner@business.test", ["create-events"], "encrypted-token", null, DateTime.UtcNow, default));
         Assert.False(await repository.TryConnectAsync("ws-1", added.Id, added.Revision, "owner", DateTime.UtcNow, default));
         Assert.True(await repository.TryConnectAsync("ws-1", added.Id, added.Revision + 1, "owner", DateTime.UtcNow, default));
 

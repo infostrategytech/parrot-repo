@@ -526,6 +526,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(c => c.RefreshTokenEncrypted);
             entity.Property(c => c.ConnectedBy).HasMaxLength(450);
             entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
+            entity.Property(c => c.SettingsJson).HasColumnType("text");
             entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
         });
 

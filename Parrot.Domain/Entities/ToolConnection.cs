@@ -50,4 +50,8 @@ public class ToolConnection
 
     /// <summary>Bumped on every change, so a change made from an old screen is refused rather than lost.</summary>
     public int Revision { get; set; } = 1;
+
+    /// <summary>Tool-specific configuration, serialised as JSON. For Calendly: selected event types, user URI, and
+    /// plan capabilities. Null for tools that have no settings (Google Calendar).</summary>
+    public string? SettingsJson { get; set; }
 }

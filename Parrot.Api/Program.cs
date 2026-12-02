@@ -578,6 +578,23 @@ builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepositor
 builder.Services.AddScoped<CalendarEventService>();
 builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .AddHttpMessageHandler(() => new GoogleRetryHandler());
+// Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.
+// Nothing here stops the API starting: a missing value leaves Calendly off, and the startup line says why.
+builder.Services.AddOptions<CalendlySettings>()
+    .Configure(settings =>
+    {
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{CalendlySettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration[$"{CalendlySettings.SectionName}:ClientId"];
+        settings.ClientSecret = builder.Configuration[$"{CalendlySettings.SectionName}:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
+builder.Services.AddHttpClient<ICalendlyOAuthClient, CalendlyOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient<ICalendlyClient, CalendlyClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+});
+builder.Services.AddScoped<ICalendlyAccessTokens, CalendlyAccessTokens>();
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();
@@ -830,6 +847,13 @@ app.Logger.LogInformation(
     googleCalendar.IsConfigured,
     googleCalendar.Missing() ?? "ready",
     string.IsNullOrWhiteSpace(googleCalendar.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : googleCalendar.RedirectUri);
+// Calendly: the redirect URI must be registered in the Calendly developer portal. No secret is logged.
+CalendlySettings calendlyConfig = app.Services.GetRequiredService<IOptions<CalendlySettings>>().Value;
+app.Logger.LogInformation(
+    "tools.calendly Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    calendlyConfig.IsConfigured,
+    calendlyConfig.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(calendlyConfig.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : calendlyConfig.RedirectUri);
 
 bool googlePlaceholder = string.IsNullOrWhiteSpace(googleClientId)
     || googleClientId.Contains("your-google", StringComparison.OrdinalIgnoreCase);
