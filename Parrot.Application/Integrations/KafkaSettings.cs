@@ -68,6 +68,9 @@ public class KafkaSettings
     /// <summary>The AI reply worker's consumer group. Every worker instance shares it, so events are split between them.</summary>
     public string AiReplyConsumerGroupId { get; set; } = "parrot-ai-reply";
 
+    /// <summary>Where Parrot publishes payment events (payment.confirmed) for Omni-AI, keyed by conversation.</summary>
+    public string PaymentEventsTopic { get; set; } = "payment.events";
+
     /// <summary>Where Parrot publishes BusinessSourcesUpdated events, keyed by workspace id.</summary>
     public string BusinessKnowledgeSources { get; set; } = "business.knowledge.sources";
 

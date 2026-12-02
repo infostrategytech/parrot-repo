@@ -115,6 +115,7 @@ services:
         create ai.reply.requested 24
         create ai.reply.requested.dlq 3
         create business.knowledge.sources 6
+        create payment.events 6
         create catalog.events 3
         create catalog.items 3
         create catalog.ingestion-report 3
@@ -323,7 +324,8 @@ services:
   # One program, four jobs, each its own service so each scales on its own backlog (Worker__Roles):
   #   message-processor: messages.inbound -> MongoDB -> messages.persisted, the only thing that stores incoming messages.
   #     It also reads each channel's business profile (businessknowledge) and sends the snapshots to
-  #     business.knowledge.sources (sourcesoutbox); both take rows by lease, so running several is safe.
+  #     business.knowledge.sources (sourcesoutbox), and publishes payment events to payment.events (paymentevents);
+  #     all take rows by lease, so running several is safe.
   #   media-worker: copies customers' pictures and files into private storage (messages.media).
   #   outbound-worker: hands agents' pictures and files to WhatsApp or Messenger (messages.outbound).
   #   ai-reply-worker: consumes ai.reply.requested events and routes AI-generated replies back through the channel.
@@ -336,7 +338,7 @@ services:
     logging: *logging
     environment: &message-worker-env
       DOTNET_ENVIRONMENT: Production
-      Worker__Roles: messages,sourcesoutbox,businessknowledge
+      Worker__Roles: messages,sourcesoutbox,businessknowledge,paymentevents
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=parrot;Username=postgres;Password=${POSTGRES_PASSWORD}
       Kafka__BootstrapServers: kafka:9092
       MongoDB__ConnectionString: mongodb://mongodb:27017
