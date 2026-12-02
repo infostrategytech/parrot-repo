@@ -643,6 +643,13 @@
     private void UseAnswer(string text) =>
         PutInReplyBox(string.IsNullOrWhiteSpace(Conversation.Draft) ? text : $"{Conversation.Draft.TrimEnd()}\n{text}");
 
+    /// <summary>Pre-fills text into the reply box from the outside (e.g. a booking link from the Calendly dialog).</summary>
+    public Task PrefillReplyAsync(string text)
+    {
+        PutInReplyBox(text);
+        return Task.CompletedTask;
+    }
+
     // The reply box holds this draft, to read over and send. While the agent is replying, the take-over choice opens, as
     // Reply does; the words wait in the box.
     private void PutInReplyBox(string draft)
