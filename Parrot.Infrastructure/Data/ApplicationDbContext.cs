@@ -44,6 +44,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<BusinessSource> BusinessSources => Set<BusinessSource>();
     public DbSet<WorkspaceSourceState> WorkspaceSourceStates => Set<WorkspaceSourceState>();
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
+    public DbSet<PaymentEventOutbox> PaymentEventOutbox => Set<PaymentEventOutbox>();
 
     public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
@@ -598,6 +599,25 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => e.NextAttemptAt)
                 .HasFilter("\"PublishedAt\" IS NULL")
                 .HasDatabaseName("IX_OutboxEvents_Eligible");
+        });
+
+        // Payment events for payment.events, written with the payment they describe. The id is the event id,
+        // made from the order and the type, so the key stops a second event for the same order.
+        builder.Entity<PaymentEventOutbox>(entity =>
+        {
+            entity.ToTable("PaymentEventOutbox");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.WorkspaceId).IsRequired().HasMaxLength(450);
+            entity.Property(e => e.Type).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.Key).IsRequired().HasMaxLength(512);
+            entity.Property(e => e.Payload).IsRequired().HasColumnType("text");
+            entity.Property(e => e.LastError).HasMaxLength(2000);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasIndex(e => e.OrderId);
+            entity.HasIndex(e => e.NextAttemptAt)
+                .HasFilter("\"PublishedAt\" IS NULL")
+                .HasDatabaseName("IX_PaymentEventOutbox_Eligible");
         });
     }
 
