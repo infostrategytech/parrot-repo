@@ -37,6 +37,17 @@ public sealed class EfWorkTaskRepository(IDbContextFactory<ApplicationDbContext>
         return [.. open, .. closed];
     }
 
+    public async Task<List<WorkTask>> ListForCustomerAsync(string workspaceId, Guid connectionId, string sender, DateTime closedSince, int limit, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.WorkTasks.AsNoTracking()
+            .Where(t => t.WorkspaceId == workspaceId && t.ConnectionId == connectionId && t.CustomerSender == sender)
+            .Where(t => (t.State != WorkTaskState.Done && t.State != WorkTaskState.Cancelled) || t.ClosedAt >= closedSince)
+            .OrderByDescending(t => t.LastActivityAt)
+            .Take(limit)
+            .ToListAsync(ct);
+    }
+
     public async Task AddAsync(WorkTask task, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

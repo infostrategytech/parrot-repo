@@ -48,8 +48,19 @@ public sealed class TaskPaymentNotifier(TaskService tasks) : IPaymentNotifier
             Summary: string.Join("\n", details),
             Lines: order.Lines.Select(l => new WorkTaskLine(Label(l), l.Quantity, CheckoutService.FromMinor(l.UnitPriceMinor))).ToList(),
             Total: CheckoutService.FromMinor(order.TotalMinor),
-            Urgent: needsLook), ct);
+            Urgent: needsLook), ct, Payment(order, needsLook));
     }
+
+    // The wallet's record, for the task's payment card and the agent: kept apart from the task's status.
+    private static WorkTaskPayment Payment(PaymentOrder order, bool needsLook) => new(
+        needsLook ? WorkTaskPaymentState.ToCheck : WorkTaskPaymentState.Paid,
+        CheckoutService.FromMinor(order.PaidMinor ?? 0),
+        order.Currency,
+        order.PaidAt ?? DateTime.UtcNow,
+        order.Reference,
+        order.ProviderTransactionId,
+        order.Id,
+        needsLook ? order.AttentionReason ?? "The payment doesn't match the order." : null);
 
     private static string Label(PaymentOrderLine line) => line.VariantName is null ? line.Name : $"{line.Name} ({line.VariantName})";
 }

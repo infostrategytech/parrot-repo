@@ -58,6 +58,18 @@ public sealed class TaskService(
         return [.. found.Select(ToResponse)];
     }
 
+    /// <summary>
+    /// The tasks of the customer in a conversation, as the agent answering them may know them. Scoped by the workspace,
+    /// so another business's conversation finds nothing.
+    /// </summary>
+    public async Task<CustomerTasksView> ForCustomerAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct)
+    {
+        string who = sender?.Trim() ?? "";
+        if (who.Length is 0 or > 256) throw new ValidationException("Say which customer: the sender id in this conversation.");
+        List<WorkTask> found = await tasks.ListForCustomerAsync(workspaceId, connectionId, who, Now - CustomerTasks.ClosedFor, CustomerTasks.Limit, ct);
+        return CustomerTasks.View(found);
+    }
+
     /// <summary>The owner, then the team members whose access to this workspace lets them work tasks.</summary>
     public async Task<TaskTeamResponse> TeamAsync(string workspaceId, string userId, CancellationToken ct)
     {
@@ -79,6 +91,7 @@ public sealed class TaskService(
             LastActivityAt = Now,
         };
         await ApplyEnteredAsync(task, request, workspaceId, reach);
+        MoveTo(task, WorkTaskStages.Default(task.Kind, WorkTaskState.Open));
 
         if (request.DueAt is { } due) (task.DueAt, task.DueHasTime) = (Utc(due), request.DueHasTime);
         task.Urgent = request.Urgent;
@@ -93,8 +106,11 @@ public sealed class TaskService(
         return ToResponse(task);
     }
 
-    /// <summary>A task an agent raised from a conversation in the workspace.</summary>
-    public async Task<TaskResponse> RaiseAsync(string workspaceId, RaiseTaskRequest request, CancellationToken ct)
+    /// <summary>
+    /// A task an agent raised from a conversation in the workspace. <paramref name="payment"/> is the wallet's record
+    /// when a payment raised it; the agent's own requests never carry one.
+    /// </summary>
+    public async Task<TaskResponse> RaiseAsync(string workspaceId, RaiseTaskRequest request, CancellationToken ct, WorkTaskPayment? payment = null)
     {
         // Agents live in Omni, so the agent is taken as named; the service token already names the workspace,
         // and the conversation is checked to be the workspace's below.
@@ -136,6 +152,13 @@ public sealed class TaskService(
         SaveTaskRequest entered = new(request.Kind, request.Title, request.Summary, customer, request.Address, request.Lines, request.Total);
         await ApplyEnteredAsync(task, entered, workspaceId, reach: null);
         if (request.DueAt is { } due) (task.DueAt, task.DueHasTime) = (Utc(due), request.DueHasTime);
+        task.Payment = payment;
+
+        // Where the agent says it starts, if that's one of the type's and still open: an agent never raises one closed.
+        // Anything else starts at the first, so a task is raised whatever the agent sent.
+        MoveTo(task, WorkTaskStages.Find(task.Kind, request.Stage) is { State: not (WorkTaskState.Done or WorkTaskState.Cancelled) } start
+            ? start
+            : WorkTaskStages.Default(task.Kind, WorkTaskState.Open));
 
         task.History.Add(new WorkTaskEvent
         {
@@ -158,6 +181,9 @@ public sealed class TaskService(
 
         return await ChangeAsync(workspaceId, reach, number, task =>
         {
+            // A new type keeps the status if it has one of that name (Confirmed, Cancelled), else takes its first in the same state.
+            WorkTaskStage was = WorkTaskStages.Of(task);
+            MoveTo(task, WorkTaskStages.Find(draft.Kind, was.Code) ?? WorkTaskStages.Default(draft.Kind, was.State));
             task.Kind = draft.Kind;
             task.Title = draft.Title;
             task.Summary = draft.Summary;
@@ -175,16 +201,19 @@ public sealed class TaskService(
 
     public async Task<TaskResponse> SetStateAsync(string workspaceId, string userId, IReadOnlySet<Guid>? reach, int number, string state, CancellationToken ct)
     {
-        if (!Enum.TryParse(state, ignoreCase: true, out WorkTaskState parsed) || !Enum.IsDefined(parsed))
-            throw new ValidationException("That isn't a status a task can have.");
+        if (string.IsNullOrWhiteSpace(state)) throw new ValidationException("That isn't a status a task can have.");
         TaskPersonResponse me = await PersonAsync(userId);
 
         return await ChangeAsync(workspaceId, reach, number, task =>
         {
-            if (task.State == parsed) return null;
-            task.State = parsed;
-            task.ClosedAt = task.IsClosed ? Now : null;
-            return Event(WorkTaskActions.State, me, parsed.ToString());
+            // The type's own status by code first (Confirmed is a status and not a state), then one of the five states.
+            WorkTaskStage target = WorkTaskStages.Find(task.Kind, state)
+                ?? (Enum.TryParse(state.Trim(), ignoreCase: true, out WorkTaskState parsed) && Enum.IsDefined(parsed)
+                    ? WorkTaskStages.Default(task.Kind, parsed)
+                    : throw new ValidationException($"A {Words(task.Kind)} can't be {state.Trim()}."));
+            if (WorkTaskStages.Of(task).Code == target.Code) return null;
+            MoveTo(task, target);
+            return Event(WorkTaskActions.State, me, target.Code);
         }, ct);
     }
 
@@ -255,6 +284,32 @@ public sealed class TaskService(
         }, ct);
         return task is null ? throw new NotFoundException("Task not found.") : ToResponse(task);
     }
+
+    /// <summary>Every type and its statuses, in menu order, for the screens and the agent.</summary>
+    public static List<TaskKindStagesResponse> Stages() =>
+    [
+        .. new[] { WorkTaskKind.Order, WorkTaskKind.Quote, WorkTaskKind.Booking, WorkTaskKind.Issue, WorkTaskKind.CallBack, WorkTaskKind.Other }
+            .Select(kind => new TaskKindStagesResponse(kind.ToString(), [.. WorkTaskStages.For(kind).Select(s =>
+                new TaskStageResponse(s.Code, s.Label, s.State.ToString(), s.Under, s.Meaning, s.ForCustomer, s.HandOver))])),
+    ];
+
+    // Sets the status and the state it sits in. Closing stamps when; moving between closed statuses (Cancelled to
+    // Failed) keeps the first stamp; opening clears it.
+    private void MoveTo(WorkTask task, WorkTaskStage stage)
+    {
+        bool wasClosed = task.IsClosed;
+        task.Stage = stage.Code;
+        task.State = stage.State;
+        if (!task.IsClosed) task.ClosedAt = null;
+        else if (!wasClosed || task.ClosedAt is null) task.ClosedAt = Now;
+    }
+
+    private static string Words(WorkTaskKind kind) => kind switch
+    {
+        WorkTaskKind.Issue => "refund or complaint",
+        WorkTaskKind.CallBack => "call back",
+        _ => kind.ToString().ToLowerInvariant(),
+    };
 
     private static bool Reaches(WorkTask task, IReadOnlySet<Guid>? reach) =>
         reach is null || task.ConnectionId is not { } connection || reach.Contains(connection);
@@ -382,7 +437,10 @@ public sealed class TaskService(
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
 
-    public static TaskResponse ToResponse(WorkTask t) => new(
+    public static TaskResponse ToResponse(WorkTask t)
+    {
+        WorkTaskStage stage = WorkTaskStages.Of(t);
+        return new(
         t.Id,
         t.Number,
         t.Kind.ToString(),
@@ -403,5 +461,9 @@ public sealed class TaskService(
         t.Lines,
         t.Total,
         [.. t.History.OrderByDescending(e => e.At).Select(e => new TaskEventResponse(e.At, e.Action, e.Who, e.WhoId, e.Value, e.TargetId, e.Note))],
-        t.LastActivityAt);
+        t.LastActivityAt,
+        stage.Code,
+        stage.Label,
+        t.Payment is { } p ? new TaskPaymentResponse(p.State.ToString(), p.Amount, p.Currency, p.PaidAt, p.Reference, p.TransactionId, p.OrderId, p.Problem) : null);
+    }
 }

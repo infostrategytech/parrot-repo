@@ -1,9 +1,12 @@
 namespace Parrot.Domain.Entities;
 
-/// <summary>What a task is about. It picks the icon and the words; every kind is worked the same way.</summary>
+/// <summary>What a task is about. It picks the icon, the words and the statuses it can have (<see cref="WorkTaskStages"/>).</summary>
 public enum WorkTaskKind { Order, Quote, Booking, Issue, CallBack, Other }
 
-/// <summary>Where a task has got to. Open and InProgress need the business, Waiting the customer; Done and Cancelled are closed.</summary>
+/// <summary>
+/// Where a task has got to, the same for every type: Open and InProgress need the business, Waiting is on someone
+/// else; Done and Cancelled are closed. Each type's own statuses (<see cref="WorkTask.Stage"/>) sit in one of these.
+/// </summary>
 public enum WorkTaskState { Open, InProgress, Waiting, Done, Cancelled }
 
 /// <summary>
@@ -72,7 +75,17 @@ public class WorkTask
     /// <summary>Their name when it was given to them, so a task still says who had it after they leave the team.</summary>
     public string? AssigneeName { get; set; }
 
+    /// <summary>The state its status sits in. Kept with <see cref="Stage"/>: the lists and counts go by it.</summary>
     public WorkTaskState State { get; set; } = WorkTaskState.Open;
+
+    /// <summary>
+    /// Its status in its type's words, by code (InFulfillment, Sent, NoAnswer): one of <see cref="WorkTaskStages.For"/>.
+    /// Null for a task saved before statuses had types; <see cref="WorkTaskStages.Of"/> reads it from the state then.
+    /// </summary>
+    public string? Stage { get; set; }
+
+    /// <summary>The payment the wallet recorded for it, copied in when it was raised; null when it wasn't paid through a checkout.</summary>
+    public WorkTaskPayment? Payment { get; set; }
 
     public bool Urgent { get; set; }
 
@@ -103,6 +116,24 @@ public class WorkTask
 /// </summary>
 public sealed record WorkTaskLine(string Name, int Quantity, decimal? Price = null, string? Note = null, bool Charge = false);
 
+/// <summary>Whether the wallet's payment can be taken as it is, or needs a person to check it first.</summary>
+public enum WorkTaskPaymentState { Paid, ToCheck }
+
+/// <summary>
+/// A payment made through a checkout, as the wallet recorded it. Copied onto the task when the payment raised it:
+/// once a payment is recorded, nothing changes it. Kept apart from the status: a paid order can still be on hold.
+/// </summary>
+/// <param name="Problem">Why it needs checking: the wrong amount, items sold out meanwhile. Null when it's paid in full.</param>
+public sealed record WorkTaskPayment(
+    WorkTaskPaymentState State,
+    decimal Amount,
+    string Currency,
+    DateTime PaidAt,
+    string Reference,
+    string? TransactionId,
+    Guid OrderId,
+    string? Problem = null);
+
 /// <summary>What a history entry records. The screens put it into words.</summary>
 public static class WorkTaskActions
 {
@@ -114,7 +145,7 @@ public static class WorkTaskActions
 
     public const string Edited = "edited";
 
-    /// <summary>Value: the state it moved to.</summary>
+    /// <summary>Value: the status it moved to, by its type's code (InFulfillment); older entries name a state (InProgress).</summary>
     public const string State = "state";
 
     /// <summary>Value: the assignee's name; TargetId: their user id.</summary>
