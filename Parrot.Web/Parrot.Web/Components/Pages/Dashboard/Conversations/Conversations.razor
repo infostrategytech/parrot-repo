@@ -299,11 +299,6 @@
                         {
                             <ActionMenuItem Label="Create task" Glyph="IconName.RiClipboardFill" OnClick="StartTask" />
                         }
-                        @* Who may reply may add an event, as the API allows it. *@
-                        @if (CalendarEvents.Available && AuthState.CurrentUser?.Can("conversations.reply") == true)
-                        {
-                            <ActionMenuItem Label="Create event" Glyph="IconName.RiCalendarCheckFill" OnClick="() => _eventOpen = true" />
-                        }
                     </ActionMenu>
                 </div>
             </header>
@@ -342,13 +337,9 @@
 @if (_selected is not null)
 {
     <Parrot.Web.Components.Pages.Dashboard.TaskRequests.NewTaskDialog Open="_taskOpen" Customer="TaskCustomer(_selected)"
+                                                                      ConnectionId="_selected.ConnectionId" Sender="@_selected.Sender" CustomerName="@_selected.CustomerName"
                                                                       OnClose="() => _taskOpen = false" OnCreated="TaskAddedAsync" />
-    @if (CalendarEvents.Available)
-    {
-        @* An event for the business's Google Calendar, from this conversation; the team sees it as a note. *@
-        <NewEventDialog Open="_eventOpen" ConnectionId="_selected.ConnectionId" Sender="@_selected.Sender" CustomerName="@_selected.CustomerName"
-                        OnClose="() => _eventOpen = false" OnCreated="EventAddedAsync" />
-    }
+
 }
 
 
@@ -360,16 +351,6 @@
 @code {
     private bool _taskOpen;
     private void StartTask() => _taskOpen = true;
-
-    private bool _eventOpen;
-
-    // The note the API added says what and when; read the notes again so it shows at once.
-    private async Task EventAddedAsync(Parrot.Web.Features.Dashboard.Tools.CalendarEvent added)
-    {
-        _eventOpen = false;
-        Toasts.Show(new ToastMessage("Added to Google Calendar."));
-        if (_selected is { } item) await LoadNotesAsync(item);
-    }
 
     private static Parrot.Web.Features.Dashboard.TaskRequests.TaskCustomer TaskCustomer(ConversationItem conversation) =>
         new(conversation.CustomerName, conversation.Channel,

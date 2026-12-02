@@ -4,6 +4,7 @@
 @inject ITaskStore Store
 @inject Parrot.Web.Services.UserClock Clock
 @inject ToastService Toasts
+@inject Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient CalendarEvents
 
 @* Adding a task is one sentence (designer, 20 October 2026: busy owners, not technical; it must still
    cover every case). The type is guessed from the words and changed with one tap; everything else is
@@ -61,7 +62,53 @@
                 </div>
             </div>
 
-                        @if (Duplicate is { } open)
+            @if (ShowBookingChannels)
+            {
+                <section class="new-task__add">
+                    <Typography TextStyle="TextStyle.Small12Semibold" As="span">Add to booking channel</Typography>
+                    <div class="new-task__booking-channels">
+                        <Checkbox State="@(_calendarChecked ? CheckboxState.Checked : CheckboxState.Unchecked)"
+                                  StateChanged="OnCalendarChecked" Label="Google Calendar" />
+                    </div>
+                    @if (_calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.NotConnected)
+                    {
+                        <InlineError Tone="InlineErrorTone.Info" Message="Google Calendar isn't connected. The owner can connect it on the Tools page." />
+                    }
+                    @if (_calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.NeedsAttention)
+                    {
+                        <InlineError Tone="InlineErrorTone.Info" Message="Google Calendar needs reconnecting. The owner can reconnect it on the Tools page." />
+                    }
+                    @if (_calendarChecked && _calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.Connected)
+                    {
+                        <div class="new-event">
+                            <Input Label="Event title" Value="@_eventTitle" ValueChanged="value => _eventTitle = value" />
+                            <div class="new-event__when">
+                                <Typography TextStyle="TextStyle.Small12Semibold" As="span">When</Typography>
+                                <CalendarPicker Today="Clock.Today" Date="_eventDay" DateChanged="day => _eventDay = day"
+                                               Time="_eventTime" TimeChanged="time => _eventTime = time" AllowNone="false" />
+                            </div>
+                            <SelectField FloatingLabel="How long" Value="@EventDurationWords(_eventMinutes)"
+                                         Open="_eventDurationOpen" OpenChanged="open => _eventDurationOpen = open">
+                                @foreach (int minutes in EventDurations)
+                                {
+                                    int current = minutes;
+                                    <PopoverOption Label="@EventDurationWords(current)" Active="@(_eventMinutes == current)"
+                                                   OnSelect="() => SelectEventDuration(current)" />
+                                }
+                            </SelectField>
+                            <TextArea Value="@_eventNotes" ValueChanged="value => _eventNotes = value" Rows="3" MaxLength="4000"
+                                      AriaLabel="Notes" Placeholder="Notes for your calendar, such as what it's for and anything to bring" />
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="new-event__zone">@(string.Format("Times are in your time zone ({0}).", Clock.Zone.Id))</Typography>
+                        </div>
+                    }
+                    @if (_calendarError != null)
+                    {
+                        <InlineError Message="@_calendarError" />
+                    }
+                </section>
+            }
+
+            @if (Duplicate is { } open)
             {
                 <InlineError Tone="InlineErrorTone.Info" Message="@($"{open.Customer!.Name} already has an open task: “{open.Title}”. You can still add this one.")" />
             }
@@ -278,6 +325,14 @@
     /// <summary>Opened from a conversation: the task is for this customer.</summary>
     [Parameter] public TaskCustomer? Customer { get; set; }
 
+    /// <summary>The conversation's connection id, used to add a Google Calendar event from a Booking task.</summary>
+    [Parameter] public Guid? ConnectionId { get; set; }
+
+    /// <summary>The conversation sender, used as the Google Calendar event recipient context.</summary>
+    [Parameter] public string? Sender { get; set; }
+
+    /// <summary>The customer's display name, pre-fills the calendar event title.</summary>
+    [Parameter] public string? CustomerName { get; set; }
 
     /// <summary>Editing this task, rather than adding one.</summary>
     [Parameter] public TaskRequest? Editing { get; set; }
@@ -319,6 +374,18 @@
     private IReadOnlyList<TaskRequest> _open = [];
     private bool _loadProblem;
 
+    // Calendar event fields for Booking task type.
+    private Parrot.Web.Features.Dashboard.Tools.CalendarStatus? _calendarStatus;
+    private bool _calendarChecked;
+    private string? _calendarError;
+    private string _eventTitle = string.Empty;
+    private DateOnly? _eventDay;
+    private TimeOnly? _eventTime;
+    private int _eventMinutes = 60;
+    private string? _eventNotes;
+    private bool _eventDurationOpen;
+    private Guid _calendarRequestId;
+
     protected override async Task OnParametersSetAsync()
     {
         // Each time it opens, it starts from the task being edited, or empty.
@@ -337,6 +404,16 @@
             try { _catalog = await Store.ItemsAsync(); }
             catch (Exception exception) when (exception is HttpRequestException or NotSupportedException or TaskCanceledException) { _catalog = []; }
             if (Editing is { } task) Fill(task);
+            if (CalendarEvents.Available && ConnectionId is not null)
+            {
+                await Clock.ReadAsync();
+                DateTime next = Clock.ToLocal(DateTime.UtcNow).AddHours(1);
+                _eventDay = DateOnly.FromDateTime(next);
+                _eventTime = new TimeOnly(next.Hour, 0);
+                try { _calendarStatus = await CalendarEvents.StatusAsync(); }
+                catch (HttpRequestException) { }
+                catch (System.Text.Json.JsonException) { }
+            }
             _initialDraft = DraftStamp();
         }
         _wasOpen = Open;
@@ -357,6 +434,21 @@
         _dueDay = null;
         _dueTime = null;
         _assignee = null;
+        ResetCalendar();
+    }
+
+    private void ResetCalendar()
+    {
+        _calendarStatus = null;
+        _calendarChecked = false;
+        _calendarError = null;
+        _eventNotes = null;
+        _eventMinutes = 60;
+        _eventDurationOpen = false;
+        _calendarRequestId = Guid.NewGuid();
+        _eventTitle = CustomerName is { Length: > 0 } name ? $"Appointment with {name}" : "Appointment";
+        _eventDay = null;
+        _eventTime = null;
     }
 
     // Editing: everything a person can enter, as it is now; what has a value is already open.
@@ -437,6 +529,14 @@
         _kind = kind;
         _kindPicked = true;
         _openMenu = null;
+        // Clear the calendar fields when switching away from Booking.
+        if (kind != TaskKind.Booking) { _calendarChecked = false; _calendarError = null; }
+    }
+
+    private void OnCalendarChecked(CheckboxState state)
+    {
+        _calendarChecked = state == CheckboxState.Checked;
+        _calendarError = null;
     }
 
     private void PickCustomer(TaskCustomer customer)
@@ -511,11 +611,23 @@
     // A walk-in's number, checked as every screen checks one (ContactText): only when given, once Add task is pressed.
     private string? WalkPhoneAdvice => _tried && _walkIn ? ContactText.Phone(_walkPhone).Advice : null;
 
+    private bool ShowBookingChannels => _kind == TaskKind.Booking && CalendarEvents.Available && ConnectionId != null;
+
     private bool Valid => HasText
         && (!_walkIn || _walkName.Trim().Length > 0)
         && (!_walkIn || ContactText.Phone(_walkPhone).Problem is null)
         && _items.All(row => row.Price.Length == 0 || Money(row.Price) is not null)
         && (_amount.Length == 0 || Money(_amount) is not null);
+
+    private static readonly IReadOnlyList<int> EventDurations = [15, 30, 45, 60, 90, 120, 180, 240];
+    private static string EventDurationWords(int minutes) => minutes switch
+    {
+        < 60 => $"{minutes} minutes",
+        60 => "1 hour",
+        _ when minutes % 60 == 0 => $"{minutes / 60} hours",
+        _ => $"{minutes / 60} hour{(minutes / 60 == 1 ? "" : "s")} {minutes % 60} minutes",
+    };
+    private void SelectEventDuration(int minutes) { _eventMinutes = minutes; _eventDurationOpen = false; }
 
     private string DraftStamp() => System.Text.Json.JsonSerializer.Serialize(new
     {
@@ -549,6 +661,12 @@
             _focusRevision++;
             return;
         }
+        // Validate calendar fields before creating the task so it can be shown in the form.
+        if (_calendarChecked && _calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.Connected)
+        {
+            if (string.IsNullOrWhiteSpace(_eventTitle)) { _calendarError = "Give the event a title."; return; }
+            if (_eventDay is null || _eventTime is null) { _calendarError = "Choose a day and a time for the event."; return; }
+        }
         var (title, rest) = TaskWords.Split(_text);
         var draft = new TaskDraft(
             _kind, title, rest, ChosenCustomer, _address,
@@ -568,8 +686,27 @@
             }
             else
             {
-                var created = await Store.CreateAsync(draft);
-                Toasts.Show("Task added.");
+                TaskRequest created = await Store.CreateAsync(draft);
+                if (_calendarChecked && _calendarStatus == Parrot.Web.Features.Dashboard.Tools.CalendarStatus.Connected
+                    && ConnectionId is { } connId && Sender is { } senderValue
+                    && _eventDay is { } eventDay && _eventTime is { } eventTime)
+                {
+                    try
+                    {
+                        await CalendarEvents.CreateAsync(connId, senderValue,
+                            new Parrot.Web.Features.Dashboard.Tools.NewCalendarEvent(
+                                _calendarRequestId, _eventTitle.Trim(), eventDay.ToDateTime(eventTime),
+                                _eventMinutes, Clock.Zone.Id, _eventNotes), CancellationToken.None);
+                        Toasts.Show("Event added to your Google Calendar.");
+                    }
+                    catch (OperationCanceledException) { }
+                    catch (Parrot.Web.Services.ApiException exception) when ((int)exception.StatusCode! < 500)
+                    { Toasts.ShowError(exception.UserMessage); }
+                    catch (HttpRequestException)
+                    { Toasts.ShowError("The event couldn't be added to Google Calendar. Try adding it from the conversation."); }
+                    catch (System.Text.Json.JsonException)
+                    { Toasts.ShowError("The event may have been added — check your Google Calendar."); }
+                }
                 await OnCreated.InvokeAsync(created);
             }
         }
