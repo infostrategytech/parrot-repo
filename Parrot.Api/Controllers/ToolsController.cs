@@ -18,7 +18,7 @@ namespace Parrot.Api.Controllers;
 [Route("api/tools")]
 [Authorize]
 [RequirePermission(WorkspacePermissions.WorkspaceManage)]
-public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupService setups, BookingLinkService bookingLinks) : ControllerBase
+public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupService setups) : ControllerBase
 {
     private string WorkspaceId => User.WorkspaceId() ?? throw new UnauthorizedException("Sign in to continue.");
 
@@ -63,23 +63,6 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ToolConnectionResponse>> ConfigureSetup(Guid setupId, [FromBody] ConfigureToolRequest request, CancellationToken ct) =>
         Ok(await setups.ConfigureAsync(WorkspaceId, User.UserId(), setupId, request, ct));
-
-    [HttpGet("calendly/status")]
-    [EndpointSummary("Calendly connection status")]
-    [EndpointDescription("Returns whether Calendly is connected and which event types are available. Connected is false when no active Calendly connection exists or the workspace has not finished selecting event types.")]
-    [ProducesResponseType(typeof(CalendlyStatusResponse), StatusCodes.Status200OK)]
-    public async Task<ActionResult<CalendlyStatusResponse>> GetCalendlyStatus(CancellationToken ct) =>
-        Ok(await bookingLinks.GetStatusAsync(WorkspaceId, ct));
-
-    [HttpPost("booking-links")]
-    [Monitor(Area = "tools", SlowMs = 2000)] // Calendly API call
-    [EndpointSummary("Create a Calendly booking link")]
-    [EndpointDescription("Returns a one-time Calendly scheduling link for the given event type. When the workspace plan does not support one-time links, falls back to the event type's permanent scheduling URL (IsOneTimeLink: false).")]
-    [ProducesResponseType(typeof(BookingLinkResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<BookingLinkResponse>> CreateBookingLink([FromBody] CreateBookingLinkRequest request, CancellationToken ct) =>
-        Ok(await bookingLinks.CreateAsync(WorkspaceId, request.EventTypeUri, ct));
 
     [HttpDelete("connections/{connectionId:guid}")]
     [EndpointSummary("Disconnect a tool")]

@@ -24,12 +24,21 @@ public sealed class BookingLinkService(
         ToolConnection? connection = await FindActiveCalendlyAsync(workspaceId, ct);
         if (connection is null)
         {
+            logger.LogInformation(
+                "Calendly status: not connected. WorkspaceId={WorkspaceId}",
+                workspaceId);
             return new CalendlyStatusResponse(false, false, []);
         }
 
         CalendlyConnectionSettings? settings = CalendlyConnectionSettings.TryParse(connection.SettingsJson);
         if (settings is null || settings.Pending)
         {
+            logger.LogInformation(
+                "Calendly status: connection exists but setup is not complete (Pending={Pending} SettingsPresent={SettingsPresent}). WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}",
+                settings?.Pending ?? false,
+                settings is not null,
+                workspaceId,
+                connection.Id);
             return new CalendlyStatusResponse(false, false, []);
         }
 
