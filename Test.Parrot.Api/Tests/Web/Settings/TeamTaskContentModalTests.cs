@@ -20,6 +20,7 @@ using Parrot.Web.Features.Dashboard.Channels.Services;
 using Parrot.Web.Features.Dashboard.Channels.State;
 using Parrot.Web.Features.Dashboard.TaskRequests;
 using Parrot.Web.Features.Dashboard.Team;
+using Parrot.Web.Features.Dashboard.Tools;
 using Parrot.Web.Services;
 using Xunit;
 
@@ -364,7 +365,8 @@ public sealed class TeamTaskContentModalTests
                 .AddSingleton(new ProtectedLocalStorage(js, new EphemeralDataProtectionProvider())).AddSingleton<TokenStorageService>()
                 .AddSingleton(channels).AddSingleton<IComponentActivator>(_capture)
                 .AddSingleton(new HttpClient(Http) { BaseAddress = new Uri("http://localhost/") }).AddSingleton<TeamClient>()
-                .AddSingleton<IIntegrationsService, IntegrationsService>().AddSingleton<ChannelStatusLoader>().AddSingleton<ITaskStore>(Store).BuildServiceProvider();
+                .AddSingleton<IIntegrationsService, IntegrationsService>().AddSingleton<ChannelStatusLoader>().AddSingleton<ITaskStore>(Store)
+                .AddSingleton(new ToolsOptions()).AddSingleton<CalendarEventsClient>().BuildServiceProvider();
             _renderer = new(_services, _services.GetRequiredService<ILoggerFactory>());
             _html = await _renderer.Dispatcher.InvokeAsync(() => _renderer.RenderComponentAsync<T>(ParameterView.FromDictionary(parameters)));
         }
