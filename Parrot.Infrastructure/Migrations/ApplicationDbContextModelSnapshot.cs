@@ -1514,6 +1514,9 @@ namespace Parrot.Infrastructure.Migrations
                     b.Property<bool>("Urgent")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("ValidUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("WorkspaceId")
                         .IsRequired()
                         .HasColumnType("text");

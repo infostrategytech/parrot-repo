@@ -22,18 +22,19 @@ public sealed record TaskEventResponse(
     string? Note);
 
 /// <summary>
-/// A task's payment, as the wallet recorded it. <paramref name="State"/> is Paid, or ToCheck when it doesn't match
-/// the order and <paramref name="Problem"/> says how.
+/// A task's payment. <paramref name="State"/> is the wallet's Paid, or ToCheck when it doesn't match the order and
+/// <paramref name="Problem"/> says how; or the team's PayOnDelivery, and Collected once they say it was paid.
 /// </summary>
 public sealed record TaskPaymentResponse(
     string State,
     decimal Amount,
     string Currency,
-    DateTime PaidAt,
-    string Reference,
+    DateTime? PaidAt,
+    string? Reference,
     string? TransactionId,
-    Guid OrderId,
-    string? Problem);
+    Guid? OrderId,
+    string? Problem,
+    string? CollectedBy = null);
 
 /// <summary>
 /// A task as the screens read it. <paramref name="Kind"/> and <paramref name="State"/>
@@ -65,7 +66,8 @@ public sealed record TaskResponse(
     DateTime LastActivityAt,
     string Stage = "",
     string StageLabel = "",
-    TaskPaymentResponse? Payment = null);
+    TaskPaymentResponse? Payment = null,
+    DateTime? ValidUntil = null);
 
 /// <summary>A status a type of task can have, as the menus list it, with what it means for the agent.</summary>
 public sealed record TaskStageResponse(
@@ -135,6 +137,15 @@ public sealed record RaiseTaskRequest(
 public sealed record SetTaskStateRequest(string State);
 
 public sealed record SetTaskUrgentRequest(bool Urgent);
+
+/// <summary>A quote's last day; null for no end.</summary>
+public sealed record SetTaskValidUntilRequest(DateTime? ValidUntil);
+
+/// <summary>
+/// Pay on delivery, as the team sets it on an order: PayOnDelivery (the customer pays the rider), Collected (they
+/// did), or null to take it off. A payment the wallet recorded can't be changed.
+/// </summary>
+public sealed record SetTaskPaymentRequest(string? State);
 
 public sealed record SetTaskDueRequest(DateTime? DueAt, bool HasTime);
 

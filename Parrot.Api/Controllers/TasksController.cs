@@ -61,6 +61,16 @@ public sealed class TasksController(TaskService tasks) : ControllerBase
     public async Task<IActionResult> SetState(int number, [FromBody] SetTaskStateRequest request, CancellationToken cancellationToken = default) =>
         Ok(await tasks.SetStateAsync(Workspace, Me, Reach, number, request.State, cancellationToken));
 
+    [HttpPut("{number:int}/valid-until")]
+    [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]
+    public async Task<IActionResult> SetValidUntil(int number, [FromBody] SetTaskValidUntilRequest request, CancellationToken cancellationToken = default) =>
+        Ok(await tasks.SetValidUntilAsync(Workspace, Me, Reach, number, request.ValidUntil, cancellationToken));
+
+    [HttpPut("{number:int}/payment")]
+    [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]
+    public async Task<IActionResult> SetPayment(int number, [FromBody] SetTaskPaymentRequest request, CancellationToken cancellationToken = default) =>
+        Ok(await tasks.SetPaymentAsync(Workspace, Me, Reach, number, request.State, cancellationToken));
+
     [HttpPut("{number:int}/urgent")]
     [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]
     public async Task<IActionResult> SetUrgent(int number, [FromBody] SetTaskUrgentRequest request, CancellationToken cancellationToken = default) =>

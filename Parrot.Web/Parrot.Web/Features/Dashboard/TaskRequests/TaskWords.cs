@@ -214,6 +214,13 @@ public static partial class TaskWords
         WorkTaskActions.Due => entry.Value == "cleared" ? "Took the due date off" : "Changed the due date",
         WorkTaskActions.Urgent => entry.Value == "off" ? "Took Urgent off" : "Marked it urgent",
         WorkTaskActions.Note => "Added a note",
+        WorkTaskActions.Payment => entry.Value switch
+        {
+            "PayOnDelivery" => "Set it to pay on delivery",
+            "Collected" => "Marked it paid on delivery",
+            _ => "Took pay on delivery off",
+        },
+        WorkTaskActions.ValidUntil => entry.Value == "cleared" ? "Took the last day off" : "Changed how long it's valid",
         _ => "Changed it",
     };
 

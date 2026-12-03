@@ -130,7 +130,7 @@ public sealed class TaskRequest
     public DateTime? ValidUntil { get; set; }
 
     /// <summary>A sent quote whose last day has passed.</summary>
-    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && State == TaskState.Waiting && ValidUntil is { } until && until < now;
+    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && TaskWords.Stage(Kind, Stage).Code == "Sent" && ValidUntil is { } until && until < now;
 
     public List<TaskEvent> History { get; init; } = [];
     public DateTime LastActivityAt { get; set; }

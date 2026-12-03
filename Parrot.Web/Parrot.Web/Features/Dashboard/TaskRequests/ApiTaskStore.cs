@@ -28,6 +28,9 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
 
     public bool Available => true;
 
+    // The API keeps pay on delivery and a quote's last day.
+    public bool HasNewStates => true;
+
     /// <summary>The person signed in: their name once the team has been read, their email until then.</summary>
     public TaskPerson Me => _me ?? new(auth.CurrentUser?.UserId ?? "", auth.CurrentUser?.Email ?? "");
 
@@ -77,6 +80,19 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
 
     public Task SetStateAsync(string id, string stage, CancellationToken cancellationToken = default) =>
         ChangeAsync(HttpMethod.Put, Path(id) + "/state", new SetTaskStateRequest(stage), cancellationToken);
+
+    public Task SetPaymentAsync(string id, TaskPayment? payment, CancellationToken cancellationToken = default) =>
+        ChangeAsync(HttpMethod.Put, Path(id) + "/payment", new SetTaskPaymentRequest(payment?.State switch
+        {
+            null => null,
+            TaskPaymentState.PayOnDelivery => nameof(WorkTaskPaymentState.PayOnDelivery),
+            TaskPaymentState.Collected => nameof(WorkTaskPaymentState.Collected),
+            // The wallet's own states are never set from here.
+            _ => throw new ArgumentException("Only pay on delivery is set from the dashboard.", nameof(payment)),
+        }), cancellationToken);
+
+    public Task SetValidUntilAsync(string id, DateTime? validUntil, CancellationToken cancellationToken = default) =>
+        ChangeAsync(HttpMethod.Put, Path(id) + "/valid-until", new SetTaskValidUntilRequest(validUntil), cancellationToken);
 
     public Task SetUrgentAsync(string id, bool urgent, CancellationToken cancellationToken = default) =>
         ChangeAsync(HttpMethod.Put, Path(id) + "/urgent", new SetTaskUrgentRequest(urgent), cancellationToken);
@@ -167,11 +183,12 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         History = t.History.Select(e => new TaskEvent(e.At, TaskWords.What(e, Enum.TryParse<TaskKind>(t.Kind, out var named) ? named : TaskKind.Other), e.Who, e.Action == WorkTaskActions.Note ? e.Note ?? "" : null)).ToList(),
         LastActivityAt = t.LastActivityAt,
         Payment = t.Payment is { } paid ? ToPayment(paid) : null,
+        ValidUntil = t.ValidUntil,
     };
 
-    // The wallet's record of a checkout payment: paid in full, or arrived but to check.
+    // The wallet's record of a checkout payment (paid in full, or arrived but to check), or the team's pay on delivery.
     private static TaskPayment ToPayment(TaskPaymentResponse paid) => new(
-        paid.State == nameof(WorkTaskPaymentState.ToCheck) ? TaskPaymentState.ToCheck : TaskPaymentState.Paid,
+        Enum.TryParse<TaskPaymentState>(paid.State, out var state) ? state : TaskPaymentState.Paid,
         paid.Amount,
         paid.PaidAt,
         paid.Reference,
@@ -179,7 +196,8 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         paid.Currency,
         paid.Problem,
         // The wallet lists every payment in and out; a transaction has no page of its own yet.
-        TransactionUrl: "/dashboard/settings/wallet");
+        TransactionUrl: paid.OrderId is null ? null : "/dashboard/settings/wallet",
+        CollectedBy: paid.CollectedBy);
 
     private async Task<T?> RequestAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {

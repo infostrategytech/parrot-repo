@@ -283,11 +283,103 @@ public sealed class TaskServiceTests
         CustomerTasksView view = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default);
 
         CustomerTaskView only = Assert.Single(view.Tasks);
-        Assert.Equal(("T-1", "order", "in_progress"), (only.Number, only.Type, only.Phase));
+        Assert.Equal((1, "order", "in_progress"), (only.Number, only.Type, only.Phase));
         Assert.Equal("OnItsWay", only.Status.Code);
         Assert.Contains("on its way", only.Status.ForTheCustomer);
         Assert.Equal([new CustomerTaskItemView("Sand Tote", 2, "Initials VO")], only.Items);
-        Assert.Contains("never make one up", view.ForTheAgent);
+        Assert.Contains("never guess", view.ForTheAgent);
+        Assert.Equal(_tasks.Rows.Single(t => t.Number == order.Number).History.Last().At, only.StatusSince);
+        Assert.Equal("not_tracked", only.Payment!.State);
+        Assert.Null(only.Payment.Amount);
+    }
+
+    [Fact]
+    public async Task ForCustomer_ASentQuotePastItsLastDay_ReadsExpired_AndANewLastDayMakesItSentAgain()
+    {
+        TaskResponse quote = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Quote", "Braids", _whatsApp, "234", Total: 40_000m), default);
+        await _service.SetStateAsync(Ws, Owner, null, quote.Number, "Sent", default);
+        await _service.SetValidUntilAsync(Ws, Owner, null, quote.Number, DateTime.UtcNow.AddDays(-1), default);
+
+        CustomerTaskView expired = (await _service.ForCustomerAsync(Ws, _whatsApp, "234", default)).Tasks.Single();
+        await _service.SetValidUntilAsync(Ws, Owner, null, quote.Number, DateTime.UtcNow.AddDays(7), default);
+        CustomerTaskView sent = (await _service.ForCustomerAsync(Ws, _whatsApp, "234", default)).Tasks.Single();
+
+        Assert.Equal(("Expired", true), (expired.Status.Code, expired.Status.HandOver));
+        Assert.Null(expired.Payment);
+        Assert.Equal("Sent", sent.Status.Code);
+        Assert.NotNull(sent.ValidUntil);
+    }
+
+    [Fact]
+    public async Task SetValidUntil_OnAnythingButAQuote_IsRefused()
+    {
+        TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
+
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetValidUntilAsync(Ws, Owner, null, order.Number, DateTime.UtcNow, default));
+    }
+
+    [Fact]
+    public async Task ForCustomer_PastItsDueAndNotFinished_IsLate_ButAFinishedOneIsNot()
+    {
+        DateTime yesterday = DateTime.UtcNow.AddDays(-1);
+        TaskResponse late = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Late", _whatsApp, "234", DueAt: yesterday, DueHasTime: true), default);
+        TaskResponse done = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Done", _whatsApp, "234", DueAt: yesterday, DueHasTime: true), default);
+        await _service.SetStateAsync(Ws, Owner, null, done.Number, "Completed", default);
+        TaskResponse today = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Today", _whatsApp, "234", DueAt: DateTime.UtcNow.Date, DueHasTime: false), default);
+
+        List<CustomerTaskView> seen = (await _service.ForCustomerAsync(Ws, _whatsApp, "234", default)).Tasks;
+
+        Assert.True(seen.Single(t => t.Number == late.Number).IsLate);
+        Assert.False(seen.Single(t => t.Number == done.Number).IsLate);
+        Assert.False(seen.Single(t => t.Number == today.Number).IsLate);
+    }
+
+    [Fact]
+    public async Task PayOnDelivery_IsSetByTheTeam_ThenCollected_AndTheAgentIsToldEachInTurn()
+    {
+        TaskResponse order = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Jollof", _whatsApp, "234", Total: 17_500m), default);
+
+        TaskResponse owed = await _service.SetPaymentAsync(Ws, Owner, null, order.Number, "PayOnDelivery", default);
+        CustomerTaskPaymentView toPay = (await _service.ForCustomerAsync(Ws, _whatsApp, "234", default)).Tasks.Single().Payment!;
+        TaskResponse paid = await _service.SetPaymentAsync(Ws, Owner, null, order.Number, "Collected", default);
+        CustomerTaskPaymentView collected = (await _service.ForCustomerAsync(Ws, _whatsApp, "234", default)).Tasks.Single().Payment!;
+
+        Assert.Equal(("PayOnDelivery", 17_500m), (owed.Payment!.State, owed.Payment.Amount));
+        Assert.Equal(("pay_on_delivery", 17_500m), (toPay.State, toPay.Amount));
+        Assert.Contains("Never say it's been paid", toPay.ForTheCustomer);
+        Assert.Equal(("Collected", "Ngozi Eze"), (paid.Payment!.State, paid.Payment.CollectedBy));
+        Assert.NotNull(paid.Payment.PaidAt);
+        Assert.Equal("paid_on_delivery", collected.State);
+        Assert.Equal(["Collected", "PayOnDelivery"], paid.History.Where(e => e.Action == WorkTaskActions.Payment).Select(e => e.Value));
+    }
+
+    [Fact]
+    public async Task PayOnDelivery_IsRefused_OverTheWalletsPayment_OnAnythingButAnOrder_AndCollectedFirst()
+    {
+        WorkTaskPayment wallet = new(WorkTaskPaymentState.Paid, 10m, "NGN", DateTime.UtcNow, "prt_1", "txn_1", Guid.NewGuid());
+        TaskResponse paid = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Paid", _whatsApp, "234"), default, wallet);
+        TaskResponse booking = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Booking" }, default);
+        TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
+
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, paid.Number, null, default));
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, booking.Number, "PayOnDelivery", default));
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, order.Number, "Collected", default));
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, order.Number, "Paid", default));
+        Assert.Equal(wallet, _tasks.Rows.Single(t => t.Number == paid.Number).Payment);
+    }
+
+    [Fact]
+    public async Task AgentNote_OnTheCustomersOwnTask_IsKeptForTheTeam_ButAnyoneElsesIsNotFound()
+    {
+        TaskResponse theirs = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "CallBack", "Call Kemi", _whatsApp, "234"), default);
+        TaskResponse other = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "CallBack", "Call Tunde", _whatsApp, "999"), default);
+
+        TaskResponse noted = await _service.AgentNoteAsync(Ws, _whatsApp, "234", theirs.Number, "  Call after 3pm.  ", "agt_kora", "Kora", default);
+
+        Assert.Equal((WorkTaskActions.Note, "Kora", "Call after 3pm."), (noted.History[0].Action, noted.History[0].Who, noted.History[0].Note));
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.AgentNoteAsync(Ws, _whatsApp, "234", other.Number, "Hi", null, null, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.AgentNoteAsync("ws-2", _whatsApp, "234", theirs.Number, "Hi", null, null, default));
+        await Assert.ThrowsAsync<ValidationException>(() => _service.AgentNoteAsync(Ws, _whatsApp, "234", theirs.Number, " ", null, null, default));
     }
 
     [Fact]

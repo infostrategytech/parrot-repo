@@ -45,6 +45,8 @@ public sealed class EfWorkTaskRepository(IDbContextFactory<ApplicationDbContext>
             .Where(t => (t.State != WorkTaskState.Done && t.State != WorkTaskState.Cancelled) || t.ClosedAt >= closedSince)
             .OrderByDescending(t => t.LastActivityAt)
             .Take(limit)
+            .Include(t => t.History)
+            .AsSplitQuery()
             .ToListAsync(ct);
     }
 
