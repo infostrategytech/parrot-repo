@@ -309,6 +309,7 @@ public sealed class TaskServiceTests
         Assert.Contains("never guess", view.ForTheAgent);
         Assert.Equal(_tasks.Rows.Single(t => t.Number == order.Number).History.Last().At, only.StatusSince);
         Assert.Equal("not_tracked", only.Payment!.State);
+        Assert.Equal((null, null), (only.OrderId, only.Reference));
         Assert.Null(only.Payment.Amount);
     }
 
@@ -415,6 +416,7 @@ public sealed class TaskServiceTests
         CustomerTasksView byReference = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default, "prt_abc");
 
         Assert.Equal(order.Number, Assert.Single(byId.Tasks).Number);
+        Assert.Equal((orderId, "prt_abc"), (byId.Tasks[0].OrderId, byId.Tasks[0].Reference));
         Assert.Equal("Delivered", byId.Tasks[0].Status.Label);
         Assert.Equal(order.Number, Assert.Single(byReference.Tasks).Number);
     }

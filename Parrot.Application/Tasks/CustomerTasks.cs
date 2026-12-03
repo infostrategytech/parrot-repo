@@ -12,6 +12,8 @@ namespace Parrot.Application.Tasks;
 public sealed record CustomerTasksView(List<CustomerTaskView> Tasks, DateTime Now, string ForTheAgent);
 
 /// <param name="Number">The task's number, e.g. 12. add_task_note takes it. Not for reading out.</param>
+/// <param name="OrderId">The checkout's order id, for a task a checkout payment raised; null otherwise. For get_payment_status, or order_id here.</param>
+/// <param name="Reference">The checkout's prt_ reference, as the customer may quote it; null when there was no checkout.</param>
 /// <param name="Type">order, quote, booking, refund_or_complaint, call_back or other.</param>
 /// <param name="About">What it's about, as the business titled it. For telling tasks apart, never for reading out.</param>
 /// <param name="Phase">open, in_progress, waiting, done or closed: done went ahead, closed didn't.</param>
@@ -23,6 +25,8 @@ public sealed record CustomerTasksView(List<CustomerTaskView> Tasks, DateTime No
 /// <param name="CustomerNumber">The customer's number or handle as the task has it: the [number] for a call back.</param>
 public sealed record CustomerTaskView(
     int Number,
+    Guid? OrderId,
+    string? Reference,
     string Type,
     string About,
     CustomerTaskStatusView Status,
@@ -92,6 +96,8 @@ public static class CustomerTasks
         bool finished = stage.State is WorkTaskState.Done or WorkTaskState.Cancelled;
         return new CustomerTaskView(
             task.Number,
+            task.Payment?.OrderId,
+            task.Payment?.Reference,
             Type(task.Kind),
             task.Title,
             new CustomerTaskStatusView(stage.Code, stage.Label, stage.Meaning, stage.ForCustomer, stage.HandOver),
