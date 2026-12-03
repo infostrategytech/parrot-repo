@@ -268,11 +268,18 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
         {
             return await write();
         }
-        catch (ApiException refused) when (RefusalFor(refused, label) is { } words)
+        catch (ApiException refused)
         {
-            logger.LogWarning("knowledge.write_refused Action={Action} Status={Status} ErrorCode={ErrorCode}",
-                action, (int?)refused.StatusCode, refused.ErrorCode);
-            throw words;
+            if (RefusalFor(refused, label) is { } words)
+            {
+                logger.LogWarning("knowledge.write_refused Action={Action} Status={Status} ErrorCode={ErrorCode}",
+                    action, (int?)refused.StatusCode, refused.ErrorCode);
+                throw words;
+            }
+            // Not a known refusal: log the full detail so the owner can trace it, then let it propagate.
+            logger.LogWarning("knowledge.write_error Action={Action} Status={Status} ErrorCode={ErrorCode} Message={Message}",
+                action, (int?)refused.StatusCode, refused.ErrorCode, refused.Message);
+            throw;
         }
     }
 
