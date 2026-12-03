@@ -123,6 +123,7 @@ public sealed class TaskToolsMcpTests : IAsyncLifetime
         Assert.Equal("12 Admiralty Way, Lekki", task.GetProperty("address").GetString());
         Assert.Equal(["Sand Tote"], task.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("name").GetString()));
         Assert.Equal(("paid", 39_500m), (task.GetProperty("payment").GetProperty("state").GetString(), task.GetProperty("payment").GetProperty("amount").GetDecimal()));
+        Assert.Equal((orderId.ToString(), "prt_abc"), (task.GetProperty("payment").GetProperty("order_id").GetString(), task.GetProperty("payment").GetProperty("reference").GetString()));
         Assert.Contains("never guess", answer.GetProperty("for_the_agent").GetString());
         Assert.False(task.TryGetProperty("summary", out _));
         Assert.False(task.TryGetProperty("assignee", out _));

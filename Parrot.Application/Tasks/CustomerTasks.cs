@@ -51,7 +51,10 @@ public sealed record CustomerTaskItemView(string Name, int Quantity, string? Not
 /// <param name="State">paid, to_check, not_tracked, pay_on_delivery or paid_on_delivery.</param>
 /// <param name="Amount">The [amount]: what was paid, or what's to pay on delivery. Null when not tracked.</param>
 /// <param name="PaidAt">When it was paid; null when it hasn't been, or isn't tracked.</param>
-public sealed record CustomerTaskPaymentView(string State, decimal? Amount, string? Currency, DateTime? PaidAt, string ForTheCustomer, bool HandOver);
+/// <param name="OrderId">The checkout's order id, for get_payment_status or get_customer_tasks; null when it wasn't paid through a checkout.</param>
+/// <param name="Reference">The checkout's prt_ reference, as the customer may quote it; null when it wasn't paid through a checkout.</param>
+public sealed record CustomerTaskPaymentView(string State, decimal? Amount, string? Currency, DateTime? PaidAt, string ForTheCustomer, bool HandOver,
+    Guid? OrderId = null, string? Reference = null);
 
 public static class CustomerTasks
 {
@@ -117,9 +120,9 @@ public static class CustomerTasks
     private static CustomerTaskPaymentView? Payment(WorkTask task) => task.Payment switch
     {
         { State: WorkTaskPaymentState.Paid } p => new("paid", p.Amount, p.Currency, p.PaidAt,
-            "\"We've received your payment of [amount]. Thank you!\"", false),
+            "\"We've received your payment of [amount]. Thank you!\"", false, p.OrderId, p.Reference),
         { State: WorkTaskPaymentState.ToCheck } p => new("to_check", p.Amount, p.Currency, p.PaidAt,
-            "\"We've received [amount]. The team is checking it against your order of [total] and will get back to you.\" Don't say it's paid or what's wrong.", true),
+            "\"We've received [amount]. The team is checking it against your order of [total] and will get back to you.\" Don't say it's paid or what's wrong.", true, p.OrderId, p.Reference),
         { State: WorkTaskPaymentState.PayOnDelivery } p => new("pay_on_delivery", p.Amount, p.Currency, null,
             "\"You'll pay [amount] when it's delivered.\" Never say it's been paid. If they say they've paid, say \"Thanks! I'll let the team know.\" and tell the team with add_task_note; "
             + "don't argue or ask for proof. Never chase them for the money.", false),

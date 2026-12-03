@@ -365,6 +365,7 @@ public sealed class TaskServiceTests
 
         Assert.Equal(("PayOnDelivery", 17_500m), (owed.Payment!.State, owed.Payment.Amount));
         Assert.Equal(("pay_on_delivery", 17_500m), (toPay.State, toPay.Amount));
+        Assert.Equal((null, null), (toPay.OrderId, toPay.Reference));
         Assert.Contains("Never say it's been paid", toPay.ForTheCustomer);
         Assert.Equal(("Collected", "Ngozi Eze"), (paid.Payment!.State, paid.Payment.CollectedBy));
         Assert.NotNull(paid.Payment.PaidAt);
