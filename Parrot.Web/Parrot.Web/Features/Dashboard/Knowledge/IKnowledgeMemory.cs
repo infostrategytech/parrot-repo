@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.Forms;
 using Parrot.Web.Services;
 
 namespace Parrot.Web.Features.Dashboard.Knowledge;
@@ -76,6 +77,12 @@ public interface IKnowledgeMemory
     /// <summary>Whether a website or social link can be read for details.</summary>
     bool CanReadLinks => true;
 
+    /// <summary>
+    /// True when ReadWebsiteAsync queues the link for background processing (202) rather than returning found items.
+    /// The caller shows a "we'll get back to you" message instead of opening the review panel.
+    /// </summary>
+    bool ReadLinkIsAsync => false;
+
     /// <summary>Whether knowledge can be added, changed or decided on here; false while the store only reads.</summary>
     bool CanEdit => true;
 
@@ -145,10 +152,16 @@ public interface IKnowledgeMemory
     bool CanReadFiles => false;
 
     /// <summary>
+    /// True when ReadFilesAsync queues files for background processing rather than returning found items immediately.
+    /// The caller shows a "we'll get back to you" message instead of opening the review panel.
+    /// </summary>
+    bool ReadFilesIsAsync => false;
+
+    /// <summary>
     /// Reads attached files for facts, as a website is read: what it finds waits for the owner's yes in the
     /// review. Returns what was found. See knowledge-backend-requests (file uploads).
     /// </summary>
-    Task<IReadOnlyList<KnowledgeFact>> ReadFilesAsync(IReadOnlyList<string> names, CancellationToken cancellationToken = default) =>
+    Task<IReadOnlyList<KnowledgeFact>> ReadFilesAsync(IReadOnlyList<IBrowserFile> files, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 }
 

@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components.Forms;
 using Parrot.Web.Services;
 
 namespace Parrot.Web.Features.Dashboard.Knowledge;
@@ -26,6 +28,10 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
 
     // What each added item replaced, kept for its Undo.
     private readonly Dictionary<string, List<Item>> _replacedBy = [];
+
+    // Section key and type for each pending card, populated on ListAsync.  Needed to build a stub KnowledgeFact
+    // after a review decision, since the decision response gives an item id (not the section).
+    private readonly Dictionary<string, (string? Section, string Type)> _cardMeta = [];
 
     // The service's ten sections, named as the page shows them; the topic picks the icon.
     private static readonly Dictionary<string, (string Label, KnowledgeTopic Topic)> Sections = new()
@@ -57,15 +63,25 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
 
     public bool CanEdit => true;
 
-    public bool CanReview => false;
+    public bool CanReview => true;
 
-    public bool CanReadLinks => false;
+    public bool CanReadLinks => true;
+
+    // The Omni link endpoint answers 202 immediately; the caller shows a "queued" toast instead of opening the review panel.
+    public bool ReadLinkIsAsync => true;
+
+    public bool CanReadFiles => true;
+
+    // The Omni file endpoint answers 202 immediately; the caller shows a "queued" toast instead of opening the review panel.
+    public bool ReadFilesIsAsync => true;
 
     public async Task<KnowledgeSnapshot> ListAsync(CancellationToken cancellationToken = default)
     {
         List<Item> items = await omni.ListAllAsync<Item>($"{Root}/items", cancellationToken);
         List<Card> cards = await omni.ListAllAsync<Card>($"{Root}/review", cancellationToken);
         _listed = items.ToDictionary(item => item.Id);
+        _cardMeta.Clear();
+        foreach (Card card in cards) _cardMeta[card.Id] = (card.Section, card.Type);
 
         List<KnowledgeFact> facts = [.. items.Select(ToKnown)];
         facts.AddRange(cards.Where(card => card.Type == "found_detail").Select(ToConfirm));
@@ -155,20 +171,44 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
         logger.LogInformation("knowledge.add_undone Removed={Removed} PutBack={PutBack}", saved.Count, putBack);
     }
 
-    /// <summary>Gone already counts as done: removing is what was wanted.</summary>
+    /// <summary>
+    /// Gone already counts as done: removing is what was wanted. A pending review card (known from _cardMeta) is
+    /// rejected; everything else — a published item, an item just added, an already-decided card from an undo path —
+    /// goes via the item retirement route and ITEM_NOT_FOUND is swallowed. ALREADY_DECIDED on the rejection path is
+    /// swallowed so the undo flow can call this safely even after the card is already decided.
+    /// </summary>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        try
+        if (_cardMeta.ContainsKey(id))
         {
-            await WriteAsync("delete", null, async () =>
+            // Known pending review card: reject it.  Bypass WriteAsync so ALREADY_DECIDED is swallowed here.
+            try
             {
-                await omni.SendNoContentAsync(HttpMethod.Delete, $"{Root}/items/{Uri.EscapeDataString(id)}", cancellationToken);
-                return true;
-            });
+                await omni.SendAsync<ReviewDecisionResult>(HttpMethod.Post,
+                    $"{Root}/review/{Uri.EscapeDataString(id)}/decision",
+                    new ReviewDecision("reject"), cancellationToken: cancellationToken);
+                logger.LogInformation("knowledge.card.rejected CardId={CardId}", id);
+            }
+            catch (ApiException refused) when (refused.ErrorCode is "REVIEW_ITEM_NOT_FOUND" or "ALREADY_DECIDED")
+            {
+                logger.LogInformation("knowledge.card.already_gone CardId={CardId}", id);
+            }
         }
-        catch (ApiException refused) when (refused.ErrorCode == "ITEM_NOT_FOUND")
+        else
         {
-            logger.LogInformation("knowledge.item.already_gone ItemId={ItemId}", id);
+            // Published item (or unknown / already-decided card from undo): retire it.
+            try
+            {
+                await WriteAsync("delete", null, async () =>
+                {
+                    await omni.SendNoContentAsync(HttpMethod.Delete, $"{Root}/items/{Uri.EscapeDataString(id)}", cancellationToken);
+                    return true;
+                });
+            }
+            catch (ApiException refused) when (refused.ErrorCode == "ITEM_NOT_FOUND")
+            {
+                logger.LogInformation("knowledge.item.already_gone ItemId={ItemId}", id);
+            }
         }
     }
 
@@ -242,6 +282,9 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
         "RATE_LIMITED" => new("That's a lot of changes in a minute. Wait a moment, then try again."),
         "VALIDATION" => new("We couldn't save that as written. Check it and try again."),
         "SECTION_NOT_FOUND" => new("That section can't be changed here. Reload the page and try again."),
+        "REVIEW_ITEM_NOT_FOUND" => new("This card is no longer available. Reload the page to see the latest."),
+        "ALREADY_DECIDED" => new("This was already decided. Reload the page to see the latest."),
+        "RETRIEVAL_UNAVAILABLE" => new("Link reading isn't available right now. Try again later."),
         _ when refused.StatusCode == HttpStatusCode.ServiceUnavailable => new("Your AI's knowledge can't be changed right now. Try again in a minute."),
         _ => null,
     };
@@ -264,17 +307,130 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
         _ => null,
     };
 
-    // Deciding the things to check, and reading links, come in later phases (the page doesn't offer them yet).
-    public Task<KnowledgeFact> UpdateAsync(string id, string text, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task<KnowledgeFact> ConfirmAsync(string id, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task<KnowledgeFact> MoveAsync(string id, string label, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task RestoreAsync(KnowledgeFact fact, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task<IReadOnlyList<KnowledgeFact>> AnswerAsync(string questionId, string answer, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task DismissAsync(string questionId, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task<KnowledgeFact> ResolveAsync(string conflictId, string text, CancellationToken cancellationToken = default) => throw NotYet();
-    public Task<IReadOnlyList<KnowledgeFact>> ReadWebsiteAsync(string url, CancellationToken cancellationToken = default) => throw NotYet();
+    // ── Review decisions ───────────────────────────────────────────────────
 
-    private static NotSupportedException NotYet() => new("Not offered for the AI service's knowledge yet.");
+    /// <summary>
+    /// "That's right" for a found detail. Answers 202 from the service; the item id in the response replaces
+    /// the card id, so we return a stub with the section we recorded at list time.
+    /// </summary>
+    public async Task<KnowledgeFact> ConfirmAsync(string id, CancellationToken cancellationToken = default)
+    {
+        ReviewDecisionResult result = await WriteAsync("confirm", null,
+            () => omni.SendAsync<ReviewDecisionResult>(HttpMethod.Post,
+                $"{Root}/review/{Uri.EscapeDataString(id)}/decision",
+                new ReviewDecision("approve"), cancellationToken: cancellationToken));
+        logger.LogInformation("knowledge.card.approved CardId={CardId} ItemCount={ItemCount}", id, result.ItemIds?.Count ?? 0);
+        return FactFromCard(id, result);
+    }
+
+    /// <summary>"Fix it then approve": a found detail with corrected wording.</summary>
+    public async Task<KnowledgeFact> UpdateAsync(string id, string text, CancellationToken cancellationToken = default)
+    {
+        ReviewDecisionResult result = await WriteAsync("fix", null,
+            () => omni.SendAsync<ReviewDecisionResult>(HttpMethod.Post,
+                $"{Root}/review/{Uri.EscapeDataString(id)}/decision",
+                new ReviewDecision("edit", Text: text), cancellationToken: cancellationToken));
+        logger.LogInformation("knowledge.card.fixed CardId={CardId}", id);
+        return FactFromCard(id, result);
+    }
+
+    /// <summary>Answers a customer question; the answer is published as a knowledge item.</summary>
+    public async Task<IReadOnlyList<KnowledgeFact>> AnswerAsync(string questionId, string answer, CancellationToken cancellationToken = default)
+    {
+        ReviewDecisionResult result = await WriteAsync("answer", null,
+            () => omni.SendAsync<ReviewDecisionResult>(HttpMethod.Post,
+                $"{Root}/review/{Uri.EscapeDataString(questionId)}/decision",
+                new ReviewDecision("answer", Text: answer), cancellationToken: cancellationToken));
+        logger.LogInformation("knowledge.question.answered QuestionId={QuestionId}", questionId);
+        return [FactFromCard(questionId, result)];
+    }
+
+    /// <summary>Leaves a question to the team, so it stays out of the AI's knowledge.</summary>
+    public async Task DismissAsync(string questionId, CancellationToken cancellationToken = default)
+    {
+        await WriteAsync("dismiss", null,
+            () => omni.SendAsync<ReviewDecisionResult>(HttpMethod.Post,
+                $"{Root}/review/{Uri.EscapeDataString(questionId)}/decision",
+                new ReviewDecision("leave_to_team"), cancellationToken: cancellationToken));
+        logger.LogInformation("knowledge.question.dismissed QuestionId={QuestionId}", questionId);
+    }
+
+    /// <summary>
+    /// Settles a disagreement with the owner's chosen text (one of the conflict's claims, or their own words).
+    /// The service sees "write" in both cases; the text carries what is right.
+    /// </summary>
+    public async Task<KnowledgeFact> ResolveAsync(string conflictId, string text, CancellationToken cancellationToken = default)
+    {
+        ReviewDecisionResult result = await WriteAsync("resolve", null,
+            () => omni.SendAsync<ReviewDecisionResult>(HttpMethod.Post,
+                $"{Root}/review/{Uri.EscapeDataString(conflictId)}/decision",
+                new ReviewDecision("write", Text: text), cancellationToken: cancellationToken));
+        logger.LogInformation("knowledge.conflict.resolved ConflictId={ConflictId}", conflictId);
+        return FactFromCard(conflictId, result);
+    }
+
+    // Undo of a review decision needs the decision_id from the approval response, which the review component
+    // doesn't track yet.  For now, the review component's undo catches NotSupportedException and shows a toast.
+    public Task<KnowledgeFact> MoveAsync(string id, string label, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task RestoreAsync(KnowledgeFact fact, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    // ── Reading links ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Queues a link for Omni to read in the background (202).  The caller checks ReadLinkIsAsync and shows
+    /// a "we'll get back to you" toast instead of opening the review panel immediately.
+    /// </summary>
+    public async Task<IReadOnlyList<KnowledgeFact>> ReadWebsiteAsync(string url, CancellationToken cancellationToken = default)
+    {
+        await WriteAsync("add_link", null,
+            () => omni.SendAsync<LinkIntake>(HttpMethod.Post, $"{Root}/links",
+                new LinkRequest([url]), cancellationToken: cancellationToken));
+        logger.LogInformation("knowledge.link.queued");
+        return [];
+    }
+
+    // ── Reading files ──────────────────────────────────────────────────────
+
+    /// <summary>The same limit the picker enforces: 10 MB per file.</summary>
+    private const long MaxFileBytes = 10 * 1024 * 1024;
+
+    /// <summary>
+    /// Uploads each file to Omni for background reading (202). The caller checks ReadFilesIsAsync and shows
+    /// a "we'll get back to you" toast instead of opening the review panel immediately.
+    /// </summary>
+    public async Task<IReadOnlyList<KnowledgeFact>> ReadFilesAsync(IReadOnlyList<IBrowserFile> files, CancellationToken cancellationToken = default)
+    {
+        foreach (IBrowserFile file in files)
+        {
+            await WriteAsync("add_file", null, async () =>
+            {
+                await using Stream stream = file.OpenReadStream(MaxFileBytes, cancellationToken);
+                StreamContent content = new(stream);
+                content.Headers.ContentType = new MediaTypeHeaderValue(
+                    string.IsNullOrEmpty(file.ContentType) ? "application/octet-stream" : file.ContentType);
+                MultipartFormDataContent body = new() { { content, "file", file.Name } };
+                using HttpRequestMessage request = omni.Request(HttpMethod.Post, $"{Root}/files");
+                request.Content = body;
+                using HttpResponseMessage response = await omni.Http.SendAsync(request, cancellationToken);
+                await response.EnsureApiSuccessAsync();
+                return true;
+            });
+        }
+        logger.LogInformation("knowledge.files.queued Count={Count}", files.Count);
+        return [];
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+
+    // Builds a stub fact after a review decision: the item id comes from the response, the section from what
+    // we recorded at list time.  The Label is used by the review panel to track which sections changed.
+    private KnowledgeFact FactFromCard(string cardId, ReviewDecisionResult result)
+    {
+        string? sectionKey = _cardMeta.TryGetValue(cardId, out (string? Section, string Type) meta) ? meta.Section : null;
+        (string label, KnowledgeTopic topic) = SectionOf(sectionKey);
+        string itemId = result.ItemIds?.FirstOrDefault() ?? cardId;
+        return new KnowledgeFact(itemId, topic, "", FactState.Known, null, DateTimeOffset.UtcNow, label);
+    }
 
     // The service's bodies are strict: a field it doesn't know is refused, so an empty section is left out.
     private sealed record NewItem(string Text, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Section = null);
@@ -298,4 +454,19 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
 
     private sealed record Card(string Id, string Type, string? Section, string? Text, string? Question, List<Source>? Sources,
         List<Option>? Options, int AskedCount, List<string>? Channels, DateTimeOffset? LastAskedAt, DateTimeOffset? CreatedAt);
+
+    // Review decision: unused fields (Text when action is approve, etc.) are sent as null and the service ignores them.
+    private sealed record ReviewDecision(
+        string Action,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Text = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OptionId = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DecisionId = null);
+
+    private sealed record ReviewDecisionResult(string Id, string State, string? DecisionId, List<string>? ItemIds,
+        DateTimeOffset? UndoUntil, bool Replayed);
+
+    // Link intake: queued for background reading.
+    private sealed record LinkRequest(List<string> Links);
+
+    private sealed record LinkIntake(string Id, string Status);
 }

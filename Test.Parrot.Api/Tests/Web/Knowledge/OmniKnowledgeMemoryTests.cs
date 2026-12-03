@@ -101,14 +101,15 @@ public class OmniKnowledgeMemoryTests
         Assert.Equal(OmniKnowledgeMemory.KnowledgeUnavailable, error.ErrorCode);
     }
 
-    // Telling and rewriting come first; deciding the things to check and reading links come in later phases,
-    // so the page offers nothing the store can't do yet.
     [Fact]
-    public void TheStoreTakesEditsButNotYetDecisions_AndIsOnlyUsedWhenSwitchedOn()
+    public void TheStoreSupportsEditsDecisionsLinksAndFiles_AndIsOnlyUsedWhenSwitchedOn()
     {
         Assert.True(new Fixture().Store.CanEdit);
-        Assert.False(new Fixture().Store.CanReview);
-        Assert.False(new Fixture().Store.CanReadLinks);
+        Assert.True(new Fixture().Store.CanReview);
+        Assert.True(new Fixture().Store.CanReadLinks);
+        Assert.True(new Fixture().Store.ReadLinkIsAsync);
+        Assert.True(new Fixture().Store.CanReadFiles);
+        Assert.True(new Fixture().Store.ReadFilesIsAsync);
         Assert.True(new Fixture(on: true).Store.Enabled);
         Assert.False(new Fixture(on: false).Store.Enabled);
     }
