@@ -17,7 +17,7 @@ public interface IWorkTaskRepository
 
     /// <summary>
     /// One customer's tasks, from their conversation: every open one, and those closed since
-    /// <paramref name="closedSince"/>, newest activity first, at most <paramref name="limit"/>. No history.
+    /// <paramref name="closedSince"/>, newest activity first, at most <paramref name="limit"/>, each with its history.
     /// </summary>
     Task<List<WorkTask>> ListForCustomerAsync(string workspaceId, Guid connectionId, string sender, DateTime closedSince, int limit, CancellationToken ct);
 

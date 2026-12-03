@@ -1,3 +1,5 @@
+using Parrot.Domain.Entities;
+
 namespace Parrot.Web.Features.Dashboard.TaskRequests;
 
 /// <summary>
@@ -130,7 +132,7 @@ public sealed class TaskRequest
     public DateTime? ValidUntil { get; set; }
 
     /// <summary>A sent quote whose last day has passed.</summary>
-    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && State == TaskState.Waiting && ValidUntil is { } until && until < now;
+    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && TaskWords.Stage(Kind, Stage).Code == WorkTaskStages.Waiting && ValidUntil is { } until && until < now;
 
     public List<TaskEvent> History { get; init; } = [];
     public DateTime LastActivityAt { get; set; }
@@ -138,8 +140,11 @@ public sealed class TaskRequest
     public bool IsClosed => State is TaskState.Done or TaskState.Cancelled;
     public bool IsOpen => !IsClosed;
 
-    /// <summary>The business has to act (not waiting on the customer, not closed).</summary>
-    public bool NeedsAction => State is TaskState.Open or TaskState.InProgress;
+    /// <summary>
+    /// The business has to act: To do, or plain In progress. On its way, ready for pickup and a confirmed booking are
+    /// under way with nothing to do until they happen; waiting is on someone else.
+    /// </summary>
+    public bool NeedsAction => TaskWords.Stage(Kind, Stage).NeedsBusiness;
 }
 
 /// <summary>

@@ -241,20 +241,24 @@
                         else if (task.Total is not null && task.Kind != TaskKind.Quote)
                         {
                             @* Not paid through a yára checkout (a transfer, cash): the wallet can't see it, so it's never
-                               claimed, and creating a wallet is the way to have it tracked (designer, 2 December 2026). A
-                               quote's amount is an estimate: nothing to pay yet. *@
+                               claimed. Without payments in the chat, creating a wallet is the way to have it tracked;
+                               with them, it was simply paid some other way (designer, 2 December 2026). A quote's amount
+                               is an estimate: nothing to pay yet. *@
                             <div class="task-panel__payment is-untracked">
                                 <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="IconName.RiBankCardFill" Size="IconSize.Sm" /></span>
                                 <div class="task-panel__payment-words">
                                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose>Payment not tracked</Typography>
-                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">Create a wallet so your AI collects and confirms payments in the chat.</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">@(_chatPayments ? "Paid outside yára, so your wallet can't confirm it." : "Create a wallet so your AI collects and confirms payments in the chat.")</Typography>
                                 </div>
                                 <div class="task-panel__payment-actions">
                                     @if (task.Kind == TaskKind.Order && Store.HasNewStates)
                                     {
                                         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="@_saving.Contains("payment")" @onclick="() => PayOnDeliveryAsync(task)">Pays on delivery</Button>
                                     }
-                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="@(() => Nav.NavigateTo("/dashboard/tools"))">Create wallet</Button>
+                                    @if (!_chatPayments)
+                                    {
+                                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="@(() => Nav.NavigateTo("/dashboard/tools"))">Create wallet</Button>
+                                    }
                                 </div>
                             </div>
                         }
@@ -380,6 +384,15 @@
 <PassOnDialog Open="_passing" Item="Item" OnClose="() => _passing = false" OnPassed="PassedAsync" />
 
 @code {
+    // Payments in the chat are on: an untracked payment isn't told to create a wallet. Off until read.
+    private bool _chatPayments;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _chatPayments = await Store.ChatPaymentsAsync(); }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException) { }
+    }
+
     [Parameter] public TaskRequest? Item { get; set; }
 
     /// <summary>The look of the agent that raised it (null for a person).</summary>

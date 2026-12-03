@@ -19,12 +19,16 @@
             @foreach (var code in TaskWords.Menu(Kind))
             {
                 var current = code;
+                // An expired quote (designer, 2 December 2026): Expired takes Sent's place, in amber and ticked. It
+                // can't be picked; a later Valid until makes it Sent again.
+                var expiredHere = Expired && current == Parrot.Domain.Entities.WorkTaskStages.Waiting;
                 @* No description: each name says itself. The kind menu keeps its descriptions, because a kind
-                   says what the work involves. An order's steps of In fulfillment (On its way, Ready for pickup) sit
+                   says what the work involves. An order's steps of In progress (On its way, Ready for pickup) sit
                    indented under it (designer, 2 December 2026). *@
-                <PopoverOption Label="@TaskWords.Label(Kind, current)"
-                               Active="@(TaskWords.Stage(Kind, Stage).Code == current)" OnSelect="() => OnState.InvokeAsync(current)">
-                    <Leading><span class="task-status__mark @(TaskWords.IsStep(Kind, current) ? "is-step" : "")"><span class="task-status__dot @TaskWords.ToneClass(Kind, current)"></span></span></Leading>
+                <PopoverOption Label="@(expiredHere ? "Expired" : TaskWords.Label(Kind, current))"
+                               Active="@(TaskWords.Stage(Kind, Stage).Code == current)"
+                               OnSelect="@(() => expiredHere ? Task.CompletedTask : OnState.InvokeAsync(current))">
+                    <Leading><span class="task-status__mark @(TaskWords.IsStep(Kind, current) ? "is-step" : "")"><span class="task-status__dot @(expiredHere ? "is-warning" : TaskWords.ToneClass(Kind, current))"></span></span></Leading>
                 </PopoverOption>
             }
         </ChildContent>

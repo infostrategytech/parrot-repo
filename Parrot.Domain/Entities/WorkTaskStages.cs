@@ -1,17 +1,17 @@
 namespace Parrot.Domain.Entities;
 
 /// <summary>
-/// A status a task of one type can have, in that type's words: an order In fulfillment, a quote Sent, a call back
-/// No answer. Each sits in one of the five <see cref="WorkTaskState"/>s, which the lists, tabs and counts go by.
+/// A status a task of one type can have, in that type's words: an order Delivered, a quote Sent, a call back
+/// Couldn't reach. Each sits in one of the five <see cref="WorkTaskState"/>s, which the lists, tabs and counts go by.
 /// <see cref="Meaning"/> and <see cref="ForCustomer"/> are for the AI agent answering a customer who asks for an update.
 /// </summary>
-/// <param name="Code">How the API names it, e.g. InFulfillment. Unique within its type.</param>
-/// <param name="Label">How the screens name it, e.g. In fulfillment.</param>
+/// <param name="Code">How the API names it: the state it is (Open, Waiting, Done…), or OnItsWay, ReadyForPickup, Confirmed.</param>
+/// <param name="Label">How the screens name it, in the type's words.</param>
 /// <param name="State">The state it sits in.</param>
 /// <param name="Meaning">What it means, for the agent.</param>
 /// <param name="ForCustomer">What the agent may tell the customer, and how.</param>
 /// <param name="HandOver">Past this, the agent says what it can and leaves the rest to a person.</param>
-/// <param name="Under">A step of another status (an order On its way, under In fulfillment): the menu lists it indented.</param>
+/// <param name="Under">A step of another status (an order On its way, under In progress): the menu lists it indented.</param>
 public sealed record WorkTaskStage(
     string Code,
     string Label,
@@ -19,177 +19,175 @@ public sealed record WorkTaskStage(
     string Meaning,
     string ForCustomer,
     bool HandOver = false,
-    string? Under = null);
+    string? Under = null)
+{
+    /// <summary>
+    /// Whether the business has to act: To do, and plain In progress. An order on its way or ready for pickup, and a
+    /// confirmed booking, are under way with nothing to do until they happen (designer, 2 December 2026).
+    /// </summary>
+    public bool NeedsBusiness => State == WorkTaskState.Open || Code == WorkTaskStages.InProgress;
+}
 
 /// <summary>
-/// Every type's statuses, in the order its menu lists them (product, 2 December 2026). One list for the API, the
-/// screens and the agent, so a status means the same everywhere. A task saved before statuses had types names none;
-/// it reads as its type's first status in its state (<see cref="Of"/>).
+/// Every type's statuses, in the order its menu lists them (designer, 2 December 2026). The codes are the five states,
+/// plus an order's two steps of In progress and a booking's Confirmed; each type offers only those that mean something
+/// for it, in its own words. One list for the API, the screens and the agent, so a status means the same everywhere.
 /// </summary>
 public static class WorkTaskStages
 {
     public const int MaxCode = 32;
 
-    private const string NoDates = " Only give a date or time the task has; never make one up.";
+    public const string Open = "Open", InProgress = "InProgress", Waiting = "Waiting", Done = "Done", Cancelled = "Cancelled";
+
+    /// <summary>An order sent out with a rider or courier: a step of In progress.</summary>
+    public const string OnItsWay = "OnItsWay";
+
+    /// <summary>An order waiting at the business for the customer to collect: a step of In progress.</summary>
+    public const string ReadyForPickup = "ReadyForPickup";
+
+    /// <summary>A booking agreed with the customer, by a person or by the agent through the business's calendar.</summary>
+    public const string Confirmed = "Confirmed";
+
+    /// <summary>
+    /// A sent quote whose last day has passed. Worked out, never stored (designer, 2 December 2026): the team sees
+    /// Expired, the agent answers as Expired, and a later last day makes it Sent again.
+    /// </summary>
+    public static readonly WorkTaskStage Expired = new("Expired", "Expired", WorkTaskState.Waiting,
+        "Sent, and its last day (valid_until) has passed.",
+        "\"That quote has expired. Would you like an updated one?\" Hand over if they say yes. If they want to go ahead at the old price, don't agree: \"Prices may have changed since then. I'll ask the team for an updated quote.\" Never give an expired quote's price as if it still stands.",
+        HandOver: true);
 
     private static readonly WorkTaskStage[] Order =
     [
-        new("Created", "Created", WorkTaskState.Open,
-            "The order is taken down; the business hasn't confirmed it yet.",
-            "\"We've got your order for [items] and the team will confirm it shortly.\" Don't say it's confirmed."),
-        new("Confirmed", "Confirmed", WorkTaskState.InProgress,
-            "The business has accepted the order and will start on it.",
-            "\"Your order is confirmed and we're getting started on it.\""),
-        new("InFulfillment", "In fulfillment", WorkTaskState.InProgress,
+        new(Open, "New", WorkTaskState.Open,
+            "The order is taken down and the business is getting it ready.",
+            "\"We've got your order for [items] and we're getting it ready.\""),
+        new(InProgress, "In progress", WorkTaskState.InProgress,
             "Being prepared, made or packed.",
-            "\"Your order is being prepared.\" Add \"It should be ready by [date]\" if the task is due then." + NoDates),
-        new("OnItsWay", "On its way", WorkTaskState.InProgress,
+            "\"Your order is being prepared. It should be ready by [date].\""),
+        new(OnItsWay, "On its way", WorkTaskState.InProgress,
             "Sent out with a rider or courier.",
-            "\"Your order is on its way to [address].\" Add when it should arrive if the task is due then." + NoDates,
-            Under: "InFulfillment"),
-        new("ReadyForPickup", "Ready for pickup", WorkTaskState.InProgress,
+            "\"Your order is on its way to [address]. It should get to you by [date].\"",
+            Under: InProgress),
+        new(ReadyForPickup, "Ready for pickup", WorkTaskState.InProgress,
             "Ready at the business for the customer to collect.",
-            "\"Your order is ready for pickup.\" Add where and the opening hours if you know them.",
-            Under: "InFulfillment"),
-        new("OnHold", "On hold", WorkTaskState.Waiting,
-            "Paused: the business needs something first, often the rest of the payment, an address or a choice.",
-            "\"We need something from you before we can go ahead.\" Say what's missing if the conversation or the payment shows it; otherwise \"The team will message you about it.\""),
-        new("Completed", "Completed", WorkTaskState.Done,
+            "\"Your order is ready for pickup at [address].\" Add the business's opening hours if you know them.",
+            Under: InProgress),
+        new(Waiting, "Waiting on customer", WorkTaskState.Waiting,
+            "The business needs something from the customer first, often the delivery address or the rest of the payment.",
+            "\"We need something from you before we can go ahead.\" Then say what's missing if the conversation shows it (the delivery address, or the rest of the payment). Otherwise: \"The team will message you about it.\""),
+        new(Done, "Delivered", WorkTaskState.Done,
             "Delivered or collected.",
-            "\"Your order has been completed. We hope you love it!\" If they say it hasn't arrived, hand over.",
-            HandOver: false),
-        new("Cancelled", "Cancelled", WorkTaskState.Cancelled,
+            "\"Your order was delivered on [status date]. We hope you love it!\" If they say it hasn't arrived, hand over."),
+        new(Cancelled, "Cancelled", WorkTaskState.Cancelled,
             "Not going ahead.",
-            "\"This order was cancelled.\" Don't guess why or say anything about a refund: hand over if they ask.",
-            HandOver: true),
-        new("Failed", "Failed", WorkTaskState.Cancelled,
-            "Couldn't be fulfilled: out of stock, or the delivery failed.",
-            "\"There's a problem with this order and the team will be in touch.\" Don't guess what went wrong or promise a refund.",
+            "\"This order was cancelled.\" Don't guess why, or say anything about a refund: hand over if they ask.",
             HandOver: true),
     ];
 
     private static readonly WorkTaskStage[] Quote =
     [
-        new("Draft", "Draft", WorkTaskState.Open,
+        new(Open, "To prepare", WorkTaskState.Open,
             "The business is working out the price.",
-            "\"We're working on your quote and will send it soon.\" Never give a price yourself."),
-        new("Sent", "Sent", WorkTaskState.Waiting,
+            "\"We're working on your quote and will send it by [date].\" Never give a price yourself."),
+        new(Waiting, "Sent", WorkTaskState.Waiting,
             "The quote has gone to the customer; the business is waiting for their answer.",
-            "\"We've sent you the quote. Let us know if you'd like to go ahead.\" Give the total only if the task has one."),
-        new("UnderReview", "Under review", WorkTaskState.Waiting,
-            "Being looked at again: the customer is deciding, or the business is checking changes they asked for.",
-            "\"Your quote is being reviewed and we'll come back to you soon.\""),
-        new("Accepted", "Accepted", WorkTaskState.Done,
+            "\"We sent your quote on [status date]. Let us know if you'd like to go ahead or change anything.\" With valid_until, add \"This price holds until [valid until].\""),
+        new(Done, "Accepted", WorkTaskState.Done,
             "The customer said yes.",
-            "\"You accepted the quote; the team will take it from here.\""),
-        new("Rejected", "Rejected", WorkTaskState.Cancelled,
-            "The customer turned it down.",
-            "\"This quote isn't going ahead.\" Offer to ask the team for a new one if they want."),
-        new("Expired", "Expired", WorkTaskState.Cancelled,
-            "It was only good until a date, and that has passed.",
-            "\"That quote has expired.\" Offer to ask the team for a new one; prices may have changed."),
-        new("Withdrawn", "Withdrawn", WorkTaskState.Cancelled,
-            "The business took the quote back.",
-            "\"That quote is no longer available.\" Don't guess why: the team will explain.",
-            HandOver: true),
+            "\"Thanks for accepting the quote. We'll be in touch about the next steps.\""),
+        new(Cancelled, "Declined", WorkTaskState.Cancelled,
+            "The customer didn't go ahead.",
+            "\"No problem, you didn't go ahead with this quote. If you change your mind, we can prepare a new one.\""),
     ];
 
     private static readonly WorkTaskStage[] Booking =
     [
-        new("Requested", "Requested", WorkTaskState.Open,
+        new(Open, "To confirm", WorkTaskState.Open,
             "Asked for; the business hasn't confirmed it yet.",
-            "\"We've got your booking request and will confirm it shortly.\" Never say it's confirmed."),
-        new("Confirmed", "Confirmed", WorkTaskState.InProgress,
+            "\"We're confirming your booking for [date] at [time] and will get back to you shortly.\" Never say it's confirmed."),
+        new(Waiting, "Waiting on customer", WorkTaskState.Waiting,
+            "The business needs something from the customer to confirm it, such as a time or a deposit.",
+            "\"We just need you to [choose a time / pay the deposit] to confirm your booking.\" Say what's needed if the conversation shows it. Otherwise: \"The team will message you about what's needed to confirm it.\""),
+        new(Confirmed, "Confirmed", WorkTaskState.InProgress,
             "Agreed with the customer for a date and time.",
-            "\"Your booking is confirmed for [date and time].\"" + NoDates),
-        new("InProgress", "In progress", WorkTaskState.InProgress,
-            "Happening now.",
-            "\"Your booking is under way.\""),
-        new("Completed", "Completed", WorkTaskState.Done,
+            "\"You're booked for [date] at [time] at [address]. See you then!\" If the date changed, it stays Confirmed: give the new date and time."),
+        new(Done, "Completed", WorkTaskState.Done,
             "It took place.",
-            "\"Your booking has been completed. Thanks for coming!\""),
-        new("Cancelled", "Cancelled", WorkTaskState.Cancelled,
+            "\"Your booking on [date] is done. Thanks for coming!\""),
+        new(Cancelled, "Cancelled", WorkTaskState.Cancelled,
             "Not going ahead.",
-            "\"This booking was cancelled.\" Offer to book another time. Don't guess why or talk about refunds: hand over if they ask.",
-            HandOver: true),
-        new("NoShow", "No show", WorkTaskState.Cancelled,
-            "The customer didn't come.",
-            "\"We missed you at your booking. Would you like to book again?\" Never blame them; anything about fees or refunds, hand over.",
+            "\"This booking was cancelled. Would you like to book another time?\" Don't guess why, or talk about refunds: hand over if they ask.",
             HandOver: true),
     ];
 
     private static readonly WorkTaskStage[] Issue =
     [
-        new("Open", "Open", WorkTaskState.Open,
+        new(Open, "New", WorkTaskState.Open,
             "Logged; nobody has looked at it yet.",
-            "\"We've logged this and the team will look into it.\""),
-        new("UnderReview", "Under review", WorkTaskState.InProgress,
-            "The team is looking into what happened.",
-            "\"The team is looking into this.\" Never promise a refund or say how much."),
-        new("InProgress", "In progress", WorkTaskState.InProgress,
-            "Being sorted out: a refund, a replacement or a fix.",
-            "\"We're sorting this out for you.\" Never promise an amount or a date the task doesn't have."),
-        new("OnHold", "On hold", WorkTaskState.Waiting,
-            "Paused until the customer or someone else gets back.",
-            "\"We need a little more from you to go on.\" Say what if the conversation shows it; otherwise \"The team will message you about it.\""),
-        new("Resolved", "Resolved", WorkTaskState.Done,
+            "\"Sorry about this. I've passed it to the team and they'll look into it.\""),
+        new(InProgress, "In progress", WorkTaskState.InProgress,
+            "The team is looking into it or sorting it out.",
+            "\"The team is working on it and will update you.\" Never promise a refund, an amount or a date."),
+        new(Waiting, "Waiting on customer", WorkTaskState.Waiting,
+            "Paused until the customer sends something, such as a photo or the item back.",
+            "\"We need something from you to sort this out.\" Then say what's missing if the conversation shows it, such as a photo or the item sent back."),
+        new(Done, "Resolved", WorkTaskState.Done,
             "Sorted out.",
-            "\"This has been resolved.\" If they say it isn't, hand over."),
-        new("Rejected", "Rejected", WorkTaskState.Cancelled,
-            "The business decided not to refund or act on it.",
-            "\"The team has looked at this and someone will explain.\" Never give or guess the reason yourself.",
-            HandOver: true),
-        new("Cancelled", "Cancelled", WorkTaskState.Cancelled,
-            "Withdrawn, or no longer needed.",
-            "\"This has been closed.\" If they still need help, hand over.",
-            HandOver: true),
+            "\"This was sorted on [status date].\" If they say it isn't, hand over."),
+        new(Cancelled, "Cancelled", WorkTaskState.Cancelled,
+            "Closed without going further.",
+            "\"This was closed. If it's still a problem, tell me and I'll pass it back to the team.\""),
     ];
 
     private static readonly WorkTaskStage[] CallBack =
     [
-        new("Requested", "Requested", WorkTaskState.Open,
-            "The customer asked to be called; no time is set yet.",
-            "\"We've noted that you'd like a call and the team will call you.\" Don't promise a time."),
-        new("Scheduled", "Scheduled", WorkTaskState.InProgress,
-            "A time to call is set.",
-            "\"We'll call you at [time].\"" + NoDates),
-        new("NoAnswer", "No answer", WorkTaskState.Waiting,
-            "The team called and couldn't get through; they'll try again.",
-            "\"We tried to call you but couldn't get through. When's a good time?\" Pass their answer on."),
-        new("Completed", "Completed", WorkTaskState.Done,
+        new(Open, "To call", WorkTaskState.Open,
+            "The customer asked to be called.",
+            "\"Someone from the team will call you on [number] by [date].\""),
+        new(Waiting, "Couldn't reach", WorkTaskState.Waiting,
+            "The team called and couldn't get through.",
+            "\"We tried to call you but couldn't get through. When's a good time to call?\" Pass their answer to the team with add_task_note."),
+        new(Done, "Called", WorkTaskState.Done,
             "The call happened.",
-            "\"The team called you.\" If they need more, help or hand over."),
-        new("Unreachable", "Unreachable", WorkTaskState.Cancelled,
-            "The team gave up after trying several times.",
-            "\"We couldn't reach you on the number we have. Is there a better number?\" A new number needs a new call back."),
-        new("Cancelled", "Cancelled", WorkTaskState.Cancelled,
+            "\"The team called you on [status date]. Is there anything else I can help with?\""),
+        new(Cancelled, "Cancelled", WorkTaskState.Cancelled,
             "No longer needed.",
-            "\"The call back was cancelled.\" Offer to ask for another if they want one."),
+            "\"The call was cancelled. Would you still like someone to call you?\""),
     ];
 
     private static readonly WorkTaskStage[] Other =
     [
-        new("Pending", "Pending", WorkTaskState.Open,
+        new(Open, "To do", WorkTaskState.Open,
             "The team has it and hasn't started.",
-            "\"The team has it and will get to it soon.\""),
-        new("InProgress", "In progress", WorkTaskState.InProgress,
+            "\"The team is looking after it and will update you.\""),
+        new(InProgress, "In progress", WorkTaskState.InProgress,
             "Someone is working on it.",
-            "\"The team is working on it.\""),
-        new("OnHold", "On hold", WorkTaskState.Waiting,
-            "Paused for now.",
-            "\"It's paused for the moment; the team will update you.\""),
-        new("Blocked", "Blocked", WorkTaskState.Waiting,
-            "Can't go on until something outside the business's control happens.",
-            "\"There's a hold-up and the team will update you.\" Don't guess what it is; hand over if they push.",
-            HandOver: true),
-        new("Completed", "Completed", WorkTaskState.Done,
+            "\"The team is looking after it and will update you.\""),
+        new(Waiting, "Waiting", WorkTaskState.Waiting,
+            "Waiting on the customer or someone else.",
+            "\"The team is looking after it and will update you.\""),
+        new(Done, "Done", WorkTaskState.Done,
             "Done.",
             "\"That's been done.\""),
-        new("Cancelled", "Cancelled", WorkTaskState.Cancelled,
+        new(Cancelled, "Cancelled", WorkTaskState.Cancelled,
             "Not going ahead.",
-            "\"That's no longer going ahead.\" Don't guess why: hand over if they ask.",
+            "\"That isn't going ahead.\" Hand over if they ask why.",
             HandOver: true),
     ];
+
+    // Codes saved for a day under an earlier list (2 December 2026), and where each sat: read as the type's status
+    // for that state, so nothing saved then is lost.
+    private static readonly Dictionary<string, WorkTaskState> Earlier = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Created"] = WorkTaskState.Open, ["Draft"] = WorkTaskState.Open, ["Requested"] = WorkTaskState.Open, ["Pending"] = WorkTaskState.Open,
+        ["InFulfillment"] = WorkTaskState.InProgress, ["Scheduled"] = WorkTaskState.InProgress, ["UnderReview"] = WorkTaskState.InProgress,
+        ["OnHold"] = WorkTaskState.Waiting, ["Sent"] = WorkTaskState.Waiting, ["WaitingOnCustomer"] = WorkTaskState.Waiting,
+        ["NoAnswer"] = WorkTaskState.Waiting, ["Blocked"] = WorkTaskState.Waiting, ["Expired"] = WorkTaskState.Waiting,
+        ["Completed"] = WorkTaskState.Done, ["Resolved"] = WorkTaskState.Done, ["Accepted"] = WorkTaskState.Done,
+        ["Failed"] = WorkTaskState.Cancelled, ["Rejected"] = WorkTaskState.Cancelled, ["Withdrawn"] = WorkTaskState.Cancelled,
+        ["NoShow"] = WorkTaskState.Cancelled, ["Unreachable"] = WorkTaskState.Cancelled,
+    };
 
     /// <summary>The type's statuses, in menu order.</summary>
     public static IReadOnlyList<WorkTaskStage> For(WorkTaskKind kind) => kind switch
@@ -207,12 +205,35 @@ public static class WorkTaskStages
         string.IsNullOrWhiteSpace(code) ? null : For(kind).FirstOrDefault(s => string.Equals(s.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Where a task of this type in <paramref name="state"/> starts: the type's first status in it. A type with no
-    /// status in that state (a quote is never just in progress) starts at its first status.
+    /// Where a task of this type in <paramref name="state"/> sits: the type's first status in it. A type with no status
+    /// in that state (a quote is never just in progress) sits at its first status.
     /// </summary>
     public static WorkTaskStage Default(WorkTaskKind kind, WorkTaskState state) =>
         For(kind).FirstOrDefault(s => s.State == state) ?? For(kind)[0];
 
-    /// <summary>The task's status: the one it names, or for a task saved before statuses had types, the default for its state.</summary>
+    /// <summary>
+    /// What any value names for this type: one of its statuses, else the type's status for the state it names (a
+    /// state, another type's step such as OnItsWay, or a code from the earlier list). Null for anything else.
+    /// </summary>
+    public static WorkTaskStage? Resolve(WorkTaskKind kind, string? code)
+    {
+        if (Find(kind, code) is { } found) return found;
+        if (string.IsNullOrWhiteSpace(code)) return null;
+        string trimmed = code.Trim();
+        if (Enum.TryParse(trimmed, ignoreCase: true, out WorkTaskState state) && Enum.IsDefined(state)) return Default(kind, state);
+        if (trimmed.Equals(OnItsWay, StringComparison.OrdinalIgnoreCase) || trimmed.Equals(ReadyForPickup, StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals(Confirmed, StringComparison.OrdinalIgnoreCase))
+            return Default(kind, WorkTaskState.InProgress);
+        return Earlier.TryGetValue(trimmed, out WorkTaskState earlier) ? Default(kind, earlier) : null;
+    }
+
+    /// <summary>The task's status: the one it names, or, for one saved before or under another list, the type's for its state.</summary>
     public static WorkTaskStage Of(WorkTask task) => Find(task.Kind, task.Stage) ?? Default(task.Kind, task.State);
+
+    /// <summary>
+    /// The status the customer is told about and the team sees: <see cref="Of"/>, except that a sent quote past its
+    /// last day reads as <see cref="Expired"/>.
+    /// </summary>
+    public static WorkTaskStage Shown(WorkTask task, DateTime now) =>
+        task.Kind == WorkTaskKind.Quote && Of(task).Code == Waiting && task.ValidUntil is { } until && until < now ? Expired : Of(task);
 }

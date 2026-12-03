@@ -100,8 +100,8 @@ public static partial class TaskWords
     [GeneratedRegex(@"(\r?\n)+|(?<=[.!?])\s+(?=[A-Z0-9₦])")]
     private static partial Regex FirstBreak();
 
-    // A task's status in its type's words (product, 2 December 2026): an order In fulfillment, a quote Sent, a call
-    // back No answer. One list, WorkTaskStages, for the API, these screens and the agent; a status is its API code.
+    // A task's status in its type's words (designer, 2 December 2026): an order Delivered, a quote Sent, a call back
+    // Couldn't reach. One list, WorkTaskStages, for the API, these screens and the agent; a status is its API code.
 
     /// <summary>The API's type for a kind; a legacy question reads as Other.</summary>
     public static WorkTaskKind Api(TaskKind kind) => kind == TaskKind.Question ? WorkTaskKind.Other : Enum.Parse<WorkTaskKind>(kind.ToString());
@@ -111,10 +111,7 @@ public static partial class TaskWords
     /// type doesn't have after its type changed) reads as the type's first status in that state, else its first.
     /// </summary>
     public static WorkTaskStage Stage(TaskKind kind, string? code) =>
-        WorkTaskStages.Find(Api(kind), code)
-        ?? (Enum.TryParse(code, ignoreCase: true, out WorkTaskState state) && Enum.IsDefined(state)
-            ? WorkTaskStages.Default(Api(kind), state)
-            : WorkTaskStages.For(Api(kind))[0]);
+        WorkTaskStages.Resolve(Api(kind), code) ?? WorkTaskStages.For(Api(kind))[0];
 
     /// <summary>Where a status sits: the lists, tabs and closing go by it.</summary>
     public static TaskState StateOf(TaskKind kind, string? code) => Enum.Parse<TaskState>(Stage(kind, code).State.ToString());
@@ -149,18 +146,21 @@ public static partial class TaskWords
     /// <summary>The modifier that colours a status's dot: the same tones as its badge.</summary>
     public static string ToneClass(TaskKind kind, string? code) => "is-" + Tone(kind, code).ToString().ToLowerInvariant();
 
-    /// <summary>What someone did, for the history: "Sent it out", "Marked it completed", "Couldn't reach them".</summary>
+    /// <summary>What someone did, for the history: "Sent it out", "Marked it delivered", "Couldn't reach them".</summary>
     public static string Moved(TaskKind kind, string? code, bool wasClosed)
     {
         WorkTaskStage stage = Stage(kind, code);
-        return (stage.Code, stage.State) switch
+        return (Api(kind), stage.Code) switch
         {
-            (_, WorkTaskState.Open) when wasClosed => "Opened it again",
-            ("OnItsWay", _) => "Sent it out",
-            ("Sent", _) => "Marked it sent",
-            ("NoAnswer", _) => "Couldn't reach them",
-            ("Cancelled", _) => "Cancelled it",
-            (_, WorkTaskState.Done or WorkTaskState.Cancelled) => $"Marked it {Lower(stage.Label)}",
+            (_, WorkTaskStages.Open) when wasClosed => "Opened it again",
+            (_, WorkTaskStages.OnItsWay) => "Sent it out",
+            (_, WorkTaskStages.ReadyForPickup) => "Marked it ready for pickup",
+            (_, WorkTaskStages.Confirmed) => "Confirmed it",
+            (WorkTaskKind.CallBack, WorkTaskStages.Waiting) => "Couldn't reach them",
+            (WorkTaskKind.CallBack, WorkTaskStages.Done) => "Called them",
+            (WorkTaskKind.Quote, WorkTaskStages.Waiting) => "Marked it sent",
+            (_, WorkTaskStages.Cancelled) when stage.Label == "Cancelled" => "Cancelled it",
+            (_, WorkTaskStages.Done or WorkTaskStages.Cancelled) => $"Marked it {Lower(stage.Label)}",
             _ => $"Moved it to {stage.Label}",
         };
     }
@@ -171,7 +171,7 @@ public static partial class TaskWords
         WorkTaskStage stage = Stage(kind, code);
         return stage.State switch
         {
-            WorkTaskState.Cancelled when stage.Code == "Cancelled" => "Cancelled.",
+            WorkTaskState.Cancelled when stage.Label == "Cancelled" => "Cancelled.",
             WorkTaskState.Done or WorkTaskState.Cancelled => $"Marked {Lower(stage.Label)}.",
             WorkTaskState.Waiting => $"Moved to {stage.Label}.",
             _ when wasClosed => "Opened again.",
@@ -214,6 +214,16 @@ public static partial class TaskWords
         WorkTaskActions.Due => entry.Value == "cleared" ? "Took the due date off" : "Changed the due date",
         WorkTaskActions.Urgent => entry.Value == "off" ? "Took Urgent off" : "Marked it urgent",
         WorkTaskActions.Note => "Added a note",
+        WorkTaskActions.Payment => entry.Value switch
+        {
+            "PayOnDelivery" => "Set it to pay on delivery",
+            "Collected" => "Marked it paid on delivery",
+            _ => "Took pay on delivery off",
+        },
+        WorkTaskActions.ValidUntil => DateTime.TryParseExact(entry.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var until)
+            ? $"Made it valid until {until.ToString("d MMM", CultureInfo.InvariantCulture)}"
+            : entry.Value == "cleared" ? "Took the end date off" : "Changed how long it's valid",
+        WorkTaskActions.Booked => "Added it to Google Calendar and confirmed it",
         _ => "Changed it",
     };
 
@@ -284,7 +294,7 @@ public static partial class TaskWords
         return stage switch
         {
             { State: WorkTaskState.Open } when wasClosed => "Couldn't open it again.",
-            { Code: "Cancelled" } => "Couldn't cancel it.",
+            { Code: WorkTaskStages.Cancelled, Label: "Cancelled" } => "Couldn't cancel it.",
             { State: WorkTaskState.Done or WorkTaskState.Cancelled } => $"Couldn't mark it {Lower(stage.Label)}.",
             _ => $"Couldn't move it to {stage.Label}.",
         };

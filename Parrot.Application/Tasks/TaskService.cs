@@ -67,7 +67,7 @@ public sealed class TaskService(
         string who = sender?.Trim() ?? "";
         if (who.Length is 0 or > 256) throw new ValidationException("Say which customer: the sender id in this conversation.");
         List<WorkTask> found = await tasks.ListForCustomerAsync(workspaceId, connectionId, who, Now - CustomerTasks.ClosedFor, CustomerTasks.Limit, ct);
-        return CustomerTasks.View(found);
+        return CustomerTasks.View(found, Now);
     }
 
     /// <summary>The owner, then the team members whose access to this workspace lets them work tasks.</summary>
@@ -114,21 +114,7 @@ public sealed class TaskService(
     {
         // Agents live in Omni, so the agent is taken as named; the service token already names the workspace,
         // and the conversation is checked to be the workspace's below.
-        string? agentName = Trimmed(request.AgentName) is { } name ? name[..Math.Min(name.Length, 256)] : null;
-        string? agentId = Trimmed(request.AgentId) is { } id ? id[..Math.Min(id.Length, 64)] : null;
-
-        // Not named (a payment's task carries only the id the agent gave its cart; an agent may send neither): the AI
-        // service names it by id, or else the one agent answering on the conversation's connection.
-        // An id that names no agent stays as it is: the task is never put down to some other agent instead.
-        if (agentName is null && agents is not null
-            && await agents.FindAsync(workspaceId, agentId, request.ConnectionId, ct) is { } found
-            && Trimmed(found.Name) is { } foundName)
-        {
-            agentId ??= Trimmed(found.Id) is { } foundId ? foundId[..Math.Min(foundId.Length, 64)] : null;
-            agentName = foundName[..Math.Min(foundName.Length, 256)];
-        }
-
-        agentName ??= AgentFallbackName;
+        (string? agentId, string agentName) = await AgentAsync(workspaceId, request.AgentId, request.AgentName, request.ConnectionId, ct);
 
         TaskCustomerDto customer = new(
             string.IsNullOrWhiteSpace(request.CustomerName) ? request.Sender : request.CustomerName,
@@ -168,8 +154,53 @@ public sealed class TaskService(
             At = Now,
             Value = task.CustomerName,
         });
+        // A booking the agent put in the business's calendar starts Confirmed, and says so (designer, 2 December 2026).
+        if (task.Kind == WorkTaskKind.Booking && task.Stage == WorkTaskStages.Confirmed)
+            task.History.Add(new WorkTaskEvent { Action = WorkTaskActions.Booked, Who = agentName, WhoId = agentId, At = Now, Value = WorkTaskStages.Confirmed });
+
         await tasks.AddAsync(task, ct);
         return ToResponse(task);
+    }
+
+    // The agent as named. Not named (a payment's task carries only the id the agent gave its cart; an agent may send
+    // neither): the AI service names it by id, or else the one agent answering on the conversation's connection.
+    // An id that names no agent stays as it is: nothing is ever put down to some other agent instead.
+    private async Task<(string? Id, string Name)> AgentAsync(string workspaceId, string? givenId, string? givenName, Guid connectionId, CancellationToken ct)
+    {
+        string? agentName = Trimmed(givenName) is { } name ? name[..Math.Min(name.Length, 256)] : null;
+        string? agentId = Trimmed(givenId) is { } id ? id[..Math.Min(id.Length, 64)] : null;
+        if (agentName is null && agents is not null
+            && await agents.FindAsync(workspaceId, agentId, connectionId, ct) is { } found
+            && Trimmed(found.Name) is { } foundName)
+        {
+            agentId ??= Trimmed(found.Id) is { } foundId ? foundId[..Math.Min(foundId.Length, 64)] : null;
+            agentName = foundName[..Math.Min(foundName.Length, 256)];
+        }
+
+        return (agentId, agentName ?? AgentFallbackName);
+    }
+
+    /// <summary>
+    /// A note an agent leaves on a task of the customer it's talking to: what they said that the team should know
+    /// ("Call after 3pm", "Says they paid the rider", "Asked about the late order"). A task of anyone else's is not found.
+    /// </summary>
+    public async Task<TaskResponse> AgentNoteAsync(string workspaceId, Guid connectionId, string sender, int number, string text,
+        string? agentId, string? agentName, CancellationToken ct)
+    {
+        string note = text?.Trim() ?? "";
+        if (note.Length == 0) throw new ValidationException("Write the note first.");
+        if (note.Length > MaxNote) throw new ValidationException($"A note can be up to {MaxNote} characters.");
+        string who = sender?.Trim() ?? "";
+        (string? id, string name) = await AgentAsync(workspaceId, agentId, agentName, connectionId, ct);
+
+        WorkTask? task = await tasks.ChangeAsync(workspaceId, number, found =>
+        {
+            if (found.ConnectionId != connectionId || found.CustomerSender != who) throw new NotFoundException("Task not found.");
+            WorkTaskEvent entry = new() { Action = WorkTaskActions.Note, Who = name, WhoId = id, At = Now, Note = note };
+            found.LastActivityAt = entry.At;
+            return entry;
+        }, ct);
+        return task is null ? throw new NotFoundException("Task not found.") : ToResponse(task);
     }
 
     public async Task<TaskResponse> EditAsync(string workspaceId, string userId, IReadOnlySet<Guid>? reach, int number, SaveTaskRequest request, CancellationToken ct)
@@ -185,6 +216,7 @@ public sealed class TaskService(
             WorkTaskStage was = WorkTaskStages.Of(task);
             MoveTo(task, WorkTaskStages.Find(draft.Kind, was.Code) ?? WorkTaskStages.Default(draft.Kind, was.State));
             task.Kind = draft.Kind;
+            if (draft.Kind != WorkTaskKind.Quote) task.ValidUntil = null;
             task.Title = draft.Title;
             task.Summary = draft.Summary;
             task.Address = draft.Address;
@@ -209,8 +241,11 @@ public sealed class TaskService(
             // The type's own status by code first (Confirmed is a status and not a state), then one of the five states.
             WorkTaskStage target = WorkTaskStages.Find(task.Kind, state)
                 ?? (Enum.TryParse(state.Trim(), ignoreCase: true, out WorkTaskState parsed) && Enum.IsDefined(parsed)
+                    && WorkTaskStages.For(task.Kind).Any(s => s.State == parsed)
                     ? WorkTaskStages.Default(task.Kind, parsed)
-                    : throw new ValidationException($"A {Words(task.Kind)} can't be {state.Trim()}."));
+                    : throw new ValidationException(string.Equals(state.Trim(), WorkTaskStages.Expired.Code, StringComparison.OrdinalIgnoreCase)
+                        ? "Expired comes from the quote's last day: change Valid until instead."
+                        : $"A {Words(task.Kind)} can't be {state.Trim()}."));
             if (WorkTaskStages.Of(task).Code == target.Code) return null;
             MoveTo(task, target);
             return Event(WorkTaskActions.State, me, target.Code);
@@ -225,6 +260,49 @@ public sealed class TaskService(
             if (task.Urgent == urgent) return null;
             task.Urgent = urgent;
             return Event(WorkTaskActions.Urgent, me, urgent ? "on" : "off");
+        }, ct);
+    }
+
+    /// <summary>A quote's last day, to the end of the day the team picked; null for no end.</summary>
+    public async Task<TaskResponse> SetValidUntilAsync(string workspaceId, string userId, IReadOnlySet<Guid>? reach, int number, DateTime? validUntil, CancellationToken ct)
+    {
+        TaskPersonResponse me = await PersonAsync(userId);
+        DateTime? until = validUntil is { } at ? Utc(at) : null;
+        return await ChangeAsync(workspaceId, reach, number, task =>
+        {
+            if (task.Kind != WorkTaskKind.Quote) throw new ValidationException("Only a quote has a last day.");
+            if (task.ValidUntil == until) return null;
+            task.ValidUntil = until;
+            return Event(WorkTaskActions.ValidUntil, me, until is { } day ? day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "cleared");
+        }, ct);
+    }
+
+    /// <summary>
+    /// Pay on delivery on an order: PayOnDelivery, Collected once the customer paid the rider, or null to take it
+    /// off. Only the team sets it; a payment the wallet recorded can't be changed.
+    /// </summary>
+    public async Task<TaskResponse> SetPaymentAsync(string workspaceId, string userId, IReadOnlySet<Guid>? reach, int number, string? state, CancellationToken ct)
+    {
+        WorkTaskPaymentState? wanted = string.IsNullOrWhiteSpace(state) ? null
+            : Enum.TryParse(state.Trim(), ignoreCase: true, out WorkTaskPaymentState parsed) && parsed is WorkTaskPaymentState.PayOnDelivery or WorkTaskPaymentState.Collected
+                ? parsed
+                : throw new ValidationException("A payment can be set to pay on delivery, or collected.");
+        TaskPersonResponse me = await PersonAsync(userId);
+
+        return await ChangeAsync(workspaceId, reach, number, task =>
+        {
+            if (task.Payment is { FromWallet: true }) throw new ValidationException("This was paid through the wallet, so it can't be changed here.");
+            if (task.Kind != WorkTaskKind.Order) throw new ValidationException("Only an order can be paid on delivery.");
+            if (task.Payment?.State == wanted) return null;
+
+            task.Payment = wanted switch
+            {
+                null => null,
+                WorkTaskPaymentState.PayOnDelivery => new WorkTaskPayment(WorkTaskPaymentState.PayOnDelivery, task.Total ?? 0, "NGN", null, null, null, null),
+                _ when task.Payment is null => throw new ValidationException("Set it to pay on delivery first."),
+                _ => task.Payment with { State = WorkTaskPaymentState.Collected, Amount = task.Total ?? task.Payment.Amount, PaidAt = Now, CollectedBy = me.Name },
+            };
+            return Event(WorkTaskActions.Payment, me, wanted?.ToString() ?? "cleared");
         }, ct);
     }
 
@@ -464,6 +542,7 @@ public sealed class TaskService(
         t.LastActivityAt,
         stage.Code,
         stage.Label,
-        t.Payment is { } p ? new TaskPaymentResponse(p.State.ToString(), p.Amount, p.Currency, p.PaidAt, p.Reference, p.TransactionId, p.OrderId, p.Problem) : null);
+        t.Payment is { } p ? new TaskPaymentResponse(p.State.ToString(), p.Amount, p.Currency, p.PaidAt, p.Reference, p.TransactionId, p.OrderId, p.Problem, p.CollectedBy) : null,
+        t.ValidUntil);
     }
 }

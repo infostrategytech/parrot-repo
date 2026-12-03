@@ -9,20 +9,23 @@ public interface ITaskStore
     /// <summary>False when there is nowhere to keep tasks: the page says they are on the way.</summary>
     bool Available { get; }
 
-    /// <summary>
-    /// Whether tasks can pay on delivery (an order) and have a last day (a quote) (designer, 2 December 2026). The API
-    /// keeps neither yet (tasks-backend requests 27 and 28), so only a demo store offers them.
-    /// </summary>
+    /// <summary>Whether tasks can pay on delivery (an order) and have a last day (a quote) (designer, 2 December 2026).</summary>
     bool HasNewStates => false;
 
     /// <summary>
     /// Pay on delivery and its collection (designer, 2 December 2026): set by a person on an order, paid once they
-    /// say so. Null clears it. Demo only, with HasNewStates, until the API keeps a payment method (tasks-backend 27).
+    /// say so. Null clears it. A payment the wallet recorded can't be set.
     /// </summary>
     Task SetPaymentAsync(string id, TaskPayment? payment, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-    /// <summary>A quote's last day; null for no end. Demo only until the API keeps it (tasks-backend 28).</summary>
+    /// <summary>A quote's last day; null for no end.</summary>
     Task SetValidUntilAsync(string id, DateTime? validUntil, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Whether agents take payments in the chat (checkout links the wallet confirms). When they do, a task with no
+    /// payment was paid some other way, so it isn't told to create a wallet.
+    /// </summary>
+    Task<bool> ChatPaymentsAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
 
     /// <summary>The person using the app, for the record and for "Mine".</summary>
     TaskPerson Me { get; }
