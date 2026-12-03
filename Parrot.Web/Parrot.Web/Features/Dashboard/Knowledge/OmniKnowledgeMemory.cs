@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -379,12 +380,18 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
     /// <summary>
     /// Queues a link for Omni to read in the background (202).  The caller checks ReadLinkIsAsync and shows
     /// a "we'll get back to you" toast instead of opening the review panel immediately.
+    /// Uses raw HTTP so an empty 202 body (no JSON to parse) is accepted without error.
     /// </summary>
     public async Task<IReadOnlyList<KnowledgeFact>> ReadWebsiteAsync(string url, CancellationToken cancellationToken = default)
     {
-        await WriteAsync("add_link", null,
-            () => omni.SendAsync<LinkIntake>(HttpMethod.Post, $"{Root}/links",
-                new LinkRequest([url]), cancellationToken: cancellationToken));
+        await WriteAsync("add_link", null, async () =>
+        {
+            using HttpRequestMessage request = omni.Request(HttpMethod.Post, $"{Root}/links");
+            request.Content = JsonContent.Create(new LinkRequest([url]), options: OmniAiClient.Json);
+            using HttpResponseMessage response = await omni.Http.SendAsync(request, cancellationToken);
+            await response.EnsureApiSuccessAsync();
+            return true;
+        });
         logger.LogInformation("knowledge.link.queued");
         return [];
     }
