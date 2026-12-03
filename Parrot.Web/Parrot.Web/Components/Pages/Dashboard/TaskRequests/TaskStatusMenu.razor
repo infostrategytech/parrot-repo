@@ -1,12 +1,11 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.TaskRequests
 @using Parrot.Web.Features.Dashboard.TaskRequests
-@inject ITaskStore Store
 
 @* A task's status, changed in place: its dot and its name, a menu of the states its type offers, in its type's
    words (designer, 2 December 2026: an order is Delivered, a quote Sent, a booking Confirmed). The same on a row
    of the list and in the task's panel. *@
-<div class="task-status @(Expired ? "is-warning" : TaskWords.ToneClass(Kind, State))">
-    <FilterPopover Label="@(Expired ? "Expired" : TaskWords.Label(Kind, State))"
+<div class="task-status @(Expired ? "is-warning" : TaskWords.ToneClass(Kind, Stage))">
+    <FilterPopover Label="@(Expired ? "Expired" : TaskWords.Label(Kind, Stage))"
                    Title="Status"
                    Subtitle="Where it has got to"
                    Quiet
@@ -17,15 +16,15 @@
                    OpenChanged="OpenChanged">
         <Leading><span class="task-status__dot"></span></Leading>
         <ChildContent>
-            @foreach (var state in TaskWords.Menu(Kind, State, Store.HasNewStates))
+            @foreach (var code in TaskWords.Menu(Kind))
             {
-                var current = state;
+                var current = code;
                 @* No description: each name says itself. The kind menu keeps its descriptions, because a kind
-                   says what the work involves. An order's steps of In progress (On its way, Ready for pickup) sit
+                   says what the work involves. An order's steps of In fulfillment (On its way, Ready for pickup) sit
                    indented under it (designer, 2 December 2026). *@
                 <PopoverOption Label="@TaskWords.Label(Kind, current)"
-                               Active="@(State == current)" OnSelect="() => OnState.InvokeAsync(current)">
-                    <Leading><span class="task-status__mark @(TaskWords.IsStep(current) ? "is-step" : "")"><span class="task-status__dot @TaskWords.ToneClass(Kind, current)"></span></span></Leading>
+                               Active="@(TaskWords.Stage(Kind, Stage).Code == current)" OnSelect="() => OnState.InvokeAsync(current)">
+                    <Leading><span class="task-status__mark @(TaskWords.IsStep(Kind, current) ? "is-step" : "")"><span class="task-status__dot @TaskWords.ToneClass(Kind, current)"></span></span></Leading>
                 </PopoverOption>
             }
         </ChildContent>
@@ -33,9 +32,11 @@
 </div>
 
 @code {
-    /// <summary>The task's type, which names its states and picks the ones offered.</summary>
+    /// <summary>The task's type, which picks the statuses offered.</summary>
     [Parameter, EditorRequired] public TaskKind Kind { get; set; }
-    [Parameter, EditorRequired] public TaskState State { get; set; }
+
+    /// <summary>Its status, by code.</summary>
+    [Parameter, EditorRequired] public string Stage { get; set; } = "";
 
     /// <summary>A sent quote past its last day: it reads Expired, in amber (its menu still says where it is).</summary>
     [Parameter] public bool Expired { get; set; }
@@ -50,5 +51,6 @@
     /// <summary>Owned by the caller, so one menu on the page closes another.</summary>
     [Parameter] public bool Open { get; set; }
     [Parameter] public EventCallback<bool> OpenChanged { get; set; }
-    [Parameter] public EventCallback<TaskState> OnState { get; set; }
+    /// <summary>The status picked, by code.</summary>
+    [Parameter] public EventCallback<string> OnState { get; set; }
 }

@@ -415,11 +415,11 @@
     }
 
     // From the row's status menu. A task that moves to another view says where it went, with Undo.
-    private async Task SetStateAsync(TaskRequest task, TaskState state)
+    private async Task SetStateAsync(TaskRequest task, string state)
     {
         _openMenu = null;
-        var before = task.State;
-        if (before == state) return;
+        var before = task.Stage;
+        if (TaskWords.Stage(task.Kind, before).Code == TaskWords.Stage(task.Kind, state).Code) return;
         var wasClosed = task.IsClosed;
         if (!await SaveAsync("state-" + task.Id, () => Store.SetStateAsync(task.Id, state),
                 TaskWords.StateFailed(task.Kind, state, wasClosed), () => SetStateAsync(task, state))) return;
@@ -427,12 +427,12 @@
         if (moved is not null)
             Toasts.Show(new ToastMessage(moved, ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
         // Delivered and paying on delivery: did they pay the rider?
-        if (state == TaskState.Done && task.Payment?.State == TaskPaymentState.PayOnDelivery) _askPaid = task;
+        if (TaskWords.StateOf(task.Kind, state) == TaskState.Done && task.Payment?.State == TaskPaymentState.PayOnDelivery) _askPaid = task;
     }
 
     private TaskRequest? _askPaid;
 
-    private Task UndoStateAsync(TaskRequest task, TaskState before) =>
+    private Task UndoStateAsync(TaskRequest task, string before) =>
         SaveAsync("state-" + task.Id, () => Store.SetStateAsync(task.Id, before), "Couldn't undo that.", () => UndoStateAsync(task, before));
 
     private async Task UndoAssignAsync(TaskRequest task, TaskPerson? before, TaskPerson? expected)

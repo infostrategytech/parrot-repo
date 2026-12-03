@@ -21,7 +21,7 @@
                     <div class="task-panel__prop">
                         <dt><Typography TextStyle="TextStyle.Small12Medium" As="span">Status</Typography></dt>
                         <dd>
-                            <TaskStatusMenu Kind="task.Kind" State="task.State" Expired="@task.IsExpired(Now)" LabelStyle="TextStyle.BodySmallMedium" Busy="@(_saving.Contains("state") || _toolPending)" Open='@(_openMenu == "state")'
+                            <TaskStatusMenu Kind="task.Kind" Stage="@task.Stage" Expired="@task.IsExpired(Now)" LabelStyle="TextStyle.BodySmallMedium" Busy="@(_saving.Contains("state") || _toolPending)" Open='@(_openMenu == "state")'
                                             OpenChanged="@(open => _openMenu = open ? "state" : null)"
                                             OnState="state => SetStateAsync(task, state)" />
                         </dd>
@@ -360,11 +360,11 @@
                     }
                     @if (task.IsClosed)
                     {
-                        <Button Busy="@_saving.Contains("state")" @onclick="() => SetStateAsync(task, TaskState.Open)">Reopen</Button>
+                        <Button Busy="@_saving.Contains("state")" @onclick="() => SetStateAsync(task, TaskWords.First(task.Kind))">Reopen</Button>
                     }
                     else
                     {
-                        <Button Busy="@_saving.Contains("state")" disabled="@_toolPending" title="@(_toolPending ? "Review the tool action first" : null)" @onclick="() => SetStateAsync(task, TaskState.Done)">
+                        <Button Busy="@_saving.Contains("state")" disabled="@_toolPending" title="@(_toolPending ? "Review the tool action first" : null)" @onclick="() => SetStateAsync(task, TaskWords.Finished(task.Kind))">
                             <IconLeft><Icon Name="IconName.RiCheckFill" /></IconLeft>
                             <ChildContent>@TaskWords.Finish(task.Kind)</ChildContent>
                         </Button>
@@ -469,20 +469,20 @@
     private static string Sentence(TaskEvent entry) =>
         entry.What.Length == 0 ? entry.Who : $"{entry.Who} {char.ToLowerInvariant(entry.What[0])}{entry.What[1..]}";
 
-    private async Task SetStateAsync(TaskRequest task, TaskState state)
+    private async Task SetStateAsync(TaskRequest task, string state)
     {
         _openMenu = null;
-        var before = task.State;
-        if (before == state) return;
+        var before = task.Stage;
+        if (TaskWords.Stage(task.Kind, before).Code == TaskWords.Stage(task.Kind, state).Code) return;
         var wasClosed = task.IsClosed;
         if (!await SaveAsync("state", () => Store.SetStateAsync(task.Id, state), TaskWords.StateFailed(task.Kind, state, wasClosed), () => SetStateAsync(task, state))) return;
         // Closing says so in the type's words ("Marked delivered."), with Undo; opening again just says it.
-        if (state is TaskState.Done or TaskState.Cancelled)
+        if (TaskWords.StateOf(task.Kind, state) is TaskState.Done or TaskState.Cancelled)
             Toasts.Show(new ToastMessage(TaskWords.Toast(task.Kind, state, wasClosed)!, ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoStateAsync(task, before))));
         else if (wasClosed)
             Toasts.Show("Opened again.");
         // Delivered and paying on delivery: did they pay the rider?
-        if (state == TaskState.Done && task.Payment?.State == TaskPaymentState.PayOnDelivery) _askPaid = task;
+        if (TaskWords.StateOf(task.Kind, state) == TaskState.Done && task.Payment?.State == TaskPaymentState.PayOnDelivery) _askPaid = task;
     }
 
     private TaskRequest? _askPaid;
@@ -511,7 +511,7 @@
         return SaveAsync("valid", () => Store.SetValidUntilAsync(task.Id, until), "Couldn't change how long it's valid.", () => SetValidUntilAsync(task, days));
     }
 
-    private Task UndoStateAsync(TaskRequest task, TaskState before) =>
+    private Task UndoStateAsync(TaskRequest task, string before) =>
         SaveAsync("state", () => Store.SetStateAsync(task.Id, before), "Couldn't undo that.", () => UndoStateAsync(task, before));
 
     private async Task AssignAsync(TaskRequest task, TaskPerson? person)
