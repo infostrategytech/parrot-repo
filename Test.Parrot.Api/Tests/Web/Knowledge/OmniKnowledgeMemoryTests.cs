@@ -351,7 +351,8 @@ public class OmniKnowledgeMemoryTests
             IConfiguration configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["OmniAi:Knowledge"] = on ? "true" : "false" })
                 .Build();
-            Store = new OmniKnowledgeMemory(new OmniAiClient(new HttpClient(Omni) { BaseAddress = new Uri("http://omni.test/") }, auth), configuration,
+            Store = new OmniKnowledgeMemory(new OmniAiClient(new HttpClient(Omni) { BaseAddress = new Uri("http://omni.test/") }, auth),
+                new HttpClient { BaseAddress = new Uri("http://parrot-api.test/") }, configuration,
                 NullLogger<OmniKnowledgeMemory>.Instance);
         }
     }
