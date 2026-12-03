@@ -288,7 +288,6 @@
         <Input FloatingLabel="Website or social link"
                Value="@_link"
                ValueChanged="value => _link = value"
-               Placeholder="https://yourbusiness.com"
                autocomplete="url"
                disabled="@_readingLink" />
     </Body>
@@ -620,6 +619,10 @@
             // What they wrote stays in the box, to try again.
             Toasts.ShowError(refused.Message);
         }
+        catch (ApiException)
+        {
+            Toasts.ShowError("That isn't available right now. Try again later.");
+        }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             Toasts.ShowError("We couldn't save that. Check your connection and try again.");
@@ -808,9 +811,13 @@
         {
             Toasts.ShowError(refused.Message);
         }
+        catch (ApiException)
+        {
+            Toasts.ShowError("Link reading isn't available right now. Try again later.");
+        }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            Toasts.ShowError("We couldn't read that link. Check it and try again.");
+            Toasts.ShowError("We couldn't read that link. Check your connection and try again.");
         }
         finally
         {
