@@ -62,12 +62,25 @@ public sealed class TaskService(
     /// The tasks of the customer in a conversation, as the agent answering them may know them. Scoped by the workspace,
     /// so another business's conversation finds nothing.
     /// </summary>
-    public async Task<CustomerTasksView> ForCustomerAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct)
+    /// <param name="orderId">
+    /// A checkout's order id (a UUID) or its prt_ reference: only the task that checkout's payment raised, however long
+    /// ago it closed. Still only this customer's: another customer's order finds nothing.
+    /// </param>
+    public async Task<CustomerTasksView> ForCustomerAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct, string? orderId = null)
     {
         string who = sender?.Trim() ?? "";
         if (who.Length is 0 or > 256) throw new ValidationException("Say which customer: the sender id in this conversation.");
-        List<WorkTask> found = await tasks.ListForCustomerAsync(workspaceId, connectionId, who, Now - CustomerTasks.ClosedFor, CustomerTasks.Limit, ct);
-        return CustomerTasks.View(found, Now);
+        if (Trimmed(orderId) is not { } order)
+            return CustomerTasks.View(await tasks.ListForCustomerAsync(workspaceId, connectionId, who, Now - CustomerTasks.ClosedFor, CustomerTasks.Limit, ct), Now);
+
+        Guid? id = Guid.TryParse(order, out Guid parsed) ? parsed : null;
+        if (id is null && !order.StartsWith("prt_", StringComparison.Ordinal))
+            throw new ValidationException("That isn't an order id: pass the order_id create_cart returned, or its prt_ reference.");
+
+        // Every task of theirs, closed or not: an order asked about by id may be months old.
+        List<WorkTask> theirs = await tasks.ListForCustomerAsync(workspaceId, connectionId, who, DateTime.MinValue, CustomerTasks.ByOrderSearched, ct);
+        List<WorkTask> found = [.. theirs.Where(t => t.Payment is { } p && (id is { } g ? p.OrderId == g : p.Reference == order))];
+        return found.Count > 0 ? CustomerTasks.View(found, Now) : CustomerTasks.NoTaskForOrder(Now);
     }
 
     /// <summary>The owner, then the team members whose access to this workspace lets them work tasks.</summary>
