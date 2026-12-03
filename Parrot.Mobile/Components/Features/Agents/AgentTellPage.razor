@@ -1,0 +1,1610 @@
+@attribute [Route(MobileRoutes.AgentTell)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject MobileAgents Agents
+@inject IJobInterview Interview
+@inject IAgentBriefing Briefing
+@inject IKnowledgeMemory Memory
+@inject IDictation Dictation
+@inject IMobileSpeech Speech
+@inject IMobileShellData Shell
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject NavigationManager Nav
+@inject MobileHostState Host
+@inject AuroraInterop Interop
+@using Parrot.SharedComponents.Services
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.Knowledge
+
+@* Telling an agent its job, on the phone (designer, 30 November 2026: Chat, chosen over One at a time), the web's
+   conversation in the web's words. It starts as the web's does: the agent, and two ways in, Talk to me or Type.
+   Talking, it says each line aloud in the phone's voice and then listens; a pause hands over what was heard. Typing,
+   the box waits (and takes pictures or documents, as the web's). Either way the chat carries on, and they can switch.
+   The first time (or a new main job): they say the job in their own words; it reads that against what an agent doing
+   this job needs to know (IJobInterview), asks what's missing a question at a time (up to three a topic), and puts
+   what it understood in each topic up for approval, where the box was; each approval stays in the chat, ticked.
+   Then it writes its job description, a sentence at a time, keeps it, and ends on what it now knows how to do.
+   Its topics show under its name, as the web's bar, in the conversation only. Left halfway, it's kept: leaving says
+   so, its page and the list say Continue, and coming back picks up at the next topic (JobConversationDrafts).
+   Told already (the web's update): its job now, with its main job to change; what they say is said back and gathered
+   ("Got it: …. Anything else?"), "That's all" brings it all up in one approval (Say more, Cancel), and it's kept at
+   once, with Undo. "Change this" from the test opens here with that sentence marked. *@
+<PageTitle>@MobileBrand.PageTitle(_agent is null ? "Tell its job" : Updating ? $"Update {_agent.Name}'s job" : _newSettings is not null ? $"Tell {_agent.Name} its new job" : $"Tell {_agent.Name} its job")</PageTitle>
+
+<NavigationLock OnBeforeInternalNavigation="GoingAway" />
+
+<section class="@($"agent-tell{(_started && !_toldNow ? null : " is-start")}")" aria-label="@(_agent is null ? "Tell its job" : $"Talk to {_agent.Name}")">
+    @if (!Agents.Available || !Briefing.Available)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Not on the phone yet" Description="For now, tell your agent its job on the web." />
+    }
+    else if (!Agents.Loaded)
+    {
+        <LoadingState Glyph="IconName.RiRobot3Fill" Title="Opening your agent" Description="Getting ready to talk." />
+    }
+    else if (_agent is not { } agent)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agent not found" Description="It may have been deleted. Go back to see your agents." />
+    }
+    else if (_toldNow)
+    {
+        @* The end (the web's): it knows its job. What it will do, in its job description's own sentences, and the way on. *@
+        var lines = agent.Settings.Brief?.Sentences() ?? [];
+        <section class="agent-tell__told" aria-labelledby="agent-tell-told">
+            <AgentLiveFace Agent="agent" Size="l" Floating AwakeAnyway State="PresenceAvatarState.Done" Replay="_hop" Travels="false" />
+            <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" id="agent-tell-told">@KnowsTitle(agent)</Typography>
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__muted">@($"Here's what you told {agent.Name}:")</Typography>
+            <ul class="agent-tell__told-list">
+                @foreach (var (sentence, index) in lines.Take(ToldShown).Select((sentence, index) => (sentence, index)))
+                {
+                    <li style="@($"--ds-told-at: {index}")">
+                        <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" Class="agent-tell__told-tick" />
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose>@sentence</Typography>
+                    </li>
+                }
+            </ul>
+            @if (lines.Count > ToldShown)
+            {
+                @* The rest are in its job description, a tap away. *@
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ChangeSomething">@($"And {lines.Count - ToldShown} more, in its job description")</Button>
+            }
+            @if (_outcome?.Noted is { Length: > 0 } noted)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agent-tell__muted">@noted</Typography>
+            }
+        </section>
+    }
+    else if (!_started)
+    {
+        @* The start, as the web's: the agent itself, what to do, and the two ways in. *@
+        <div class="agent-tell__start">
+            <AgentLiveFace Agent="agent" Size="l" Floating AwakeAnyway="_awake" Replay="_hop" Travels="false" />
+            <div class="agent-tell__start-copy">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">@(Updating ? "What's changed?"
+                    : _newSettings is not null ? $"{Greeting}. Let's talk about my new job. {JobAsk(UseCase)}"
+                    : _resume is not null ? "Shall we carry on?"
+                    : $"{Greeting}, I'm {agent.Name}. {JobAsk(UseCase)}")</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__muted">@(Updating ? "Tell me what to add or do differently. You'll see the change before it goes in."
+                    : _newSettings is not null ? "Until we finish, my job stays as it is."
+                    : _resume is not null ? "Talk or type, and I'll pick up where we left off."
+                    : "One topic at a time. Leave whenever you like.")</Typography>
+            </div>
+            <div class="agent-tell__ways">
+                @if (Dictation.Available)
+                {
+                    <Button Size="ButtonSize.Large" Class="agent-tell__press" @onclick="() => StartAsync(voice: true)">
+                        <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft><ChildContent>Talk to me</ChildContent>
+                    </Button>
+                }
+                <Button Size="ButtonSize.Large" Variant="@(Dictation.Available ? ButtonVariant.Secondary : ButtonVariant.Primary)" Class="agent-tell__press" @onclick="() => StartAsync(voice: false)">
+                    <IconLeft><Icon Name="IconName.RiKeyboardFill" /></IconLeft><ChildContent>Type</ChildContent>
+                </Button>
+            </div>
+            @if (Updating)
+            {
+                @JobNow(agent)
+            }
+        </div>
+    }
+    else
+    {
+        <header class="agent-tell__head">
+            <div class="agent-tell__who">
+                <AgentLiveFace Agent="agent" Size="m" AwakeAnyway="_awake" State="FaceState" Replay="_hop" Travels="false" />
+                <span class="agent-tell__who-copy">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@agent.Name</Typography>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-tell__muted" @key="StatusLine">@StatusLine</Typography>
+                </span>
+            </div>
+            @if (Topics.Count > 0)
+            {
+                @* The topics, as the web's bar: a segment each, filled once approved, and the one now in words. *@
+                <TopicTrail Items="Topics" Label="What we'll talk about" Bar />
+            }
+        </header>
+        @if (Updating)
+        {
+            @JobNow(agent)
+        }
+        <ol class="agent-tell__thread" role="log" aria-label="@($"You and {agent.Name}")">
+            @foreach (var message in _messages)
+            {
+                var current = message;
+                @switch (current.Who)
+                {
+                    case Who.Topic:
+                        <li class="agent-tell__divider" @key="current.Key"><Typography TextStyle="TextStyle.Small12Medium" As="span">@current.Text</Typography></li>
+                        break;
+                    case Who.Approved:
+                        @* A topic approved: what was given, to read (the web's). *@
+                        <li class="agent-tell__approved" @key="current.Key">
+                            <Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" Class="agent-tell__approved-icon" />
+                            <div class="agent-tell__approved-text">
+                                <Typography TextStyle="TextStyle.Small12Semibold" As="p">@current.Text</Typography>
+                                @foreach (var line in current.Lines ?? [])
+                                {
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@line.Ask <span class="agent-tell__approved-answer">@line.Answer</span></Typography>
+                                }
+                            </div>
+                        </li>
+                        break;
+                    case Who.Owner:
+                        <li class="agent-tell__msg is-owner" @key="current.Key">
+                            <div class="agent-tell__sent">
+                                @if (current.Files is { Count: > 0 } files)
+                                {
+                                    <ul class="agent-tell__files" aria-label="Attached files">
+                                        @foreach (var file in files)
+                                        {
+                                            <li><FileChip Name="@file.Name" Size="file.Size" Preview="@file.Preview" /></li>
+                                        }
+                                    </ul>
+                                }
+                                @if (current.Text.Length > 0)
+                                {
+                                    <div class="agent-tell__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Text</Typography></div>
+                                }
+                            </div>
+                        </li>
+                        break;
+                    default:
+                        <li class="@($"agent-tell__msg is-agent{(_saying == current.Key ? " is-saying" : null)}")" @key="current.Key">
+                            <span class="agent-tell__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" State="@(_saying == current.Key ? PresenceAvatarState.Speaking : PresenceAvatarState.Idle)" /></span>
+                            <div class="agent-tell__bubble">
+                                @if (_saying == current.Key)
+                                {
+                                    @* Said aloud now: each word lights as it's said (paced as the phone's voice speaks). *@
+                                    var words = current.Text.Split(' ');
+                                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__said" aria-label="@current.Text">
+                                        @for (var index = 0; index < words.Length; index++)
+                                        {
+                                            <span style="@($"--ds-word-at: {index * WordMs}ms")">@(words[index] + " ")</span>
+                                        }
+                                    </Typography>
+                                }
+                                else
+                                {
+                                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Text</Typography>
+                                }
+                            </div>
+                        </li>
+                        break;
+                }
+            }
+            @if (_listening is not null && _voice && _heard.Length > 0)
+            {
+                @* What they're saying, filling in as they talk: quieter until it's handed over. *@
+                <li class="agent-tell__msg is-owner is-pending"><div class="agent-tell__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@_heard</Typography></div></li>
+            }
+            @if (_phase == Phase.Thinking)
+            {
+                <li class="agent-tell__msg is-agent">
+                    <span class="agent-tell__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway State="PresenceAvatarState.Thinking" Travels="false" /></span>
+                    <div class="agent-tell__bubble is-typing" aria-label="@($"{agent.Name} is thinking")"><span class="agent-tell__dots"><i></i><i></i><i></i></span></div>
+                </li>
+            }
+        </ol>
+        @if (_phase == Phase.Writing || _written is not null)
+        {
+            @* Its job description: written a sentence at a time, then kept. *@
+            <section class="agent-tell__written" aria-labelledby="agent-tell-written" aria-busy="@(_phase == Phase.Writing ? "true" : "false")">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="agent-tell-written">My job description</Typography>
+                @foreach (var sentence in _written is { } done ? done.Sentences() : _stream)
+                {
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__sentence">@sentence</Typography>
+                }
+            </section>
+        }
+        <span class="agent-tell__end" @ref="_end"></span>
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+    @if (_agent is { } footer && Agents.Available && Briefing.Available)
+    {
+        <div class="agent-tell__footer">
+            @if (_toldNow)
+            {
+                <MobileActionBar Label="What's next">
+                    <div class="agent-tell__next">
+                        @* On to its page: the next step waits there, lit (as the web's). *@
+                        <Button FullWidth Class="agent-tell__press" @onclick="SeeWhatsNext">See what's next</Button>
+                        <Button FullWidth Variant="ButtonVariant.Ghost" Class="agent-tell__press" @onclick="ChangeSomething">Change something</Button>
+                    </div>
+                </MobileActionBar>
+            }
+            else if (!_started)
+            {
+            }
+            else if (_written is not null && _phase != Phase.Writing)
+            {
+                @* Written, but it couldn't be kept (the connection): it's still here, to keep again. *@
+                <MobileActionBar Label="Its job description">
+                    <Button FullWidth Class="agent-tell__press" Busy="_saving" @onclick="KeepJobAsync">Try again</Button>
+                </MobileActionBar>
+            }
+            else if (_phase == Phase.Asking && _check is { } check)
+            {
+                @* A topic's approval comes up where the box is, as on the web. *@
+                <div class="agent-tell__dock">
+                    <QuestionForm @key="check.Version" Title="@check.Title" Subtitle="@check.Subtitle" Questions="check.Questions" Answers="check.Answers" Review
+                                  SubmitLabel="@(_topicAt >= _sections.Count ? "Approve and write my job description" : "Approve")"
+                                  OnChange="answers => check.Draft = answers" OnSubmit="answers => TopicCheckedAsync(check, answers)" />
+                </div>
+            }
+            else if (_phase == Phase.Asking && _change is { } change)
+            {
+                @* Everything they asked for, together (the web's): what goes in, what it takes the place of, and what a
+                   change left open; then it's kept. *@
+                <div class="agent-tell__dock">
+                    <QuestionForm Title="@ChangeTitle(change)" Subtitle="Have a look before it goes into my job description."
+                                  Questions="ChangeQuestions" Review Lead="@ChangeLead(change)" Secondary="@ChangeActions"
+                                  SubmitLabel="@(change.Replaced is { Count: > 0 } ? "Update my job" : "Add it")" Busy="_saving" OnSubmit="AddChangeAsync" />
+                </div>
+            }
+            else if (_voice && !_typingOnce)
+            {
+                @* Talking: the agent is the voice. Its face sits in the bar and shows the turn (listening breathes with their
+                   voice, thinking looks up, speaking moves as it talks); a ring closes round it as a pause runs out. Tap the
+                   face: while it talks, your turn; while you talk, send now. Keyboard types one answer; mute stops it
+                   listening; × goes back to typing. The chat carries on above either way. *@
+                <MobileActionBar Label="Talking">
+                    <div class="agent-tell__dock-voice">
+                        <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round" aria-label="Type this answer instead" @onclick="TypeOnceAsync">
+                            <IconLeft><Icon Name="IconName.RiKeyboardFill" /></IconLeft>
+                        </Button>
+                        <div class="agent-tell__voice-face">
+                            <RowButton Class="@($"agent-tell__face-button{(_pausing ? " is-pausing" : null)}")" OnClick="FaceTapAsync" aria-label="@FaceLabel" style="@Breath">
+                                <AgentLiveFace Agent="footer" Size="d" AwakeAnyway State="FaceState" Replay="_hop" Travels="false" />
+                                <svg class="agent-tell__ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100" /></svg>
+                            </RowButton>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-tell__muted" aria-live="polite" @key="VoiceTitle">@VoiceTitle</Typography>
+                        </div>
+                        <div class="agent-tell__dock-end">
+                            <Button Variant="ButtonVariant.Secondary" Class="@($"agent-tell__round{(_muted ? " is-muted" : null)}")" aria-pressed="@(_muted ? "true" : "false")" aria-label="@(_muted ? "Turn the microphone on" : "Mute the microphone")" @onclick="ToggleMuteAsync">
+                                <IconLeft><Icon Name="@(_muted ? IconName.RiMicOffFill : IconName.RiMicFill)" /></IconLeft>
+                            </Button>
+                            <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round" aria-label="Stop talking" @onclick="EndVoiceAsync">
+                                <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
+                            </Button>
+                        </div>
+                    </div>
+                </MobileActionBar>
+            }
+            else if (_phase is not (Phase.Asking or Phase.Writing or Phase.Done))
+            {
+                @* A price list, a menu, a returns policy: attached as on the web (kept in this conversation for now). *@
+                <div class="agent-tell__file-input">
+                    <InputFile @ref="_photos" multiple accept="image/*" OnChange="OnFilesPickedAsync" />
+                    <InputFile @ref="_camera" accept="image/*" capture="environment" OnChange="OnFilesPickedAsync" />
+                    <InputFile @ref="_documents" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" OnChange="OnFilesPickedAsync" />
+                </div>
+                <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty"
+                                  Placeholder="@(_ask is not null || _changeAsk is not null ? "Type your answer…" : Updating ? "What's changed?" : $"Message {footer.Name}…")"
+                                  AriaLabel="@($"Message {footer.Name}")" SendLabel="Send" Busy="@(_phase == Phase.Thinking)" OnSend="SendAsync"
+                                  ToolsLabel="Add photos or files" OnTools="() => _toolsOpen = true" HasMore="@(_files.Count > 0)"
+                                  Primary="@(Dictation.Available ? TalkIcon : null)" PrimaryLabel="@($"Talk to {footer.Name}")" OnPrimary="() => _typingOnce ? BackToTalkingAsync() : TalkAsync()"
+                                  OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening"
+                                  OnHeard="HeardAsync" OnListenCancel="() => _listening = null" OnListenError="ListenFailed">
+                    <Above>
+                        @if ((_ask is not null || _changeAsk is not null) && _phase == Phase.Idle)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-tell__skip" @onclick="SkipQuestionAsync">Skip this question</Button>
+                        }
+                        @if (CanFinishUpdateNow && _phase == Phase.Idle)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-tell__skip" @onclick="ThatsAllAsync">That's all</Button>
+                        }
+                    </Above>
+                    <Attached>
+                        @foreach (var file in _files)
+                        {
+                            var picked = file;
+                            <FileChip Name="@picked.Name" Size="picked.Size" Preview="@picked.Preview" OnRemove="() => _files.Remove(picked)" />
+                        }
+                    </Attached>
+                </MobileComposer>
+            }
+        </div>
+    }
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+    <MobileAiToolSheet Open="_toolsOpen" Title="Add photos or files" Tools="Tools" OnClose="() => _toolsOpen = false" />
+    <MobileSheet Open="_confirmingLeave" Title="Stop changing its job?" View="leave" OnClose="Stay" Footer="LeaveFooter">
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>Changes you haven't saved won't be kept.</Typography>
+    </MobileSheet>
+    @if (_agent is { } picking)
+    {
+        <MobileSheet Open="_pickingJob" Title="Its main job" View="job" OnClose="() => _pickingJob = false">
+            <div class="agent-tell__jobs">
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__muted">@($"Pick a new one and {picking.Name} asks you about it. Its job stays as it is until you finish.")</Typography>
+                <AgentJobTiles Value="@picking.Settings.UseCase" OnPick="StartNewJobAsync"
+                               Jobs="@(AgentUseCase.All.Where(useCase => useCase.Id != AgentUseCase.Custom || picking.Settings.UseCase == AgentUseCase.Custom))" />
+            </div>
+        </MobileSheet>
+    }
+</SectionContent>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+
+    /// <summary>A sentence of its job description to change ("Change this", from the test): marked in its job now.</summary>
+    [SupplyParameterFromQuery(Name = "line")] public string? Line { get; set; }
+
+    private enum Phase { Idle, Thinking, Asking, Writing, Done }
+    private enum Who { Agent, Owner, Topic, Approved }
+    private sealed record Said(string Ask, string Answer);
+    private sealed record AttachedFile(string Name, long Size, string? Preview);
+    private sealed record Message(Who Who, string Text, int Key, IReadOnlyList<Said>? Lines = null, IReadOnlyList<AttachedFile>? Files = null);
+
+    // A topic's approval: what it understood, to check (the web's TopicCheck).
+    private sealed class TopicCheck
+    {
+        public required JobSection Section { get; init; }
+        public required IReadOnlyList<FormQuestion> Questions { get; init; }
+        public IReadOnlyDictionary<string, FormAnswer> Answers { get; set; } = new Dictionary<string, FormAnswer>();
+        public required string Title { get; init; }
+        public required string Subtitle { get; init; }
+        public IReadOnlyDictionary<string, FormAnswer>? Draft { get; set; }
+        public int Version { get; set; }
+    }
+
+    // Left halfway (kept in MobileAgents.Drafts): what the conversation had reached.
+    private sealed record Kept(List<Message> Messages, string Told, string Later, Dictionary<string, FormAnswer> Answers, HashSet<string> Asked,
+        JobReading? Job, IReadOnlyList<JobSection> Sections, int TopicAt, bool JobDone, int Key, AgentBrief? Written, JobOutcome? Outcome);
+
+    // At most this many follow-ups a topic before it shows what it has (as the web).
+    private const int MostAskedInTopic = 3;
+    // A sentence of the job description at a time, as it's written; then a beat to see it whole.
+    private const int StreamMs = 320;
+    private const int WrittenBeatMs = 900;
+    // Talking: a pause this long after words hands them over (the ring runs out over it).
+    private const int PauseMs = 1800;
+    // How long the phone's voice takes over a word, for lighting the words as they're said.
+    private const int WordMs = 340;
+    // The ending shows this many of its lines; the rest are in its job description (as the web's).
+    private const int ToldShown = 6;
+    // Attachments, as the web's.
+    private const int MaxFiles = 5;
+    private const long MaxFileBytes = 10 * 1024 * 1024;
+    private const long MaxPreviewBytes = 512 * 1024;
+    private static readonly JobSection YourJob = new("job", "Your job", []);
+    private const string YourJobAnswer = "job-told";
+    // A whole message that ends a round of changes (the web's): "That's all", "No", "Nothing else"...
+    private static readonly System.Text.RegularExpressions.Regex EndsUpdate = new(@"^(no|nope|no thanks|no thank you|that's all|that is all|that's it|that is it|nothing else|nothing|i'm done|i am done|done)[.!]?$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private AiAgent? _agent;
+    private string _business = "your business";
+    private string? _firstName;
+    private readonly List<Message> _messages = [];
+    private int _key, _spokenUpTo, _changeLine;
+    private Phase _phase;
+    private JobReading? _job;
+    private IReadOnlyList<JobSection> _sections = [];
+    private int _topicAt, _askedHere, _hop;
+    private readonly Dictionary<string, FormAnswer> _answers = [];
+    private readonly HashSet<string> _asked = [];
+    private string _told = string.Empty, _later = string.Empty, _draft = string.Empty, _heard = string.Empty;
+    private JobAsk? _ask;
+    private TopicCheck? _check;
+    private JobOutcome? _outcome;
+    private AgentBrief? _written;
+    private readonly List<string> _stream = [];
+    private bool _typingOnce, _muted, _toldNow, _pickingJob;
+    private bool _started, _updating, _awake, _voice, _pausing, _saving, _confirmingLeave, _done, _scroll, _listenStarting;
+    private int? _saying;
+    private double _level;
+    private string? _leaveTo, _focusLine;
+    private Kept? _resume;
+    // A new main job (the web's): told on a copy of its settings, with no job description yet; kept once finished.
+    private AgentSettings? _newSettings;
+    // Changing it (the web's): the job description as it would be, what goes in, what it takes the place of, what a
+    // change left open (for the approval), and what's been asked; then all of it, to approve.
+    private AgentBrief? _pending;
+    private readonly List<string> _pendingAdded = [], _pendingReplaced = [];
+    private readonly List<JobAsk> _pendingOpen = [];
+    private readonly HashSet<string> _pendingAsked = [];
+    private JobAsk? _changeAsk;
+    private AgentBriefUpdate? _change;
+    private readonly List<AttachedFile> _files = [];
+    private InputFile? _photos, _camera, _documents;
+    private bool _toolsOpen;
+    // What + adds: photos, the camera, documents (as the Inbox's), each the phone's own picker.
+    private IReadOnlyList<MobileComposerTool> Tools =>
+    [
+        new("Photos", IconName.RiImageFill, () => ClickAsync(_photos)),
+        new("Camera", IconName.RiCameraFill, () => ClickAsync(_camera)),
+        new("Files", IconName.RiFileTextFill, () => ClickAsync(_documents)),
+    ];
+
+    // Talking, from the box: a sound wave in the round button while the box is empty (as AI apps and the web's Talk).
+    private static readonly RenderFragment TalkIcon = @<Icon Name="IconName.RiVoiceprintFill" />;
+    private IDictationSession? _listening;
+    private MobileComposer? _composer;
+    private ElementReference _end;
+    private readonly CancellationTokenSource _life = new();
+    private CancellationTokenSource _turn = new();
+
+    private bool Updating => _updating && _newSettings is null;
+    private AgentSettings? Settings => _newSettings ?? _agent?.Settings;
+
+    // "Hi Ada" when the profile has a first name, "Hi" when it doesn't (as the web's).
+    private string Greeting => _firstName is { Length: > 0 } name ? $"Hi {name}" : "Hi";
+
+    // What it asks, in its job's words (the web's view heading).
+    private static string JobAsk(string? useCase) => useCase switch
+    {
+        "support" => "How should I help your customers?",
+        "sales" => "How should I take your orders?",
+        "tracking" => "How should I keep customers updated on their orders?",
+        "bookings" => "How should I book your customers in?",
+        "followups" => "When should I follow up with your customers?",
+        _ => "What should I do for your customers?",
+    };
+
+    // What it now knows how to do, in the words of its job (the web's ending).
+    private static string KnowsTitle(AiAgent agent) => agent.Settings.UseCase switch
+    {
+        "support" => $"{agent.Name} knows how to help your customers",
+        "sales" => $"{agent.Name} knows how to take your orders",
+        "tracking" => $"{agent.Name} knows how to keep customers updated on their orders",
+        "bookings" => $"{agent.Name} knows how to book your customers in",
+        "followups" => $"{agent.Name} knows when to follow up",
+        _ => $"{agent.Name} knows its job",
+    };
+
+    private PresenceAvatarState FaceState => _saying is not null ? PresenceAvatarState.Speaking
+        : _listening is not null ? PresenceAvatarState.Listening
+        : _phase is Phase.Thinking or Phase.Writing ? PresenceAvatarState.Thinking
+        : _phase == Phase.Asking ? PresenceAvatarState.Waiting
+        : PresenceAvatarState.Idle;
+
+    private string StatusLine => _saying is not null ? "Talking…"
+        : _listening is not null ? "Listening…"
+        : _phase == Phase.Thinking ? "Thinking…"
+        : _phase == Phase.Writing ? "Writing its job description…"
+        : Updating ? "Changing its job"
+        : _newSettings is not null ? "Getting to know its new job"
+        : "Getting to know its job";
+
+    private string VoiceTitle => _saying is not null ? "I'm talking · tap me to answer"
+        : _muted ? "Muted · tap the mic to talk"
+        : _pausing ? "Got it. Anything else?"
+        : _listening is not null ? (_heard.Length > 0 ? "I'm listening · tap me to send" : "I'm listening")
+        : _phase == Phase.Thinking ? "Thinking…"
+        : "Tap me to talk";
+
+    private string FaceLabel => _saying is not null ? "Answer now" : _listening is not null ? "Send what I said" : "Talk";
+
+    // Listening, the face breathes with their voice.
+    private string Breath => _listening is null ? "" : $"--ds-breath: {(1 + Math.Clamp(_level, 0, 1) * .08).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)}";
+
+    // Where the topics are: before it starts again, where it got to; then where it is (0: their job, in their words).
+    private int TopicNow => !_started && _resume is { } kept ? (kept.JobDone ? kept.TopicAt + 1 : 0) : _topicAt;
+
+    private IReadOnlyList<TopicTrailItem> Topics => Updating || _sections.Count == 0 ? [] : TopicsAt(TopicNow);
+
+    private IReadOnlyList<TopicTrailItem> TopicsAt(int now) =>
+    [
+        new(YourJob.Title, now == 0 ? TopicState.Current : TopicState.Done),
+        .. _sections.Select((section, index) => new TopicTrailItem(section.Title,
+            index + 1 < now ? TopicState.Done : index + 1 == now ? TopicState.Current : TopicState.Upcoming)),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += BackRequested;
+        Agents.Changed += Redraw;
+        await Agents.LoadAsync();
+        try
+        {
+            var shell = await Shell.ReadAsync(_life.Token);
+            if (shell.WorkspaceName is { Length: > 0 } name) _business = name;
+            _firstName = shell.UserName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_agent is not null) return;
+        _agent = Agents.Find(Id);
+        if (_agent is not { } agent) return;
+        _updating = AgentStates.Told(agent);
+        if (_updating) { _focusLine = Line is { Length: > 0 } line ? line.Trim() : null; return; }
+        if (!Interview.Available) return;
+        // Coming back: where it got to. Otherwise its topics, ready before the first word, as the web's.
+        if (Agents.Drafts.TryGet(agent.Id, out var kept) && kept is Kept resume)
+        {
+            _resume = resume;
+            _job = resume.Job;
+            _sections = resume.Sections;
+            return;
+        }
+        await ReadTopicsAsync();
+    }
+
+    private async Task ReadTopicsAsync()
+    {
+        try
+        {
+            _job = await Interview.ReadAsync(Request(string.Empty), _life.Token);
+            _sections = _job.Sections ?? [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NotSupportedException) { }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // It wakes as the page opens: its eyes open and it does its happy turn.
+        if (!_awake && _agent is not null) { _awake = true; _hop++; StateHasChanged(); }
+        if (_scroll)
+        {
+            _scroll = false;
+            try { await Interop.ScrollIntoViewAsync(_end, "end"); } catch (Microsoft.JSInterop.JSException) { }
+        }
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    // ── Its job now, while changing it: its main job (to pick a new one) and its job description ─────────────
+    private RenderFragment JobNow(AiAgent agent) => __builder =>
+    {
+        <section class="agent-tell__now" aria-labelledby="agent-tell-now">
+            <div class="agent-tell__now-head">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="h2" Class="agent-tell__muted" id="agent-tell-now">Its job now</Typography>
+                @if (Interview.Available && !_started)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-tell__now-job" aria-haspopup="dialog" @onclick="() => _pickingJob = true">
+                        <ChildContent>@($"Main job: {AgentUseCase.NameOf(agent.Settings)}")</ChildContent>
+                        <IconRight><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconRight>
+                    </Button>
+                }
+            </div>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>
+                @foreach (var sentence in Current.Sentences())
+                {
+                    if (sentence == _focusLine)
+                    {
+                        @* "Change this", from the test: the sentence to change, marked. *@
+                        <mark class="agent-tell__focus">@sentence</mark>@(" ")
+                    }
+                    else
+                    {
+                        @(sentence + " ")
+                    }
+                }
+            </Typography>
+        </section>
+    };
+
+    // A new main job, from its job now (the web's): it's told its new job, its own topics, on a copy of its settings.
+    private async Task StartNewJobAsync(AgentUseCase useCase)
+    {
+        _pickingJob = false;
+        if (_agent is not { } agent || useCase.Id == agent.Settings.UseCase) return;
+        Haptics.Play(MobileHaptic.Tick);
+        var settings = agent.Settings.Copy();
+        settings.UseCase = useCase.Id;
+        settings.Role = useCase.Role;
+        if (useCase.Role == AgentRoleTemplate.Custom && useCase.Id != AgentUseCase.Custom) settings.CustomRole = useCase.Name;
+        settings.Brief = new AgentBrief();
+        _newSettings = settings;
+        _focusLine = null;
+        ClearChange();
+        _messages.Clear();
+        _sections = [];
+        _topicAt = 0;
+        _hop++;
+        StateHasChanged();
+        if (Interview.Available) await ReadTopicsAsync();
+    }
+
+    // ── Starting, and switching between talking and typing ───────────────────────────────────────────────────
+    private async Task StartAsync(bool voice)
+    {
+        if (_agent is not { } agent) return;
+        Haptics.Play(MobileHaptic.Tick);
+        _started = true;
+        _voice = voice;
+        if (Keeps && _resume is { } kept)
+        {
+            await ResumeAsync(kept);
+            await TurnAsync();
+            return;
+        }
+        if (!Updating && _sections.Count > 0) _messages.Add(new Message(Who.Topic, YourJob.Title, ++_key));
+        Say(Updating
+            ? "What's changed? Tell me what to add, or what I should do differently."
+            : $"Hi, I'm {agent.Name}. Tell me about my job: what should I do, what should I never do, and when should I bring you in?");
+        await TurnAsync();
+    }
+
+    private async Task TalkAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _voice = true;
+        await StopVoiceAsync();
+        // It says what it last asked again, then listens.
+        if (_phase == Phase.Idle && _messages.LastOrDefault(message => message.Who == Who.Agent) is { } last) _spokenUpTo = Math.Min(_spokenUpTo, last.Key - 1);
+        await TurnAsync();
+    }
+
+    // The face: while it talks, your turn; while you talk (and it's heard you), send now; otherwise, start listening.
+    private async Task FaceTapAsync()
+    {
+        if (_saying is not null) { Haptics.Play(MobileHaptic.Tick); await SkipSpeechAsync(); return; }
+        if (_listening is not null) { if (_heard.Length > 0) await DoneTalkingAsync(); return; }
+        if (_muted) { await ToggleMuteAsync(); return; }
+        if (_phase == Phase.Idle) await TalkAsync();
+    }
+
+    // Mute: it stops listening (what was half-heard is let go) but still talks; unmuted, it listens again if it's their turn.
+    private async Task ToggleMuteAsync()
+    {
+        _muted = !_muted;
+        Haptics.Play(_muted ? MobileHaptic.Off : MobileHaptic.On);
+        if (_muted)
+        {
+            if (_listening is { } session)
+            {
+                _listening = null;
+                try { await session.DisposeAsync(); } catch (Exception) { }
+            }
+            _heard = string.Empty;
+            _pausing = false;
+            StateHasChanged();
+            return;
+        }
+        if (_saying is null && _phase == Phase.Idle && _listening is null) await ListenTurnAsync(_turn.Token);
+    }
+
+    // Keyboard: this one answer typed; the conversation goes on talking after it's sent.
+    private async Task TypeOnceAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        await StopVoiceAsync();
+        _typingOnce = true;
+        StateHasChanged();
+        await Task.Yield();
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    private async Task BackToTalkingAsync()
+    {
+        _typingOnce = false;
+        await TalkAsync();
+    }
+
+    // ×: back to typing, everything kept.
+    private async Task EndVoiceAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _voice = false;
+        _typingOnce = false;
+        _muted = false;
+        await StopVoiceAsync();
+        StateHasChanged();
+        await Task.Yield();
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    /// <summary>
+    /// The end of the agent's turn. Talking: it says what it hasn't said aloud yet, then listens if it's waiting for an
+    /// answer (an approval waits for a tap). Typing: the box waits.
+    /// </summary>
+    private async Task TurnAsync()
+    {
+        KeepProgress();
+        _scroll = true;
+        StateHasChanged();
+        if (!_voice) { _spokenUpTo = _key; return; }
+        var turn = _turn.Token;
+        try
+        {
+            foreach (var message in _messages.Where(message => message.Who == Who.Agent && message.Key > _spokenUpTo).ToList())
+            {
+                _saying = message.Key;
+                _spokenUpTo = message.Key;
+                StateHasChanged();
+                if (Speech.Available) await Speech.SpeakAsync(message.Text, turn);
+                _saying = null;
+            }
+        }
+        catch (OperationCanceledException) { _saying = null; return; }
+        _saying = null;
+        StateHasChanged();
+        if (_voice && !_muted && _phase == Phase.Idle && !turn.IsCancellationRequested) await ListenTurnAsync(turn);
+    }
+
+    // Skip: it stops saying the line, and listens.
+    private async Task SkipSpeechAsync()
+    {
+        await StopVoiceAsync();
+        _spokenUpTo = _key;
+        await TurnAsync();
+    }
+
+    // Listening: the words appear as they're heard; a pause after words hands them over, the ring showing it running out.
+    private async Task ListenTurnAsync(CancellationToken turn)
+    {
+        if (!Dictation.Available) { _voice = false; return; }
+        try { _listening = await Dictation.StartAsync(turn); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
+        {
+            _voice = false;
+            Toasts.ShowError(error.Message);
+            return;
+        }
+        _heard = string.Empty;
+        Haptics.Play(MobileHaptic.Tick);
+        var still = DateTimeOffset.UtcNow;
+        StateHasChanged();
+        try
+        {
+            while (_listening is { } session && !turn.IsCancellationRequested)
+            {
+                await Task.Delay(200, turn);
+                var status = await session.ReadAsync();
+                _level = status.Level;
+                if (status.Text != _heard) { _heard = status.Text; still = DateTimeOffset.UtcNow; }
+                _pausing = _heard.Length > 0 && (DateTimeOffset.UtcNow - still).TotalMilliseconds > PauseMs / 3;
+                StateHasChanged();
+                if (status.Error is { } error) { await FinishListeningAsync(error); return; }
+                if (_heard.Length > 0 && (DateTimeOffset.UtcNow - still).TotalMilliseconds >= PauseMs) { await FinishListeningAsync(null); return; }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private Task DoneTalkingAsync() => FinishListeningAsync(null);
+
+    private async Task FinishListeningAsync(string? error)
+    {
+        if (_listening is not { } session) return;
+        _listening = null;
+        _pausing = false;
+        string words;
+        try { words = (await session.StopAsync(_life.Token)).Trim(); }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { words = _heard.Trim(); }
+        if (words.Length == 0) words = _heard.Trim();
+        _heard = string.Empty;
+        if (words.Length == 0)
+        {
+            // Nothing heard (or the mic stopped): it waits for them to tap Talk, or type.
+            if (error is not null) Toasts.ShowError(error);
+            StateHasChanged();
+            return;
+        }
+        await SendWordsAsync(words);
+    }
+
+    private async Task StopVoiceAsync()
+    {
+        _turn.Cancel();
+        _turn.Dispose();
+        _turn = new CancellationTokenSource();
+        if (_listening is { } session)
+        {
+            _listening = null;
+            try { await session.DisposeAsync(); } catch (Exception) { }
+        }
+        _saying = null;
+        _pausing = false;
+        _heard = string.Empty;
+    }
+
+    // ── Their turn, typed or said ────────────────────────────────────────────────────────────────────────────
+    private async Task SendAsync()
+    {
+        var text = _draft.Trim();
+        if ((text.Length == 0 && _files.Count == 0) || _phase == Phase.Thinking) return;
+        var files = _files.ToList();
+        _draft = string.Empty;
+        _files.Clear();
+        if (text.Length > 0) { await SendWordsAsync(text, files); return; }
+        // Files on their own (the web's): it says it has them, and the conversation waits where it was.
+        Haptics.Play(MobileHaptic.Tick);
+        _messages.Add(new Message(Who.Owner, string.Empty, ++_key, Files: files));
+        Say(files.Count == 1 ? $"Thanks, I'll read {files[0].Name} too." : "Thanks, I'll read those too.");
+        await TurnAsync();
+    }
+
+    private async Task SendWordsAsync(string text, IReadOnlyList<AttachedFile>? files = null)
+    {
+        _typingOnce = false;
+        Haptics.Play(MobileHaptic.Tick);
+        _messages.Add(new Message(Who.Owner, text, ++_key, Files: files is { Count: > 0 } ? files : null));
+        _scroll = true;
+        try
+        {
+            if (Updating) await ChangeSaidAsync(text);
+            else await OwnerSaidAsync(text);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NotSupportedException)
+        {
+            if (_life.IsCancellationRequested) return;
+            _phase = Phase.Idle;
+            Toasts.ShowError("Something went wrong just then. Try saying it again.");
+        }
+        await TurnAsync();
+    }
+
+    private async Task OwnerSaidAsync(string text)
+    {
+        // Without an interview (real mode for now): the job description is written from what they said.
+        if (!Interview.Available) { _told = Sentence(text); await WriteAsync(_told); return; }
+        // An answer to the question it just asked; then the next one, or the topic's approval.
+        if (_ask is { } ask)
+        {
+            _ask = null;
+            await ThinkAsync();
+            _answers[ask.Id] = await Interview.HearAsync(ask, text);
+            await ContinueTopicAsync();
+            return;
+        }
+        // Their own words about the job: read for everything it needs to know.
+        if (_topicAt == 0)
+        {
+            _told = _told.Length == 0 ? Sentence(text) : $"{_told} {Sentence(text)}";
+            await ReadJobAsync();
+            ApproveYourJob();
+            return;
+        }
+        // Said between questions: read as answers for any topic.
+        _later = _later.Length == 0 ? Sentence(text) : $"{_later} {Sentence(text)}";
+        await ReadJobAsync();
+        _phase = _check is not null ? Phase.Asking : Phase.Idle;
+    }
+
+    private async Task ThinkAsync()
+    {
+        _phase = Phase.Thinking;
+        _scroll = true;
+        await InvokeAsync(StateHasChanged);
+        // A beat, so the reply reads as considered rather than instant.
+        await Task.Delay(450, _life.Token);
+    }
+
+    private void Say(string text) { _messages.Add(new Message(Who.Agent, text, ++_key)); _scroll = true; }
+
+    // ── Its topics (the web's interview, step for step) ──────────────────────────────────────────────────────
+    private JobInterviewRequest Request(string? said = null) =>
+        new(UseCase, CustomJob, Settings?.Industry, _business, said ?? _told, new Dictionary<string, FormAnswer>(_answers));
+
+    private string UseCase => Settings?.UseCase ?? AgentUseCase.Custom;
+    private string? CustomJob => UseCase == AgentUseCase.Custom ? Settings?.CustomRole : null;
+    private string Heard() => _later.Length == 0 ? _told : $"{_told} {_later}";
+
+    private async Task ReadJobAsync()
+    {
+        await ThinkAsync();
+        _job = await Interview.ReadAsync(Request(Heard()), _life.Token);
+        if (_sections.Count == 0) _sections = _job.Sections ?? [];
+    }
+
+    private bool Answered(string id) => (_answers.TryGetValue(id, out var answer) && !answer.IsEmpty) || (_job?.Known.ContainsKey(id) ?? false);
+
+    private Dictionary<string, FormAnswer> Understood()
+    {
+        var all = new Dictionary<string, FormAnswer>();
+        if (_job is not null)
+        {
+            foreach (var (id, answer) in _job.Guessed) all[id] = answer;
+            foreach (var (id, answer) in _job.Known) all[id] = answer;
+        }
+        foreach (var (id, answer) in _answers.Where(pair => !pair.Value.IsEmpty)) all[id] = answer;
+        return all;
+    }
+
+    private IReadOnlyList<JobAsk> AsksIn(JobSection section) => (_job?.Asks ?? []).Where(ask => section.AskIds.Contains(ask.Id)).ToList();
+
+    private bool Complete(JobSection section)
+    {
+        var asks = AsksIn(section);
+        var must = asks.Where(ask => ask.Must).ToList();
+        return must.Count > 0 ? must.All(ask => Answered(ask.Id)) : asks.Any(ask => Answered(ask.Id));
+    }
+
+    private JobAsk? NextGap(JobSection section) => AsksIn(section).OrderByDescending(ask => ask.Must)
+        .FirstOrDefault(ask => !Answered(ask.Id) && !(_job?.Guessed.ContainsKey(ask.Id) ?? false) && !_asked.Contains(ask.Id));
+
+    // Its job, approved like every topic: what they told it, in their words, to read or change.
+    private void ApproveYourJob(string line = "Here's my job, as you told me. Have a look, and approve it below.")
+    {
+        Show(line, new TopicCheck
+        {
+            Section = YourJob,
+            Questions = [new FormQuestion(YourJobAnswer, "My job, in your words", FormQuestionKind.Text, Placeholder: "What I do, what I never do, and when to bring you in")],
+            Answers = new Dictionary<string, FormAnswer> { [YourJobAnswer] = new([], _told) },
+            Title = "Your job",
+            Subtitle = "Here's my job, as you told me. Change anything that isn't right.",
+        });
+    }
+
+    private void ApproveTopic(JobSection section, bool ahead)
+    {
+        var asks = AsksIn(section);
+        var understood = Understood();
+        var open = asks.Any(ask => !understood.ContainsKey(ask.Id));
+        var topic = LowerFirst(section.Title);
+        Show(ahead ? $"You've already told me about {topic}. Have a look, and approve it below." : $"Here's what I've got for {topic}. Have a look, and approve it below.", new TopicCheck
+        {
+            Section = section,
+            Questions = asks.Select(ask => ask.Form).ToList(),
+            Answers = understood.Where(pair => section.AskIds.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value),
+            Title = section.Title,
+            Subtitle = open ? "Answer what's left, and change anything that isn't right." : "Change anything that isn't right.",
+        });
+    }
+
+    private void Show(string line, TopicCheck check)
+    {
+        Say(line);
+        _check = check;
+        _ask = null;
+        _phase = Phase.Asking;
+        _hop++;
+    }
+
+    private async Task NextTopicAsync()
+    {
+        _topicAt++;
+        _askedHere = 0;
+        if (_topicAt > _sections.Count) { await FinishAsync(); return; }
+        var section = _sections[_topicAt - 1];
+        if (_messages.LastOrDefault(message => message.Who == Who.Topic)?.Text != section.Title) _messages.Add(new Message(Who.Topic, section.Title, ++_key));
+        if (Complete(section)) { ApproveTopic(section, ahead: true); return; }
+        if (NextGap(section) is { } gap) { Ask(gap); return; }
+        ApproveTopic(section, ahead: false);
+    }
+
+    private void Ask(JobAsk ask)
+    {
+        _asked.Add(ask.Id);
+        _askedHere++;
+        _ask = ask;
+        Say(ask.Spoken);
+        _phase = Phase.Idle;
+        _hop++;
+    }
+
+    private async Task ContinueTopicAsync()
+    {
+        _job = await Interview.ReadAsync(Request(Heard()), _life.Token);
+        if (_topicAt < 1 || _topicAt > _sections.Count) return;
+        var section = _sections[_topicAt - 1];
+        if (_askedHere < MostAskedInTopic && NextGap(section) is { } gap) { Ask(gap); return; }
+        ApproveTopic(section, ahead: false);
+    }
+
+    // "Skip this question": on to the next thing it needs, or the approval, where it's left open.
+    private async Task SkipQuestionAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        if (Updating && _changeAsk is { } open)
+        {
+            _changeAsk = null;
+            if (!_pendingOpen.Any(ask => ask.Id == open.Id)) _pendingOpen.Add(open);
+            AnythingElse();
+            await TurnAsync();
+            return;
+        }
+        _ask = null;
+        await ContinueTopicAsync();
+        await TurnAsync();
+    }
+
+    // Approved: what the form says is the answer, kept in the chat, ticked (the web's); then the next topic.
+    private async Task TopicCheckedAsync(TopicCheck check, IReadOnlyDictionary<string, FormAnswer> answers)
+    {
+        try
+        {
+            Haptics.Play(MobileHaptic.On);
+            _check = null;
+            if (check.Section == YourJob)
+            {
+                var told = answers.GetValueOrDefault(YourJobAnswer)?.Text?.Trim() ?? string.Empty;
+                if (told.Length > 0 && told != _told) { _told = Sentence(told); await ReadJobAsync(); }
+                _messages.Add(new Message(Who.Approved, check.Title, ++_key, [new Said("My job, in your words", _told)]));
+            }
+            else
+            {
+                foreach (var (id, answer) in answers) _answers[id] = answer;
+                var given = check.Questions
+                    .Where(question => answers.GetValueOrDefault(question.Id) is { IsEmpty: false })
+                    .Select(question => new Said(question.Question, SaidOf(answers[question.Id])))
+                    .ToList();
+                _messages.Add(new Message(Who.Approved, check.Title, ++_key, given));
+            }
+            _phase = Phase.Idle;
+            await NextTopicAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NotSupportedException)
+        {
+            if (_life.IsCancellationRequested) return;
+            _phase = Phase.Idle;
+            Toasts.ShowError("Something went wrong just then. Try again.");
+        }
+        await TurnAsync();
+    }
+
+    // An answer, read back: its choices, then their own words.
+    private static string SaidOf(FormAnswer answer)
+    {
+        var parts = answer.Picked.ToList();
+        if (!string.IsNullOrWhiteSpace(answer.Text)) parts.Add(answer.Text.Trim());
+        return string.Join(", ", parts);
+    }
+
+    // Every topic done: everything understood, where it belongs; then its job description.
+    private async Task FinishAsync()
+    {
+        Say("That's everything I need. Give me a moment to write my job description.");
+        foreach (var (id, answer) in Understood()) _answers.TryAdd(id, answer);
+        _outcome = await Interview.ConcludeAsync(Request(), _life.Token);
+        var kept = AgentBrief.SentencesOf(_told).Where(line => !(_outcome.Replaced ?? []).Contains(line));
+        await WriteAsync(string.Join(" ", kept.Concat(_outcome.Sentences).Where(part => part.Trim().Length > 0)));
+    }
+
+    // Written a sentence at a time, then kept at once (the web's: no Save for it), and it ends on what it knows.
+    private async Task WriteAsync(string said)
+    {
+        // It says it's writing (aloud while talking) before the job description fills in.
+        _phase = Phase.Writing;
+        await TurnAsync();
+        var written = await Briefing.DraftAsync(new(UseCase, CustomJob, Settings?.Industry, _business, said), _life.Token);
+        foreach (var sentence in written.Sentences())
+        {
+            _stream.Add(sentence);
+            _scroll = true;
+            await InvokeAsync(StateHasChanged);
+            await Task.Delay(StreamMs, _life.Token);
+        }
+        _written = written;
+        _stream.Clear();
+        _scroll = true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(WrittenBeatMs, _life.Token);
+        await KeepJobAsync();
+    }
+
+    // Kept: its job description, the settings its answers decided (a new main job's settings become its own), and
+    // anything about the business it learned.
+    private async Task KeepJobAsync()
+    {
+        if (_agent is not { } agent || _written is not { } brief || _saving) return;
+        _saving = true;
+        _phase = Phase.Done;
+        _voice = false;
+        await StopVoiceAsync();
+        var settingsBefore = agent.Settings;
+        var briefBefore = agent.Settings.Brief;
+        var descriptionBefore = agent.Description;
+        try
+        {
+            var settings = _newSettings ?? agent.Settings;
+            _outcome?.Apply(settings);
+            AgentBriefDefaults.Follow(settings, brief.Sentences());
+            settings.Brief = brief;
+            agent.Settings = settings;
+            agent.Description = brief.Summary;
+            if (!await Agents.TrySaveAsync(agent, Toasts))
+            {
+                // Not kept: as it was, and the job description waits here to keep again.
+                agent.Settings = settingsBefore;
+                agent.Settings.Brief = briefBefore;
+                agent.Description = descriptionBefore;
+                return;
+            }
+            if (Memory.Available && _outcome is { } outcome)
+                foreach (var fact in outcome.Facts)
+                {
+                    try { await Memory.AddAsync(fact); }
+                    catch (Exception ex) when (ex is HttpRequestException or NotSupportedException) { }
+                }
+            Agents.Drafts.Drop(agent.Id);
+            _done = true;
+            _toldNow = true;
+            _newSettings = null;
+            _hop++;
+            Haptics.Play(MobileHaptic.Success);
+        }
+        finally
+        {
+            _saving = false;
+            StateHasChanged();
+        }
+    }
+
+    // From the ending: its page, the next step lit; or its job description, to change something.
+    private void SeeWhatsNext()
+    {
+        if (_agent is not { } agent) return;
+        Haptics.Play(MobileHaptic.Tick);
+        Nav.NavigateTo(MobileRoutes.AgentPage(agent.Id), replace: true);
+    }
+
+    private void ChangeSomething()
+    {
+        if (_agent is not { } agent) return;
+        Haptics.Play(MobileHaptic.Tick);
+        Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentJob, agent.Id), replace: true);
+    }
+
+    // ── Changing a job description it has (the web's update) ────────────────────────────────────────────────
+    private AgentBrief Current => _agent?.Settings.Brief is { IsEmpty: false } brief ? brief : new AgentBrief { Summary = _agent?.Description ?? string.Empty };
+
+    private bool CanFinishUpdateNow => Updating && _change is null && (_pendingAdded.Count > 0 || _pendingReplaced.Count > 0);
+
+    // Said: worked into the change so far; what it leaves open asked there and then; then "Anything else?".
+    private async Task ChangeSaidAsync(string text)
+    {
+        if (EndsUpdate.IsMatch(text.Trim())) { FinishUpdate(); return; }
+        await ThinkAsync();
+        if (_changeAsk is { } open)
+        {
+            _changeAsk = null;
+            var (added, replaced) = await ConcludeIntoPendingAsync(open, await Interview.HearAsync(open, text, _life.Token));
+            AnythingElse(added, replaced);
+            return;
+        }
+        var update = await Briefing.UnderstandAsync(text, _pending ?? Current, _life.Token);
+        if (update.Added.Count == 0)
+        {
+            Say(CanFinishUpdateNow ? "I have that already. Anything else?" : "That's in my job description already. Anything else?");
+            _phase = Phase.Idle;
+            return;
+        }
+        Merge(update);
+        if (Interview.Available)
+        {
+            JobAsk? gap = null;
+            try { gap = await Interview.GapAsync(Request(update.Brief.Summary), update.Added, _life.Token); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException) { }
+            if (gap is not null && _pendingAsked.Add(gap.Id))
+            {
+                _changeAsk = gap;
+                Say($"{SaidBack(update.Added, update.Replaced)} {gap.Spoken}");
+                _phase = Phase.Idle;
+                return;
+            }
+        }
+        AnythingElse(update.Added, update.Replaced);
+    }
+
+    // Said back, then "Anything else?".
+    private void AnythingElse(IReadOnlyList<string>? added = null, IReadOnlyList<string>? replaced = null)
+    {
+        Say(added is { Count: > 0 } ? $"{SaidBack(added, replaced)} Anything else?" : "Okay. Anything else?");
+        _phase = Phase.Idle;
+    }
+
+    // What it understood, said back: what goes in, and what of the job description as it was it takes the place of.
+    private string SaidBack(IReadOnlyList<string> added, IReadOnlyList<string>? replaced)
+    {
+        var instead = (replaced ?? []).Where(line => Current.Sentences().Contains(line)).ToList();
+        return $"Got it: {Quoted(added)}{(instead.Count > 0 ? $", instead of {Quoted(instead)}" : null)}.";
+    }
+
+    private static string Quoted(IEnumerable<string> lines) => string.Join(" ", lines.Select(line => $"“{line.Trim().TrimEnd('.')}”"));
+
+    // Into the change so far, with what it takes the place of: an earlier addition goes (it's said another way now);
+    // a sentence from the job description as it was is shown as replaced.
+    private void Merge(AgentBriefUpdate update)
+    {
+        _pending = update.Brief;
+        Replace(update.Replaced ?? []);
+        foreach (var line in update.Added)
+            if (!_pendingAdded.Contains(line)) _pendingAdded.Add(line);
+    }
+
+    private void Replace(IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+            if (!_pendingAdded.Remove(line) && !_pendingReplaced.Contains(line)) _pendingReplaced.Add(line);
+    }
+
+    // An answer to what a change left open, worked in (what it replaces goes); an empty one waits on the approval.
+    private async Task<(List<string> Added, List<string> Replaced)> ConcludeIntoPendingAsync(JobAsk gap, FormAnswer? answer)
+    {
+        var added = new List<string>();
+        var replaced = new List<string>();
+        if (answer is not { IsEmpty: false } || _pending is null)
+        {
+            if (!_pendingOpen.Any(ask => ask.Id == gap.Id)) _pendingOpen.Add(gap);
+            return (added, replaced);
+        }
+        _pendingOpen.RemoveAll(ask => ask.Id == gap.Id);
+        try
+        {
+            var outcome = await Interview.ConcludeAsync(new(UseCase, CustomJob, Settings?.Industry, _business, _pending.Summary,
+                new Dictionary<string, FormAnswer> { [gap.Id] = answer }), _life.Token);
+            if (outcome.Replaced is { Count: > 0 } gone)
+            {
+                _pending = new AgentBrief { Summary = string.Join(" ", _pending.Sentences().Where(line => !gone.Contains(line))) };
+                Replace(gone);
+                replaced.AddRange(gone);
+            }
+            foreach (var sentence in outcome.Sentences)
+            {
+                var more = await Briefing.UnderstandAsync(sentence, _pending, _life.Token);
+                Merge(more);
+                added.AddRange(more.Added);
+                replaced.AddRange(more.Replaced ?? []);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException) { }
+        return (added, replaced);
+    }
+
+    private async Task ThatsAllAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        FinishUpdate();
+        await TurnAsync();
+    }
+
+    // "That's all": everything they asked for, together, to approve; what's still open, to answer there.
+    private void FinishUpdate()
+    {
+        if (_changeAsk is { } open)
+        {
+            if (!_pendingOpen.Any(ask => ask.Id == open.Id)) _pendingOpen.Add(open);
+            _changeAsk = null;
+        }
+        if (_pending is null || !CanFinishUpdateNow)
+        {
+            Say("Okay, nothing to change. My job stays as it is.");
+            _phase = Phase.Idle;
+            return;
+        }
+        _change = new AgentBriefUpdate(_pending, [.. _pendingAdded], [.. _pendingReplaced]);
+        Say($"{ChangeTitle(_change)}, everything together. Have a look, and approve it below.");
+        _changeLine = _key;
+        _phase = Phase.Asking;
+        _hop++;
+    }
+
+    private static string ChangeTitle(AgentBriefUpdate change) => change.Replaced is { Count: > 0 } ? "Here's what I'll change" : "Here's what I'll add";
+
+    // What a change left open and they skipped: asked again on the approval.
+    private IReadOnlyList<FormQuestion> ChangeQuestions => [.. _pendingOpen.Select(ask => ask.Form)];
+
+    // What changes: each sentence going in, and any it takes the place of.
+    private RenderFragment ChangeLead(AgentBriefUpdate change) => __builder =>
+    {
+        <ul class="agent-tell__change-lines" aria-label="What changes in my job description">
+            @foreach (var sentence in change.Added)
+            {
+                <li class="is-in">
+                    <Icon Name="IconName.RiAddFill" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose><span class="sr-only">Adding: </span>@sentence</Typography>
+                </li>
+            }
+            @foreach (var sentence in change.Replaced ?? [])
+            {
+                <li class="is-out">
+                    <Icon Name="IconName.RiSubtractFill" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Instead of <del>@sentence</del></Typography>
+                </li>
+            }
+        </ul>
+    };
+
+    private RenderFragment ChangeActions => __builder =>
+    {
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_saving" @onclick="CancelChangeAsync">Cancel</Button>
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_saving" @onclick="SayMoreAsync">
+            <IconLeft><Icon Name="IconName.RiChat3Fill" /></IconLeft>
+            <ChildContent>Say more</ChildContent>
+        </Button>
+    };
+
+    // A yes: it goes in, with the answers to what it left open, and the settings follow; kept at once, with Undo.
+    private async Task AddChangeAsync(IReadOnlyDictionary<string, FormAnswer> answers)
+    {
+        if (_agent is not { } agent || _change is null || _pending is null || _saving) return;
+        _saving = true;
+        try
+        {
+            foreach (var gap in _pendingOpen.ToList())
+                if (answers.TryGetValue(gap.Id, out var answer) && !answer.IsEmpty) await ConcludeIntoPendingAsync(gap, answer);
+            var brief = _pending;
+            var added = _pendingAdded.ToList();
+            var before = Current.Copy();
+            var briefBefore = agent.Settings.Brief;
+            var rulesBefore = AgentBriefRules.Of(agent.Settings);
+            var descriptionBefore = agent.Description;
+            agent.Settings.Brief = brief;
+            agent.Description = brief.Summary;
+            AgentBriefDefaults.Follow(agent.Settings, added);
+            if (!await Agents.TrySaveAsync(agent, Toasts))
+            {
+                agent.Settings.Brief = briefBefore;
+                rulesBefore.Restore(agent.Settings);
+                agent.Description = descriptionBefore;
+                return;
+            }
+            Haptics.Play(MobileHaptic.Success);
+            _done = true;
+            await StopVoiceAsync();
+            var agents = Agents;
+            var toasts = Toasts;
+            Toasts.Show(new ToastMessage($"Updated {agent.Name}'s job.", ActionLabel: "Undo",
+                OnAction: () => _ = UndoChangeAsync(agents, toasts, agent, before, rulesBefore, descriptionBefore)));
+            Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentJob, agent.Id), replace: true);
+        }
+        finally { _saving = false; }
+    }
+
+    // Undo (after this page has gone): its job description, its settings and its description, as they were.
+    private static async Task UndoChangeAsync(MobileAgents agents, ToastService toasts, AiAgent agent, AgentBrief before, AgentBriefRules rules, string description)
+    {
+        agent.Settings.Brief = before;
+        rules.Restore(agent.Settings);
+        agent.Description = description;
+        if (await agents.TrySaveAsync(agent, toasts)) toasts.Show($"Undone. {agent.Name}'s job is as it was.");
+    }
+
+    // Cancel (the web's): nothing goes in, and the conversation starts again.
+    private async Task CancelChangeAsync()
+    {
+        Haptics.Play(MobileHaptic.Off);
+        await StopVoiceAsync();
+        ClearChange();
+        _messages.Clear();
+        _started = false;
+        _voice = false;
+        _phase = Phase.Idle;
+        _hop++;
+    }
+
+    // Back to the conversation, everything so far kept, to add or change more.
+    private async Task SayMoreAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _change = null;
+        _messages.RemoveAll(message => message.Key == _changeLine);
+        Say("What else?");
+        _phase = Phase.Idle;
+        await TurnAsync();
+    }
+
+    private void ClearChange()
+    {
+        _change = null;
+        _changeAsk = null;
+        _pending = null;
+        _pendingAdded.Clear();
+        _pendingReplaced.Clear();
+        _pendingOpen.Clear();
+        _pendingAsked.Clear();
+    }
+
+    private static string Sentence(string words)
+    {
+        var text = words.Trim();
+        if (text.Length == 0) return text;
+        if (char.IsLower(text[0])) text = char.ToUpperInvariant(text[0]) + text[1..];
+        if (!".!?".Contains(text[^1])) text += ".";
+        return text;
+    }
+
+    private static string LowerFirst(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
+
+    // ── Attachments (the web's): pictures and documents, kept in this conversation until the API can take them ──
+    private async Task ClickAsync(InputFile? input)
+    {
+        if (_files.Count >= MaxFiles) { Toasts.ShowError($"You can attach up to {MaxFiles} files at a time."); return; }
+        if (input?.Element is { } element) { try { await Interop.ClickAsync(element); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    private async Task OnFilesPickedAsync(InputFileChangeEventArgs args)
+    {
+        var room = MaxFiles - _files.Count;
+        if (args.FileCount > room) Toasts.ShowError($"You can attach up to {MaxFiles} files at a time.");
+        foreach (var file in args.GetMultipleFiles(args.FileCount).Take(Math.Max(0, room)))
+        {
+            if (file.Size > MaxFileBytes) { Toasts.ShowError($"{file.Name} is over 10 MB. Try a smaller file."); continue; }
+            var image = file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+            _files.Add(new AttachedFile(file.Name, file.Size, image ? await PreviewAsync(file) : null));
+        }
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    // A small copy of a picture for its thumbnail; none if one can't be made.
+    private static async Task<string?> PreviewAsync(IBrowserFile file)
+    {
+        try
+        {
+            var small = await file.RequestImageFileAsync("image/jpeg", 160, 160);
+            await using var stream = small.OpenReadStream(MaxPreviewBytes);
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            return "data:image/jpeg;base64," + Convert.ToBase64String(copy.ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.JSInterop.JSException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    // ── The box's mic, while typing: what's heard comes into the box, to check before sending ────────────────
+    private EventCallback Listen => Dictation.Available ? EventCallback.Factory.Create(this, ListenAsync) : default;
+
+    private async Task ListenAsync()
+    {
+        if (_listenStarting || _listening is not null) return;
+        _listenStarting = true;
+        try { _listening = await Dictation.StartAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException) { Toasts.ShowError(error.Message); }
+        finally { _listenStarting = false; }
+    }
+
+    private async Task HeardAsync(string words)
+    {
+        _listening = null;
+        if (words.Length == 0) { Toasts.ShowError("We didn't catch any words. Try again, or type it."); return; }
+        _draft = _draft.Trim().Length == 0 ? words : $"{_draft.Trim()} {words}";
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    private Task ListenFailed(string error) { _listening = null; Toasts.ShowError(error); return Task.CompletedTask; }
+
+    // ── Kept, and coming back ────────────────────────────────────────────────────────────────────────────────
+    // Telling it its job is kept as it goes (the web's: from the first word, and at every turn); a new main job and
+    // changing a job aren't.
+    private bool Keeps => !Updating && _newSettings is null && Interview.Available && _agent is not null && !_done;
+
+    private void KeepProgress()
+    {
+        if (!Keeps || !_started || _messages.Count == 0 || _agent is not { } agent) return;
+        var jobDone = _topicAt >= 1;
+        // A topic left halfway starts again (what was said in it still counts); an approval left open comes up again.
+        var at = jobDone ? Math.Min(_topicAt - 1, _sections.Count) : 0;
+        var next = jobDone ? _sections.ElementAtOrDefault(at)?.Title : YourJob.Title;
+        Agents.Drafts.Keep(agent.Id,
+            new Kept(Settled(), _told, _later, new(_answers), [.. _asked.Where(id => id != _ask?.Id)], _job, _sections, at, jobDone, _key, _written, _outcome),
+            new JobConversationDrafts.Progress(TopicsAt(jobDone ? at + 1 : 0), next));
+    }
+
+    // The conversation without an approval still open, or a question left unanswered (the line that brought it up):
+    // coming back, it comes up again.
+    private List<Message> Settled()
+    {
+        var kept = _messages.ToList();
+        if (((_phase == Phase.Asking && _check is not null) || _ask is not null) && kept.LastOrDefault() is { Who: Who.Agent } line) kept.Remove(line);
+        return kept;
+    }
+
+    // Coming back: the conversation as it was, then where it left off.
+    private async Task ResumeAsync(Kept kept)
+    {
+        _resume = null;
+        _messages.Clear();
+        _messages.AddRange(kept.Messages);
+        _told = kept.Told;
+        _later = kept.Later;
+        _answers.Clear();
+        foreach (var (id, answer) in kept.Answers) _answers[id] = answer;
+        _asked.Clear();
+        _asked.UnionWith(kept.Asked);
+        _job = kept.Job;
+        _sections = kept.Sections;
+        _key = kept.Key;
+        _spokenUpTo = _key;
+        // Its job description was written but couldn't be kept: kept now.
+        if (kept.Written is { } written)
+        {
+            _topicAt = _sections.Count + 1;
+            _outcome = kept.Outcome;
+            _written = written;
+            await KeepJobAsync();
+            return;
+        }
+        // Still on their job: what they'd said comes up to approve, or it asks again.
+        if (!kept.JobDone)
+        {
+            _topicAt = 0;
+            if (_told.Length > 0) { ApproveYourJob("Welcome back. Here's my job, as you told me. Have a look, and approve it below."); return; }
+            if (!_messages.Any(message => message.Who == Who.Owner)) _messages.RemoveAll(message => message.Who == Who.Agent);
+            Say("Welcome back. Tell me about my job: what should I do, what should I never do, and when should I bring you in?");
+            return;
+        }
+        _topicAt = kept.TopicAt;
+        var next = _sections.ElementAtOrDefault(_topicAt)?.Title;
+        Say(next is null ? "Welcome back." : $"Welcome back. Let's carry on with {LowerFirst(next)}.");
+        await NextTopicAsync();
+    }
+
+    // ── Leaving: telling it its job is kept, and says so; a new main job left is let go, and says so; changing a
+    // job, after anything's been said, asks first ─────────────────────────────────────────────────────────────────
+    private bool HasProgress => _messages.Any(message => message.Who == Who.Owner);
+
+    private Task GoingAway(LocationChangingContext context)
+    {
+        if (!_done && Keeps)
+        {
+            KeepProgress();
+            _ = StopVoiceAsync();
+            if (HasProgress) Toasts.Show("Saved. It picks up where you left off.");
+            return Task.CompletedTask;
+        }
+        if (!_done && _newSettings is not null && _agent is { } agent)
+        {
+            _ = StopVoiceAsync();
+            Toasts.Show($"Nothing changed. {agent.Name}'s job is as it was.");
+            return Task.CompletedTask;
+        }
+        if (_done || !HasProgress) { _ = StopVoiceAsync(); return Task.CompletedTask; }
+        context.PreventNavigation();
+        _leaveTo = context.TargetLocation;
+        _confirmingLeave = true;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private bool BackRequested()
+    {
+        if (_done) return false;
+        if (_pickingJob) { _ = InvokeAsync(() => { _pickingJob = false; StateHasChanged(); }); return true; }
+        if (_toolsOpen) { _ = InvokeAsync(() => { _toolsOpen = false; StateHasChanged(); }); return true; }
+        if (_confirmingLeave) { _ = InvokeAsync(() => { Stay(); StateHasChanged(); }); return true; }
+        if (_voice && (_listening is not null || _saying is not null)) { _ = InvokeAsync(EndVoiceAsync); return true; }
+        if (!HasProgress || Keeps || _newSettings is not null) return false;
+        _ = InvokeAsync(() => { _leaveTo = _agent is null ? MobileRoutes.Agents : MobileRoutes.AgentPage(_agent.Id); _confirmingLeave = true; StateHasChanged(); });
+        return true;
+    }
+
+    private RenderFragment LeaveFooter => @<div class="agent-tell__sheet-actions">
+        <Button Variant="ButtonVariant.Secondary" @onclick="Stay">Keep going</Button>
+        <Button Variant="ButtonVariant.Destructive" @onclick="LeaveAsync">Stop</Button>
+    </div>;
+
+    private void Stay() { _confirmingLeave = false; _leaveTo = null; }
+
+    private async Task LeaveAsync()
+    {
+        _confirmingLeave = false;
+        _done = true;
+        await StopVoiceAsync();
+        Nav.NavigateTo(_leaveTo ?? (_agent is null ? MobileRoutes.Agents : MobileRoutes.AgentPage(_agent.Id)));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Host.BackRequested -= BackRequested;
+        Agents.Changed -= Redraw;
+        await StopVoiceAsync();
+        _turn.Dispose();
+        _life.Cancel();
+        _life.Dispose();
+    }
+}

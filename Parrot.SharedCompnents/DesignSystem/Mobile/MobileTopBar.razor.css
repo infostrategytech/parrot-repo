@@ -1,0 +1,30 @@
+.mobile-topbar { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); min-width: 0; }
+.mobile-topbar--compact { padding-block: var(--spacing-xs); }
+.mobile-topbar__actions { display: flex; align-items: center; gap: var(--spacing-xs); margin-left: auto; flex: 0 0 auto; }
+.mobile-topbar ::deep .mobile-topbar__workspace,
+.mobile-topbar ::deep .mobile-topbar__back { min-width: 0; padding-inline: var(--spacing-sm); color: var(--colors-text-primary); }
+.mobile-topbar ::deep .mobile-topbar__workspace .ds-button__label { min-width: 0; gap: var(--spacing-xs); text-align: left; }
+.mobile-topbar ::deep .mobile-topbar__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: normal; }
+.mobile-topbar ::deep .mobile-topbar__icon { padding: var(--spacing-none); color: var(--colors-icon-secondary); }
+.mobile-topbar ::deep .mobile-topbar__chevron { flex: 0 0 auto; transition: transform var(--ds-mobile-motion-base, var(--ds-motion-base)) var(--ds-motion-enter); }
+.mobile-topbar ::deep .mobile-topbar__chevron.is-open { transform: rotate(180deg); }
+.mobile-topbar__bell { position: relative; display: grid; place-items: center; }
+.mobile-topbar__dot {
+  /* No indicator-dot geometry in the Figma token set. */
+  --ds-mobile-dot: 6px;
+  --ds-mobile-dot-offset: -2px;
+  position: absolute;
+  width: var(--ds-mobile-dot);
+  height: var(--ds-mobile-dot);
+  top: var(--ds-mobile-dot-offset);
+  right: var(--ds-mobile-dot-offset);
+  border-radius: var(--radius-radius-full);
+  background: var(--colors-icon-brand);
+}
+.mobile-topbar ::deep .ds-button { transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter), background-color var(--ds-mobile-motion-fast, var(--ds-motion-fast)) ease; }
+.mobile-topbar ::deep .ds-button:active { transform: scale(var(--ds-mobile-press-scale, .97)); }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-topbar ::deep .ds-button, .mobile-topbar ::deep .mobile-topbar__chevron { transition: none; }
+  .mobile-topbar ::deep .ds-button:active { transform: none; }
+}
+.mobile-topbar__dot.is-alert { background: var(--colors-icon-destructive); }

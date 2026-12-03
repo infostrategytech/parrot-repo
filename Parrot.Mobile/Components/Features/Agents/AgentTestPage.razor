@@ -1,0 +1,341 @@
+@attribute [Route(MobileRoutes.AgentTest)]
+@layout MainLayout
+@implements IDisposable
+@inject MobileAgents Agents
+@inject IAgentBriefing Briefing
+@inject IDictation Dictation
+@inject IMobileShellData Shell
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject NavigationManager Nav
+@inject AuroraInterop Interop
+@inject IKnowledgeMemory Knowledge
+@using Parrot.Web.Features.Dashboard.Knowledge
+@using Parrot.SharedComponents.Services
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+
+@* Testing an agent as a customer (designer, 30 November 2026: as the web's test chat): they write as a customer would,
+   and it replies from its own job description, its business knowledge and products, saying under each reply what it
+   went on. Nothing reaches a customer. Questions to try come from its job (the web's), as rows by the box, thinning as
+   they're asked. The first reply counts as "tested" in Get ready. Shaped as Knowledge's test, its neighbour. *@
+<PageTitle>@MobileBrand.PageTitle(_agent is null ? "Test as a customer" : $"Test {_agent.Name}")</PageTitle>
+
+<section class="agent-test" aria-label="Test as a customer">
+    @if (!Agents.Available || !Briefing.CanTry)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Testing isn't on the phone yet" Description="For now, test your agent on the web." />
+    }
+    else if (!Agents.Loaded)
+    {
+        <LoadingState Glyph="IconName.RiRobot3Fill" Title="Opening your agent" Description="Getting ready to test." />
+    }
+    else if (_agent is not { } agent)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agent not found" Description="It may have been deleted. Go back to see your agents." />
+    }
+    else
+    {
+        <header class="agent-test__who">
+            <AgentLiveFace Agent="agent" Size="m" AwakeAnyway State="@(_waiting ? PresenceAvatarState.Thinking : PresenceAvatarState.Idle)" Replay="_hop" Travels="false" />
+            <span class="agent-test__who-copy">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@($"Testing {agent.Name}")</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-test__muted">You're the customer. Nothing is sent to anyone.</Typography>
+            </span>
+            @if (_chat.Count > 0)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="StartAgain">Start again</Button>
+            }
+        </header>
+
+        <ol class="agent-test__thread" aria-label="Test conversation" aria-live="polite">
+            <li class="agent-test__msg is-agent">
+                <span class="agent-test__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" /></span>
+                <div class="agent-test__reply">
+                    <div class="agent-test__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@Greeting(agent)</Typography></div>
+                </div>
+            </li>
+            @foreach (var turn in _chat)
+            {
+                var current = turn;
+                @if (current.Reply is null)
+                {
+                    <li class="agent-test__msg is-customer" @key="current.Key"><div class="agent-test__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Text</Typography></div></li>
+                }
+                else
+                {
+                    <li class="agent-test__msg is-agent" @key="current.Key">
+                        <span class="agent-test__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" /></span>
+                        <div class="agent-test__reply">
+                            <div class="@($"agent-test__bubble{(current.Reply.Basis == AgentTryBasis.Unknown ? " is-unknown" : null)}")"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Reply.Reply</Typography></div>
+                            @* What it went on, so a wrong reply can be traced to where it came from. *@
+                            <span class="@($"agent-test__why is-{current.Reply.Basis.ToString().ToLowerInvariant()}")">
+                                <Icon Name="@WhyIcon(current.Reply.Basis)" Size="IconSize.Sm" />
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@current.Reply.Why</Typography>
+                            </span>
+                            @if (current.Reply.Sentence is { } sentence)
+                            {
+                                @* Change this (the web's): its job, that sentence marked, to say what it should do instead. *@
+                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-test__act" @onclick="() => ChangeLine(agent, sentence)">
+                                    <IconLeft><Icon Name="IconName.RiPencilFill" /></IconLeft>
+                                    <ChildContent>Change this</ChildContent>
+                                </Button>
+                            }
+                            @* Doesn't know (as the web's): write the answer, it's saved to Knowledge, then ask again. *@
+                            @if (current.Reply.Basis == AgentTryBasis.Unknown && Knowledge.Available && Knowledge.CanEdit)
+                            {
+                                @if (_taught.TryGetValue(current.Key, out var taught))
+                                {
+                                    <div class="agent-test__taught" role="status">
+                                        <Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" />
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@($"Saved to Knowledge under {taught}. {agent.Name} can answer it now.")</Typography>
+                                    </div>
+                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-test__act" @onclick="() => AskAgainAsync(current.Text)">Ask again</Button>
+                                }
+                                else if (_teaching == current.Key)
+                                {
+                                    <div class="agent-test__teach">
+                                        <TextArea @ref="_teachBox" Value="@_answer" ValueChanged="value => { _answer = value ?? string.Empty; _teachError = null; }"
+                                                  AriaLabel="How should it answer?" Placeholder="Write the answer, like you'd tell a new team member"
+                                                  Variant="TextAreaVariant.Plain" Rows="2" AutoGrow MaxLength="500" />
+                                        @if (_teachError is not null) { <InlineError Message="@_teachError" /> }
+                                        <div class="agent-test__teach-actions">
+                                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => _teaching = null">Cancel</Button>
+                                            <Button Size="ButtonSize.Small" Busy="_saving" @onclick="() => SaveAnswerAsync(current.Key)">Save to Knowledge</Button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-test__act" @onclick="() => StartTeaching(current.Key)">
+                                        <IconLeft><Icon Name="IconName.RiBookOpenFill" /></IconLeft>
+                                        <ChildContent>Teach it the answer</ChildContent>
+                                    </Button>
+                                }
+                            }
+                        </div>
+                    </li>
+                }
+            }
+            @if (_waiting)
+            {
+                <li class="agent-test__msg is-agent">
+                    <span class="agent-test__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway State="PresenceAvatarState.Thinking" Travels="false" /></span>
+                    <div class="agent-test__bubble" aria-label="@($"{agent.Name} is replying")"><span class="agent-test__dots"><i></i><i></i><i></i></span></div>
+                </li>
+            }
+        </ol>
+
+        @if (Suggestions(agent) is { Count: > 0 } suggestions && !_waiting)
+        {
+            @* Questions to try, as rows (as Knowledge's test); they thin out as they're asked. *@
+            <section class="agent-test__try" aria-labelledby="agent-test-try">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="h2" id="agent-test-try" Class="agent-test__muted">Try asking</Typography>
+                <ul class="agent-test__suggestions">
+                    @foreach (var suggestion in suggestions)
+                    {
+                        var question = suggestion;
+                        <li @key="question">
+                            <RowButton Class="agent-test__suggestion" OnClick="() => AskAsync(question)">
+                                <Typography TextStyle="TextStyle.BodySmallMedium" Prose>@question</Typography>
+                                <Icon Name="IconName.RiArrowUpLine" Size="IconSize.Sm" Class="agent-test__ask-icon" />
+                            </RowButton>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+        <span class="agent-test__end" @ref="_end"></span>
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+    @if (_agent is not null && Agents.Available && Briefing.CanTry)
+    {
+        <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty" Placeholder="Write as a customer would…" AriaLabel="Your message, as a customer"
+                              SendLabel="Send" Busy="_waiting" OnSend="SendAsync" OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening"
+                              OnHeard="HeardAsync" OnListenCancel="() => _listening = null" OnListenError="ListenFailed" />
+    }
+</SectionContent>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+
+    private sealed record Turn(int Key, string Text, AgentTryReply? Reply);
+
+    private AiAgent? _agent;
+    private string _business = "your business";
+    private readonly List<Turn> _chat = [];
+    private readonly HashSet<string> _asked = [];
+    private string _draft = string.Empty;
+    private int _key, _hop;
+    private bool _waiting, _scroll, _listenStarting;
+    private IDictationSession? _listening;
+    private MobileComposer? _composer;
+    private ElementReference _end;
+    private readonly CancellationTokenSource _life = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Agents.LoadAsync();
+        try { _business = (await Shell.ReadAsync(_life.Token)).WorkspaceName is { Length: > 0 } name ? name : _business; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { }
+    }
+
+    protected override void OnParametersSet() => _agent ??= Agents.Find(Id);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusTeach && _teachBox is not null)
+        {
+            _focusTeach = false;
+            try { await _teachBox.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { }
+        }
+        if (!_scroll) return;
+        _scroll = false;
+        try { await Interop.ScrollIntoViewAsync(_end, "end"); } catch (Microsoft.JSInterop.JSException) { }
+    }
+
+    private string Greeting(AiAgent agent) => agent.Settings.Greeting is { Length: > 0 } greeting
+        ? greeting
+        : $"Hi, I'm {agent.Name} from {_business}. How can I help?";
+
+    // Its job's questions (the web's), then the kind of business's, less what's been asked.
+    private IReadOnlyList<string> Suggestions(AiAgent agent) =>
+        (AgentUseCase.Of(agent.Settings.UseCase)?.TryWith ?? []).Concat(AgentIndustry.Of(agent.Settings.Industry)?.TryWith ?? [])
+            .Distinct().Where(question => !_asked.Contains(question)).Take(3).ToList();
+
+    private static IconName WhyIcon(AgentTryBasis basis) => basis switch
+    {
+        AgentTryBasis.Knowledge => IconName.RiBookOpenFill,
+        AgentTryBasis.Products => IconName.RiShoppingBag3Fill,
+        AgentTryBasis.Orders => IconName.RiTruckFill,
+        AgentTryBasis.Calendar => IconName.RiCalendarCheckFill,
+        AgentTryBasis.Unknown => IconName.RiQuestionFill,
+        _ => IconName.RiFileTextFill,
+    };
+
+    private void ChangeLine(AiAgent agent, string sentence)
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        Nav.NavigateTo($"{MobileRoutes.AgentSetting(MobileRoutes.AgentTell, agent.Id)}&line={Uri.EscapeDataString(sentence)}");
+    }
+
+    private Task AskAsync(string question) { _asked.Add(question); return SendWordsAsync(question); }
+
+    private async Task SendAsync()
+    {
+        var text = _draft.Trim();
+        if (text.Length == 0 || _waiting) return;
+        _draft = string.Empty;
+        await SendWordsAsync(text);
+    }
+
+    private async Task SendWordsAsync(string text)
+    {
+        if (_agent is not { } agent || _waiting) return;
+        Haptics.Play(MobileHaptic.Tick);
+        _chat.Add(new Turn(++_key, text, null));
+        _waiting = true;
+        _scroll = true;
+        StateHasChanged();
+        try
+        {
+            var history = _chat.Select(turn => new AgentTryTurn(turn.Reply is null, turn.Reply?.Reply ?? turn.Text)).ToList();
+            var brief = agent.Settings.Brief ?? new AgentBrief { Summary = agent.Description };
+            var reply = await Briefing.TryAsync(new(brief, agent.Name, agent.Settings.UseCase, agent.Settings.Industry, _business, history, text,
+                agent.Settings.CanAccessProductsAndServices, agent.Settings.CanRecommend), _life.Token);
+            _chat.Add(new Turn(++_key, text, reply));
+            _hop++;
+            // The first reply: tested, in Get ready.
+            if (!Agents.Readiness.Tested(agent.Id)) Agents.Readiness.MarkTested(agent.Id);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException or InvalidOperationException)
+        {
+            if (!_life.IsCancellationRequested) Toasts.ShowError($"{agent.Name} couldn't reply just now. Try again.");
+        }
+        finally
+        {
+            _waiting = false;
+            _scroll = true;
+        }
+    }
+
+    private void StartAgain()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _chat.Clear();
+        _asked.Clear();
+        _taught.Clear();
+        _teaching = null;
+    }
+
+    // ── Teaching it the answer (the web's) ─────────────────────────────────────────────────────────────────
+    private readonly Dictionary<int, string> _taught = [];
+    private int? _teaching;
+    private string _answer = string.Empty;
+    private string? _teachError;
+    private bool _saving, _focusTeach;
+    private TextArea? _teachBox;
+
+    private void StartTeaching(int key)
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _teaching = key;
+        _answer = string.Empty;
+        _teachError = null;
+        _focusTeach = true;
+    }
+
+    private async Task SaveAnswerAsync(int key)
+    {
+        if (_saving) return;
+        if (_answer.Trim().Length == 0) { _teachError = "Write the answer first."; return; }
+        _saving = true;
+        try
+        {
+            var saved = await Knowledge.AddAsync(_answer.Trim(), cancellationToken: _life.Token);
+            _taught[key] = saved.FirstOrDefault()?.Label ?? "Other";
+            Haptics.Play(MobileHaptic.Success);
+            _teaching = null;
+            _answer = string.Empty;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException or InvalidOperationException)
+        {
+            _teachError = "We couldn't save that to Knowledge. Try again.";
+        }
+        finally { _saving = false; }
+    }
+
+    // The same question again, now it knows.
+    private Task AskAgainAsync(string question) => SendWordsAsync(question);
+
+    // The mic: what's heard comes into the box, to check before sending.
+    private EventCallback Listen => Dictation.Available ? EventCallback.Factory.Create(this, ListenAsync) : default;
+
+    private async Task ListenAsync()
+    {
+        if (_listenStarting || _listening is not null) return;
+        _listenStarting = true;
+        try { _listening = await Dictation.StartAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException) { Toasts.ShowError(error.Message); }
+        finally { _listenStarting = false; }
+    }
+
+    private async Task HeardAsync(string words)
+    {
+        _listening = null;
+        if (words.Length == 0) { Toasts.ShowError("We didn't catch any words. Try again, or type it."); return; }
+        _draft = _draft.Trim().Length == 0 ? words : $"{_draft.Trim()} {words}";
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    private Task ListenFailed(string error) { _listening = null; Toasts.ShowError(error); return Task.CompletedTask; }
+
+    public void Dispose()
+    {
+        _life.Cancel();
+        _life.Dispose();
+    }
+}

@@ -1,0 +1,53 @@
+using Microsoft.Extensions.DependencyInjection;
+using Parrot.SharedComponents.Features.Customers;
+using Parrot.SharedComponents.Features.Inbox;
+using Parrot.SharedComponents.Features.Tasks;
+
+namespace Parrot.Mobile.AppHost;
+
+/// <summary>
+/// The real app (designer, 1 December 2026: "the demo for building and testing locally, and the one that uses the real
+/// backend", as the web has). Added after <see cref="MobileServiceRegistration.AddMobileFrontend"/>, it puts the real
+/// connections in place of the "not connected yet" ones: email auth, password recovery, workspace and Inbox.
+/// Everything else keeps its unavailable state until it's connected.
+/// </summary>
+public static class MobileLiveBackend
+{
+    public static IServiceCollection AddMobileLiveBackend(this IServiceCollection services)
+    {
+        services.AddSingleton<MobileApiSession>();
+        services.AddSingleton<IMobileInboxRealtime, MobileInboxRealtime>();
+        services.AddScoped(provider =>
+        {
+            var api = provider.GetRequiredService<MobileApiSession>();
+            var session = new MobileAuthSession(requireSignIn: true);
+            // Opens signed in while the kept session lasts.
+            if (api.Current is { } kept) session.Start(kept.ToSignInResult());
+            // Logging out, or the session running out, forgets it on the phone; the API refusing it ends it.
+            session.Changed += () => { if (!session.SignedIn) api.Clear(); };
+            api.Refused += session.End;
+            return session;
+        });
+        services.AddScoped<IMobileSignIn, ApiMobileSignIn>();
+        services.AddScoped<IMobileEnrollment, ApiMobileEnrollment>();
+        services.AddScoped<IMobilePasswordRecovery, ApiMobilePasswordRecovery>();
+        services.AddScoped<IMobileWorkspaceSetup, ApiMobileWorkspaceSetup>();
+        services.AddScoped<IMobileShellData, ApiMobileShellData>();
+        services.AddScoped<ICustomerDirectory, ApiMobileCustomerDirectory>();
+        services.AddScoped<ApiMobileTaskBoard>();
+        services.AddScoped<ITaskBoard>(provider => provider.GetRequiredService<ApiMobileTaskBoard>());
+        services.AddScoped<IInboxCustomerTasks>(provider => provider.GetRequiredService<ApiMobileTaskBoard>());
+        // The Inbox: one connection behind each of its parts.
+        services.AddScoped<ApiInboxData>();
+        services.AddScoped<IInboxData>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxConversationActions>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxAgentActions>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxLiveData>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxMediaData>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxNotes>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxCustomerData>(provider => provider.GetRequiredService<ApiInboxData>());
+        // Conversation events only. Tasks are read on demand; teammate questions aren't supported by the API.
+        services.AddScoped<IInboxTaskWork>(provider => provider.GetRequiredService<ApiInboxData>());
+        return services;
+    }
+}

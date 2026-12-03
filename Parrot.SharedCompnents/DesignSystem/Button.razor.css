@@ -130,12 +130,15 @@
 
 /* Variants */
 
+/* Hover colours only where a pointer can hover: on a phone a tap otherwise leaves the hover
+   colour stuck on the button (for example after coming back from the photo picker). */
+
 .ds-button--primary {
   background: var(--colors-brand-primary);
   color: var(--colors-brand-primary-foreground);
 }
 
-.ds-button--primary:hover:not(:disabled) { background: var(--colors-brand-primary-hover); }
+@media (hover: hover) { .ds-button--primary:hover:not(:disabled) { background: var(--colors-brand-primary-hover); } }
 .ds-button--primary:active:not(:disabled) { background: var(--colors-brand-primary-active); }
 
 .ds-button--secondary {
@@ -144,7 +147,7 @@
   color: var(--colors-text-primary);
 }
 
-.ds-button--secondary:hover:not(:disabled) { background: var(--colors-interaction-hover); }
+@media (hover: hover) { .ds-button--secondary:hover:not(:disabled) { background: var(--colors-interaction-hover); } }
 .ds-button--secondary:active:not(:disabled) { background: var(--colors-interaction-pressed); }
 
 .ds-button--ghost {
@@ -152,7 +155,7 @@
   color: var(--colors-text-primary);
 }
 
-.ds-button--ghost:hover:not(:disabled) { background: var(--colors-interaction-hover); }
+@media (hover: hover) { .ds-button--ghost:hover:not(:disabled) { background: var(--colors-interaction-hover); } }
 .ds-button--ghost:active:not(:disabled) { background: var(--colors-interaction-pressed); }
 
 .ds-button--destructive {
@@ -164,10 +167,12 @@
    overlay. interaction/hover-overlay and pressed-overlay are exactly that,
    and they invert in dark mode (black over light, white over dark), which a
    hardcoded black could not do. */
-.ds-button--destructive:hover:not(:disabled) {
-  background:
-    linear-gradient(var(--colors-interaction-hover-overlay), var(--colors-interaction-hover-overlay)),
-    linear-gradient(var(--colors-feedback-destructive), var(--colors-feedback-destructive));
+@media (hover: hover) {
+  .ds-button--destructive:hover:not(:disabled) {
+    background:
+      linear-gradient(var(--colors-interaction-hover-overlay), var(--colors-interaction-hover-overlay)),
+      linear-gradient(var(--colors-feedback-destructive), var(--colors-feedback-destructive));
+  }
 }
 
 .ds-button--destructive:active:not(:disabled) {

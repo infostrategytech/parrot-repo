@@ -1,0 +1,22 @@
+/* Settings' shape: groups with a small label, white cards on the muted page, the same gutters as Notifications. */
+.mobile-business { display: grid; gap: var(--spacing-2xl); padding: var(--spacing-xl); }
+.mobile-business__head, .mobile-business__group { display: grid; gap: var(--spacing-sm); }
+.mobile-business ::deep .mobile-business__muted { color: var(--colors-text-secondary); }
+.mobile-business__identity { display: grid; justify-items: center; gap: var(--spacing-sm); text-align: center; }
+.mobile-business__fields { display: grid; gap: var(--spacing-md); }
+.mobile-business__card {
+  display: grid;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: var(--radius-radius-xl);
+  background: var(--colors-surface-card);
+  box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+/* Rows run to the card's edges with their own inset, as Settings' lists do. */
+.mobile-business__card ::deep .mobile-field-row { margin-inline: calc(var(--spacing-lg) * -1); }
+.mobile-business__delete { gap: var(--spacing-md); padding-block: var(--spacing-lg); color: var(--colors-text-secondary); }
+
+/* Inside the sheets. */
+.mobile-business__sheet { display: grid; gap: var(--spacing-lg); }
+.mobile-business__times { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-md); }
+.mobile-business__options { display: grid; gap: var(--spacing-xs); }

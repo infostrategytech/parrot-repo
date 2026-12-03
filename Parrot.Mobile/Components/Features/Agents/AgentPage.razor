@@ -1,0 +1,696 @@
+@attribute [Route(MobileRoutes.AgentDetail)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject MobileAgents Agents
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject IJSRuntime JS
+@inject IAgentCapabilities Capabilities
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+
+@* One agent, as one scrolling page (designer, 29 November 2026: not the web's tabs, five don't fit a phone). Top to
+   bottom, the order an owner asks in: who it is and whether it's on; what comes next (a draft's three steps) or what
+   needs you; its day, and where it answers (the web's Overview); then its settings, named and ordered as the web's tabs
+   (designer, 30 November 2026), one row each. Its actions sit where the tab bar was. Settings save themselves, as on
+   the web (11 November 2026).
+   Turning it on is the moment: the button gives under the thumb and the phone ticks on the same frame; its eyes open
+   and it does its happy turn; its status changes; its channels light one after another; then one line says where
+   it's live. Turning off is quick and quiet, with Undo. *@
+<PageTitle>@MobileBrand.PageTitle(_agent?.Name ?? "Agent")</PageTitle>
+
+@if (!Agents.Available)
+{
+    <section class="agent-page">
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agents are on the way" Description="For now, manage your agents on the web." />
+    </section>
+}
+else if (!Agents.Loaded && !Agents.Failed)
+{
+    <section class="agent-page"><LoadingState Glyph="IconName.RiRobot3Fill" Title="Opening your agent" Description="Loading its day and settings." /></section>
+}
+else if (_agent is null && Agents.Failed)
+{
+    @* Couldn't be read (as the web's): said so, with the way to try again, never "not found". *@
+    <section class="agent-page">
+        <EmptyState Glyph="IconName.RiErrorWarningFill" Title="We couldn't load this agent" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Busy="_retrying" @onclick="RetryAsync">Try again</Button></Action>
+        </EmptyState>
+    </section>
+}
+else if (_agent is not { } agent)
+{
+    <section class="agent-page">
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agent not found" Description="It may have been deleted. Go back to see your agents." />
+    </section>
+}
+else
+{
+    var state = AgentStates.Of(agent);
+    var channels = AgentStates.Channels(agent);
+    <section class="@($"agent-page is-{state.ToString().ToLowerInvariant()}")" aria-label="@agent.Name">
+        <header class="agent-page__hero">
+            @* Tap the face and it hops (and the phone ticks): it's a character, so people tap it. *@
+            <RowButton Class="agent-page__face" OnClick="Poke" aria-label="@($"{agent.Name}, {StatusWord(state).ToLowerInvariant()}")">
+                <AgentLiveFace Agent="agent" Size="l" Floating FollowsPointer Replay="_hop" />
+            </RowButton>
+            <div class="agent-page__titles">
+                <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">@agent.Name</Typography>
+                <span class="agent-page__badge" @key="state"><StatusBadge Tone="@ToneOf(state)">@StatusWord(state)</StatusBadge></span>
+            </div>
+            @* Its job in full (a long one wraps, centred). Where it answers is said once, as the first setting
+               (card audit, 1 December 2026). *@
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-page__muted agent-page__role">@AgentStates.JobName(agent)</Typography>
+        </header>
+
+        <div class="agent-page__body">
+            @if (_justLive && state == AgentState.Live)
+            {
+                @* Just turned on: one line, where it's live, and what next. *@
+                <div class="agent-page__live" role="status">
+                    <span class="agent-page__live-icon"><Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Md" /></span>
+                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose Class="agent-page__live-text">@($"{agent.Name} is live on {AgentChannelMarks.Spoken(channels)}")</Typography>
+                    <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Agents.OpenInboxAsync(agent.Name))">See replies</Button>
+                    <Button Size="ButtonSize.Small" Variant="ButtonVariant.Ghost" aria-label="Dismiss" @onclick="() => _justLive = false"><IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft></Button>
+                </div>
+            }
+
+            @if (state == AgentState.Draft)
+            {
+                @ReadySteps(agent, channels)
+            }
+
+            @if (Questions(agent) is { Count: > 0 } questions)
+            {
+                <RowButton Class="agent-page__needs" OnClick="@(() => Agents.OpenInboxAsync(agent.Name, needsYou: true, customer: questions.Count == 1 ? questions[0].Customer : null))" aria-label="@($"Questions for {agent.Name}. Open them in Inbox.")">
+                    <span class="agent-page__needs-icon"><Icon Name="IconName.RiQuestionAnswerFill" Size="IconSize.Md" /></span>
+                    <span class="agent-page__needs-copy">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@(questions.Count == 1 ? "1 question needs your answer" : $"{questions.Count} questions need your answer")</Typography>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose Class="agent-page__muted">@questions[0].Question</Typography>
+                    </span>
+                    <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="agent-page__chevron" />
+                </RowButton>
+            }
+
+            @if (state == AgentState.Live && Agents.Activity.Available && channels.Count > 0)
+            {
+                @Today(agent, channels)
+            }
+            else if (state == AgentState.Off)
+            {
+                <div class="agent-page__card agent-page__quiet">
+                    <span class="agent-page__quiet-icon"><Icon Name="IconName.RiPauseCircleFill" Size="IconSize.Md" /></span>
+                    <span class="agent-page__quiet-copy">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@($"{agent.Name} isn't answering customers")</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-page__muted">Turn it on to see its day here: who it replied to, what it passed to you and the tasks it created.</Typography>
+                    </span>
+                </div>
+            }
+
+            @* Its settings, one group (card audit, 1 December 2026): where it answers first (it's where customers meet it,
+               and the one an owner changes most), then the web's tabs in the web's order (Job, Knowledge, Personality,
+               Handover & safety), so the same agent reads the same on both. *@
+            <MobileGroup Title="Settings">
+                @* Where it answers shows the apps' own icons (designer, 1 December 2026), lit while it's live. *@
+                <MobileMenuRow Label="Where it answers" Glyph="IconName.RiMessage2Fill" OnClick="() => Open(Sheet.Channels)"
+                               AriaLabel="@($"Where it answers: {(channels.Count == 0 ? "not chosen yet" : AgentChannelMarks.Spoken(channels))}")"
+                               Description="@(channels.Count == 0 ? "Not chosen yet" : null)">
+                    <DescriptionContent>@if (channels.Count > 0) { <AgentChannelMarks Channels="channels" Lit="@(state == AgentState.Live)" /> }</DescriptionContent>
+                </MobileMenuRow>
+                <MobileMenuRow Label="Job" Glyph="IconName.RiFileTextFill" Description="@(AgentStates.Told(agent) ? "Its job description and what it can do" : "Not told its job yet")" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentJob, agent.Id)" />
+                <MobileMenuRow Label="Knowledge" Glyph="IconName.RiBookOpenFill" Description="What it answers from" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentKnowledge, agent.Id)" />
+                <MobileMenuRow Label="Personality" Glyph="IconName.RiChatSmile3Fill" Description="@($"Its name, look and how it talks: {ToneWord(agent.Settings.Tone)}")" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentPersonality, agent.Id)" />
+                <MobileMenuRow Label="Handover & safety" Glyph="IconName.RiUserSharedFill" Description="When it brings you in, and its limits" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentHandover, agent.Id)" />
+            </MobileGroup>
+
+            @* At the end, as a card of its own so it can be found (designer, 1 December 2026: "it's quiet and I even missed
+               it"), in the destructive colour, and asked first: the one change that can't be undone. Only for an agent
+               that has never replied to a customer, as on the web (designer, 1 December 2026: follow the web's rule). *@
+            @if (!HasReplied(agent))
+            {
+                <RowButton Class="agent-page__delete" OnClick="() => Open(Sheet.Delete)" aria-label="@($"Delete {agent.Name}")">
+                    <span class="agent-page__delete-icon" aria-hidden="true"><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Md" /></span>
+                    <span class="agent-page__delete-copy">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong" Class="agent-page__delete-title">@($"Delete {agent.Name}")</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-page__muted">Its settings are deleted. This can't be undone.</Typography>
+                    </span>
+                    <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="agent-page__chevron" />
+                </RowButton>
+            }
+        </div>
+    </section>
+}
+
+@* Always there, deciding inside what to show: a section that comes and goes is rebuilt with what follows. *@
+<SectionContent SectionName="mobile-footer">
+    @if (_agent is { } footer && AgentStates.Of(footer) != AgentState.Draft)
+    {
+        var footerState = AgentStates.Of(footer);
+        <div class="agent-page__footer">
+            <MobileActionBar Label="@($"{footer.Name} actions")">
+                <Button Variant="ButtonVariant.Secondary" Class="agent-page__press" @onclick="TestAsCustomer">Test as a customer</Button>
+                @if (footerState == AgentState.Live)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Class="agent-page__press" Busy="_switching" @onclick="() => TurnOffAsync(footer)">Turn off</Button>
+                }
+                else if (Capabilities.CanReply)
+                {
+                    <Button Class="agent-page__press" Busy="_switching" @onclick="() => TurnOnAsync(footer)">Turn on</Button>
+                }
+            </MobileActionBar>
+        </div>
+    }
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="@(_sheet != Sheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="Close" Footer="@SheetFooter">
+        @if (_agent is { } open)
+        {
+            @SheetBody(open)
+        }
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+
+    private enum Sheet { None, Channels, NoChannel, Delete }
+
+    private AiAgent? _agent;
+    private Sheet _sheet;
+    private int _hop;
+    private bool _justLive;
+    private bool _switching;
+    private bool _deleting;
+    private string? _sheetError;
+    private IJSObjectReference? _motion;
+    private bool _landed;
+    private IDisposable? _leaving;
+    // Just created: the first step glows once, to say where to start.
+    private bool _fresh;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Agents.Changed += Redraw;
+        await Agents.LoadAsync();
+    }
+
+    protected override void OnParametersSet()
+    {
+        _agent = Agents.Find(Id);
+        // Just created (as on the web, said once, as a toast): a draft, and what's next.
+        if (_agent is { } created && Agents.TakeJustCreated(created.Id))
+        {
+            _fresh = true;
+            Toasts.Show(AgentStates.Told(created)
+                ? $"{created.Name} was created as a draft. It won't reply to anyone until you turn it on."
+                : $"{created.Name} was created as a draft. Next, tell {created.Name} its job.");
+        }
+        // Leaving for Agents: its face is noted, to fly home (mobile-agent-motion.js).
+        _leaving ??= Nav.RegisterLocationChangingHandler(LiftAsync);
+    }
+
+    private async ValueTask LiftAsync(LocationChangingContext context)
+    {
+        // Motion only: whatever happens here, leaving the page must never fail. The phone hands over the address as it
+        // was asked for (often relative), so it's made absolute before reading its path.
+        try
+        {
+            if (_agent is null) return;
+            var target = Nav.ToBaseRelativePath(Nav.ToAbsoluteUri(context.TargetLocation).ToString());
+            if (MobileNavigationMap.PathOnly(target) != MobileRoutes.Agents) return;
+            _motion ??= await Import();
+            await _motion.InvokeVoidAsync("lift", _agent.Id);
+        }
+        catch (Exception) { }
+    }
+
+    // Its questions stay reachable whether or not it's on (as the web's): one asked before it was turned off still needs
+    // an answer. An older feed names the agent only: a question goes to it only when no other agent has that name.
+    private IReadOnlyList<WaitingQuestion> Questions(AiAgent agent) =>
+        Agents.Activity.Waiting(Agents.All).Where(question => question.AgentId is { Length: > 0 } id
+            ? id == agent.Id
+            : question.AgentName == agent.Name && Agents.All.Count(other => other.Name == agent.Name) == 1).ToList();
+
+    // Only an agent that has never replied to a customer can be deleted (the web's rule). The web counts today only; an
+    // agent off now may have replied earlier, so its week and latest chats count too.
+    private bool HasReplied(AiAgent agent) => agent.MessagesToday > 0 || Agents.Activity.Today(agent).Conversations > 0
+        || Agents.Activity.Week(agent).Any(day => day > 0) || Agents.Activity.Recent(agent).Count > 0;
+
+    // ── Get ready (a draft) ──────────────────────────────────────────────────────────────────────────────────
+    // The card audit (designer, 1 December 2026: "everything looks jammed together"; List chosen over Focus and
+    // Timeline): one card, as the web's; every step's button on the right of its name; only the step you're on says
+    // more, underneath; a done step is a tick and one line (with Change or Again); a later step is just its name.
+    private enum StepState { Done, Now, Later }
+    private sealed record ReadyStep(int Number, string Title, StepState State, string Detail, string Action, ButtonVariant Variant, Func<Task> Do, bool Busy = false);
+
+    private IReadOnlyList<ReadyStep> StepsOf(AiAgent agent, IReadOnlyList<string> channels)
+    {
+        var told = AgentStates.Told(agent);
+        var kept = told ? null : Agents.Drafts.ProgressOf(agent.Id);
+        var tested = Agents.Readiness.Tested(agent.Id);
+        var ready = told && tested;
+        var name = agent.Name;
+        return
+        [
+            told
+                ? new ReadyStep(1, $"Tell {name} its job", StepState.Done, "Its job description is saved.", "Change", ButtonVariant.Ghost,
+                    () => { Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentJob, agent.Id)); return Task.CompletedTask; })
+                : new ReadyStep(1, $"Tell {name} its job", StepState.Now,
+                    kept is not null ? "You've started. It picks up where you left off." : "What it does, what it never does, and when it brings you in, one topic at a time.",
+                    kept is null ? "Start" : "Continue", ButtonVariant.Primary, () => { Tell(); return Task.CompletedTask; }),
+            new ReadyStep(2, "Test as a customer", !told ? StepState.Later : tested ? StepState.Done : StepState.Now,
+                tested ? $"You've seen how {name} replies." : $"See how {name} replies before any customer does.",
+                tested ? "Again" : "Try it", tested ? ButtonVariant.Ghost : ButtonVariant.Primary, () => { TestAsCustomer(); return Task.CompletedTask; }),
+            // Nowhere to answer yet: the last step asks for that first, in its own words.
+            ready && channels.Count == 0
+                ? new ReadyStep(3, "Choose where it answers", StepState.Now, "Pick where customers reach it. Then you can turn it on.", "Choose", ButtonVariant.Primary,
+                    () => { Open(Sheet.Channels); return Task.CompletedTask; })
+                // The account can't make agents reply yet (as the web's): no Turn on, and the step says when it can be.
+                : !Capabilities.CanReply
+                    ? new ReadyStep(3, "Turn it on", ready ? StepState.Now : StepState.Later, "You'll be able to turn it on once agents can reply to customers.", "", ButtonVariant.Primary, () => Task.CompletedTask)
+                : new ReadyStep(3, "Turn it on", ready ? StepState.Now : StepState.Later, "It starts replying to customers straight away.", "Turn on", ButtonVariant.Primary,
+                    () => TurnOnAsync(agent), Busy: _switching),
+        ];
+    }
+
+    private RenderFragment ReadySteps(AiAgent agent, IReadOnlyList<string> channels) => __builder =>
+    {
+        <MobileGroup Title="@($"Get {agent.Name} ready")" Padded Class="agent-ready">
+            <ol class="agent-ready__list">@foreach (var step in StepsOf(agent, channels)) { @StepRow(step) }</ol>
+        </MobileGroup>
+    };
+
+    // One step as a row: the mark, its name and its button on the right, on one line, every step
+    // alike (designer, 1 December 2026); only the step you're on says what it means, under its name, the full width.
+    private RenderFragment StepRow(ReadyStep step) => __builder =>
+    {
+        var lit = step.State == StepState.Now && (step.Number > 1 || _fresh);
+        <li class="@($"agent-ready__step is-{step.State.ToString().ToLowerInvariant()}{(lit ? " is-lit" : null)}")" aria-current="@(step.State == StepState.Now ? "step" : null)">
+            <span class="agent-ready__mark" aria-hidden="true">
+                @if (step.State == StepState.Done) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> }
+                else { <Typography TextStyle="TextStyle.Small12Semibold" As="span">@step.Number</Typography> }
+            </span>
+            <Typography TextStyle="@(step.State == StepState.Now ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallMedium)" As="strong" Prose Class="agent-ready__title">
+                @if (step.State == StepState.Done) { <span class="sr-only">Done: </span> }@step.Title
+            </Typography>
+            @if (step.State == StepState.Now)
+            {
+                @if (step.Action.Length > 0)
+                {
+                    <Button Size="ButtonSize.Small" Variant="step.Variant" Class="agent-page__press agent-ready__action" Busy="step.Busy" @onclick="step.Do">@step.Action</Button>
+                }
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-page__muted agent-ready__detail">@step.Detail</Typography>
+            }
+            else if (step.State == StepState.Done)
+            {
+                <Button Size="ButtonSize.Small" Variant="ButtonVariant.Ghost" Class="agent-page__press agent-ready__action" aria-label="@($"{step.Action}: {step.Title}")" @onclick="step.Do">@step.Action</Button>
+            }
+        </li>
+    };
+
+    // ── Its day ──────────────────────────────────────────────────────────────────────────────────────────────
+    // As the web's Today (designer, 1 December 2026): its day on every channel it answers on, or on one; the four
+    // figures even at nothing (the shape is the same from the first day); then its latest chats and its week.
+    private RenderFragment Today(AiAgent agent, IReadOnlyList<string> channels) => __builder =>
+    {
+        var channel = _channel is { } picked && channels.Contains(picked) ? picked : null;
+        var today = Agents.Activity.Today(agent, channel);
+        // Seven days even with no figures, as the web's.
+        var week = Agents.Activity.Week(agent, channel) is { Count: 7 } days ? days : (IReadOnlyList<int>)[0, 0, 0, 0, 0, 0, 0];
+        var recent = Agents.Activity.Recent(agent, channel);
+        var most = Math.Max(1, week.Max());
+        var dates = Enumerable.Range(0, 7).Select(back => DateTime.Today.AddDays(back - 6)).ToList();
+        var where = channel is null ? null : ChannelStack.NameOf(channel);
+        <MobileGroup Title="Today" Padded>
+            @if (channels.Count > 1)
+            {
+                @* One channel's day (as the web's channel menu): a pick, so chips; All first. It changes Today, its chats
+                   and its week together. *@
+                <div class="agent-page__channels" role="group" aria-label="@($"Show {agent.Name}'s day on")">
+                    <ChoiceChip Selected="@(channel is null)" OnClick="() => PickChannel(null)">All channels</ChoiceChip>
+                    @foreach (var key in channels)
+                    {
+                        var current = key;
+                        <ChoiceChip Selected="@(channel == current)" OnClick="() => PickChannel(current)">
+                            <Leading><ChannelGlyph Channel="@current" Compact ShowTitle="false" /></Leading>
+                            <ChildContent>@ChannelStack.NameOf(current)</ChildContent>
+                        </ChoiceChip>
+                    }
+                </div>
+            }
+            <AgentTodayTiles Today="today" Label="@($"{agent.Name} today")" OnConversations="@(() => Agents.OpenInboxAsync(agent.Name))"
+                             OnPassed="@(() => Agents.OpenInboxAsync(agent.Name))" OnTasks="@(() => Nav.NavigateTo(MobileRoutes.Tasks))" />
+        </MobileGroup>
+
+        @* As the web's Last 7 days: what it counts says so; each day's number over its bar, today's in the brand colour,
+           the day's short name under it. The bars grow in once, as the page opens. *@
+        <MobileGroup Title="Last 7 days" Note="@(week.All(day => day == 0) ? "Nothing yet" : where is null ? "Conversations per day" : $"Conversations per day on {where}")" Padded>
+            <div class="agent-page__week" role="img" aria-label="@($"Conversations per day: {string.Join(", ", Enumerable.Range(0, 7).Select(index => $"{dates[index]:dddd} {week[index]}"))}")">
+                @for (var index = 0; index < 7; index++)
+                {
+                    // Copied out: the labels render after the loop has moved on.
+                    var count = week[index];
+                    var isToday = index == 6;
+                    var dayName = isToday ? "Today" : dates[index].ToString("ddd");
+                    <span class="@($"agent-page__day{(isToday ? " is-today" : null)}{(count == 0 ? " is-empty" : null)}")" style="@($"--ds-bar: {Math.Max(0.04, count / (double)most):0.###}; --ds-bar-delay: {BarDelays[index]}ms")">
+                        <Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="agent-page__day-value">@count</Typography>
+                        <span class="agent-page__bar"></span>
+                        <Typography TextStyle="@(isToday ? TextStyle.Small12Semibold : TextStyle.Small12Medium)" As="span" Class="agent-page__day-name">@dayName</Typography>
+                    </span>
+                }
+            </div>
+        </MobileGroup>
+
+        @* As the web's Recent conversations (designer, 1 December 2026: separate cards didn't look good): one card,
+           its title and See all in Inbox inside, rows without lines, each outcome a badge in the web's colours. On a
+           phone the badge sits under the name, so a long name or task still fits. Nothing yet: said, with where. *@
+        <MobileGroup Title="Recent conversations" Class="@(recent.Count == 0 ? "agent-page__recent is-empty" : "agent-page__recent")">
+            <Action>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-page__press" @onclick="@(() => Agents.OpenInboxAsync(agent.Name))">
+                    <ChildContent>See all in Inbox</ChildContent>
+                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+                </Button>
+            </Action>
+            <ChildContent>
+                @if (recent.Count == 0)
+                {
+                    <div class="agent-page__recent-empty">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">No conversations yet</Typography>
+                        <span class="agent-page__recent-hint">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-page__muted">They'll show here when customers message you on</Typography>
+                            <AgentChannelMarks Channels="@(channel is null ? channels : [channel])" Lit />
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-page__muted">@($"and {agent.Name} replies.")</Typography>
+                        </span>
+                    </div>
+                }
+                @foreach (var chat in recent.Take(5))
+                {
+                    <RowButton Class="agent-page__chat" OnClick="@(() => Agents.OpenInboxAsync(agent.Name, customer: chat.Customer))" aria-label="@($"{chat.Customer}, {Outcome(chat)}, {Ago(chat.MinutesAgo)}")">
+                        <ChannelIcon Channel="@chat.Channel" Size="IconSize.Md" />
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="agent-page__chat-name">@chat.Customer</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-page__chat-time">@Ago(chat.MinutesAgo)</Typography>
+                        <span class="agent-page__chat-outcome"><StatusBadge Tone="@OutcomeTone(chat.Outcome)">@Outcome(chat)</StatusBadge></span>
+                    </RowButton>
+                }
+            </ChildContent>
+        </MobileGroup>
+    };
+
+    // The channel its day is shown for; null is all of them.
+    private string? _channel;
+
+    private void PickChannel(string? key)
+    {
+        if (_channel == key) return;
+        Haptics.Play(MobileHaptic.Tick);
+        _channel = key;
+    }
+
+    // Shrinking gaps, oldest day first, so the week grows in as one wave, under 300ms in all.
+    private static readonly int[] BarDelays = [0, 30, 55, 75, 90, 100, 105];
+
+    private static string Outcome(RecentConversation chat) => chat.Outcome switch
+    {
+        ConversationOutcome.Answered => "Answered",
+        ConversationOutcome.PassedToTeam => "Passed to you",
+        _ => string.IsNullOrWhiteSpace(chat.Task) ? "Task created" : $"Task: {chat.Task}",
+    };
+
+    // The web's colours for how a conversation went.
+    private static StatusTone OutcomeTone(ConversationOutcome outcome) => outcome switch
+    {
+        ConversationOutcome.Answered => StatusTone.Success,
+        ConversationOutcome.PassedToTeam => StatusTone.Info,
+        _ => StatusTone.Neutral,
+    };
+
+    private static string Ago(int minutes) => minutes switch
+    {
+        < 1 => "Just now",
+        < 60 => $"{minutes} min ago",
+        < 1440 => $"{minutes / 60} hr ago",
+        _ => $"{minutes / 1440} d ago",
+    };
+
+    // ── Sheets: where it answers, and deleting it (its settings are pages of their own) ──────────────────────
+    private string SheetTitle => _sheet switch
+    {
+        Sheet.Channels => "Where it answers",
+        Sheet.NoChannel => $"Stop {_agent?.Name} answering everywhere?",
+        Sheet.Delete => $"Delete {_agent?.Name}?",
+        _ => "",
+    };
+
+    private RenderFragment? SheetFooter => _sheet switch
+    {
+        Sheet.Delete => @<Button FullWidth Variant="ButtonVariant.Destructive" Busy="_deleting" @onclick="DeleteAsync">@($"Delete {_agent?.Name}")</Button>,
+        // The one channel change that asks first (as the web's): a live agent left with nowhere to answer.
+        Sheet.NoChannel => @<div class="agent-page__sheet-actions">
+            <Button FullWidth Variant="ButtonVariant.Destructive" @onclick="StopEverywhereAsync">Stop answering</Button>
+            <Button FullWidth Variant="ButtonVariant.Secondary" @onclick="() => Open(Sheet.Channels)">Keep a channel</Button>
+        </div>,
+        _ => null,
+    };
+
+    private RenderFragment SheetBody(AiAgent agent) => __builder =>
+    {
+        <div class="agent-page__sheet">
+            @switch (_sheet)
+            {
+                case Sheet.Delete:
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@($"{agent.Name} and its settings are deleted. This can't be undone.")</Typography>
+                    @if (_sheetError is not null) { <InlineError Message="@_sheetError" /> }
+                    break;
+                case Sheet.NoChannel:
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>With no channel, it won't answer any customer until you choose one again.</Typography>
+                    break;
+                case Sheet.Channels:
+                    @* Every channel the business has connected, as the web's: its account, or who else answers there.
+                       None connected: said, with the way to connect one. *@
+                    @if (_choices is null)
+                    {
+                        <MobileRowSkeleton Label="Getting your channels" Mark="MobileRowSkeletonMark.Tile" Count="2" Lines="2" />
+                    }
+                    else if (_choices.Count == 0)
+                    {
+                        <div class="agent-page__no-channel">
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">No channel is connected</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-page__muted">Connect WhatsApp, Instagram or Facebook for it to answer on.</Typography>
+                            <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Channels))">Connect a channel</Button>
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var choice in _choices)
+                        {
+                            var current = choice;
+                            <Toggle Checked="AgentStates.Channels(agent).Contains(current.Key)" CheckedChanged="on => SetChannelAsync(agent, current, on)"
+                                    Label="@current.Name" Description="@ChannelDetail(agent, current)" Stretch Class="agent-page__switch">
+                                <Leading><ChannelIcon Channel="@current.Key" Size="IconSize.Md" /></Leading>
+                            </Toggle>
+                        }
+                    }
+                    @if (_sheetError is not null) { <InlineError Message="@_sheetError" /> }
+                    break;
+            }
+        </div>
+    };
+
+    // Under a channel: who else answers there, else its account, else that it's connected (the web's words).
+    private string ChannelDetail(AiAgent agent, AgentChannelChoice choice)
+    {
+        var on = AgentStates.Channels(agent).Contains(choice.Key);
+        var there = Agents.All.Where(other => other.Id != agent.Id && AgentStates.Channels(other).Contains(choice.Key)).Select(other => other.Name).ToList();
+        var verb = there.Count == 1 ? "answers" : "answer";
+        return there.Count > 0 ? $"{string.Join(" and ", there)} {(on ? $"also {verb} here" : $"{verb} here now")}"
+            : choice.AccountName ?? "Connected";
+    }
+
+    private static string ToneWord(AgentVoicePreset tone) => tone.ToString().ToLowerInvariant();
+
+    private IReadOnlyList<AgentChannelChoice>? _choices;
+    private string? _leavingChannel;
+
+    private void Open(Sheet sheet)
+    {
+        _sheetError = null;
+        _sheet = sheet;
+        if (sheet == Sheet.Channels && _choices is null) _ = LoadChoicesAsync();
+    }
+
+    private async Task LoadChoicesAsync()
+    {
+        var choices = await Agents.ChannelChoicesAsync();
+        // Its own channels always show, so one can be switched off even if its connection can't be read.
+        if (_agent is { } agent)
+            choices = [.. choices, .. AgentStates.Channels(agent).Where(key => choices.All(choice => choice.Key != key)).Select(key => new AgentChannelChoice(key, ChannelStack.NameOf(key), null))];
+        _choices = choices;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void Close() => _sheet = Sheet.None;
+
+    private async Task SaveAsync(AiAgent agent) => await Agents.TrySaveAsync(agent, Toasts);
+
+    /// <summary>Opens telling it its job (a conversation of its own), saying why when something else asked for it (Turn on, Test).</summary>
+    private void Tell(string? reason = null)
+    {
+        if (_agent is not { } agent) return;
+        if (reason is not null) Toasts.Show(reason, ToastStatus.Info);
+        Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, agent.Id));
+    }
+
+    private async Task SetChannelAsync(AiAgent agent, AgentChannelChoice choice, bool on)
+    {
+        _sheetError = null;
+        if (!on && AgentStates.Of(agent) == AgentState.Live && agent.ChannelCount == 1)
+        {
+            // A live agent left with nowhere to answer would stop answering everyone: asked first, as on the web.
+            _leavingChannel = choice.Key;
+            _sheet = Sheet.NoChannel;
+            return;
+        }
+        await ApplyChannelAsync(agent, choice.Key, choice.Name, on);
+    }
+
+    private async Task ApplyChannelAsync(AiAgent agent, string key, string name, bool on)
+    {
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        if (agent.Channels.FirstOrDefault(channel => string.Equals(channel.Key, key, StringComparison.OrdinalIgnoreCase)) is { } found) found.IsEnabled = on;
+        // Connected after it was set up: added to its list, as the web saves it.
+        else agent.Channels.Add(new AgentChannel { Key = key, Name = name, Description = "Allow this agent to respond to conversations from this channel.", IsEnabled = on });
+        await SaveAsync(agent);
+    }
+
+    // Agreed: it stops answering everywhere until a channel is chosen again.
+    private async Task StopEverywhereAsync()
+    {
+        if (_agent is not { } agent || _leavingChannel is not { } key) return;
+        _leavingChannel = null;
+        _sheet = Sheet.Channels;
+        await ApplyChannelAsync(agent, key, ChannelStack.NameOf(key), false);
+    }
+
+    private bool _retrying;
+
+    private async Task RetryAsync()
+    {
+        _retrying = true;
+        try { await Agents.LoadAsync(again: true); }
+        finally { _retrying = false; _agent = Agents.Find(Id); }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_agent is not { } agent) return;
+        _deleting = true;
+        _sheetError = null;
+        try
+        {
+            await Agents.DeleteAsync(agent);
+            Haptics.Play(MobileHaptic.Off);
+            _sheet = Sheet.None;
+            Toasts.Show($"{agent.Name} was deleted.");
+            Nav.NavigateTo(MobileRoutes.Agents);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            _sheetError = $"We couldn't delete {agent.Name}. Try again.";
+        }
+        finally { _deleting = false; }
+    }
+
+    private void Poke()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _hop++;
+    }
+
+    private async Task TurnOnAsync(AiAgent agent)
+    {
+        // Not ready yet: it opens what's missing, with the reason, instead of a button that does nothing.
+        if (AgentStates.WhyNotOn(agent) is { } why)
+        {
+            // The sheet's title already says what to do; the line says why it opened.
+            var told = AgentStates.Told(agent);
+            if (told) { Open(Sheet.Channels); _sheetError = why; }
+            else Tell($"{agent.Name} needs its job before it can answer customers.");
+            return;
+        }
+        // The felt tick lands with the press, the face wakes with it; the rest follows from the change.
+        Haptics.Play(MobileHaptic.Success);
+        _switching = true;
+        try
+        {
+            await Agents.SetLiveAsync(agent, true);
+            _justLive = true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            Toasts.ShowError($"We couldn't turn {agent.Name} on. Try again.");
+        }
+        finally { _switching = false; }
+    }
+
+    private async Task TurnOffAsync(AiAgent agent)
+    {
+        Haptics.Play(MobileHaptic.Off);
+        _justLive = false;
+        _switching = true;
+        try
+        {
+            await Agents.SetLiveAsync(agent, false);
+            Toasts.Show(new ToastMessage($"{agent.Name} is off.", "Customers won't get replies from it.", ToastStatus.Info, "Undo",
+                () => _ = InvokeAsync(() => TurnOnAsync(agent))));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            Toasts.ShowError($"We couldn't turn {agent.Name} off. Try again.");
+        }
+        finally { _switching = false; }
+    }
+
+    private void TestAsCustomer()
+    {
+        // Testing needs its job first (as the web's): it opens that instead.
+        if (_agent is { } untold && !AgentStates.Told(untold)) { Tell($"{untold.Name} needs its job before you can see how it replies."); return; }
+        // Its own test chat: replies from its job description; the first reply counts as tested.
+        if (_agent is { } agent) Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTest, agent.Id));
+    }
+
+    private static string StatusWord(AgentState state) => state switch
+    {
+        AgentState.Live => "Live",
+        AgentState.Off => "Off",
+        _ => "Draft",
+    };
+
+    private static StatusTone ToneOf(AgentState state) => state switch
+    {
+        AgentState.Live => StatusTone.Success,
+        AgentState.Off => StatusTone.Warning,
+        _ => StatusTone.Neutral,
+    };
+
+    private ValueTask<IJSObjectReference> Import() => JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-agent-motion.js");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_landed || _agent is null) return;
+        _landed = true;
+        try { _motion ??= await Import(); await _motion.InvokeVoidAsync("land"); }
+        catch (Exception) { }
+    }
+
+    private void Redraw() => _ = InvokeAsync(() => { _agent = Agents.Find(Id); StateHasChanged(); });
+
+    public async ValueTask DisposeAsync()
+    {
+        Agents.Changed -= Redraw;
+        _leaving?.Dispose();
+        try { if (_motion is not null) await _motion.DisposeAsync(); }
+        catch (Exception) { }
+    }
+}

@@ -1,0 +1,39 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<section class="mobile-attention @(Actions is not null ? "has-actions" : null) @(Warning ? "is-warning" : null)" aria-label="Conversation attention" data-mobile-attention>
+    <div class="mobile-attention__body">
+        <span class="mobile-attention__mark @(Avatar is not null ? "is-avatar" : null)" aria-hidden="true">@if (Avatar is not null) { @Avatar } else { <Icon Name="Glyph" Size="IconSize.Sm" /> }</span>
+        <div class="mobile-attention__copy">
+            <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-attention__label">@Label</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-attention__text">@Text</Typography>
+        </div>
+        @if (Actions is null) { <Button Variant="ButtonVariant.Ghost" Class="mobile-attention__action" disabled="Disabled" @onclick="OnOpen">@Action</Button> }
+    </div>
+    @* Buttons right on the card: the agent question's Answer and Done (designer, 16 November 2026). *@
+    @if (Actions is not null) { <div class="mobile-attention__actions">@Actions</div> }
+    @if (Count > 1)
+    {
+        <div class="mobile-attention__pager" aria-label="Attention items">
+            <Button Variant="ButtonVariant.Ghost" Class="mobile-attention__step" aria-label="Previous attention item" disabled="@(Disabled || Index <= 0)" @onclick="@(() => OnIndex.InvokeAsync(Index - 1))"><IconLeft><Icon Name="IconName.RiArrowLeftLine" Size="IconSize.Sm" /></IconLeft></Button>
+            <Typography TextStyle="TextStyle.Small12Medium" aria-live="polite">@(Index + 1) of @Count</Typography>
+            <Button Variant="ButtonVariant.Ghost" Class="mobile-attention__step" aria-label="Next attention item" disabled="@(Disabled || Index >= Count - 1)" @onclick="@(() => OnIndex.InvokeAsync(Index + 1))"><IconLeft><Icon Name="IconName.RiArrowRightLine" Size="IconSize.Sm" /></IconLeft></Button>
+        </div>
+    }
+</section>
+@code {
+    [Parameter] public string Label { get; set; } = "Needs you";
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public string Action { get; set; } = "View task";
+    [Parameter] public IconName Glyph { get; set; } = IconName.RiClipboardFill;
+    /// <summary>Buttons under the text in place of the single action.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+    /// <summary>Amber, so it isn't missed: the agent is waiting on an answer (designer, 16 November 2026, as on the web).</summary>
+    [Parameter] public bool Warning { get; set; }
+    /// <summary>A face in place of the glyph: the agent waiting on you (designer, 16 November 2026).</summary>
+    [Parameter] public RenderFragment? Avatar { get; set; }
+    [Parameter] public int Index { get; set; }
+    [Parameter] public int Count { get; set; } = 1;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+    [Parameter] public EventCallback<int> OnIndex { get; set; }
+}

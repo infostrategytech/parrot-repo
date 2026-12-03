@@ -1,0 +1,8 @@
+/* Missing from Figma: the shared minimum phone touch target, which is also the search field's height here. */
+.mobile-list-find { --ds-mobile-touch-target: 48px; display: flex; align-items: center; gap: var(--spacing-xs); }
+.mobile-list-find ::deep .mobile-list-find__search { --ds-search-field-height: var(--ds-mobile-touch-target); flex: 1; min-width: 0; border-radius: var(--radius-radius-full); }
+.mobile-list-find ::deep .mobile-list-find__search input { font-size: calc(var(--typography-size-text-base) * var(--ds-mobile-effective-text-scale, 1)); }
+.mobile-list-find__filter-wrap { position: relative; display: inline-flex; flex: none; }
+.mobile-list-find ::deep .mobile-list-find__filter { justify-content: center; gap: 0; min-width: var(--ds-mobile-touch-target); min-height: var(--ds-mobile-touch-target); padding: var(--spacing-sm); border-radius: var(--radius-radius-full); }
+.mobile-list-find ::deep .mobile-list-find__filter.is-active { color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+.mobile-list-find ::deep .mobile-list-find__count { position: absolute; inset-block-start: 0; inset-inline-end: 0; pointer-events: none; display: grid; place-items: center; min-width: var(--spacing-lg); height: var(--spacing-lg); padding-inline: var(--spacing-2xs); border-radius: var(--radius-radius-full); color: var(--colors-brand-primary-foreground); background: var(--colors-brand-primary); }

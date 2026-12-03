@@ -1,0 +1,50 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* An item's quick changes, from a long-press on its row (designer, 23 November 2026, step 2), as Tasks and the Inbox do:
+   what the web's table changes without opening the item. Sold out or back in stock, hide or show, a new price, choosing
+   several, and delete. Each saves at once, with Undo where it can be undone. *@
+<div class="mobile-product-actions"><Popover Title="Item actions" Role="menu" Open="Open" OpenChanged="@(_ => OnClose.InvokeAsync())" AnchorId="@AnchorId" FocusMenu>
+    <Anchor><span aria-hidden="true"></span></Anchor>
+    <ChildContent>
+        @if (Item is { } item)
+        {
+            @if (!CatalogReadiness.IsDraft(item))
+            {
+                @if (item.IsHidden)
+                {
+                    <ActionMenuItem Label="Show again" Glyph="IconName.RiEyeFill" OnClick="@(() => OnMark.InvokeAsync(ItemAvailability.Available))" />
+                }
+                else if (ItemGuide.Availability(item) == ItemAvailability.SoldOut)
+                {
+                    <ActionMenuItem Label="@($"Mark {ItemGuide.AvailabilityName(ItemAvailability.Available, item.Kind).ToLowerInvariant()}")" Glyph="IconName.RiCheckFill" OnClick="@(() => OnMark.InvokeAsync(ItemAvailability.Available))" />
+                }
+                else
+                {
+                    <ActionMenuItem Label="@($"Mark {ItemGuide.AvailabilityName(ItemAvailability.SoldOut, item.Kind).ToLowerInvariant()}")" Glyph="IconName.RiCloseFill" OnClick="@(() => OnMark.InvokeAsync(ItemAvailability.SoldOut))" />
+                }
+                @if (!item.IsHidden)
+                {
+                    <ActionMenuItem Label="Hide" Glyph="IconName.RiEyeOffFill" OnClick="@(() => OnMark.InvokeAsync(ItemAvailability.Hidden))" />
+                }
+                @if (item.PriceType != PriceType.OnRequest)
+                {
+                    <ActionMenuItem Label="Change price" Glyph="IconName.RiPriceTag3Fill" OnClick="OnPrice" />
+                }
+            }
+            <ActionMenuItem Label="Select" Glyph="IconName.RiCheckboxCircleFill" OnClick="OnSelect" />
+            <ActionMenuItem Label="Delete" Glyph="IconName.RiDeleteBin6Fill" Destructive OnClick="OnDelete" />
+        }
+    </ChildContent>
+</Popover></div>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string? AnchorId { get; set; }
+    [Parameter] public CatalogEntry? Item { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Available, sold out, or hidden (showing a hidden item again is Available).</summary>
+    [Parameter] public EventCallback<ItemAvailability> OnMark { get; set; }
+    [Parameter] public EventCallback OnPrice { get; set; }
+    [Parameter] public EventCallback OnSelect { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+}

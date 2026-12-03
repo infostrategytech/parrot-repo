@@ -1,0 +1,114 @@
+@attribute [Route(MobileRoutes.Customers)]
+@layout MainLayout
+@implements IDisposable
+
+@* Customers on the phone (designer, 23 November 2026: the web's Customers, for a phone). A simple directory of everyone
+   who has messaged the business and anyone added: who they are, where they message you, when they last did, and
+   what's open for them. Search and a channel filter as on Tasks; more load with a button at the end, as the Inbox. A
+   customer opens as their own page, with their conversation one tap away. No stages or tags, as the web. Under More,
+   it keeps the whole screen (designer, 23 November 2026: no tab bar here); the round + stays, alone, for Add customers. *@
+<PageTitle>@MobileBrand.PageTitle("Customers")</PageTitle>
+
+<section class="mobile-customers" aria-label="Customers">
+    <div class="mobile-customers__intro">
+        <div class="mobile-customers__title">
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Customers</Typography>
+        </div>
+        @if (Directory.Available && (_total > 0 || Filtering))
+        {
+            <MobileListFind Search="@_search" SearchChanged="OnSearch" Placeholder="Search customers" SearchLabel="Search by name, number or username"
+                            FilterLabel="Filter customers" FilterCount="@(_channel is null ? 0 : 1)" OnFilter="() => _filtersOpen = true" />
+        }
+    </div>
+    @if (_error is not null && _items is not null)
+    {
+        <div class="mobile-customers__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => LoadAsync()">Try again</Button></Action></InlineError></div>
+    }
+    @if (!Directory.Available)
+    {
+        <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="Customers aren’t available" Description="You may not have access to customers in this workspace." />
+    }
+    else if (_items is null && _error is not null)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="Your customers couldn't be loaded" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="() => LoadAsync()">Try again</Button></Action>
+        </EmptyState>
+    }
+    else if (_items is null)
+    {
+        @* Shaped like the rows that are coming (a round avatar, the name, then two short lines), not pills. *@
+        <MobileRowSkeleton Label="Getting your customers" Lines="3" />
+    }
+    else if (_total == 0 && !Filtering)
+    {
+        @* The first time: nobody yet, and how people get here. *@
+        <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="No customers yet" Description="@(Directory.CanImport ? "Everyone who messages your business on a connected channel shows up here. You can also add someone yourself, or import your list." : "Customers appear here when you add them or they message you on a connected channel.")">
+            <Action>@if (Directory.CanAdd) { <Button Size="ButtonSize.Small" @onclick="OpenAdd"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>@(Directory.CanImport ? "Add customers" : "Add customer")</ChildContent></Button> }</Action>
+        </EmptyState>
+    }
+    else if (_items.Count == 0 && _nextSkip is null)
+    {
+        <EmptyState Glyph="IconName.RiSearch2Fill" Title="No customers match" Description="@(_channel is null ? "Try another name, number or username." : "Try another name, number or username, or another channel.")">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearAsync">Clear the search</Button></Action>
+        </EmptyState>
+    }
+    else
+    {
+        @if (_items.Count == 0)
+        {
+            <EmptyState Glyph="IconName.RiSearch2Fill" Title="No matches on this page" Description="There are more records to check. Load the next page or try a different search." />
+        }
+        <div class="mobile-customers__list @(_refreshing ? "is-refreshing" : null)" aria-label="Customers" aria-busy="@(_refreshing ? "true" : "false")">
+            @foreach (var customer in _items)
+            {
+                var current = customer;
+                <MobileCustomerRow @key="current.Id" Item="current" Now="_now" OpenTasks="@OpenTasksFor(current)" OnOpen="@(() => Open(current))" />
+            }
+        </div>
+        @if (_nextSkip is not null)
+        {
+            <div class="mobile-customers__more"><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Busy="_loadingMore" disabled="_refreshing" @onclick="LoadMoreAsync">Load more customers</Button></div>
+        }
+    }
+</section>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="_filtersOpen" Title="Filter customers" OnClose="@(() => _filtersOpen = false)" Footer="FiltersFooter">
+    <MobileChoiceGroup Label="Where they message you">
+        <ChoiceChip Selected="@(_channel is null)" OnClick="@(() => PickChannelAsync(null))">All channels</ChoiceChip>
+        @foreach (var channel in CustomerWords.Channels)
+        {
+            var current = channel;
+            <ChoiceChip Selected="@(_channel == current)" OnClick="@(() => PickChannelAsync(current))">
+                <Leading><ChannelGlyph Channel="@current" Compact ShowTitle="false" /></Leading>
+                <ChildContent>@CustomerWords.Channel(current)</ChildContent>
+            </ChoiceChip>
+        }
+    </MobileChoiceGroup>
+</MobileSheet>
+@* Add customers (designer, 23 November 2026, as Products' +): one customer, or the list they already keep, from where it is. *@
+<MobileSheet Open="@(_ways && Directory.CanImport)" Title="Add customers" OnClose="@(() => _ways = false)">
+    <div class="mobile-customers__ways">
+        <MobileMenuRow Label="Add one customer" Glyph="IconName.RiUserAddFill" OnClick="AddOne" />
+        <Typography TextStyle="TextStyle.Small12Semibold" As="h3" Class="mobile-customers__ways-head">Import your list</Typography>
+        @if (Reader.CanReadPhotos)
+        {
+            <MobileMenuRow Label="Photo of your customer book" Description="Or a screenshot of a list" Glyph="IconName.RiCameraFill" Class="mobile-customers__way is-photo" OnClick="@(() => Import("photo"))" />
+        }
+        @if (Directory.CanImportDeviceContacts && PhoneContacts.Available)
+        {
+            <MobileMenuRow Label="From your contacts" Description="Choose who to add" Glyph="IconName.RiContactsBook3Fill" Class="mobile-customers__way is-contacts" OnClick="@(() => Import("contacts"))" />
+        }
+        <MobileMenuRow Label="Excel, CSV or contacts file" Glyph="IconName.RiFileExcel2Fill" Class="mobile-customers__way is-file" OnClick="@(() => Import("file"))" />
+        <MobileMenuRow Label="Paste a list" Glyph="IconName.RiClipboardFill" OnClick="@(() => Import("paste"))" />
+    </div>
+</MobileSheet>
+@if (Directory.CanAdd) { <AddCustomerSheet Open="_adding" OnClose="@(() => _adding = false)" OnAdded="AddedAsync" OnExisting="OpenExisting" OnCheckCustomers="CheckCustomersAsync" /> }
+</SectionContent>
+
+@code {
+    private RenderFragment FiltersFooter => @<div class="mobile-customers__filter-actions">
+        @if (_channel is not null) { <Button Variant="ButtonVariant.Secondary" @onclick="@(() => PickChannelAsync(null))">Clear</Button> }
+        <Button Busy="_refreshing" @onclick="() => _filtersOpen = false">@(Directory.ProfilesReadOnly ? "Show customers" : _total == 1 ? "Show 1 customer" : $"Show {_total} customers")</Button>
+    </div>;
+}

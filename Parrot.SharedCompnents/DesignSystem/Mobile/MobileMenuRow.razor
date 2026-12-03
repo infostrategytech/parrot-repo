@@ -1,0 +1,44 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-menu-row @(Selected ? "is-selected" : null) @Class">
+    @if (!string.IsNullOrWhiteSpace(Href))
+    {
+        <NavLink href="@Href" class="mobile-menu-row__control" aria-label="@AriaLabel">@Content</NavLink>
+    }
+    else
+    {
+        <Button Variant="ButtonVariant.Ghost" FullWidth Class="mobile-menu-row__control" disabled="@Disabled" aria-label="@AriaLabel" @onclick="OnClick"
+                aria-pressed="@(Selectable ? Selected.ToString().ToLowerInvariant() : null)">@Content</Button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    /// <summary>Instead of Description, something shown rather than said: a setting's current value as marks (where an
+    /// agent answers, as the channels' own icons). Give the row an aria-label that says it in words.</summary>
+    [Parameter] public RenderFragment? DescriptionContent { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string? Href { get; set; }
+    [Parameter] public IconName Glyph { get; set; } = IconName.RiArrowRightLine;
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool Selectable { get; set; }
+    /// <summary>Off for a list of choices (a level, a sort): words and a tick, as a phone's own choice lists are.</summary>
+    [Parameter] public bool ShowIcon { get; set; } = true;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnClick { get; set; }
+    /// <summary>A page's own hook, such as a tint for the icon tile (the Add sheet's ways in, as the web's).</summary>
+    [Parameter] public string? Class { get; set; }
+    private RenderFragment Content => @<span class="mobile-menu-row__inner">
+        @if (ShowIcon) { <span class="mobile-menu-row__icon"><Icon Name="Glyph" Size="IconSize.Md" /></span> }
+        <span class="mobile-menu-row__copy">
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@Label</Typography>
+            @if (DescriptionContent is not null) { <span class="mobile-menu-row__description-content">@DescriptionContent</span> }
+            else if (!string.IsNullOrWhiteSpace(Description)) { <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-menu-row__description">@Description</Typography> }
+        </span>
+        @* A choice shows a tick on the one chosen and nothing on the rest; only a row that goes somewhere has the arrow
+           (notifications audit, 25 November 2026: an arrow on a choice read as "opens another screen"). *@
+        @if (Selected) { <span class="mobile-menu-row__trailing is-chosen"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span> }
+        else if (!Selectable) { <span class="mobile-menu-row__trailing"><Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" /></span> }
+    </span>;
+}

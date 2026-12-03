@@ -1,0 +1,186 @@
+@attribute [Route(MobileRoutes.KnowledgeTest)]
+@layout MainLayout
+@implements IDisposable
+@inject IKnowledgeMemory Knowledge
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject AuroraInterop Interop
+@inject IDictation Dictation
+
+@* Test as a customer (designer, 24 November 2026: the web's KnowledgeTest, for a phone), as its own page under
+   Knowledge, laid out as an Inbox conversation: what's asked on the right, the AI's reply on the left. It answers only
+   from what was approved (KnowledgeTestAnswers, shared with the web). A reply says what it used; one it can't give
+   offers Teach the answer, which goes back to Knowledge with the question above the text box. The conversation sits
+   at the foot of the screen, by the text box, as a chat does. Nothing here reaches a real customer. *@
+<PageTitle>@MobileBrand.PageTitle("Test as a customer")</PageTitle>
+
+<section class="knowledge-test" aria-label="Test as a customer">
+    @if (_loading)
+    {
+        <div class="knowledge-test__loading" role="status" aria-label="Getting what your AI knows">
+            <Skeleton Shape="SkeletonShape.Block" Width="70%" Height="72px" />
+            <Skeleton Shape="SkeletonShape.Block" Width="55%" Height="48px" Order="1" />
+        </div>
+    }
+    else
+    {
+        <ol class="knowledge-test__thread" aria-label="Test conversation" aria-live="polite">
+            <li class="knowledge-test__message is-ai">
+                <span class="knowledge-test__avatar" aria-hidden="true"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
+                <div class="knowledge-test__reply">
+                    <div class="knowledge-test__bubble">
+                        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>Ask me something a customer might ask. I only answer from what you've approved.</Typography>
+                    </div>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge-test__muted">Nothing here is sent to a real customer.</Typography>
+                </div>
+            </li>
+
+            @foreach (var turn in _chat)
+            {
+                var current = turn;
+                <li class="knowledge-test__message is-customer" @key="@($"q{current.Number}")">
+                    <div class="knowledge-test__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Reply.Question</Typography></div>
+                </li>
+                <li class="knowledge-test__message is-ai" @key="@($"a{current.Number}")">
+                    <span class="knowledge-test__avatar" aria-hidden="true"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
+                    <div class="knowledge-test__reply">
+                        <div class="@($"knowledge-test__bubble{(current.Reply.Knows ? null : " is-unknown")}")">
+                            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Reply.Answer</Typography>
+                        </div>
+                        @if (current.Reply.Knows)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge-test__used-toggle" aria-expanded="@(current.ShowUsed ? "true" : "false")" @onclick="() => current.ShowUsed = !current.ShowUsed">
+                                <IconLeft><Icon Name="IconName.RiBookOpenFill" Size="IconSize.Sm" /></IconLeft>
+                                <ChildContent>@(current.ShowUsed ? "Hide what it used" : $"What it used · {current.Reply.Facts.Count}")</ChildContent>
+                            </Button>
+                            @if (current.ShowUsed)
+                            {
+                                <ul class="knowledge-test__used" aria-label="What your AI used for this reply">
+                                    @foreach (var fact in current.Reply.Facts)
+                                    {
+                                        <li @key="fact.Id">
+                                            <span class="@($"knowledge-test__topic {KnowledgeSections.Tone(fact.Topic)}")" aria-hidden="true"><Icon Name="@KnowledgeTopics.Icon(fact.Topic)" Size="IconSize.Sm" /></span>
+                                            <span class="knowledge-test__used-copy">
+                                                <Typography TextStyle="TextStyle.BodySmallMedium" Prose>@fact.Text</Typography>
+                                                <Typography TextStyle="TextStyle.Small12Medium" Class="knowledge-test__muted">@fact.Label</Typography>
+                                            </span>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        }
+                        else if (Knowledge.CanEdit)
+                        {
+                            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="knowledge-test__teach" @onclick="() => Teach(current.Reply.Question)">
+                                <IconLeft><Icon Name="IconName.RiBookOpenFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Teach the answer</ChildContent>
+                            </Button>
+                        }
+                    </div>
+                </li>
+            }
+        </ol>
+
+        @if (Suggestions.Count > 0)
+        {
+            @* Questions to try, as rows (not pills over the text box); they thin out as they're asked. *@
+            <section class="knowledge-test__try" aria-labelledby="knowledge-try">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="h2" id="knowledge-try" Class="knowledge-test__muted">Try asking</Typography>
+                <ul class="knowledge-test__suggestions">
+                    @foreach (var suggestion in Suggestions)
+                    {
+                        var question = suggestion;
+                        <li @key="question">
+                            <RowButton Class="knowledge-test__suggestion" OnClick="() => AskAsync(question)">
+                                <Typography TextStyle="TextStyle.BodySmallMedium" Prose>@question</Typography>
+                                <Icon Name="IconName.RiArrowUpLine" Size="IconSize.Sm" Class="knowledge-test__ask-icon" />
+                            </RowButton>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+        <div @ref="_end" class="knowledge-test__end" aria-hidden="true"></div>
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+@if (!_loading)
+{
+    <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty" Placeholder="Write as a customer…" AriaLabel="Write as a customer"
+                          SendLabel="Ask" MaxLength="300" OnSend="() => AskAsync(_draft)"
+                          OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening" OnHeard="Heard" OnListenCancel="() => _listening = null" OnListenError="ListenFailed" />
+}
+</SectionContent>
+
+@code {
+    private sealed class Turn(int number, KnowledgeTestAnswer reply)
+    {
+        public int Number { get; } = number;
+        public KnowledgeTestAnswer Reply { get; } = reply;
+        public bool ShowUsed { get; set; }
+    }
+
+    private readonly CancellationTokenSource _life = new();
+    private readonly List<Turn> _chat = [];
+    private IReadOnlyList<KnowledgeFact> _facts = [];
+    private bool _loading = true, _scroll, _listenStarting;
+    private string _draft = "";
+    private ElementReference _end;
+    private MobileComposer? _composer;
+    private IDictationSession? _listening;
+
+    private IReadOnlyList<string> Suggestions => KnowledgeTestAnswers.Suggestions(_facts, _chat.Select(turn => turn.Reply.Question));
+    private EventCallback Listen => Dictation.Available ? EventCallback.Factory.Create(this, ListenAsync) : default;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _facts = KnowledgeSections.Known(await Knowledge.ListAsync(_life.Token)); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { Toasts.ShowError("We couldn't get what your AI knows. Check your connection and try again."); }
+        finally { _loading = false; _scroll = true; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scroll || _loading) return;
+        _scroll = false;
+        try { await Interop.ScrollIntoViewAsync(_end, "end"); } catch (Microsoft.JSInterop.JSException) { }
+    }
+
+    private Task AskAsync(string? value)
+    {
+        var question = value?.Trim();
+        if (string.IsNullOrEmpty(question)) return Task.CompletedTask;
+        _chat.Add(new Turn(_chat.Count + 1, KnowledgeTestAnswers.Answer(question, _facts)));
+        if (ReferenceEquals(value, _draft) || question == _draft.Trim()) _draft = "";
+        _scroll = true;
+        return Task.CompletedTask;
+    }
+
+    // Teach: back to Knowledge, the question above the text box, ready for the answer.
+    private void Teach(string question) => Nav.NavigateTo(MobileRoutes.TeachKnowledge(question));
+
+    private async Task ListenAsync()
+    {
+        if (_listenStarting || _listening is not null) return;
+        _listenStarting = true;
+        try { _listening = await Dictation.StartAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException) { Toasts.ShowError(error.Message); }
+        finally { _listenStarting = false; }
+    }
+
+    private async Task Heard(string words)
+    {
+        _listening = null;
+        if (words.Length == 0) { Toasts.ShowError("We didn't catch any words. Try again, or type it."); return; }
+        _draft = _draft.Trim().Length == 0 ? words : $"{_draft.Trim()} {words}";
+        StateHasChanged();
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    private void ListenFailed(string error) { _listening = null; Toasts.ShowError(error); }
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

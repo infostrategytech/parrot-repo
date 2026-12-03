@@ -1,0 +1,22 @@
+/* Laid out as the Inbox list: the same gutters, heading row and full-width rows. */
+.mobile-tasks { min-height: 100%; }
+.mobile-tasks__intro { padding: var(--spacing-xs) var(--spacing-xl); display: grid; gap: var(--spacing-md); }
+.mobile-tasks__title { display: flex; align-items: center; min-height: var(--spacing-4xl); }
+.mobile-tasks__list { display: grid; }
+.mobile-tasks__notice { padding: var(--spacing-lg) var(--spacing-xl); }
+::deep .mobile-tasks__muted { color: var(--colors-text-muted); }
+
+/* Adding a task: who it's for. Missing from Figma: the shared minimum phone touch target. */
+.mobile-tasks__pick { --ds-mobile-touch-target: 48px; display: grid; gap: var(--spacing-xs); }
+.mobile-tasks__pick ::deep .mobile-tasks__pick-search { --ds-search-field-height: var(--ds-mobile-touch-target); margin-block-end: var(--spacing-sm); border-radius: var(--radius-radius-full); }
+.mobile-tasks__pick ::deep .mobile-tasks__customer { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); min-height: var(--ds-mobile-touch-target); padding: var(--spacing-sm); border-radius: var(--radius-radius-lg); text-align: start; color: var(--colors-text-primary); }
+.mobile-tasks__pick ::deep .mobile-tasks__customer-avatar { position: relative; flex: none; }
+/* Round, with the channel on its corner, as in the Inbox list. */
+.mobile-tasks__pick ::deep .mobile-tasks__customer-avatar .petal-avatar { border-radius: var(--radius-radius-full); }
+.mobile-tasks__pick ::deep .mobile-tasks__customer-channel { position: absolute; inset-block-end: calc(var(--spacing-xs) * -1); inset-inline-end: calc(var(--spacing-xs) * -1); }
+
+.mobile-tasks__filters { display: grid; gap: var(--spacing-xl); }
+.mobile-tasks__filter-actions { display: flex; gap: var(--spacing-sm); }
+.mobile-tasks__filter-actions ::deep .ds-button { flex: 1; }
+/* Five views: the row runs to the screen's edges and scrolls there, instead of stopping at the margin. */
+.mobile-tasks__intro ::deep .mobile-scope { margin-inline: calc(var(--spacing-xl) * -1); padding-inline: var(--spacing-xl); scroll-padding-inline: var(--spacing-xl); }

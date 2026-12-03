@@ -1,0 +1,159 @@
+/* Telling an agent its job: the agent pages' gutters on the muted page; the chat gathers by the box, as the Inbox's. */
+.agent-tell {
+    --ds-agent-out: cubic-bezier(0.23, 1, 0.32, 1);
+    /* Phone bubble width, as the Inbox's (no Figma token). */
+    --ds-mobile-bubble-max: 88%;
+    display: grid; gap: var(--spacing-xl); padding: var(--spacing-md) var(--spacing-lg) calc(var(--spacing-3xl) * 2); align-content: start;
+}
+::deep .agent-tell__muted { color: var(--colors-text-secondary); }
+
+/* ── Chat ── who you're talking to, its state under its name. */
+/* Its name and its topics stay in view as the chat scrolls, on the page's own colour. */
+.agent-tell__head {
+    position: sticky; top: 0; z-index: 1; display: grid; gap: var(--spacing-md);
+    margin: calc(var(--spacing-md) * -1) calc(var(--spacing-lg) * -1) 0; padding: var(--spacing-md) var(--spacing-lg);
+    background: var(--ds-mobile-page-background, var(--colors-surface-background));
+}
+.agent-tell__who { display: flex; align-items: center; gap: var(--spacing-md); }
+.agent-tell__who-copy { display: grid; gap: var(--spacing-2xs); }
+.agent-tell__who-copy ::deep span { animation: agent-tell-swap 220ms var(--ds-agent-out) both; }
+
+.agent-tell__thread { display: flex; flex-direction: column; gap: var(--spacing-md); margin: 0; padding: 0; list-style: none; }
+.agent-tell__msg { display: flex; gap: var(--spacing-sm); align-items: flex-end; max-width: var(--ds-mobile-bubble-max); animation: agent-tell-in 260ms var(--ds-agent-out) both; }
+.agent-tell__msg.is-owner { align-self: flex-end; }
+.agent-tell__msg.is-agent { align-self: flex-start; }
+.agent-tell__face { flex: none; display: inline-flex; }
+.agent-tell__bubble { padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); overflow-wrap: anywhere; }
+.agent-tell__msg.is-agent .agent-tell__bubble { border-end-start-radius: var(--radius-radius-xs); background: var(--colors-surface-card); color: var(--colors-text-primary); }
+.agent-tell__msg.is-owner .agent-tell__bubble { border-end-end-radius: var(--radius-radius-xs); background: var(--colors-brand-primary); color: var(--colors-brand-primary-foreground); }
+/* A new topic, the way a chat marks a new day. */
+.agent-tell__divider { align-self: center; padding: var(--spacing-2xs) var(--spacing-md); border-radius: var(--radius-radius-full); color: var(--colors-text-secondary); background: var(--colors-surface-card); animation: agent-tell-in 260ms var(--ds-agent-out) both; }
+.agent-tell__end { display: block; height: 0; }
+
+/* A topic approved, kept in the chat (the web's): ticked, what was given under its name; in line with its words. */
+.agent-tell__approved {
+    --ds-agent-tell-face: 24px;
+    align-self: flex-start; display: flex; gap: var(--spacing-sm); max-width: var(--ds-mobile-bubble-max);
+    margin-inline-start: calc(var(--ds-agent-tell-face) + var(--spacing-sm)); padding: var(--spacing-md) var(--spacing-lg);
+    border-radius: var(--radius-radius-xl); background: var(--colors-accent-brand-subtle); color: var(--colors-text-secondary);
+    animation: agent-tell-in 260ms var(--ds-agent-out) both;
+}
+.agent-tell__approved ::deep .agent-tell__approved-icon { flex: none; color: var(--colors-icon-brand); }
+.agent-tell__approved-text { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.agent-tell__approved-text ::deep p:first-child { color: var(--colors-text-primary); }
+.agent-tell__approved-answer { color: var(--colors-text-primary); }
+
+/* What they sent with their words: files above the bubble, on their side. */
+.agent-tell__sent { display: grid; justify-items: end; gap: var(--spacing-xs); min-width: 0; }
+.agent-tell__files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--spacing-xs); margin: 0; padding: 0; list-style: none; }
+.agent-tell__file-input { display: none; }
+
+/* Its job now, while changing it: its main job to change, and its job description (a sentence from the test marked). */
+.agent-tell__now {
+    display: grid; gap: var(--spacing-sm); width: 100%; padding: var(--spacing-lg); text-align: start;
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.agent-tell__now-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-sm); }
+.agent-tell__focus { padding-inline: var(--spacing-2xs); border-radius: var(--radius-radius-xs); color: inherit; background: var(--colors-accent-brand-subtle); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-accent-brand-border); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.agent-tell__jobs { display: grid; gap: var(--spacing-lg); }
+
+/* Everything a change does, in its approval: what goes in, and what it takes the place of. */
+.agent-tell__change-lines { display: grid; gap: var(--spacing-xs); margin: 0; padding: 0; list-style: none; }
+.agent-tell__change-lines li { display: flex; gap: var(--spacing-sm); align-items: flex-start; }
+.agent-tell__change-lines li.is-in { color: var(--colors-text-primary); }
+.agent-tell__change-lines li.is-out { color: var(--colors-text-muted); }
+
+/* The end: it knows its job, its lines ticked in one by one, and the way on. */
+.agent-tell__told { display: grid; justify-items: center; gap: var(--spacing-lg); padding-block: var(--spacing-2xl); text-align: center; animation: agent-tell-in 320ms var(--ds-agent-out) both; }
+.agent-tell__told-list { display: grid; gap: var(--spacing-sm); width: 100%; margin: 0; padding: var(--spacing-lg); list-style: none; text-align: start; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.agent-tell__told-list li { display: flex; gap: var(--spacing-sm); align-items: flex-start; animation: agent-tell-in 260ms var(--ds-agent-out) both; animation-delay: calc(var(--ds-told-at) * 90ms + 240ms); }
+.agent-tell__told-list ::deep .agent-tell__told-tick { flex: none; color: var(--colors-icon-brand); }
+.agent-tell__next { display: grid; gap: var(--spacing-xs); width: 100%; }
+
+/* Thinking: three dots that breathe in turn. */
+.agent-tell__dots { display: inline-flex; gap: var(--spacing-2xs); align-items: center; height: var(--spacing-lg); }
+.agent-tell__dots i { width: var(--spacing-xs); height: var(--spacing-xs); border-radius: var(--radius-radius-full); background: var(--colors-text-muted); animation: agent-tell-dot 1100ms ease-in-out infinite; }
+.agent-tell__dots i:nth-child(2) { animation-delay: 160ms; }
+.agent-tell__dots i:nth-child(3) { animation-delay: 320ms; }
+@keyframes agent-tell-dot { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+
+/* The approval, docked where the box was: the form is its own card; it scrolls inside itself when long. */
+.agent-tell__footer { display: contents; }
+.agent-tell__dock {
+    max-height: 64vh; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
+    padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md);
+}
+.agent-tell__footer ::deep .agent-tell__skip { margin-inline-start: var(--spacing-xs); }
+.agent-tell__footer ::deep .agent-tell__press { transition: transform 160ms var(--ds-agent-out); }
+.agent-tell__footer ::deep .agent-tell__press:active:not(:disabled) { transform: scale(.97); }
+
+/* ── The start ── the agent itself, centred in the screen, what to do under it; the two ways in sit in the bar. */
+.agent-tell.is-start { min-height: 100%; align-content: center; }
+.agent-tell__start { display: grid; justify-items: center; gap: var(--spacing-lg); padding-block: var(--spacing-3xl); text-align: center; animation: agent-tell-in 320ms var(--ds-agent-out) both; }
+.agent-tell__start-copy { display: grid; gap: var(--spacing-xs); max-width: 30ch; }
+/* The two ways in, centred under what to do (designer, 30 November 2026). */
+.agent-tell__ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-sm); padding-block-start: var(--spacing-sm); }
+/* The line being said aloud: its bubble lifts a touch. */
+.agent-tell__msg.is-saying .agent-tell__bubble { box-shadow: inset 0 0 0 calc(var(--ds-hairline) * 2) var(--colors-accent-brand-border); }
+
+/* ── Talking ── the agent is the voice: keyboard, its face, end; the chat carries on above. */
+.agent-tell__dock-voice {
+    /* Gaps in the token set: the side buttons' round size, and how far the pause ring sits from the face. */
+    --ds-agent-tell-round: 48px;
+    --ds-agent-tell-ring-gap: 8px;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; width: 100%;
+    padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm);
+}
+.agent-tell__dock-voice ::deep .agent-tell__round { width: var(--ds-agent-tell-round); height: var(--ds-agent-tell-round); padding: 0; border-radius: var(--radius-radius-full); justify-content: center; }
+.agent-tell__dock-end { display: flex; justify-content: flex-end; gap: var(--spacing-sm); }
+/* Muted: the mic button stays pressed, in the brand's tint, so it's clear why it isn't listening. */
+.agent-tell__dock-voice ::deep .agent-tell__round.is-muted { color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+/* Talking from the box: the agent's face, round, beside the mic. */
+.agent-tell__footer ::deep .agent-tell__talk .ds-button__icon { width: auto; height: auto; }
+.agent-tell__voice-face { display: grid; justify-items: center; gap: var(--spacing-xs); animation: agent-tell-rise 360ms var(--ds-agent-out) both; }
+.agent-tell__voice-face ::deep span { animation: agent-tell-swap 200ms var(--ds-agent-out) both; }
+/* The face: a round target; listening, it breathes with their voice; pressed, it gives. */
+.agent-tell__voice-face ::deep .agent-tell__face-button {
+    position: relative; display: grid; place-items: center; padding: var(--ds-agent-tell-ring-gap); border-radius: var(--radius-radius-full);
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transform: scale(var(--ds-breath, 1)); transition: transform 140ms ease-out;
+}
+.agent-tell__voice-face ::deep .agent-tell__face-button:hover { background: transparent; }
+.agent-tell__voice-face ::deep .agent-tell__face-button:active { transform: scale(.94); transition-duration: 120ms; }
+/* The pause running out (the web's bar, as a ring): it closes round the face, then their words go. */
+.agent-tell__voice-face ::deep .agent-tell__ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; }
+.agent-tell__voice-face ::deep .agent-tell__ring circle { fill: none; stroke: var(--colors-brand-primary); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; transition: opacity 160ms ease; }
+.agent-tell__voice-face ::deep .agent-tell__face-button.is-pausing .agent-tell__ring circle { opacity: 1; animation: agent-tell-ring 1200ms linear both; }
+@keyframes agent-tell-ring { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@keyframes agent-tell-rise { from { opacity: 0; transform: translateY(12px) scale(.9); } }
+
+/* What they're saying, as they say it: quieter until it's handed over. */
+.agent-tell__msg.is-pending { opacity: .55; animation: none; }
+.agent-tell__msg.is-pending .agent-tell__bubble { border-end-end-radius: var(--radius-radius-2xl); }
+/* The line being said: each word lights in turn. */
+::deep .agent-tell__said span { color: var(--colors-text-muted); animation: agent-tell-word 200ms ease-out var(--ds-word-at, 0ms) forwards; }
+@keyframes agent-tell-word { to { color: var(--colors-text-primary); } }
+
+/* Its job description: a card that fills in a sentence at a time. */
+.agent-tell__written {
+    display: grid; gap: var(--spacing-sm); padding: var(--spacing-lg); border-radius: var(--radius-radius-2xl);
+    background: var(--colors-surface-card); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+    animation: agent-tell-in 300ms var(--ds-agent-out) both;
+}
+.agent-tell__written ::deep .agent-tell__sentence { animation: agent-tell-swap 320ms var(--ds-agent-out) both; }
+
+.agent-tell__sheet-actions { display: flex; gap: var(--spacing-sm); }
+.agent-tell__sheet-actions ::deep .ds-button { flex: 1; }
+
+@keyframes agent-tell-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes agent-tell-swap { from { opacity: 0; filter: blur(2px); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-tell__msg, .agent-tell__divider, .agent-tell__start, .agent-tell__written, .agent-tell__voice-face,
+    .agent-tell__approved, .agent-tell__told, .agent-tell__told-list li,
+    .agent-tell__written ::deep .agent-tell__sentence, .agent-tell__who-copy ::deep span { animation: none; }
+    .agent-tell__dots i { animation: none; opacity: .6; }
+    .agent-tell__footer ::deep .agent-tell__press:active:not(:disabled), .agent-tell__voice-face ::deep .agent-tell__face-button { transform: none; }
+    ::deep .agent-tell__said span { animation: none; color: inherit; }
+}

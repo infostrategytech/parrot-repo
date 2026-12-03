@@ -1,0 +1,29 @@
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+
+@* An agent's main jobs, as cards (designer, 30 November 2026): two to a row, a colour each so they scan, names only;
+   the chosen one takes the single brand treatment. Picking a job when creating an agent, and picking a new one for
+   an agent that has one. *@
+<div class="agent-jobs" role="group" aria-label="@Label">
+    @foreach (var useCase in Jobs ?? AgentUseCase.All)
+    {
+        var current = useCase;
+        var chosen = Value == current.Id;
+        <RowButton Class="@($"agent-jobs__job is-{current.Id}{(chosen ? " is-chosen" : null)}")" OnClick="() => OnPick.InvokeAsync(current)" aria-pressed="@(chosen ? "true" : "false")"
+                   aria-label="@($"{current.Name}. {current.Does}")">
+            <span class="agent-jobs__icon"><Icon Name="@current.Icon" Size="IconSize.Sm" /></span>
+            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong" Prose>@current.Name</Typography>
+        </RowButton>
+    }
+</div>
+
+@code {
+    /// <summary>The job chosen (its id), if any.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<AgentUseCase> OnPick { get; set; }
+
+    /// <summary>The jobs to show; all of them when not set.</summary>
+    [Parameter] public IEnumerable<AgentUseCase>? Jobs { get; set; }
+
+    [Parameter] public string Label { get; set; } = "Its main job";
+}

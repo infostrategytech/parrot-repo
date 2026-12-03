@@ -1,0 +1,37 @@
+/* An agent's main jobs: two to a row, a colour each, so they scan; the chosen one takes the single brand treatment, as on the web. */
+.agent-jobs {
+    --ds-agent-out: cubic-bezier(0.23, 1, 0.32, 1);
+    /* Gap in the token set: the job icon's tile, as on the web's create screen. */
+    --ds-agent-job-icon: 36px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm);
+}
+.agent-jobs ::deep .agent-jobs__job {
+    display: grid; grid-template-columns: 1fr; justify-items: start; align-content: space-between; gap: var(--spacing-sm);
+    width: 100%; min-height: calc(var(--ds-agent-job-icon) * 2.6); padding: var(--spacing-md); text-align: start; color: var(--colors-text-primary);
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transition: transform 160ms var(--ds-agent-out), background-color 200ms ease, box-shadow 200ms ease;
+}
+.agent-jobs ::deep .agent-jobs__job:hover { background: var(--colors-surface-card); }
+.agent-jobs ::deep .agent-jobs__job:active { transform: scale(.97); }
+.agent-jobs ::deep .agent-jobs__job.is-chosen {
+    background: var(--colors-accent-brand-subtle);
+    box-shadow: inset 0 0 0 calc(var(--ds-hairline) * 2) var(--colors-brand-primary);
+}
+.agent-jobs ::deep .agent-jobs__icon {
+    display: grid; place-items: center; width: var(--ds-agent-job-icon); height: var(--ds-agent-job-icon);
+    border-radius: var(--radius-radius-lg); color: var(--colors-icon-brand); background: var(--colors-accent-brand-subtle);
+    transition: background-color 200ms ease, color 200ms ease;
+}
+.agent-jobs ::deep .is-support:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-teal-text); background: var(--colors-accent-teal-subtle); }
+.agent-jobs ::deep .is-sales:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-emerald-text); background: var(--colors-accent-emerald-subtle); }
+.agent-jobs ::deep .is-tracking:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-subtle); }
+.agent-jobs ::deep .is-bookings:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-orange-text); background: var(--colors-accent-orange-subtle); }
+.agent-jobs ::deep .is-followups:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-cyan-text); background: var(--colors-accent-cyan-subtle); }
+.agent-jobs ::deep .is-custom:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.agent-jobs ::deep .is-chosen .agent-jobs__icon { color: var(--colors-accent-brand-on-solid); background: var(--colors-brand-primary); }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-jobs ::deep .agent-jobs__job:active { transform: none; }
+}

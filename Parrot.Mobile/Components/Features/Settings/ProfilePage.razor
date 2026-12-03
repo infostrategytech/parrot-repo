@@ -1,0 +1,229 @@
+@attribute [Route(MobileRoutes.Profile)]
+@layout MainLayout
+@implements IDisposable
+@using Parrot.Web.Features.Profile
+@inject IMobileProfile Profile
+@inject IMobileProfileEmail EmailChange
+@inject IInboxAttachmentDevice Device
+@inject IMobileShellData Shell
+@inject MobileHostState Host
+@inject NavigationManager Nav
+@inject MobileAuthSession Auth
+@inject ToastService Toasts
+
+<PageTitle>@MobileBrand.PageTitle("Profile")</PageTitle>
+<div class="mobile-profile">
+    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Profile</Typography>
+    @if (_loading)
+    {
+        <Skeleton Shape="SkeletonShape.Line" />
+    }
+    else if (_person is null)
+    {
+        <InlineError Message="@(_error ?? "Your profile isn’t connected on this phone yet.")">
+            <Action>
+                @if (_error is not null) { <Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button> }
+            </Action>
+        </InlineError>
+    }
+    else
+    {
+        <div class="mobile-profile__identity">
+            <AvatarPicker Seed="@_id" Initials="@Initials.From(SavedDisplay.Length > 0 ? SavedDisplay : _person.Email)" ImageUrl="@_person.ImageUrl" Size="AvatarSize.Xl"
+                          Label="@PhotoLabel" Busy="_photoBusy" Disabled="_saving" OnChange="FromFileAsync"
+                          OnPick="@(Device.UsesNativePicker ? EventCallback.Factory.Create(this, FromPhoneAsync) : default)" />
+            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@Display</Typography>
+            <div class="mobile-profile__photo-actions">
+                @if (_person.ImageUrl is not null)
+                {
+                    <Button Variant="ButtonVariant.Ghost" disabled="@(_photoBusy || _saving)" @onclick="RemovePhotoAsync">Remove photo</Button>
+                }
+            </div>
+            @if (_photoError is not null) { <InlineError Message="@_photoError" /> }
+        </div>
+        <form class="mobile-profile__fields" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <Input Id="profile-first" FloatingLabel="First name" Value="@_first" ValueChanged="x => { _first = x; Edited(); }" Disabled="_saving" maxlength="80" autocomplete="given-name" />
+            <Input Id="profile-last" FloatingLabel="Last name" Value="@_last" ValueChanged="x => { _last = x; Edited(); }" Disabled="_saving" maxlength="80" autocomplete="family-name" />
+            <div class="mobile-profile__phone">
+                <SelectField FloatingLabel="Country" Value="@(_country == PhoneCountries.Unlisted ? "Other" : $"+{_country.Code}")"
+                             Open="_countryOpen" OpenChanged="SetCountryOpen" Disabled="_saving">
+                    @if (_savedCountry == PhoneCountries.Unlisted)
+                    {
+                        <PopoverOption Label="Keep saved number" Active="@(_country == PhoneCountries.Unlisted)" OnSelect="KeepSavedPhone" />
+                    }
+                    @foreach (var country in PhoneCountries.All)
+                    {
+                        <PopoverOption @key="country" Label="@country.Name" Badge="@($"+{country.Code}")" Active="@(country == _country)" OnSelect="() => ChooseCountry(country)" />
+                    }
+                </SelectField>
+                <Input Id="profile-phone" FloatingLabel="Phone number" Type="tel" Numeric="NumericInputKind.Phone" Value="@_phone" ValueChanged="x => { _phone = x; Edited(); }"
+                       Disabled="@(_saving || _country == PhoneCountries.Unlisted)" maxlength="20" autocomplete="tel-national" Error="@(_phoneError is not null)"
+                       HelperText="@(_phoneError ?? (_country == PhoneCountries.Unlisted ? "Your saved number is kept. Choose a country to change it." : null))" />
+            </div>
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            @if (Changed)
+            {
+                <div class="mobile-profile__edit-actions">
+                    <Button Variant="ButtonVariant.Secondary" disabled="_saving" @onclick="ResetFields">Discard</Button>
+                    <Button Type="ButtonType.Submit" Busy="_saving" disabled="@(_saving || _photoBusy)">Save changes</Button>
+                </div>
+            }
+        </form>
+        @if (_person.Email is { Length: > 0 } email)
+        {
+            <div class="mobile-profile__email">
+                <MobileFieldRow Label="Email address" Value="@email" ReadOnly="true" />
+                @if (EmailChange.Available)
+                {
+                    @if (_pendingEmail is not null)
+                    {
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-profile__muted">Waiting for you to confirm <strong>@_pendingEmail</strong>.</Typography>
+                    }
+                    <Button Variant="ButtonVariant.Secondary" FullWidth disabled="@(_saving || _photoBusy)" @onclick="OpenEmail">@(_pendingEmail is null ? "Change email address" : "Continue email change")</Button>
+                }
+            </div>
+        }
+        <ProfileWorkspacePreference />
+    }
+</div>
+<NavigationLock OnBeforeInternalNavigation="GoingAway" />
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(_next is not null)" Title="Leave without saving?" OnClose="KeepEditing">
+    <div class="mobile-profile__confirm">
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your profile changes haven’t been saved.</Typography>
+        <Button FullWidth @onclick="KeepEditing">Keep editing</Button>
+        <Button FullWidth Variant="ButtonVariant.Secondary" @onclick="Discard">Discard changes</Button>
+    </div>
+</MobileSheet>
+</SectionContent>
+
+@code {
+    private MobileProfile? _person;
+    private string _first = "", _last = "", _phone = "", _id = "";
+    private string? _error, _phoneError, _next, _pendingEmail;
+    private bool _loading = true, _saving, _leaving, _countryOpen;
+    private PhoneCountry _country = PhoneCountries.Home, _savedCountry = PhoneCountries.Home;
+    private string _savedPhone = "";
+    private bool PhoneChanged => !PhoneCountries.Same(_country, _phone, _savedCountry, _savedPhone) ||
+        (_phone.Any(char.IsLetter) && _phone != _savedPhone);
+    private readonly CancellationTokenSource _life = new();
+    private bool _photoBusy;
+    private string? _photoError;
+    private string PhotoLabel => _person?.ImageUrl is null ? "Add photo" : "Change photo";
+    private const int PhotoLimit = 2 * 1024 * 1024;
+    private Task FromPhoneAsync() => ChangePhotoAsync(async token =>
+    {
+        if (await Device.PickAsync(InboxFileSource.Photos, token) is not { } file) return;
+        CheckSize(file.Content.Length);
+        await StorePhotoAsync(file.Content.ToArray(), token);
+    });
+    private Task FromFileAsync(InputFileChangeEventArgs args) => ChangePhotoAsync(async token =>
+    {
+        var file = args.File;
+        CheckSize(file.Size);
+        using var stream = file.OpenReadStream(PhotoLimit, token);
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory, token);
+        await StorePhotoAsync(memory.ToArray(), token);
+    });
+    private static void CheckSize(long size)
+    {
+        if (size > PhotoLimit) throw new InvalidDataException("Choose a photo that’s 2 MB or smaller.");
+    }
+    private async Task StorePhotoAsync(byte[] data, CancellationToken token)
+    {
+        string? type = data.AsSpan().StartsWith(new byte[] {137,80,78,71,13,10,26,10}) ? "image/png"
+            : data.AsSpan().StartsWith(new byte[] {255,216,255}) ? "image/jpeg"
+            : data.Length >= 12 && data.AsSpan(0,4).SequenceEqual("RIFF"u8) && data.AsSpan(8,4).SequenceEqual("WEBP"u8) ? "image/webp" : null;
+        if (type is null) throw new InvalidDataException("Choose a PNG, JPG or WebP photo.");
+        _person = await Profile.SetPhotoAsync(data, type, token);
+        Toasts.Show("Profile photo updated.");
+    }
+    private Task RemovePhotoAsync() => ChangePhotoAsync(async token =>
+    {
+        _person = await Profile.SetPhotoAsync(null, null, token);
+        Toasts.Show("Profile photo removed.");
+    });
+    private async Task ChangePhotoAsync(Func<CancellationToken,Task> operation)
+    {
+        if (_photoBusy || _saving) return;
+        _photoBusy = true;
+        _photoError = null;
+        try { await operation(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (InvalidDataException e) { _photoError = e.Message; }
+        catch (Exception) { _photoError = "Your photo wasn’t changed. Try another photo."; }
+        finally { _photoBusy = false; }
+    }
+    private bool Changed => _person is not null && (_first.Trim() != _person.FirstName || _last.Trim() != _person.LastName || PhoneChanged);
+    private string SavedDisplay => _person?.DisplayName is { Length: > 0 } name ? name : "";
+    private string Display => SavedDisplay.Length > 0 ? SavedDisplay : "Your profile";
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += SheetBack;
+        await LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        _loading = true; _error = null;
+        try
+        {
+            _id = (await Shell.ReadAsync()).UserId;
+            if (await Profile.ReadAsync() is { } person) Load(person);
+            if (EmailChange.Available) _pendingEmail = await EmailChange.PendingAsync(_life.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { _error = "We couldn’t load your profile."; }
+        finally { _loading = false; }
+    }
+    private void Load(MobileProfile person) { _person = person; (_savedCountry, _savedPhone) = PhoneCountries.Split(person.Phone); ResetFields(); }
+    private void ResetFields()
+    {
+        if (_person is null) return;
+        (_first, _last, _phone, _country) = (_person.FirstName, _person.LastName, _savedPhone, _savedCountry);
+        Edited();
+    }
+    private void Edited() => _error = _phoneError = null;
+    private void OpenEmail() => Nav.NavigateTo(MobileRoutes.ProfileEmail);
+    private void SetCountryOpen(bool open) => _countryOpen = open;
+    private void ChooseCountry(PhoneCountry country)
+    {
+        if (_country == PhoneCountries.Unlisted) _phone = "";
+        _country = country; SetCountryOpen(false); Edited();
+    }
+    private void KeepSavedPhone() { (_country, _phone) = (_savedCountry, _savedPhone); SetCountryOpen(false); Edited(); }
+    private async Task SaveAsync()
+    {
+        if (!Changed || _saving || _photoBusy || _person is null) return;
+        var phone = _person.Phone;
+        if (PhoneChanged)
+        {
+            _phoneError = string.IsNullOrWhiteSpace(_phone) && phone.Length > 0
+                ? "You can change your number, but can’t remove it yet." : PhoneCountries.Problem(_country, _phone);
+            if (_phoneError is not null) return;
+            var national = _country.Code == ContactText.HomeCode && ContactText.Phone(_phone).Number is { } official && official.StartsWith("+234", StringComparison.Ordinal)
+                ? official[4..] : PhoneCountries.National(_country, _phone);
+            if (_country.Code.Length + national.Length > 15 || (_country == PhoneCountries.Home && national.Length != 10))
+            { _phoneError = _country == PhoneCountries.Home ? "Use a Nigerian number, such as 0803 555 1234." : "Use up to 15 digits including the country code."; return; }
+            phone = national.Length == 0 ? "" : $"+{_country.Code}{national}";
+        }
+        _saving = true;
+        try { Load(await Profile.SaveAsync(_person with { FirstName = _first.Trim(), LastName = _last.Trim(), Phone = phone })); Toasts.Show("Profile saved"); }
+        catch (MobilePhoneInUseException) { _phoneError = "That number is already on another yára account."; }
+        catch (Exception) { _error = "Your changes weren’t saved. Try again."; }
+        finally { _saving = false; }
+    }
+    private Task GoingAway(LocationChangingContext context)
+    {
+        if (!_leaving && Changed && (!Auth.RequiresSignIn || Auth.SignedIn))
+        {
+            context.PreventNavigation();
+            if (!_saving) { _next = context.TargetLocation; StateHasChanged(); }
+        }
+        return Task.CompletedTask;
+    }
+    private void KeepEditing() => _next = null;
+    private bool SheetBack() { if (_next is null && !_countryOpen) return false; _ = InvokeAsync(() => { KeepEditing(); SetCountryOpen(false); StateHasChanged(); }); return true; }
+    private void Discard() { if (_next is not { } url) return; _leaving = true; _next = null; Nav.NavigateTo(url, replace: true); }
+    public void Dispose() { Host.BackRequested -= SheetBack; _life.Cancel(); _life.Dispose(); }
+}

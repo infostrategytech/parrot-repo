@@ -1,0 +1,76 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Inbox
+@implements IDisposable
+
+@* The channel's reply window (designer, 16 November 2026, as the web's chip and handoff). Under two hours left: one
+   quiet amber line above the reply box ("Reply within 39 min"), so a reply isn't left too late. Closed: the reply box gives way to this card,
+   because the channel would refuse a reply; it says when replying works again and offers the customer's own app. *@
+@if (Closed)
+{
+    <div class="mobile-reply-window" role="status" data-reply-window="closed">
+        <div class="mobile-reply-window__row">
+            <span class="mobile-reply-window__icon" aria-hidden="true"><Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /></span>
+            <div class="mobile-reply-window__copy">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Reply window closed</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-reply-window__detail">@Detail</Typography>
+            </div>
+        </div>
+        @if (LinkLabel is not null)
+        {
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" FullWidth Class="mobile-reply-window__open" @onclick="OnOpen">
+                <ChildContent>@LinkLabel</ChildContent>
+                <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
+            </Button>
+        }
+    </div>
+}
+else if (InboxReplyWindow.IsClosing(EndsAt, _now))
+{
+    @* Not announced every minute; the end time stays available. *@
+    <div class="mobile-reply-window__closing" data-reply-window="closing">
+        <Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" />
+        <Typography TextStyle="TextStyle.Small12Medium" As="time" datetime="@EndsAt.ToString("O")" aria-live="off">@InboxReplyWindow.Describe(EndsAt, _now)</Typography>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public DateTimeOffset EndsAt { get; set; }
+    /// <summary>"WhatsApp", "Messenger", "Instagram", "TikTok".</summary>
+    [Parameter, EditorRequired] public string Platform { get; set; } = "";
+    [Parameter, EditorRequired] public string CustomerName { get; set; } = "";
+    /// <summary>"Open chat in WhatsApp"; none when there's no safe link to the customer's own app.</summary>
+    [Parameter] public string? LinkLabel { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+    /// <summary>The window has just closed while open: the page swaps the reply box for this card.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+    private CancellationTokenSource? _clock;
+    private DateTimeOffset _watched, _now = DateTimeOffset.UtcNow;
+    private bool _disposed;
+    private bool Closed => EndsAt <= _now;
+    private string Detail => LinkLabel is null
+        ? $"You can reply here again when {CustomerName} messages you."
+        : $"You can reply here again when {CustomerName} messages you. To reply now, continue in {Platform}.";
+    protected override void OnParametersSet()
+    {
+        if (_clock is not null && _watched == EndsAt) return;
+        _clock?.Cancel(); _clock?.Dispose();
+        _clock = new(); _watched = EndsAt; _now = DateTimeOffset.UtcNow;
+        if (!Closed) _ = TickAsync(_clock.Token);
+    }
+    private async Task TickAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!_disposed && EndsAt > DateTimeOffset.UtcNow)
+            {
+                // Minutes are the smallest unit shown; wake at the next minute or at the close, whichever is first.
+                var left = EndsAt - DateTimeOffset.UtcNow;
+                await Task.Delay(left < TimeSpan.FromMinutes(1) ? left : TimeSpan.FromSeconds(30), token);
+                await InvokeAsync(() => { if (!_disposed && !token.IsCancellationRequested) { _now = DateTimeOffset.UtcNow; StateHasChanged(); } });
+            }
+            if (!_disposed && !token.IsCancellationRequested) await InvokeAsync(async () => { _now = DateTimeOffset.UtcNow; StateHasChanged(); await OnClosed.InvokeAsync(); });
+        }
+        catch (OperationCanceledException) { }
+    }
+    public void Dispose() { _disposed = true; _clock?.Cancel(); _clock?.Dispose(); }
+}

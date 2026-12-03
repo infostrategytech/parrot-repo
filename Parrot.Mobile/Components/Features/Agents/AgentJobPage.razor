@@ -1,0 +1,258 @@
+@attribute [Route(MobileRoutes.AgentJob)]
+@layout MainLayout
+@inject MobileAgents Agents
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject NavigationManager Nav
+@inject IMobileSpeech Speech
+@inject IWorkspaceTools Tools
+@inject IAgentCapabilities Capabilities
+@implements IDisposable
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.Tools
+
+@* An agent's Job (the web's Job tab, designer, 30 November 2026): its main job, its job description, read as one
+   summary (a long one shows its first lines, with Show all), with Change; then what it can do, in the web's words.
+   Order status only once it knows its job, as on the web. Hear it reads its job description aloud (the web's). *@
+<AgentSettingsFrame Id="@Id" Title="Job" Lede="@(agent => $"What {agent.Name} does for your business, and what it's allowed to do.")">
+    @* As the web's job card (card audit, 1 December 2026: "use the web"): "Kora's job" with its main job under it,
+       then its description. *@
+    <MobileGroup Title="@($"{context.Name}'s job")" Note="@AgentStates.JobName(context)" Padded>
+        <div class="agent-job__about">
+            @if (AgentStates.Told(context))
+            {
+                var summary = Summary(context);
+                var longOne = summary.Length > 220;
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="@($"agent-job__summary{(longOne && !_all ? " is-clipped" : null)}")">@summary</Typography>
+                <div class="agent-job__actions">
+                    @if (longOne) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Ghost" Class="agent-settings__action" @onclick="() => _all = !_all">@(_all ? "Show less" : "Show all")</Button> }
+                    @if (Speech.Available)
+                    {
+                        <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-settings__action" aria-pressed="@(_hearing is not null ? "true" : "false")" @onclick="() => HearAsync(context)">
+                            <IconLeft><Icon Name="@(_hearing is not null ? IconName.RiStopFill : IconName.RiPlayFill)" /></IconLeft>
+                            <ChildContent>@(_hearing is not null ? "Stop" : "Hear it")</ChildContent>
+                        </Button>
+                    }
+                    <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-settings__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, context.Id)))">Change</Button>
+                </div>
+            }
+            else
+            {
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@($"{context.Name} hasn't been told its job yet: what it does, what it never does, and when it brings you in.")</Typography>
+                <Button Size="ButtonSize.Small" Class="agent-settings__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, context.Id)))">@($"Tell {context.Name} its job")</Button>
+            }
+        </div>
+    </MobileGroup>
+
+    <MobileGroup Title="What it can do" Divided>
+        @if (Capabilities.CanManageCatalogAccess)
+        {
+            <Toggle Stretch Checked="context.Settings.CanAccessProductsAndServices" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanAccessProductsAndServices = on)"
+                    Label="Use Products & Services" Description="Look up items, prices and availability in your catalog." />
+        }
+        else
+        {
+            @* The account can't set catalog access per agent yet (as the web's): said, not a switch that does nothing. *@
+            <div class="mobile-group__row">
+                <div class="agent-job__fixed">
+                    <span class="agent-job__tool-words">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Use Products &amp; Services</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-settings__muted">Catalog access can't be changed for individual agents yet.</Typography>
+                    </span>
+                    <StatusBadge Tone="StatusTone.Neutral">Unavailable</StatusBadge>
+                </div>
+            </div>
+        }
+        @if (Capabilities.CanManageCatalogAccess || AgentStates.Told(context))
+        {
+            var locked = Capabilities.CanManageCatalogAccess && !context.Settings.CanAccessProductsAndServices;
+            <Toggle Stretch Checked="context.Settings.CanRecommend" Disabled="@locked" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanRecommend = on)"
+                    Label="Recommend products" Description="@(locked ? "Turn on Products & Services to allow recommendations." : "Suggest products to customers.")" />
+        }
+        @if (AgentStates.Told(context))
+        {
+            <Toggle Stretch Checked="context.Settings.CanCheckOrders" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanCheckOrders = on)"
+                    Label="Checks order status" Description="Tells customers where their order is." />
+        }
+    </MobileGroup>
+
+    @* With your tools (designer, 1 December 2026): the tools the business connected on the web, each with one switch for
+       this agent, as the web's Job tab. Connecting a tool stays on the web. Hidden while tools aren't available. *@
+    @if (Tools.Available)
+    {
+        <MobileGroup Title="With your tools" Divided>
+            @if (_toolsError is not null)
+            {
+                <div class="mobile-group__row"><InlineError Message="@_toolsError" /></div>
+            }
+            @if (_tools is null)
+            {
+                <div class="mobile-group__row"><Skeleton Shape="SkeletonShape.Block" /></div>
+            }
+            else if (Usable(_tools) is { Count: 0 })
+            {
+                <div class="mobile-group__row">
+                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">No tools connected yet</Typography>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agent-settings__muted">@($"Connect a tool on the web, under Tools, so {context.Name} can book appointments or look things up in your sheets. Then switch it on here.")</Typography>
+                </div>
+            }
+            else
+            {
+                @foreach (var connection in Usable(_tools))
+                {
+                    var current = connection;
+                    var tool = ToolCatalog.Find(current.ToolId)!;
+                    var access = _tools.AgentAccess.FirstOrDefault(item => item.ConnectionId == current.Id && item.AgentId == context.Id);
+                    var on = access is { Actions.Count: > 0 };
+                    var actions = on ? access!.Actions : (IReadOnlyList<string>)ToolAccessCopy.ActionsToGrant(context.Id, current, _tools);
+                    var ability = ToolAccessCopy.Ability(current.ToolId, actions);
+                    if (current.Status == ToolConnectionStatus.NeedsAttention)
+                    {
+                        <div class="mobile-group__row">
+                            <div class="agent-job__tool">
+                                <ToolMark Provider="@tool.Id" Small />
+                                <span class="agent-job__tool-words">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@tool.Name</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-settings__muted">Needs reconnecting on the web, under Tools.</Typography>
+                                </span>
+                            </div>
+                        </div>
+                    }
+                    else if (on && current.Status == ToolConnectionStatus.Connected && ToolAccessCopy.AskWords(current.ToolId) is { } ask && ToolAccessCopy.CanAskFirst(current.ToolId, access!.Actions))
+                    {
+                        @* A tool that acts keeps one choice under its switch (as the web's): ask you first, or go straight
+                           ahead. They share one card. *@
+                        <div class="mobile-group__row">
+                            <Toggle Stretch Checked="on" CheckedChanged="value => SetToolAsync(context, current, value)" Label="@tool.Name" Description="@ability">
+                                <Leading><ToolMark Provider="@tool.Id" Small /></Leading>
+                            </Toggle>
+                            <div class="agent-job__mode">
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-settings__muted">@ask.Label</Typography>
+                                <SegmentedControl TValue="ToolActionMode" Label="@($"{tool.Name}: {ask.Label}")" Options="@ModeOptions(ask)"
+                                                  Value="access.Mode" ValueChanged="mode => SetModeAsync(context, current, mode)" />
+                                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agent-settings__muted">@(access.Mode == ToolActionMode.AskFirst ? ask.AskDetail : ask.StraightDetail)</Typography>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <Toggle Stretch Checked="on" CheckedChanged="value => SetToolAsync(context, current, value)" Label="@tool.Name"
+                                Description="@(current.ToolId == "google-sheets" && current.Summary is { } sheets ? $"{ability} · {sheets}" : ability)">
+                            <Leading><ToolMark Provider="@tool.Id" Small /></Leading>
+                        </Toggle>
+                    }
+                }
+            }
+        </MobileGroup>
+    }
+</AgentSettingsFrame>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+
+    private bool _all;
+    private CancellationTokenSource? _hearing;
+    private WorkspaceToolsSnapshot? _tools;
+    private string? _toolsError;
+    private bool _toolBusy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Tools.Available) await LoadToolsAsync();
+    }
+
+    private async Task LoadToolsAsync()
+    {
+        try { _tools = await Tools.ReadAsync(); _toolsError = null; }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        {
+            _tools ??= new([], [], false);
+            _toolsError = "Tools couldn't be loaded. Try again later.";
+        }
+    }
+
+    // As the web: tools still being set up, or not known to this app, aren't listed.
+    private static IReadOnlyList<ToolConnection> Usable(WorkspaceToolsSnapshot snapshot) =>
+        snapshot.Connections.Where(connection => connection.Status != ToolConnectionStatus.SetupIncomplete && ToolCatalog.Find(connection.ToolId) is not null).ToList();
+
+    /// <summary>On: everything the tool allows (asking first where it acts), as the web's; off: no access. Felt and said.</summary>
+    private async Task SetToolAsync(AiAgent agent, ToolConnection connection, bool on)
+    {
+        if (_tools is not { } snapshot || _toolBusy) return;
+        _toolBusy = true;
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        var existing = snapshot.AgentAccess.FirstOrDefault(item => item.ConnectionId == connection.Id && item.AgentId == agent.Id);
+        var actions = on ? ToolAccessCopy.ActionsToGrant(agent.Id, connection, snapshot) : [];
+        var mode = existing?.Mode ?? (ToolAccessCopy.CanAskFirst(connection.ToolId, actions) ? ToolActionMode.AskFirst : ToolActionMode.Automatic);
+        var name = ToolCatalog.Find(connection.ToolId)?.Name ?? "this tool";
+        try
+        {
+            await Tools.SetAccessAsync(new(agent.Id, connection.Id, actions, mode, existing?.Revision ?? 0));
+            Toasts.Show(on ? $"{agent.Name} can use {name}." : $"{agent.Name} no longer uses {name}.");
+        }
+        catch (HttpRequestException ex)
+        {
+            Toasts.ShowError(ex.StatusCode is { } status && (int)status < 500 ? ex.Message : "This couldn't be saved. Check your connection and try again.");
+        }
+        finally
+        {
+            await LoadToolsAsync();
+            _toolBusy = false;
+        }
+    }
+
+    private static IReadOnlyList<SegmentedOption<ToolActionMode>> ModeOptions(AskFirstWords ask) =>
+        [new(ToolActionMode.AskFirst, "Ask me first"), new(ToolActionMode.Automatic, ask.Straight)];
+
+    // Ask first or straight ahead: saved as it changes, as the web's.
+    private async Task SetModeAsync(AiAgent agent, ToolConnection connection, ToolActionMode mode)
+    {
+        if (_tools?.AgentAccess.FirstOrDefault(item => item.ConnectionId == connection.Id && item.AgentId == agent.Id) is not { } existing || existing.Mode == mode || _toolBusy) return;
+        _toolBusy = true;
+        Haptics.Play(MobileHaptic.Tick);
+        try
+        {
+            await Tools.SetAccessAsync(existing with { Mode = mode });
+            Toasts.Show("Saved.");
+        }
+        catch (HttpRequestException ex)
+        {
+            Toasts.ShowError(ex.StatusCode is { } status && (int)status < 500 ? ex.Message : "This couldn't be saved. Check your connection and try again.");
+        }
+        finally
+        {
+            await LoadToolsAsync();
+            _toolBusy = false;
+        }
+    }
+
+    // Hear it: its job description, read aloud in the phone's voice; tapped again, it stops.
+    private async Task HearAsync(AiAgent agent)
+    {
+        if (_hearing is { } now) { now.Cancel(); return; }
+        var hearing = new CancellationTokenSource();
+        _hearing = hearing;
+        Haptics.Play(MobileHaptic.Tick);
+        try { await Speech.SpeakAsync(Summary(agent), hearing.Token); }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (_hearing == hearing) _hearing = null;
+            hearing.Dispose();
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose() => _hearing?.Cancel();
+
+    private static string Summary(AiAgent agent) => agent.Settings.Brief?.Summary is { Length: > 0 } summary ? summary : agent.Description;
+
+    /// <summary>A switch: felt, applied, saved as it changes.</summary>
+    private async Task SetAsync(AiAgent agent, bool on, Action apply)
+    {
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        apply();
+        await Agents.TrySaveAsync(agent, Toasts);
+    }
+}

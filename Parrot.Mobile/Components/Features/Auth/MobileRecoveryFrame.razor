@@ -1,0 +1,21 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+
+@* Forgot and reset password, in the same frame as every other sign-in step (AuthScreen). *@
+<AuthScreen OnBack="OnBack" BackLabel="@BackLabel" Busy="Busy" Footer="Footer" Title="TitleContent" Description="DescriptionContent">
+    @ChildContent
+</AuthScreen>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string BackLabel { get; set; } = "Back to log in";
+    [Parameter] public string? Description { get; set; }
+    /// <summary>Kept for the pages that set it; the screens no longer draw a mark above the heading.</summary>
+    [Parameter] public IconName Mark { get; set; } = IconName.RiLock2Fill;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnBack { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    private RenderFragment? TitleContent => Title is null ? null : @<text>@Title</text>;
+    private RenderFragment? DescriptionContent => Description is null ? null : @<text>@Description</text>;
+}

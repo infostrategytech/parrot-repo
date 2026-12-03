@@ -1,0 +1,17 @@
+/* Settings' shape (its groups, white cards on the muted page, the same gutters), so this reads as part of Settings. */
+.mobile-alerts { display: grid; gap: var(--spacing-2xl); padding: var(--spacing-xl); }
+.mobile-alerts__header, .mobile-alerts__group { display: grid; gap: var(--spacing-sm); }
+.mobile-alerts ::deep .mobile-alerts__muted { color: var(--colors-text-secondary); }
+.mobile-alerts__card {
+  display: grid;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: var(--radius-radius-xl);
+  background: var(--colors-surface-card);
+  box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+/* Rows run to the card's edges with their own inset, as Settings' lists do; the time fields keep the card's. */
+.mobile-alerts__card ::deep .mobile-field-row { margin-inline: calc(var(--spacing-lg) * -1); }
+.mobile-alerts__card ::deep .mobile-menu-row { margin-inline: calc(var(--spacing-sm) * -1); }
+.mobile-alerts__times { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-md); padding-block: var(--spacing-xs) var(--spacing-md); }
+.mobile-alerts__levels { display: grid; gap: var(--spacing-xs); }

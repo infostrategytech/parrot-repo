@@ -1,0 +1,135 @@
+@attribute [Route(MobileRoutes.Sessions)]
+@layout MainLayout
+@implements IDisposable
+@inject IMobileSessions Sessions
+@inject MobileAuthSession Auth
+@inject NavigationManager Nav
+
+<PageTitle>@MobileBrand.PageTitle("Where you're signed in")</PageTitle>
+<section class="sessions-page" aria-busy="@(_loading ? "true" : "false")">
+    <header>
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Where you're signed in</Typography>
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="sessions-page__muted">Sign out any device you don't recognise.</Typography>
+    </header>
+    @if (!Sessions.Available)
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Active sessions aren’t available for this account on mobile yet." />
+    }
+    else if (_loading)
+    {
+        <LoadingState Title="Checking your devices" />
+    }
+    else if (_loadError is not null)
+    {
+        <InlineError Message="@_loadError">
+            <Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+        </InlineError>
+    }
+    else
+    {
+        <div class="sessions-page__list">
+            @foreach (var session in _sessions.OrderByDescending(s => s.Current).ThenByDescending(s => s.LastActiveAt))
+            {
+                <article class="sessions-page__device" @key="session.Id">
+                    <div class="sessions-page__identity">
+                        <Icon Name="@(session.Mobile ? IconName.RiSmartphoneFill : IconName.RiComputerFill)" Size="IconSize.Md" />
+                        <div class="sessions-page__words">
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose>@Label(session)</Typography>
+                            @if (session.Current) { <StatusBadge Tone="StatusTone.Brand">This device</StatusBadge> }
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="sessions-page__muted">@When(session)</Typography>
+                            @if (!string.IsNullOrWhiteSpace(session.ApproximateLocation))
+                            { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="sessions-page__muted">Near @session.ApproximateLocation</Typography> }
+                        </div>
+                    </div>
+                    @if (!session.Current)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Class="sessions-page__signout" aria-label="@($"Sign out {Label(session)}")" @onclick="() => Ask(session)">Sign out</Button>
+                    }
+                </article>
+            }
+        </div>
+        @if (_sessions.Any(s => !s.Current))
+        {
+            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => Ask(null)">Sign out all other sessions</Button>
+        }
+        else
+        {
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="sessions-page__muted">You’re only signed in on this device.</Typography>
+        }
+    }
+    @if (_notice is not null) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose role="status">@_notice</Typography> }
+</section>
+<NavigationLock OnBeforeInternalNavigation="OnBeforeNavigation" />
+<SectionContent SectionName="mobile-overlay">
+    <Dialog Open="_confirm" Title="@(_target is null ? "Sign out all other sessions?" : "Sign out this device?")"
+            ConfirmLabel="Sign out" BusyLabel="Signing out…" Busy="_busy" Dismissible OnConfirm="RevokeAsync" OnCancel="Close">
+        <Body>
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@(_target is null ? "Your other devices will need to sign in again. You’ll stay signed in here." : $"{Label(_target)} will need to sign in again. You’ll stay signed in here.")</Typography>
+            @if (_actionError is not null) { <InlineError Message="@_actionError" /> }
+        </Body>
+    </Dialog>
+</SectionContent>
+
+@code {
+    private readonly CancellationTokenSource _life = new();
+    private IReadOnlyList<MobileAccountSession> _sessions = [];
+    private bool _loading, _busy, _confirm;
+    private string? _loadError, _actionError, _notice;
+    private MobileAccountSession? _target;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        if (_loading || !Sessions.Available) return;
+        _loading = true; _loadError = null;
+        try
+        {
+            _sessions = await Sessions.ReadAsync(_life.Token);
+            if (_sessions.Count(s => s.Current) != 1) _loadError = "We couldn’t confirm your active sessions. Try again.";
+        }
+        catch (OperationCanceledException) when (_life.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { SignInAgain(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { _loadError = "Couldn’t load your devices. Check your connection and try again."; }
+        finally { _loading = false; }
+    }
+    private void Ask(MobileAccountSession? session)
+    { if (_busy || session?.Current == true) return; _target = session; _actionError = _notice = null; _confirm = true; }
+    private void Close() { if (!_busy) { _confirm = false; _target = null; _actionError = null; } }
+    private async Task RevokeAsync()
+    {
+        if (_busy || !_confirm || _target?.Current == true) return;
+        _busy = true; _actionError = null;
+        try
+        {
+            var updated = _target is null ? await Sessions.RevokeOthersAsync(_life.Token) : await Sessions.RevokeAsync(_target.Id, _life.Token);
+            var currentId = _sessions.Single(s => s.Current).Id;
+            var currentPreserved = updated.Count(s => s.Current) == 1 && updated.Any(s => s.Current && s.Id == currentId);
+            var targetStillPresent = _target is null ? updated.Any(s => !s.Current) : updated.Any(s => s.Id == _target.Id);
+            _sessions = updated;
+            _notice = currentPreserved && !targetStillPresent
+                ? (_target is null ? "Other sessions signed out." : $"{Label(_target)} signed out.")
+                : null;
+            _confirm = false; _target = null;
+            if (_notice is null) _loadError = "We couldn’t confirm the sign-out. Check your sessions again.";
+        }
+        catch (OperationCanceledException) when (_life.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { SignInAgain(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { _actionError = "Couldn’t confirm the sign-out. Check your connection and try again."; }
+        finally { _busy = false; }
+    }
+    private void OnBeforeNavigation(LocationChangingContext context)
+    {
+        if (!_confirm || !Auth.SignedIn) return;
+        context.PreventNavigation();
+        if (!_busy) { Close(); StateHasChanged(); }
+    }
+    private void SignInAgain() { Auth.End(); Nav.NavigateTo(MobileRoutes.SignIn, replace: true); }
+    private static string Label(MobileAccountSession s) => $"{s.Browser} on {s.Device}";
+    private static string When(MobileAccountSession s)
+    {
+        var elapsed = DateTimeOffset.UtcNow - s.LastActiveAt;
+        var time = elapsed.TotalMinutes < 1 ? "just now" : elapsed.TotalHours < 1 ? $"{(int)elapsed.TotalMinutes} min ago"
+            : s.LastActiveAt.ToLocalTime().ToString("d MMM, h:mm tt", System.Globalization.CultureInfo.CurrentCulture);
+        return $"Last active {time}";
+    }
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

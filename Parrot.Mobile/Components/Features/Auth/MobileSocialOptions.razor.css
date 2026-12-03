@@ -1,0 +1,19 @@
+.mobile-social { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); }
+/* Google and Facebook keep the same space between them as the buttons around them. */
+.mobile-social__buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); }
+.mobile-social__divider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--spacing-md);
+  color: var(--colors-text-secondary);
+  text-align: center;
+}
+.mobile-social__divider::before, .mobile-social__divider::after {
+  content: "";
+  block-size: var(--ds-hairline);
+  background: var(--colors-surface-border);
+}
+.mobile-social ::deep .mobile-social__note { color: var(--colors-text-secondary); text-align: center; }
+.mobile-social__preview { color: var(--colors-text-secondary); }
+.mobile-social__sheet-actions { display: grid; gap: var(--spacing-xs); }

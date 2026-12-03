@@ -1,0 +1,278 @@
+@attribute [Route(MobileRoutes.CustomerImport)]
+@layout MainLayout
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Forms
+@using Parrot.Web.Features.Dashboard.Customers
+
+@* Importing customers on the phone (designer, 23 November 2026: the web's Import customers, for a phone). The list they
+   already keep, from where it is: a photo of their customer book, the phone's own contacts, an Excel, CSV or contacts
+   file, or a pasted list. What's found is checked before anything is added, as the web: "Need a look" first (no name, a
+   number that can't be right, a duplicate, already a customer, a number a photo made hard to read), then "Ready to add";
+   a row opens to be corrected or removed. Ready rows save one by one; an unconfirmed save pauses the import. *@
+<PageTitle>@MobileBrand.PageTitle("Import customers")</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="CheckLeave" />
+
+<section class="customer-import" aria-label="Import customers">
+    @if (!Directory.CanImport)
+    {
+        <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="Bulk import isn’t available here yet" Description="You can add customers one at a time from Customers.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Customers))">Go to Customers</Button></Action>
+        </EmptyState>
+    }
+    else switch (_stage)
+    {
+        case Stage.Photo:
+            <header class="customer-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Photo of your customer book</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">A page of names and numbers, handwritten or printed, or a screenshot of a list. You'll check everything before it's added.</Typography>
+            </header>
+            <div class="customer-import__ways">
+                <MobileMenuRow Label="Take a photo" Glyph="IconName.RiCameraFill" OnClick="@(() => PickPhotoAsync(InboxFileSource.Camera))" />
+                <MobileMenuRow Label="Choose from gallery" Glyph="IconName.RiImageFill" OnClick="@(() => PickPhotoAsync(InboxFileSource.Photos))" />
+            </div>
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="customer-import__muted">Use a clear, flat photo taken in good light.</Typography>
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            break;
+
+        case Stage.File:
+            <header class="customer-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Import a file</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">A spreadsheet with names and numbers, or a contacts file (.vcf) saved from a phone. You'll check everything before it's added.</Typography>
+                @if (Directory.ImportRowLimit is { } fileLimit)
+                { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="customer-import__muted">Up to @fileLimit customers at a time. Include a phone number or email for each one.</Typography> }
+            </header>
+            <div class="customer-import__ways">
+                <MobileMenuRow Label="Choose a file" Description="Excel, CSV or contacts file" Glyph="IconName.RiFileExcel2Fill" OnClick="PickFileAsync" />
+            </div>
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            break;
+
+        case Stage.Paste:
+            <header class="customer-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Paste a list</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">One customer a line, in any order: a name, a number, an email. Copied from WhatsApp, your notes or a spreadsheet.</Typography>
+                @if (Directory.ImportRowLimit is { } pasteLimit)
+                { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="customer-import__muted">Up to @pasteLimit customers at a time. Include a phone number or email for each one.</Typography> }
+            </header>
+            <TextArea Value="@_pasted" ValueChanged="value => { _pasted = value ?? string.Empty; _error = null; }" AriaLabel="Your list" Rows="7" AutoGrow MaxLength="20000"
+                      TextStyle="TextStyle.BodyDefaultMedium" Placeholder="@("Ada Obi  0803 555 1234\nKemi's Kitchen, 0805 220 4418\nTunde Bakare, tunde@example.com")" />
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            break;
+
+        case Stage.Contacts:
+            @if (_contacts is null && !_contactsLoading)
+            {
+                @* Said before the phone asks (a permission prompt with no reason reads as a grab): what's read, and that only the ones chosen are added. *@
+                <header class="customer-import__head">
+                    <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">From your contacts</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">Your phone will ask to let yára see your contacts. You choose who to add, and only they are added as customers.</Typography>
+                </header>
+                @if (_contactsDenied)
+                {
+                    <InlineError Tone="InlineErrorTone.Info" Message="yára can't see your contacts. Allow it in your phone's settings, or import a contacts file instead.">
+                        <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenSettingsAsync">Open settings</Button></Action>
+                    </InlineError>
+                }
+                @if (_error is not null) { <InlineError Message="@_error" /> }
+            }
+            else
+            {
+                <header class="customer-import__head">
+                    <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Choose contacts</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">Only the ones you choose are added. You'll check them next.</Typography>
+                </header>
+                @if (_contactsLoading)
+                {
+                    <MobileRowSkeleton Label="Getting your contacts" Count="6" Lines="2" Class="customer-import__bleed" />
+                }
+                else if (_contacts!.Count == 0)
+                {
+                    <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="No contacts with a number" Description="Contacts need a phone number or an email to be added as customers." />
+                }
+                else
+                {
+                    <SearchField Value="@_contactSearch" ValueChanged="value => _contactSearch = value ?? string.Empty" Placeholder="Search your contacts" AriaLabel="Search your contacts" Class="customer-import__search" />
+                    <ul class="customer-import__contacts" aria-label="Your contacts">
+                        @foreach (var contact in ShownContacts)
+                        {
+                            var current = contact;
+                            var chosen = _chosenContacts.Contains(current.Id);
+                            <li @key="current.Id">
+                                <RowButton Class="@($"customer-import__contact {(chosen ? "is-chosen" : null)}")" aria-pressed="@(chosen ? "true" : "false")" OnClick="() => ToggleContact(current.Id)">
+                                    <span class="@(chosen ? "customer-import__tick is-on" : "customer-import__tick")" aria-hidden="true">@if (chosen) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> }</span>
+                                    <PetalAvatar Seed="@("contact-" + current.Id)" Initials="@Initials.From(current.Name)" Size="AvatarSize.Md" />
+                                    <span class="customer-import__contact-copy">
+                                        <Typography TextStyle="TextStyle.BodyDefaultMedium" Class="customer-import__ellipsis">@(current.Name.Length > 0 ? current.Name : "No name")</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" Class="customer-import__muted customer-import__ellipsis">@ContactLine(current)</Typography>
+                                    </span>
+                                </RowButton>
+                            </li>
+                        }
+                    </ul>
+                    @if (!ShownContacts.Any()) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__muted">No contacts match. Try another name or number.</Typography> }
+                }
+            }
+            break;
+
+        case Stage.Reading:
+            @* While it's read, the review list's own shape, so the rows land where their placeholders were. *@
+            <header class="customer-import__head" role="status">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Finding your customers</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">@(_source == Source.Photo ? "Reading your photo. This takes a few seconds." : "Reading your list.") You'll check everything before it's added.</Typography>
+            </header>
+            <MobileRowSkeleton Label="Reading your list" Count="5" Lines="2" Class="customer-import__bleed" />
+            break;
+
+        case Stage.Review:
+            <header class="customer-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Check your customers</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">@FoundLine @SourceLine</Typography>
+            </header>
+            @if (_source == Source.Photo)
+            {
+                <InlineError Tone="InlineErrorTone.Info" Message="Read from a photo, so check each number: a wrong digit would message someone else." />
+            }
+            @if (NeedLook.Count > 0)
+            {
+                <section class="customer-import__group" aria-labelledby="import-look">
+                    <Typography TextStyle="TextStyle.Small12Semibold" As="h2" id="import-look" Class="customer-import__group-head">@($"Need a look · {NeedLook.Count}")</Typography>
+                    <ul class="customer-import__rows">@foreach (var draft in NeedLook) { @Row(draft) }</ul>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="customer-import__muted">@(NeedLook.Count == 1 ? "It won't be added until it's fixed or removed." : "They won't be added until they're fixed or removed.")</Typography>
+                </section>
+            }
+            @if (ReadyRows.Count > 0)
+            {
+                <section class="customer-import__group" aria-labelledby="import-ready">
+                    <Typography TextStyle="TextStyle.Small12Semibold" As="h2" id="import-ready" Class="customer-import__group-head">@($"Ready to add · {ReadyRows.Count}")</Typography>
+                    <ul class="customer-import__rows">@foreach (var draft in ReadyRows.Take(_showAllReady ? int.MaxValue : ReadyShown)) { @Row(draft) }</ul>
+                    @if (ReadyRows.Count > ReadyShown)
+                    {
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => _showAllReady = !_showAllReady">@(_showAllReady ? "Show fewer" : $"Show all {ReadyRows.Count}")</Button>
+                    }
+                </section>
+            }
+            break;
+
+        case Stage.Adding:
+            <header class="customer-import__head" role="status">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Adding your customers</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="customer-import__secondary">Keep this open until it's done.</Typography>
+            </header>
+            <ProgressBar Value="_done" Max="@Math.Max(1, _queue.Count)" Label="@($"Adding {Math.Min(_done + 1, _queue.Count)} of {_queue.Count}…")" />
+            break;
+
+        case Stage.Done:
+            <div class="customer-import__done" role="status">
+                <span class="customer-import__done-mark @(ImportPaused || NotAddedCount > 0 || ExistingCount > 0 ? "is-partial" : null)"><Icon Name="@(ImportPaused || NotAddedCount > 0 || ExistingCount > 0 ? IconName.RiErrorWarningFill : IconName.RiCheckFill)" Size="IconSize.Md" /></span>
+                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1">@(ImportPaused ? "Import paused" : _added == 1 ? "1 customer added" : $"{_added} customers added")</Typography>
+                @if (ImportPaused) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="customer-import__secondary">@_added added before the import stopped. Check Customers before importing this list again.</Typography> }
+                @if (ExistingCount > 0) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="customer-import__secondary">@ExistingCount already in Customers.</Typography> }
+                @if (NotAddedCount > 0) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="customer-import__secondary">@NotAddedCount left out.</Typography> }
+                @if (RemainingCount > 0) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="customer-import__secondary">@RemainingCount not attempted.</Typography> }
+            </div>
+            @if (RowIssues.Any())
+            {
+                <ul class="customer-import__rows">
+                    @foreach (var result in RowIssues)
+                    {
+                        <li class="customer-import__row is-static">
+                            <span class="customer-import__row-copy">
+                                <Typography TextStyle="TextStyle.BodyDefaultMedium">@result.Row.Customer.Name</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" Class="customer-import__problem">@result.Message</Typography>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            }
+            break;
+    }
+
+    @if (Directory.CanImport && (!PhotoDevice.UsesNativePicker || !FilePicker.Native))
+    {
+        @* In the browser preview, the browser's own picker (no design-system equivalent); the phone uses its own. *@
+        <div class="customer-import__input"><InputFile @key="_fileKey" @ref="_input" accept="@(_stage == Stage.File ? ".csv,.xlsx,.vcf,.txt,text/csv,text/vcard,text/x-vcard,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "image/jpeg,image/png,image/webp")" capture="@(_stage == Stage.Photo && _camera ? "environment" : null)" OnChange="BrowserFileAsync" /></div>
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+@switch (Directory.CanImport ? _stage : (Stage?)null)
+{
+    case Stage.Paste:
+        <MobileActionBar Label="Read your list"><MobileKeepKeyboard><Button FullWidth disabled="@string.IsNullOrWhiteSpace(_pasted)" @onclick="ReadPastedAsync">Read list</Button></MobileKeepKeyboard></MobileActionBar>
+        break;
+    case Stage.Contacts when _contacts is null && !_contactsLoading:
+        <MobileActionBar Label="See your contacts"><Button @onclick="ReadContactsAsync">Continue</Button></MobileActionBar>
+        break;
+    case Stage.Contacts when _contacts is { Count: > 0 }:
+        <MobileActionBar Label="Check the chosen contacts"><Button disabled="@(_chosenContacts.Count == 0)" @onclick="ReviewContactsAsync">@(_chosenContacts.Count switch { 0 => "Choose contacts", 1 => "Check 1 contact", var count => $"Check {count} contacts" })</Button></MobileActionBar>
+        break;
+    case Stage.Review:
+        <MobileActionBar Label="Add the ready customers"><Button disabled="@(Ready.Count == 0)" @onclick="AddReadyAsync">@(Ready.Count == 1 ? "Add 1 customer" : $"Add {Ready.Count} customers")</Button></MobileActionBar>
+        break;
+    case Stage.Done:
+        <MobileActionBar Label="Finish">
+            <Button @onclick="Finish">@(ImportPaused ? "Check Customers" : "Done")</Button>
+        </MobileActionBar>
+        break;
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(Directory.CanImport && _sheet != ImportSheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="CloseSheet" Footer="@SheetFooter">
+    @switch (_sheet)
+    {
+        case ImportSheet.Edit when Editing is { } draft:
+            @* One row, corrected (the web's inline edit, as a sheet on a phone): the checks update as it's typed. *@
+            <div class="customer-import__edit">
+                <Input Id="import-edit-name" FloatingLabel="Name" Value="@draft.Name" ValueChanged="@(value => Change(draft, "name", value))" maxlength="120"
+                       Error="@(draft.Name.Trim().Length == 0)" HelperText="@(draft.Name.Trim().Length == 0 ? "Add their name." : null)" />
+                <Input Id="import-edit-phone" FloatingLabel="WhatsApp number" Numeric="NumericInputKind.Phone" Value="@draft.Phone" ValueChanged="@(value => Change(draft, "phone", value))" maxlength="24"
+                       Error="@(CustomerImport.Phone(draft.Phone).Problem is not null)" HelperText="@PhoneHelp(draft)" />
+                <Input Id="import-edit-email" FloatingLabel="Email (optional)" Type="email" autocapitalize="none" Value="@draft.Email" ValueChanged="@(value => Change(draft, "email", value))" maxlength="200"
+                       Error="@(draft.Email.Trim().Length > 0 && !CustomerImport.IsEmail(draft.Email))" HelperText="@(draft.Email.Trim().Length > 0 && !CustomerImport.IsEmail(draft.Email) ? ContactText.EmailAdvice : null)" />
+                @if (ProblemsOf(draft).Where(problem => problem != HardToRead).ToList() is { Count: > 0 } left)
+                {
+                    <InlineError Tone="InlineErrorTone.Warning" Message="@string.Join(" · ", left)" />
+                }
+                @if (draft.NeedsCheck && draft.Number is not null)
+                {
+                    @* A number read from a photo stays a question until it's confirmed or changed. *@
+                    <InlineError Tone="InlineErrorTone.Warning" Message="Hard to read in the photo. Check the number against your book.">
+                        <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => ItsRight(draft)">It's right</Button></Action>
+                    </InlineError>
+                }
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="customer-import__remove" @onclick="() => Remove(draft)">
+                    <IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Don't import this one</ChildContent>
+                </Button>
+            </div>
+            break;
+        case ImportSheet.Leave:
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="customer-import__secondary">Nobody from this list has been added yet, and your changes won't be kept.</Typography>
+            break;
+    }
+</MobileSheet>
+</SectionContent>
+
+@code {
+    private RenderFragment Row(ImportDraft draft) => @<li @key="draft.Id">
+        <RowButton Class="@($"customer-import__row {(ProblemsOf(draft).Count > 0 ? "has-problem" : null)}")" aria-label="@($"Check {DraftName(draft)}")" OnClick="() => Edit(draft)">
+            <PetalAvatar Seed="@("import-" + draft.Id)" Initials="@Initials.From(DraftName(draft))" Size="AvatarSize.Md" />
+            <span class="customer-import__row-copy">
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" Class="@(draft.Name.Trim().Length > 0 ? "customer-import__ellipsis" : "customer-import__muted")">@DraftName(draft)</Typography>
+                @if (Details(draft) is { Length: > 0 } details) { <Typography TextStyle="TextStyle.Small12Medium" Class="customer-import__muted customer-import__ellipsis">@details</Typography> }
+                @if (ProblemsOf(draft) is { Count: > 0 } problems) { <Typography TextStyle="TextStyle.Small12Medium" Class="customer-import__problem">@string.Join(" · ", problems)</Typography> }
+            </span>
+            <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="customer-import__chevron" />
+        </RowButton>
+    </li>;
+
+    private RenderFragment? SheetFooter => _sheet switch
+    {
+        ImportSheet.Edit => @<MobileKeepKeyboard><Button FullWidth @onclick="DoneEditing">Done</Button></MobileKeepKeyboard>,
+        ImportSheet.Leave => @<div class="customer-import__sheet-actions">
+            <Button Variant="ButtonVariant.Secondary" @onclick="CloseSheet">Keep checking</Button>
+            <Button Variant="ButtonVariant.Destructive" @onclick="Leave">Leave</Button>
+        </div>,
+        _ => null,
+    };
+}

@@ -1,0 +1,79 @@
+@page "/developer/mobile-foundation"
+@layout MainLayout
+@inject IJSRuntime JS
+
+<PageTitle>@MobileBrand.PageTitle("Mobile foundation")</PageTitle>
+<SectionContent SectionName="mobile-header">
+    <div class="foundation-top">
+        <Typography TextStyle="TextStyle.HeadingH3Semibold" Class="cadence-wordmark">yára</Typography>
+        <StatusBadge>Foundation</StatusBadge>
+    </div>
+</SectionContent>
+<div class="foundation-page">
+    <div class="foundation-intro">
+        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>A little room for everything.</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="foundation-subtle">
+            A place to check the phone frame before we build your everyday screens.
+        </Typography>
+    </div>
+    <section class="foundation-controls" aria-label="Appearance checks">
+        <Toggle Label="Dark appearance" Checked="_dark" CheckedChanged="SetDark" Stretch />
+        <Toggle Label="Larger text" Checked="_large" CheckedChanged="SetLarge" Stretch />
+    </section>
+    @foreach (var check in Checks)
+    {
+        <section class="foundation-check">
+            <div class="foundation-check__icon"><Icon Name="check.Glyph" Size="IconSize.Md" /></div>
+            <div class="foundation-check__copy">
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="h2" Prose>@check.Title</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="foundation-subtle">@check.Description</Typography>
+            </div>
+        </section>
+    }
+    <div class="foundation-end">
+        <Icon Name="IconName.RiCheckFill" />
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>You reached the end. The reply area should still be within reach.</Typography>
+    </div>
+</div>
+<SectionContent SectionName="mobile-footer">
+    <div class="foundation-composer">
+        <TextArea Id="foundation-message" @bind-Value="_draft" Rows="2" AriaLabel="Keyboard test message"
+                  Placeholder="Try the keyboard here…" />
+        <div class="foundation-composer__actions">
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="foundation-subtle" role="status">@_feedback</Typography>
+            <Button Variant="ButtonVariant.Secondary" @onclick="KeepDraft">Keep text</Button>
+        </div>
+    </div>
+</SectionContent>
+
+@code {
+    private bool _dark;
+    private bool _large;
+    private string? _draft;
+    private string _feedback = "A layout check only. Nothing is sent.";
+    private static readonly (IconName Glyph, string Title, string Description)[] Checks = [
+        (IconName.RiSmartphoneFill, "A phone-sized canvas", "The content fits this phone without a desktop sidebar or sideways scrolling."),
+        (IconName.RiSunFill, "The same design language", "Our existing colours, Geist text styles and shared controls, in light and dark."),
+        (IconName.RiKeyboardFill, "Space for the keyboard", "Tap the field below. The reply area should sit above your keyboard."),
+        (IconName.RiFileTextFill, "Text that has room to grow", "Try larger text. Words should wrap, and you should still be able to reach every control."),
+        (IconName.RiSmartphoneFill, "Comfortable to touch", "Buttons have at least a 48-pixel touch area. There are no hover-only actions here."),
+        (IconName.RiArrowDownSLine, "One clear place to scroll", "The middle scrolls independently. The header and reply area remain in the frame.")
+    ];
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./mobile-host.js");
+        var options = await module.InvokeAsync<bool[]>("inspectionOptions");
+        _dark = options[0]; _large = options[1];
+        StateHasChanged();
+    }
+    private async Task SetDark(bool value) { _dark = value; await ApplyOptions(); }
+    private async Task SetLarge(bool value) { _large = value; await ApplyOptions(); }
+    private async Task ApplyOptions()
+    {
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./mobile-host.js");
+        await module.InvokeVoidAsync("setInspectionOptions", _dark, _large);
+    }
+    private void KeepDraft() => _feedback = string.IsNullOrWhiteSpace(_draft)
+        ? "Type something to try this check." : "Text kept on this screen. Nothing was sent.";
+}

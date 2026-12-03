@@ -1,0 +1,43 @@
+.mobile-agent-group {
+  /* Gap in the token set: no border-width scale (the ring that separates overlapping faces). */
+  --ds-mobile-agent-group-ring: 2px;
+  /* The ring is the colour behind the faces: the page's own (a conversation's is muted); a card sets its own. */
+  --ds-mobile-agent-group-behind: var(--ds-mobile-page-background, var(--colors-surface-background));
+  /* A strip's face size; the list and the takeover card set their own. */
+  --ds-mobile-agent-group-face: var(--spacing-xl);
+  flex: none;
+}
+
+/* Strip: faces overlapping in a line, the first in front of the next as the web's strip. */
+.mobile-agent-group.is-strip { display: inline-flex; align-items: center; }
+.mobile-agent-group.is-strip .mobile-agent-group__face {
+  inline-size: var(--ds-mobile-agent-group-face);
+  block-size: var(--ds-mobile-agent-group-face);
+  box-shadow: 0 0 0 var(--ds-mobile-agent-group-ring) var(--ds-mobile-agent-group-behind);
+}
+.mobile-agent-group.is-strip .mobile-agent-group__face + .mobile-agent-group__face { margin-inline-start: calc(-1 * var(--spacing-xs)); }
+/* Paused: still and dimmed, as a single paused agent's face in the list. */
+.mobile-agent-group.is-strip.is-paused .mobile-agent-group__face { filter: grayscale(1); opacity: .55; }
+
+.mobile-agent-group__face,
+.mobile-agent-group ::deep .mobile-agent-group__more {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius-radius-full);
+  background: var(--ds-mobile-agent-group-behind);
+}
+
+/* Group: one avatar's square (32px, as a single agent's face beside a reply). */
+.mobile-agent-group.is-group { position: relative; display: block; inline-size: var(--spacing-3xl); block-size: var(--spacing-3xl); }
+.mobile-agent-group.is-group .mobile-agent-group__face,
+.mobile-agent-group.is-group ::deep .mobile-agent-group__more { position: absolute; inline-size: var(--spacing-xl); block-size: var(--spacing-xl); }
+.mobile-agent-group.is-group .mobile-agent-group__face.is-back { inset-block-start: 0; inset-inline-start: 0; }
+.mobile-agent-group.is-group .mobile-agent-group__face.is-front,
+.mobile-agent-group.is-group ::deep .mobile-agent-group__more.is-front {
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  box-shadow: 0 0 0 var(--ds-mobile-agent-group-ring) var(--ds-mobile-agent-group-behind);
+}
+/* The count is a small card, as a customer's bubble on the conversation's muted canvas, so it reads as a chip. */
+.mobile-agent-group.is-group ::deep .mobile-agent-group__more.is-front { background: var(--colors-surface-card); color: var(--colors-text-secondary); }

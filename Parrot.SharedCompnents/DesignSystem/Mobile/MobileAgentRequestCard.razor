@@ -1,0 +1,19 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<section class="mobile-agent-request" aria-label="@Title">
+    <div class="mobile-agent-request__heading">
+        <span class="mobile-agent-request__icon" aria-hidden="true"><Icon Name="@(Approval ? IconName.RiShieldCheckFill : IconName.RiQuestionAnswerFill)" Size="IconSize.Md" /></span>
+        <Typography TextStyle="TextStyle.BodySmallSemibold" As="h2" Prose>@Title</Typography>
+    </div>
+    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@Text</Typography>
+    <div class="mobile-agent-request__action"><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@Disabled" @onclick="OnOpen">@(Approval ? "Review" : $"Answer {AgentName}")</Button></div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string AgentName { get; set; } = "";
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public bool Approval { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+    private string Title => $"{AgentName} needs your {(Approval ? "approval" : "answer")}";
+}

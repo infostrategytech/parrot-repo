@@ -1,0 +1,17 @@
+@page "/dashboard/conversations"
+@page "/dashboard/task-requests"
+@page "/dashboard/ai-agents"
+@page "/dashboard/catalog"
+@page "/dashboard/contacts"
+@page "/dashboard/qa-insights"
+@layout BareLayout
+@inject NavigationManager Nav
+
+@* Preserve old links while the shared rail and history use the canonical path. *@
+@code {
+    protected override void OnInitialized()
+    {
+        var destination = MobileRoutes.LegacyDestination(Nav.ToBaseRelativePath(Nav.Uri));
+        Nav.NavigateTo(destination ?? MobileRoutes.Inbox, replace: true);
+    }
+}

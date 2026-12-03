@@ -1,0 +1,19 @@
+.mobile-profile { display: grid; gap: var(--spacing-2xl); padding: var(--spacing-xl); }
+.mobile-profile__identity { display: grid; justify-items: center; text-align: center; gap: var(--spacing-md); overflow-wrap: anywhere; min-width: 0; }
+.mobile-profile__fields, .mobile-profile__confirm { display: grid; gap: var(--spacing-lg); min-width: 0; }
+.mobile-profile__email, .mobile-profile__phone { display: grid; min-width: 0; gap: var(--spacing-sm); }
+.mobile-profile__phone {
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+}
+/* Only this compact country field hugs its label/code and chevron. The shared
+   select normally uses absolutely positioned text, which has no intrinsic width. */
+.mobile-profile__phone ::deep .select-field__box { width: max-content; padding-inline: var(--spacing-md); }
+.mobile-profile__phone ::deep .select-field__control { display: grid; align-content: center; gap: var(--spacing-xs); flex: none; height: auto; }
+.mobile-profile__phone ::deep .select-field__float.is-floated { grid-row: 1; position: static; transform: none; }
+.mobile-profile__phone ::deep .select-field__value { grid-row: 2; position: static; overflow: visible; }
+.mobile-profile__email ::deep .mobile-profile__muted { color: var(--colors-text-secondary); overflow-wrap: anywhere; }
+.mobile-profile__email ::deep .mobile-field-row { border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.mobile-profile__edit-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--spacing-sm); }
+.mobile-profile__photo-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--spacing-sm); }
+.mobile-profile__photo-actions:empty { display: none; }

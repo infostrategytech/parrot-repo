@@ -1,0 +1,51 @@
+.mobile-thread { display: flex; flex-direction: column; align-items: stretch; gap: var(--spacing-xl); padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-xl); min-height: 100%; overflow-anchor: none; }
+.mobile-thread__older { display: flex; justify-content: center; }
+.mobile-thread__loading { display: grid; gap: var(--spacing-xl); padding: var(--spacing-xl); }
+.mobile-thread__error,
+.mobile-thread__restriction { padding: var(--spacing-lg); }
+.mobile-thread__action-error { padding: var(--spacing-sm) var(--spacing-md) 0; }
+.mobile-thread__sheet-content { display: grid; gap: var(--spacing-lg); }
+/* Who worked on a reply: each agent's face and name, as the web's list. */
+.mobile-thread__agents { display: grid; gap: var(--spacing-md); margin: 0; padding: 0 0 var(--spacing-lg); list-style: none; }
+.mobile-thread__agent { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; overflow-wrap: anywhere; }
+.mobile-thread__request-context { padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--ds-mobile-sheet-fill, var(--colors-surface-muted)); overflow-wrap: anywhere; }
+.mobile-thread__sheet-actions { display: flex; gap: var(--spacing-md); flex-wrap: wrap; }
+.mobile-thread__sheet-actions ::deep .ds-button { flex: 1; white-space: normal; }
+
+/* Customer details (Composer Lab version 3): who this is, then the team's notes, then a field to add one. */
+.mobile-details { display: grid; gap: var(--spacing-xl); padding-bottom: var(--spacing-sm); }
+.mobile-details__who { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; }
+.mobile-details__who ::deep .petal-avatar { border-radius: var(--radius-radius-full); flex: 0 0 auto; }
+.mobile-details__name { display: grid; gap: var(--spacing-2xs); min-width: 0; overflow-wrap: anywhere; }
+.mobile-details__channel { display: flex; align-items: center; gap: var(--spacing-xs); color: var(--colors-text-secondary); }
+.mobile-details__notes-head { display: flex; align-items: center; gap: var(--spacing-xs); color: var(--colors-accent-amber-text); }
+.mobile-details__notes-head ::deep h3 { color: var(--colors-text-primary); }
+.mobile-details__notes { display: grid; gap: var(--spacing-sm); }
+.mobile-details ::deep .mobile-details__empty { color: var(--colors-text-muted); }
+.mobile-details__entry { display: grid; gap: var(--spacing-sm); }
+.mobile-details__entry ::deep .mobile-details__about { padding: var(--spacing-xs) var(--spacing-sm); border-radius: var(--radius-radius-md); background: color-mix(in srgb, var(--colors-accent-amber-subtle) 40%, var(--colors-surface-card)); color: var(--colors-accent-amber-text); }
+/* The note field: an amber pill with its tick beside it, the note version of the reply bar. */
+.mobile-details__field { display: flex; align-items: flex-end; gap: var(--spacing-sm); }
+.mobile-details__field ::deep .mobile-details__text { flex: 1; min-width: 0; min-height: var(--spacing-4xl); max-height: 144px; padding: var(--spacing-md) var(--spacing-lg); border: var(--ds-hairline) solid color-mix(in srgb, var(--colors-accent-amber-border) 40%, transparent); border-radius: var(--radius-radius-2xl); background: color-mix(in srgb, var(--colors-accent-amber-subtle) 40%, var(--ds-mobile-sheet-fill, var(--colors-surface-card))); }
+.mobile-details__field ::deep .mobile-details__add { flex: 0 0 auto; width: var(--spacing-4xl); height: var(--spacing-4xl); padding: var(--spacing-none); border-radius: var(--radius-radius-full); }
+.mobile-details__field ::deep .mobile-details__add:not(:disabled) { background: var(--colors-accent-amber-solid); color: var(--colors-accent-amber-on-solid); }
+/* Saved replies and a message's actions: a plain list of rows. */
+.mobile-saved { display: grid; gap: var(--spacing-sm); padding-bottom: var(--spacing-sm); }
+.mobile-saved ::deep .mobile-saved__search { --ds-search-field-height: 48px; border-radius: var(--radius-radius-full); }
+
+/* The reply bar grows in when you take over (and on first opening), while the take-over card shrinks back: both
+   change height together, so the card never jumps up first. Height animates through grid rows, as the card does. */
+.mobile-thread__composer {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--ds-mobile-motion-base, var(--ds-motion-base)) var(--ds-motion-ease), opacity var(--ds-mobile-motion-base, var(--ds-motion-base)) var(--ds-motion-ease);
+}
+/* The clip has no padding of its own, so the bar can start from nothing. */
+.mobile-thread__composer-clip { min-height: 0; overflow: hidden; }
+@starting-style { .mobile-thread__composer.is-growing { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mobile-thread__composer { transition: opacity var(--ds-mobile-motion-fast, var(--ds-motion-fast)) ease; } }
+/* Answer Kora: the question as the agent's own bubble on the right, its face beside it (designer, 15 November 2026). */
+.mobile-thread__asked { display: grid; grid-template-columns: minmax(0, 1fr) var(--spacing-3xl); gap: var(--spacing-sm); align-items: start; padding-inline-start: var(--spacing-2xl); }
+.mobile-thread__asked-bubble { justify-self: end; padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-xs); background: var(--colors-accent-brand-subtle); color: var(--colors-text-primary); overflow-wrap: anywhere; }
+.mobile-thread__asked > span { display: inline-flex; }
+::deep .mobile-thread__asked-note { color: var(--colors-text-muted); text-align: center; }

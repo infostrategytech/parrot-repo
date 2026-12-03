@@ -195,10 +195,10 @@ public sealed class AuroraInterop : IAsyncDisposable
     }
 
     /// <summary>Inserts text at the field's caret (or over its selection) and returns the field's new text.</summary>
-    public async Task<string?> InsertAtCaretAsync(ElementReference element, string text)
+    public async Task<string?> InsertAtCaretAsync(ElementReference element, string text, bool focus = true)
     {
         var module = await _module.Value;
-        return await module.InvokeAsync<string?>("insertAtCaret", element, text);
+        return await module.InvokeAsync<string?>("insertAtCaret", element, text, focus);
     }
 
     /// <summary>Selects a piece of a field's text, with the focus; false when the text isn't in it.</summary>
@@ -285,6 +285,11 @@ public sealed class AuroraInterop : IAsyncDisposable
     {
         var module = await _module.Value;
         await module.InvokeVoidAsync("floatMenu", layer, anchor, menu, alignEnd, matchWidth, beside);
+    }
+    public async Task<IAsyncDisposable> BindContextMenuAsync(ElementReference layer, ElementReference anchor, ElementReference menu, string anchorId, bool alignEnd, bool focusMenu)
+    {
+        var module = await _module.Value;
+        return new Handle(await module.InvokeAsync<IJSObjectReference>("floatMenu", layer, anchor, menu, alignEnd, false, false, anchorId, focusMenu));
     }
 
     /// <summary>Keeps the content modal's native scrollbar inside its end padding, until disposed.</summary>

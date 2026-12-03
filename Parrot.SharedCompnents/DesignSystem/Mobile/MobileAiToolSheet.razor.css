@@ -1,0 +1,13 @@
+/* What the + adds, as Gemini's sheet: big rounded tiles in a row, an icon over its name. */
+.mobile-ai-tools {
+  /* A tile's smallest width (no Figma token). */
+  --ds-mobile-ai-tile: 96px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ds-mobile-ai-tile), 1fr)); gap: var(--spacing-sm); padding-block-end: var(--spacing-md); }
+.mobile-ai-tools ::deep .mobile-ai-tools__tile {
+  display: grid; justify-items: center; align-content: center; gap: var(--spacing-xs);
+  aspect-ratio: 1; padding: var(--spacing-md); border-radius: var(--radius-radius-2xl);
+  background: var(--colors-surface-muted); color: var(--colors-text-primary); text-align: center;
+  transition: transform var(--ds-motion-fast) var(--ds-motion-ease);
+}
+.mobile-ai-tools ::deep .mobile-ai-tools__tile:active { transform: scale(.96); }
+@media (prefers-reduced-motion: reduce) { .mobile-ai-tools ::deep .mobile-ai-tools__tile:active { transform: none; } }

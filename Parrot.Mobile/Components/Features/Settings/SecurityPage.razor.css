@@ -1,0 +1,2 @@
+.security-page { display: grid; padding: var(--spacing-xl); gap: var(--spacing-2xl); }
+.security-page__options { display: grid; min-width: 0; gap: var(--spacing-sm); }

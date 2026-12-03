@@ -1,0 +1,144 @@
+@attribute [Route(MobileRoutes.ProfileEmail)]
+@layout MainLayout
+@implements IDisposable
+@inject IMobileProfileEmail Change
+@inject IMobileProfile Profile
+@inject IServiceProvider Services
+@inject NavigationManager Nav
+@inject ToastService Toasts
+
+<PageTitle>@MobileBrand.PageTitle("Change email address")</PageTitle>
+<section class="profile-email">
+    <header>
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@(_pending is null ? "Change email address" : "Check your new inbox")</Typography>
+        @if (Change.Available && !_loading && !_loadFailed)
+        {
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="profile-email__secondary">
+                @if (_pending is not null) { <text>Enter the 6-digit code sent to <strong>@_pending</strong>.</text> }
+                else { <text>Keep using @_current until you verify your new address.</text> }
+            </Typography>
+        }
+    </header>
+    @if (!Change.Available)
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Changing your email isn’t available on this account yet." />
+    }
+    else if (_loading) { <LoadingState Title="Checking your email details" /> }
+    else if (_loadFailed)
+    {
+        <InlineError Message="Couldn’t check your email details."><Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action></InlineError>
+    }
+    else if (_pending is null)
+    {
+        <form id="profile-email-form" class="profile-email__form" novalidate @onsubmit="StartAsync" @onsubmit:preventDefault>
+            <Input Id="profile-email-new" FloatingLabel="New email address" Type="email" autocomplete="email" maxlength="200" Disabled="_busy"
+                   Value="@_email" ValueChanged="v => { _email = v; _emailError = _error = null; }" Error="@(_emailError is not null)" HelperText="@_emailError" />
+            <PasswordInput Id="profile-email-password" FloatingLabel="Current password" ShowIcon="false" MaxLength="128" Disabled="_busy"
+                           Value="@_password" ValueChanged="v => { _password = v; _passwordError = _error = null; }" ErrorText="@_passwordError"
+                           HelperText="@(Preview is not null ? "Use any password to try this local flow." : null)" HelperTextStyle="TextStyle.Small12Medium" />
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+        </form>
+    }
+    else
+    {
+        <CodeEntry @ref="_codeEntry" InputId="profile-email-code" Compact CodeChanged="value => _codeComplete = value.Length == 6" SubmitLabel="Confirm email address" Verify="VerifyAsync" Resend="ResendAsync"
+                   ShowDemoHint="@(Preview?.Code is not null)" DemoCode="@Preview?.Code" DemoExpiredCode="@null" />
+        @if (_error is not null) { <InlineError Message="@_error" /> }
+        <Button Variant="ButtonVariant.Ghost" FullWidth Busy="_busy" disabled="@(_busy || _verifying)" @onclick="CancelAsync">Cancel email change</Button>
+    }
+</section>
+<SectionContent SectionName="mobile-footer">
+    @if (Change.Available && !_loading && !_loadFailed)
+    {
+        <MobileActionBar Label="Change email address">
+            @if (_pending is null)
+            {
+                <MobileKeepKeyboard><Button Type="ButtonType.Submit" form="profile-email-form" FullWidth Busy="_busy" disabled="_busy">Send verification code</Button></MobileKeepKeyboard>
+            }
+            else
+            {
+                <MobileKeepKeyboard><Button FullWidth Busy="@(_busy || _verifying)" disabled="@(_busy || _verifying || !_codeComplete)" @onclick="SubmitCodeAsync">Confirm email address</Button></MobileKeepKeyboard>
+            }
+        </MobileActionBar>
+    }
+</SectionContent>
+
+@code {
+    private readonly CancellationTokenSource _life = new();
+    private string? _email, _password, _current, _pending, _emailError, _passwordError, _error;
+    private bool _loading, _loadFailed, _busy, _verifying, _codeComplete;
+    private CodeEntry? _codeEntry;
+    private Task SubmitCodeAsync() => _codeEntry?.SubmitAsync() ?? Task.CompletedTask;
+    private IMobileProfileEmailPreview? Preview => Services.GetService(typeof(IMobileProfileEmailPreview)) as IMobileProfileEmailPreview;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        if (!Change.Available) return;
+        _loading = true; _loadFailed = false;
+        try { _current = (await Profile.ReadAsync())?.Email; _pending = await Change.PendingAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { _loadFailed = true; }
+        finally { _loading = false; }
+    }
+    private async Task StartAsync()
+    {
+        if (_busy) return;
+        _emailError = string.IsNullOrWhiteSpace(_email) ? "Enter a new email address." : null;
+        _passwordError = string.IsNullOrEmpty(_password) ? "Enter your current password." : null;
+        if (_emailError is not null || _passwordError is not null) return;
+        _busy = true; _error = null;
+        try
+        {
+            var result = await Change.StartAsync(_email!.Trim(), _password!, _life.Token);
+            switch (result)
+            {
+                case MobileEmailChangeProblem.None: _pending = await Change.PendingAsync(_life.Token); _password = null; break;
+                case MobileEmailChangeProblem.InvalidAddress: _emailError = Preview is not null ? "Use a valid @yara.test address in this demo." : "Enter a valid email address."; break;
+                case MobileEmailChangeProblem.SameAddress: _emailError = "That’s already your sign-in email."; break;
+                case MobileEmailChangeProblem.AddressInUse: _emailError = "This email address is already in use."; break;
+                case MobileEmailChangeProblem.WrongPassword: _passwordError = "Your current password isn’t correct."; break;
+                default: _error = "Couldn’t start the email change. Try again."; break;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { _error = "Couldn’t send the code. Try again."; }
+        finally { _busy = false; }
+    }
+    private async Task<CodeEntry.Outcome> VerifyAsync(string code, CancellationToken token)
+    {
+        if (_busy || _verifying) return new("Wait a moment and try again.");
+        _verifying = true;
+        try
+        {
+            var result = await Change.ConfirmAsync(code, token);
+            if (result.Error is not null) return new(result.Error, Locked: result.Locked);
+            Toasts.Show("Email address updated"); Nav.NavigateTo(MobileRoutes.Profile, replace: true);
+            return CodeEntry.Outcome.Ok;
+        }
+        catch (HttpRequestException) { return new("Couldn’t verify the code. Try again."); }
+        finally { _verifying = false; }
+    }
+    private async Task<string?> ResendAsync(CancellationToken token)
+    {
+        if (_busy || _verifying) return "Wait a moment and try again.";
+        _busy = true;
+        try
+        {
+            var result = await Change.ResendAsync(token);
+            await InvokeAsync(StateHasChanged);
+            return result switch { MobileEmailChangeProblem.None => null, MobileEmailChangeProblem.Wait => "Wait before requesting another code.", _ => "Couldn’t resend the code." };
+        }
+        catch (HttpRequestException) { return "Couldn’t resend the code. Try again."; }
+        finally { _busy = false; await InvokeAsync(StateHasChanged); }
+    }
+    private async Task CancelAsync()
+    {
+        if (_busy || _verifying) return;
+        _busy = true; _error = null;
+        try { await Change.CancelAsync(_life.Token); Toasts.Show("Email change cancelled"); Nav.NavigateTo(MobileRoutes.Profile, replace: true); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is HttpRequestException or UnauthorizedAccessException) { _error = "Couldn’t cancel the change. Try again."; }
+        finally { _busy = false; }
+    }
+    public void Dispose() { _life.Cancel(); _life.Dispose(); _password = null; }
+}

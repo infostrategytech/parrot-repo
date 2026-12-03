@@ -15,7 +15,7 @@
             <RowButton Class="@RowClass(item)" Disabled="Disabled" OnClick="() => OnSelect.InvokeAsync(current.Id)">
                 <span class="ds-notification-list__mark is-@item.Tone.ToString().ToLowerInvariant() @(item.Resolved ? "is-resolved" : null)" aria-hidden="true"><Icon Name="item.Glyph" Size="IconSize.Sm" /></span>
                 <span class="ds-notification-list__words">
-                    <Typography TextStyle="@(item.Unread ? TextStyle.BodySmallSemibold : TextStyle.BodySmallMedium)" As="span" Prose Class="ds-notification-list__title">@item.Title</Typography>
+                    <Typography TextStyle="@TitleStyle(item)" As="span" Prose Class="ds-notification-list__title">@item.Title</Typography>
                     @if (!string.IsNullOrWhiteSpace(item.Detail)) { <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose Class="ds-notification-list__detail">@item.Detail</Typography> }
                     @* In the narrow panel the action rides on the time line, so a row is three lines, not four. *@
                     <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ds-notification-list__meta">@item.Meta@if (Layout == NotificationListLayout.Compact && !string.IsNullOrWhiteSpace(item.ActionLabel)) {<span class="ds-notification-list__inline-action"> · @item.ActionLabel</span>}</Typography>
@@ -53,5 +53,10 @@
     [Parameter] public NotificationListLayout Layout { get; set; } = NotificationListLayout.Compact;
     [Parameter] public string Label { get; set; } = "Notifications";
     [Parameter] public string? Class { get; set; }
+    /// <summary>On a phone the headline is the row's 16px line, as Inbox and Tasks rows are; the web's panel keeps 14px.</summary>
+    [Parameter] public bool Phone { get; set; }
+    private TextStyle TitleStyle(NotificationListItem item) => Phone
+        ? item.Unread ? TextStyle.BodyDefaultSemibold : TextStyle.BodyDefaultMedium
+        : item.Unread ? TextStyle.BodySmallSemibold : TextStyle.BodySmallMedium;
     private static string RowClass(NotificationListItem item) => "ds-notification-list__item" + (item.Unread ? " is-unread" : "") + (item.Resolved ? " is-resolved" : "");
 }

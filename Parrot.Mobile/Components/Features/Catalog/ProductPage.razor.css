@@ -1,0 +1,93 @@
+/* One item as its own page, in the Tasks page's gutters: a heading, what the agent knows when it matters, then the
+   web's three parts, each a heading and its fields, with room between them (premium spacing, never tight). */
+.product-page {
+  /* Gap in the token set: no thumbnail size (the agent box's photos and the photo sheet's preview). */
+  --ds-product-page-thumb: 48px;
+  /* Gap in the token set: no preview size (the photo sheet). */
+  --ds-product-page-preview: 240px;
+  /* Gap in the token set: no border-width scale (the card's hairline). */
+  --ds-product-page-hairline: 1px;
+  display: grid;
+  /* One column, never wider than the screen: a wide control (the three-way price switch) wraps instead. */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--spacing-3xl);
+  min-height: 100%;
+  padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-5xl);
+}
+::deep .product-page__muted { color: var(--colors-text-muted); }
+::deep .product-page__secondary { color: var(--colors-text-secondary); }
+/* Shaped as the form will land: the title, a photo tile and the fields. */
+.product-page__loading {
+  /* Gap in the token set: no photo-tile size (the strip's 96px tile). */
+  --ds-product-page-tile: 96px;
+  /* Gap in the token set: no field height (a floating-label field is 58px). */
+  --ds-product-page-field: 58px;
+  display: grid;
+  gap: var(--spacing-lg);
+  padding-block: var(--spacing-lg);
+}
+.product-page__loading ::deep .skeleton--block { border-radius: var(--radius-radius-xl); }
+.product-page__head { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
+
+/* The agent's box: a quiet card, as the web's. */
+.product-page__agent {
+  display: grid;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg);
+  background: var(--colors-surface-card);
+  border: var(--ds-product-page-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-xl);
+}
+.product-page__agent-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); }
+.product-page__agent-photos { display: grid; gap: var(--spacing-md); margin: var(--spacing-xs) var(--spacing-none) var(--spacing-none); padding: var(--spacing-none); list-style: none; }
+.product-page__agent-photo { display: flex; align-items: flex-start; gap: var(--spacing-md); }
+.product-page__agent-photo img,
+.product-page__agent-none { flex: none; width: var(--ds-product-page-thumb); height: var(--ds-product-page-thumb); object-fit: cover; border-radius: var(--radius-radius-md); background: var(--colors-surface-muted); }
+.product-page__agent-words { display: grid; justify-items: start; gap: var(--spacing-2xs); min-width: 0; }
+
+/* A part of the form: its heading, then its fields. */
+.product-page__part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-lg); min-width: 0; }
+
+/* Variants: one card each, its number and Options on top, then its name and price. */
+.product-page__variants { display: grid; gap: var(--spacing-md); margin: var(--spacing-none); padding: var(--spacing-none); list-style: none; }
+.product-page__variant {
+  display: grid;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md);
+  background: var(--colors-surface-card);
+  border: var(--ds-product-page-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-xl);
+}
+.product-page__variant-head { display: flex; align-items: center; gap: var(--spacing-sm); }
+.product-page__variant-head ::deep .product-page__variant-options { margin-inline-start: auto; margin-inline-end: calc(var(--spacing-sm) * -1); }
+.product-page__part ::deep .product-page__add-variant { justify-self: start; margin-inline-start: calc(var(--spacing-sm) * -1); }
+
+.product-page__end { display: grid; justify-items: start; gap: var(--spacing-lg); }
+.product-page__end ::deep .product-page__delete { margin-inline-start: calc(var(--spacing-sm) * -1); color: var(--colors-text-destructive); }
+/* The browser preview's file picker: in the page so it can be opened, never seen. */
+/* The three-way switches (price, availability) share the width; on the smallest phones a long choice ("Price on
+   request") wraps onto two lines rather than pushing past the screen. */
+.product-page ::deep .ds-segmented__option { min-width: 0; white-space: normal; text-align: center; }
+.product-page__input { position: absolute; width: var(--ds-product-page-hairline); height: var(--ds-product-page-hairline); overflow: hidden; clip-path: inset(50%); }
+.product-page__input ::deep input { max-width: var(--ds-product-page-hairline); }
+
+/* Sheets. */
+.product-page__choices,
+.product-page__ways,
+.product-page__compose,
+.product-page__photo-sheet { display: grid; gap: var(--spacing-sm); }
+.product-page__photo-sheet { gap: var(--spacing-lg); }
+.product-page__photo-large { width: 100%; max-height: var(--ds-product-page-preview); object-fit: contain; border-radius: var(--radius-radius-lg); background: var(--colors-surface-muted); }
+.product-page__choices ::deep .product-page__new-category { justify-self: start; }
+.product-page__sheet-actions { display: flex; gap: var(--spacing-sm); }
+.product-page__sheet-actions ::deep .ds-button { flex: 1; }
+
+/* Checking an item being brought in: its post, small, above what was filled in from it; a match's choice. */
+.product-page__source { display: flex; gap: var(--spacing-md); padding: var(--spacing-md); background: var(--colors-surface-card); border: var(--ds-product-page-hairline) solid var(--colors-surface-border); border-radius: var(--radius-radius-xl); }
+.product-page__source img { flex: none; width: var(--ds-product-page-thumb); height: var(--ds-product-page-thumb); object-fit: cover; border-radius: var(--radius-radius-md); }
+.product-page__source-words { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.product-page__source-from { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
+.product-page__source-words ::deep .product-page__source-caption { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--colors-text-secondary); }
+.product-page__match { display: grid; gap: var(--spacing-sm); padding: var(--spacing-md); background: var(--colors-surface-muted); border-radius: var(--radius-radius-xl); }
+.product-page__match-choices { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); }

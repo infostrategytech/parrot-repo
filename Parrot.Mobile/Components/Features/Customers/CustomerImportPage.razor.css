@@ -1,0 +1,41 @@
+/* A page one level under Customers, with the price list import's gutters and heading. */
+/* Gap in the token set: no border-width scale (the tick's ring, as the price list import's). */
+.customer-import { --ds-customer-import-edge: 2px; display: grid; gap: var(--spacing-lg); padding: var(--spacing-md) var(--spacing-xl) var(--spacing-3xl); align-content: start; }
+.customer-import__head { display: grid; gap: var(--spacing-xs); }
+::deep .customer-import__secondary { color: var(--colors-text-secondary); }
+::deep .customer-import__muted { color: var(--colors-text-muted); }
+::deep .customer-import__ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+::deep .customer-import__problem { color: var(--colors-feedback-warning-text); }
+.customer-import__ways { display: grid; gap: var(--spacing-sm); }
+.customer-import__input { display: none; }
+/* Row-shaped placeholders carry their own gutter: they run to the page's edges. */
+.customer-import ::deep .customer-import__bleed { margin-inline: calc(var(--spacing-xl) * -1); }
+
+/* Choosing contacts: a row each, a round tick that fills when chosen (as the posts' tick). */
+.customer-import ::deep .customer-import__search { border-radius: var(--radius-radius-full); }
+.customer-import__contacts { display: grid; margin: 0 calc(var(--spacing-xl) * -1); padding: 0; list-style: none; }
+.customer-import__contacts ::deep .customer-import__contact { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm) var(--spacing-xl); color: var(--colors-text-primary); text-align: start; border-radius: 0; }
+.customer-import__contacts ::deep .customer-import__contact .petal-avatar { flex: none; border-radius: var(--radius-radius-full); }
+.customer-import__contact-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.customer-import__contacts ::deep .customer-import__tick { flex: none; display: grid; place-items: center; width: var(--spacing-2xl); height: var(--spacing-2xl); border-radius: var(--radius-radius-full); border: var(--ds-customer-import-edge) solid var(--colors-icon-muted); color: var(--colors-text-on-primary); background: var(--colors-surface-card); }
+.customer-import__contacts ::deep .customer-import__tick.is-on { background: var(--colors-brand-primary); border-color: var(--colors-brand-primary); }
+
+/* The review: two groups, each a card of rows on the muted page (as Customer details' lists). */
+.customer-import__group { display: grid; gap: var(--spacing-sm); }
+::deep .customer-import__group-head { padding-inline: var(--spacing-xs); color: var(--colors-text-muted); }
+.customer-import__rows { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); overflow: hidden; }
+.customer-import__rows > li + li { border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+.customer-import__rows ::deep .customer-import__row { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); min-height: var(--spacing-4xl); padding: var(--spacing-sm) var(--spacing-lg); color: var(--colors-text-primary); text-align: start; border-radius: 0; }
+.customer-import__rows ::deep .customer-import__row .petal-avatar { flex: none; border-radius: var(--radius-radius-full); }
+.customer-import__row-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.customer-import__rows ::deep .customer-import__chevron { flex: none; color: var(--colors-icon-muted); }
+
+.customer-import__edit { display: grid; gap: var(--spacing-lg); }
+/* Leaving a row out isn't deleting anything: a quiet action, not red (red is rare). */
+.customer-import__edit ::deep .customer-import__remove { justify-self: start; }
+.customer-import__sheet-actions { display: flex; gap: var(--spacing-sm); }
+.customer-import__sheet-actions ::deep .ds-button { flex: 1; }
+
+.customer-import__done { display: grid; justify-items: center; gap: var(--spacing-sm); padding-block: var(--spacing-2xl) var(--spacing-md); text-align: center; }
+.customer-import__done-mark { display: grid; place-items: center; width: var(--spacing-4xl); height: var(--spacing-4xl); border-radius: var(--radius-radius-full); color: var(--colors-feedback-success-text); background: var(--colors-feedback-success-subtle); }
+.customer-import__done-mark.is-partial { color: var(--colors-feedback-warning-text); background: var(--colors-accent-amber-subtle); }

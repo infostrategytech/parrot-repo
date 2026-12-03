@@ -1,0 +1,213 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Services
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* The phone's one text box (designer, 1 December 2026: "the text composer should be unified"), for replying to a
+   customer in the Inbox and for talking to your AI alike, after reviewing ChatGPT's, Gemini's and Claude's. One box:
+   + on the left, the words, a plain mic, and one round button that changes with what you're doing: Talk while the box
+   is empty where there's an agent to talk to (a sound wave, as those apps and the web's Talk show it; a face doesn't say
+   "talk"), Send once there's something to send. Never a greyed-out button, except Send for a reply that can't go (too
+   long). When the words run past one line they take the box's whole width and the buttons drop to a row underneath,
+   only once they wrap (no jumping while typing). + asks the host to open what can be added. On the AI screens the plain
+   mic dictates into the box; in the Inbox the round button itself is the mic while empty (a voice message, as WhatsApp's,
+   designer 1 December 2026), and Send once there are words. Dictating, or recording, takes the
+   box's place. Hosts add what's attached (a quote, photos, files) inside the box above the words, a line above it, and
+   a panel below it. *@
+<div class="@RootClass" @ref="_root">
+    @if (Above is not null) { <div class="mobile-composer__above">@Above</div> }
+    @if (Listening is not null)
+    {
+        <MobileDictation Session="Listening" OnDone="OnHeard" OnCancel="OnListenCancel" OnError="OnListenError" />
+    }
+    else if (Instead is not null)
+    {
+        @* Recording a voice message: the box holds the recorder until it's sent or thrown away. *@
+        <div class="mobile-composer__row"><div class="mobile-composer__box is-instead">@Instead</div></div>
+    }
+    else
+    {
+        <div class="mobile-composer__row">
+            <div class="mobile-composer__box">
+                @if (Attached is not null && (HasMore || ShowAttached)) { <div class="mobile-composer__attached">@Attached</div> }
+                @if (OnTools.HasDelegate)
+                {
+                    <Button Variant="ButtonVariant.Ghost" Class="mobile-composer__plus" aria-label="@ToolsLabel" aria-expanded="@(ToolsExpanded is { } open ? (open ? "true" : "false") : null)"
+                            aria-haspopup="@(ToolsExpanded is null ? "dialog" : null)" disabled="@(Busy || Disabled || ListenStarting)" @onclick="OnTools">
+                        <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
+                    </Button>
+                }
+                <div class="mobile-composer__words">
+                    @if (WordsInstead is not null)
+                    {
+                        @WordsInstead
+                    }
+                    else
+                    {
+                        <TextArea @ref="_field" Value="@Text" ValueChanged="TextChanged" AriaLabel="@AriaLabel" Placeholder="@Placeholder" Rows="1" AutoGrow StableInitialValue
+                                  Variant="TextAreaVariant.Plain" TextStyle="TextStyle.BodyDefaultMedium" Disabled="Disabled" readonly="@Busy" MaxLength="MaxLength"
+                                  enterkeyhint="enter" autocapitalize="sentences" Class="mobile-composer__text" @onfocus="() => OnFocus.InvokeAsync()" />
+                    }
+                </div>
+                @if (OnListen.HasDelegate)
+                {
+                    <Button Variant="ButtonVariant.Ghost" Class="mobile-composer__mic" Busy="ListenStarting" disabled="@(Busy || Disabled || ListenStarting || MicUnavailable)" data-keep-keyboard aria-label="@MicLabel" @onclick="OnListen">
+                        <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft>
+                    </Button>
+                }
+                @Main
+            </div>
+        </div>
+    }
+    @Below
+</div>
+
+@code {
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public EventCallback<string?> TextChanged { get; set; }
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+    [Parameter, EditorRequired] public string AriaLabel { get; set; } = "";
+    [Parameter] public int MaxLength { get; set; } = 2000;
+    /// <summary>Sending: the words stay, read-only, and only Send shows the wait.</summary>
+    [Parameter] public bool Busy { get; set; }
+    /// <summary>Nothing can be typed (an agent is replying, a voice message is starting).</summary>
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnFocus { get; set; }
+
+    [Parameter] public EventCallback OnSend { get; set; }
+    [Parameter] public string SendLabel { get; set; } = "Send";
+    /// <summary>Send's icon (Retry after a failed send).</summary>
+    [Parameter] public IconName SendIcon { get; set; } = IconName.RiArrowUpLine;
+    /// <summary>What's there can't be sent as it is (too long): the only time Send is greyed; the host says why above.</summary>
+    [Parameter] public bool SendBlocked { get; set; }
+    /// <summary>Something to send other than the words (an attachment): Send shows for it too.</summary>
+    [Parameter] public bool HasMore { get; set; }
+
+    /// <summary>The + (the host opens what can be added); none when not set.</summary>
+    [Parameter] public EventCallback OnTools { get; set; }
+    [Parameter] public string ToolsLabel { get; set; } = "Add photos or files";
+    /// <summary>The + opens a panel in place (the Inbox's): open or not. Not set: it opens a sheet.</summary>
+    [Parameter] public bool? ToolsExpanded { get; set; }
+
+    /// <summary>The round button while the box is empty (Talk, or the Inbox's voice message); Send shows in its place once there's something to send.</summary>
+    [Parameter] public RenderFragment? Primary { get; set; }
+    [Parameter] public string PrimaryLabel { get; set; } = "Talk";
+    [Parameter] public EventCallback OnPrimary { get; set; }
+    /// <summary>The round button's own wait (a voice message starting).</summary>
+    [Parameter] public bool PrimaryBusy { get; set; }
+    /// <summary>The round button can't be used here (a channel without voice messages).</summary>
+    [Parameter] public bool PrimaryUnavailable { get; set; }
+
+    /// <summary>The plain mic; none when not set. What it does is the host's (dictation, or a voice message).</summary>
+    [Parameter] public EventCallback OnListen { get; set; }
+    [Parameter] public string MicLabel { get; set; } = "Say it instead";
+    [Parameter] public bool ListenStarting { get; set; }
+    /// <summary>The mic can't be used here (a channel without voice messages).</summary>
+    [Parameter] public bool MicUnavailable { get; set; }
+    /// <summary>Dictating: the box shows what's heard until done or thrown away.</summary>
+    [Parameter] public IDictationSession? Listening { get; set; }
+    [Parameter] public EventCallback<string> OnHeard { get; set; }
+    [Parameter] public EventCallback OnListenCancel { get; set; }
+    [Parameter] public EventCallback<string> OnListenError { get; set; }
+
+    /// <summary>Inside the box, above the words: what's attached, or the message being replied to (shown with HasMore or ShowAttached).</summary>
+    [Parameter] public RenderFragment? Attached { get; set; }
+    /// <summary>Show Attached though there's nothing more to send (a message being replied to).</summary>
+    [Parameter] public bool ShowAttached { get; set; }
+    /// <summary>In the words' place (a voice message, ready to send).</summary>
+    [Parameter] public RenderFragment? WordsInstead { get; set; }
+    /// <summary>In the box's place (recording a voice message).</summary>
+    [Parameter] public RenderFragment? Instead { get; set; }
+    /// <summary>Above the box: a suggested reply, what's being answered, or why it can't send.</summary>
+    [Parameter] public RenderFragment? Above { get; set; }
+    /// <summary>Under the box: a panel the + opens in place (the Inbox's).</summary>
+    [Parameter] public RenderFragment? Below { get; set; }
+
+    /// <summary>A page's own bar, riding above the keyboard (the AI screens); the Inbox places its own.</summary>
+    [Parameter] public bool ActionBar { get; set; } = true;
+    [Parameter] public string? Class { get; set; }
+
+    private ElementReference _root;
+    private TextArea? _field;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<MobileComposer>? _self;
+    private bool _tall, _watching;
+
+    private bool Empty => Text.Trim().Length == 0 && !HasMore;
+    private bool ShowPrimary => Primary is not null && Empty;
+    private bool HasField => Listening is null && Instead is null && WordsInstead is null;
+
+    private string RootClass => $"{(ActionBar ? "mobile-action-bar " : null)}mobile-composer{(ActionBar ? " is-bar" : null)}{(_tall ? " is-tall" : null)}{(OnTools.HasDelegate ? null : " is-plain")} {Class}";
+
+    // The round button: Talk while empty (where there's an agent to talk to), Send otherwise. Send with nothing to send
+    // puts you in the box.
+    private RenderFragment Main => __builder =>
+    {
+        if (ShowPrimary)
+        {
+            <Button Variant="ButtonVariant.Primary" Class="mobile-composer__main is-talk" data-keep-keyboard aria-label="@PrimaryLabel" Busy="PrimaryBusy" disabled="@(Disabled || PrimaryBusy || PrimaryUnavailable)" @onclick="OnPrimary">
+                <IconLeft>@Primary</IconLeft>
+            </Button>
+        }
+        else
+        {
+            <Button Variant="ButtonVariant.Primary" Class="mobile-composer__main" Busy="Busy" disabled="@(SendBlocked || ListenStarting)" data-keep-keyboard aria-label="@SendLabel" @onclick="SendAsync">
+                <IconLeft><Icon Name="@SendIcon" /></IconLeft>
+            </Button>
+        }
+    };
+
+    protected override void OnParametersSet()
+    {
+        // Back to one line only once the box is empty (after sending), so it never jumps while typing.
+        if (_tall && Text.Length == 0 && !HasMore) _tall = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Dictating, recording or a voice message take the words' place; the words are a new box after, to watch again.
+        if (!HasField)
+        {
+            if (_watching && _module is not null) { try { await _module.InvokeVoidAsync("unwatch", _root); } catch (JSException) { } }
+            _watching = false;
+            return;
+        }
+        if (_watching) return;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-composer.js");
+            _self ??= DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("watch", _root, _self);
+            _watching = true;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    /// <summary>The words wrapped: they take the box's whole width.</summary>
+    [JSInvokable]
+    public Task Tall(bool tall)
+    {
+        if (!tall || _tall) return Task.CompletedTask;
+        _tall = true;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SendAsync()
+    {
+        if (Busy || SendBlocked) return;
+        if (Empty) { await FocusAsync(); return; }
+        await OnSend.InvokeAsync();
+    }
+
+    public async Task FocusAsync() { if (_field is not null) await _field.FocusAsync(); }
+
+    /// <summary>Puts text into the box where the cursor is (a saved reply), for the person to edit and send.</summary>
+    public async Task InsertAsync(string text, bool focus = true) { if (_field is not null) await _field.InsertAsync(text, focus); }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (_module is not null) { await _module.InvokeVoidAsync("unwatch", _root); await _module.DisposeAsync(); } }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException) { }
+        _self?.Dispose();
+    }
+}

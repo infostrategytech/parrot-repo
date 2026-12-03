@@ -1,0 +1,50 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* One titled card on a phone page, as the web's cards (Agents card audit, designer, 1 December 2026: "use the web").
+   The rules it keeps:
+   - the title (and a line about it, and one action) sits inside the card, at its top, as the web's card heads;
+   - one card look: filled, with a hairline edge, and never a line inside a card (the designer's rule for the phone);
+   - a list (switches, rows that open, choices, recent chats) is rows inside the card, separated by space; Divided
+     adds a short line between rows, inset from the edges, as the web's settings (designer, 1 December 2026: lines
+     where the web has them and they help, as between switches with descriptions);
+   - Padded holds one block of content instead (figures, a checklist, a description, a text box);
+   - Bare drops the card, for something that isn't content (the demo's version picker, a loading skeleton).
+   Wrap a row that has more than one part (a switch and what it reveals) in "mobile-group__row" so both stay one row. *@
+<section class="@($"mobile-group{(Bare ? " is-bare" : Padded ? " is-padded" : " is-list")}{(HasHead ? null : " no-head")}{(Divided ? " is-divided" : null)} {Class}")" aria-labelledby="@(Title is null ? null : _id)" aria-label="@(Title is null ? AriaLabel : null)">
+    @if (HasHead)
+    {
+        <header class="@($"mobile-group__head{(Action is null ? null : " has-action")}")">
+            <div class="mobile-group__heading">
+                @if (Title is not null) { <Typography TextStyle="@(Bare ? TextStyle.Small12Medium : TextStyle.BodyDefaultSemibold)" As="h2" Prose id="@_id" Class="mobile-group__title">@Title</Typography> }
+                @if (Note is not null) { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-group__note">@Note</Typography> }
+            </div>
+            @Action
+        </header>
+    }
+    <div class="mobile-group__body">@ChildContent</div>
+    @if (Footnote is not null) { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-group__note mobile-group__footnote">@Footnote</Typography> }
+    @if (After is not null) { <div class="mobile-group__after">@After</div> }
+</section>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+    /// <summary>Used as the group's name when it has no visible title.</summary>
+    [Parameter] public string? AriaLabel { get; set; }
+    /// <summary>A line under the title, about the whole card.</summary>
+    [Parameter] public string? Note { get; set; }
+    /// <summary>One action beside the title, as the web's card heads ("See all in Inbox").</summary>
+    [Parameter] public RenderFragment? Action { get; set; }
+    /// <summary>A line at the foot of the card (where else this is changed, what it means).</summary>
+    [Parameter] public string? Footnote { get; set; }
+    [Parameter] public bool Padded { get; set; }
+    [Parameter] public bool Bare { get; set; }
+    /// <summary>A list with a short inset line between rows (switches with descriptions).</summary>
+    [Parameter] public bool Divided { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>One action at the foot of the card.</summary>
+    [Parameter] public RenderFragment? After { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private bool HasHead => Title is not null || Note is not null || Action is not null;
+    private readonly string _id = $"mobile-group-{Guid.NewGuid():N}";
+}

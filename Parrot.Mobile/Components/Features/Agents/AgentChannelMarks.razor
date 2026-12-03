@@ -1,0 +1,27 @@
+@* Where an agent answers (designer, 29 November 2026), as the channels' own marks. Lit while it answers;
+   quiet while it's off. Turning it on lights them one after another, outward from its face, with gaps that shrink
+   so it reads as one wave; turning it off dims them all at once. Read out as one list. *@
+<span class="@($"agent-channel-marks{(Lit ? " is-lit" : null)}")" role="img" aria-label="@Spoken(Channels)">
+    @for (var index = 0; index < Channels.Count; index++)
+    {
+        <span class="agent-channel-marks__mark" style="@($"--ds-mark-delay: {Delays[Math.Min(index, Delays.Length - 1)]}ms")">
+            <ChannelIcon Channel="@Channels[index]" Size="IconSize.Sm" />
+        </span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Channels { get; set; } = [];
+    [Parameter] public bool Lit { get; set; }
+
+    // After the face starts waking; each gap shorter than the last.
+    private static readonly int[] Delays = [80, 140, 185, 215, 235];
+
+    /// <summary>Channels as one list read aloud: "WhatsApp, Instagram and TikTok".</summary>
+    public static string Spoken(IReadOnlyList<string> channels) => channels.Count switch
+    {
+        0 => "nowhere yet",
+        1 => ChannelStack.NameOf(channels[0]),
+        _ => $"{string.Join(", ", channels.Take(channels.Count - 1).Select(ChannelStack.NameOf))} and {ChannelStack.NameOf(channels[^1])}",
+    };
+}

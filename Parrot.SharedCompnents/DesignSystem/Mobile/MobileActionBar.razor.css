@@ -1,0 +1,49 @@
+/* Placed as the tab bar is (MainLayout's dock): 16px from the sides, resting on the gesture bar's area. */
+.mobile-action-bar {
+  padding: var(--spacing-sm) var(--spacing-lg) max(var(--spacing-none), calc(var(--spacing-lg) - var(--ds-mobile-safe-bottom, var(--spacing-none))));
+  pointer-events: none;
+}
+.mobile-action-bar__pill {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  pointer-events: auto;
+}
+/* Each button lifts off the page on its own soft shadow, so it reads over whatever scrolls beneath. */
+.mobile-action-bar__pill ::deep .ds-button { --ds-mobile-action-lift: 0 4px 16px; --ds-mobile-action-hairline: 1px; border-radius: var(--radius-radius-full); box-shadow: var(--ds-mobile-action-lift) var(--colors-surface-shadow); }
+.mobile-action-bar__pill ::deep .ds-button--secondary { box-shadow: inset 0 0 0 var(--ds-button-border-width, var(--ds-mobile-action-hairline)) var(--colors-surface-border), var(--ds-mobile-action-lift) var(--colors-surface-shadow); }
+/* The words share what's left; an icon-only button keeps its size. */
+.mobile-action-bar__pill ::deep .ds-button:has(.ds-button__label) { flex: 1; }
+.mobile-action-bar__pill ::deep .ds-button__label { white-space: nowrap; }
+
+/* Tools: the tab bar's glass bar, same height and inset, each tool an icon over its name in an equal share. */
+.mobile-action-bar.is-tools {
+  /* Gap in the token set: phone navigation geometry has no Figma tokens yet (the tab bar's 54px tab and 6px inset). */
+  --ds-mobile-tool-height: 54px;
+  /* Gap in the token set: the tab bar's inset, as above. */
+  --ds-mobile-tool-inset: 6px;
+}
+.mobile-action-bar.is-tools .mobile-action-bar__pill {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--spacing-none);
+  padding: var(--ds-mobile-tool-inset);
+  border-radius: var(--radius-radius-full);
+}
+.mobile-action-bar.is-tools .mobile-action-bar__pill ::deep .ds-button,
+.mobile-action-bar.is-tools .mobile-action-bar__pill ::deep .ds-button--secondary {
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+  min-height: var(--ds-mobile-tool-height);
+  padding: var(--spacing-xs);
+  color: var(--colors-text-primary);
+  background: transparent;
+  box-shadow: none;
+}
+.mobile-action-bar.is-tools .mobile-action-bar__pill ::deep .ds-button:active:not(:disabled) { background: var(--colors-interaction-pressed); }
+.mobile-action-bar.is-tools .mobile-action-bar__pill ::deep .ds-button:disabled { color: var(--colors-interaction-disabled-foreground); background: transparent; }
+.mobile-action-bar.is-tools .mobile-action-bar__pill ::deep .ds-button__label { max-width: 100%; padding-inline: var(--spacing-none); line-height: normal; white-space: nowrap; }

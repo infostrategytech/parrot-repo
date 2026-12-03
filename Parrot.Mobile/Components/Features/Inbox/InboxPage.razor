@@ -1,0 +1,286 @@
+@attribute [Route(MobileRoutes.Inbox)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject IInboxData Data
+@inject IInboxConversationActions ListActions
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@inject InboxSession Session
+@inject IMobileShellData ShellData
+@inject IInboxAgentActions AgentActions
+@inject IInboxTaskWork TaskWork
+@inject IInboxLiveData LiveData
+
+<PageTitle>@MobileBrand.PageTitle("Inbox")</PageTitle>
+
+<section class="mobile-inbox" aria-label="Inbox" @ref="_section">
+    <div class="mobile-inbox__intro">
+        <div class="mobile-inbox__title">
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Inbox</Typography>
+            <Button Variant="ButtonVariant.Ghost" Class="mobile-inbox__refresh" Busy="_loading" aria-label="Refresh conversations" @onclick="RefreshAsync">
+                <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
+            </Button>
+        </div>
+        @* Filters (designer, 16 November 2026): channel, and AI agent when there's more than one. *@
+        <MobileListFind Search="@Queue.Search" SearchChanged="SearchChanged" SearchLabel="Search this conversation list" FilterLabel="Filter conversations" FilterCount="@Queue.FilterCount" OnFilter="() => { _held = null; _filtersOpen = true; }" />
+        <MobileScopeTabs Label="Conversation view">
+            <Tab Selected="@(!Queue.UnreadOnly && !Queue.NeedsYouOnly)" OnClick="() => SetUnread(false)"><Typography TextStyle="TextStyle.BodySmallMedium">All</Typography></Tab>
+            <Tab Selected="@Queue.UnreadOnly" OnClick="() => SetUnread(true)"><Typography TextStyle="TextStyle.BodySmallMedium">Unread</Typography></Tab>
+            <Tab Selected="@Queue.NeedsYouOnly" OnClick="SetNeedsYou"><Typography TextStyle="TextStyle.BodySmallMedium">Needs you</Typography></Tab>
+        </MobileScopeTabs>
+    </div>
+    @if (_error is not null)
+    {
+        <div class="mobile-inbox__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="RefreshAsync">Try again</Button></Action></InlineError></div>
+    }
+    @if (_workError is not null) { <div class="mobile-inbox__notice"><InlineError Message="@_workError"><Action><Button Variant="ButtonVariant.Ghost" @onclick="ReadWorkAsync">Refresh tasks</Button></Action></InlineError></div> }
+    @if (_loading && !Queue.Loaded)
+    {
+        @* Shaped like the conversation rows that are coming, not pills (designer, 23 November 2026). *@
+        <MobileRowSkeleton Label="Loading conversations" Lines="3" />
+    }
+    else
+    {
+        @* A sideways swipe on the list moves between All, Unread and Needs you (designer, 23 November 2026). *@
+        <MobileTabSwipe Index="@ViewIndex" Count="3" IndexChanged="ShowView">
+        @if (Queue.Loaded && !VisibleItems.Any())
+        {
+        <EmptyState Glyph="IconName.RiChat3Fill" Title="@EmptyTitle" Description="@EmptyDescription">
+            <Action>@if (Queue.FilterCount > 0) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear filters</Button> }</Action>
+        </EmptyState>
+        }
+        else
+        {
+        <div class="mobile-inbox__list" aria-label="Conversations">
+            @foreach (var item in VisibleItems)
+            {
+                <MobileConversationRow @key="item.Key" Item="item" AnchorId="@AnchorFor(item.Key)" Selected="@(_held == item.Key)" Href="@MobileRoutes.Thread(item.Key.ConnectionId, item.Key.Sender)" OnControlExpired="@(() => RefreshControlAsync(item.Key))" />
+            }
+        </div>
+        }
+        </MobileTabSwipe>
+    }
+    @if (Queue.NextSkip is not null)
+    {
+        <div class="mobile-inbox__more"><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Busy="_loading" @onclick="LoadMoreAsync">Load more conversations</Button></div>
+    }
+</section>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileConversationActions Open="@(_held is not null)" AnchorId="@(_held is { } heldKey ? AnchorFor(heldKey) : null)" Pinned="@(HeldItem?.Pinned == true)" Unread="@(HeldItem?.IsUnread == true)"
+    OnClose="@(() => _held = null)" OnPin="TogglePinAsync" OnMarkUnread="MarkUnreadAsync" />
+<MobileSheet Open="_filtersOpen" Title="Filter conversations" OnClose="@(() => _filtersOpen = false)" Footer="FiltersFooter">
+    <div class="mobile-inbox-filters">
+        <MobileChoiceGroup Label="Channel">
+            <ChoiceChip Selected="@(Queue.Channel is null)" OnClick="@(() => Queue.Channel = null)">All channels</ChoiceChip>
+            @foreach (var channel in Channels)
+            {
+                <ChoiceChip Selected="@(Queue.Channel == channel)" OnClick="@(() => Queue.Channel = channel)">
+                    <Leading><ChannelGlyph Channel="@channel" Compact ShowTitle="false" /></Leading>
+                    <ChildContent>@ChannelName(channel)</ChildContent>
+                </ChoiceChip>
+            }
+        </MobileChoiceGroup>
+        @if (Agents.Count > 1)
+        {
+            <MobileChoiceGroup Label="AI agent">
+                <ChoiceChip Selected="@(Queue.Agent is null)" OnClick="@(() => Queue.Agent = null)">All agents</ChoiceChip>
+                @* Each agent's face beside its name, as the channels show their marks (designer, 23 November 2026). *@
+                @foreach (var agent in Agents)
+                {
+                    <ChoiceChip Selected="@(Queue.Agent == agent.Name)" OnClick="@(() => Queue.Agent = agent.Name)">
+                        <Leading>
+                            @if (agent.Look is { } look) { <span class="mobile-inbox-filters__face"><MobileAgentGroup Agents="[look]" /></span> }
+                            else { <Icon Name="IconName.RiRobot3Fill" Size="IconSize.Sm" /> }
+                        </Leading>
+                        <ChildContent>@agent.Name</ChildContent>
+                    </ChoiceChip>
+                }
+            </MobileChoiceGroup>
+        }
+    </div>
+</MobileSheet>
+</SectionContent>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private string _workspace = "";
+    private string _viewer = "";
+    private InboxWorkSnapshot _work = InboxWorkSnapshot.Empty;
+    private string? _workError;
+    private string? _error;
+    private bool _loading, _disposed;
+    private bool _liveQueueLoading, _liveQueuePending;
+    private InboxQueueState Queue => Session.Queue(_workspace);
+    private IEnumerable<InboxQueueItem> VisibleItems => Queue.Items.Where(item =>
+        (!Queue.UnreadOnly || item.IsUnread) &&
+        (Queue.Channel is null || item.Channel == Queue.Channel) && (Queue.Agent is null || item.AgentHint?.AgentName == Queue.Agent || item.AgentHint?.Agents.Any(agent => agent.Name == Queue.Agent) == true) &&
+        (!Queue.NeedsYouOnly || _work.Needs(_viewer, item.Key) || item.AgentHint?.State is InboxAgentQueueState.NeedsAnswer or InboxAgentQueueState.NeedsApproval) &&
+        (string.IsNullOrWhiteSpace(Queue.Search) || item.Name.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase) || item.Preview.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+        // Pinned first (as the web), each part in the list's own order.
+        .OrderByDescending(item => item.Pinned);
+    private string EmptyTitle => Queue.FilterCount > 0 ? "No conversations match" : !string.IsNullOrWhiteSpace(Queue.Search) ? "No matching conversations" : Queue.NeedsYouOnly ? "Nothing needs you here" : Queue.UnreadOnly ? "You’re all caught up" : "No conversations yet";
+    private string EmptyDescription => Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? "Try another name or message. Search covers the conversations loaded in this list." : Queue.NeedsYouOnly ? "No tasks or questions need you in this loaded conversation list." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
+    protected override async Task OnInitializedAsync()
+    {
+        var context = await ShellData.ReadAsync(_lifetime.Token); _workspace = context.WorkspaceId; _viewer = context.UserId;
+        TaskWork.Changed += WorkChanged;
+        LiveData.QueueChanged += QueueChanged;
+        await ReadWorkAsync();
+        _error = null;
+        await LoadAsync(0, true);
+    }
+    private void SearchChanged(string? value) => Queue.Search = value ?? "";
+    private void SetUnread(bool value) { Queue.UnreadOnly = value; Queue.NeedsYouOnly = false; }
+    private void SetNeedsYou() { Queue.UnreadOnly = false; Queue.NeedsYouOnly = true; }
+    // The three views in the row's order, for the sideways swipe: All, Unread, Needs you.
+    private int ViewIndex => Queue.NeedsYouOnly ? 2 : Queue.UnreadOnly ? 1 : 0;
+    private void ShowView(int index) { if (index == 2) SetNeedsYou(); else SetUnread(index == 1); }
+    private async Task RefreshAsync() { await ReadWorkAsync(); await LoadAsync(0, true); }
+    private void WorkChanged(string workspace) { if (!_disposed && workspace == _workspace) _ = InvokeAsync(async () => { await ReadWorkAsync(); StateHasChanged(); }); }
+    private async Task ReadWorkAsync()
+    {
+        try { var work = await TaskWork.ReadWorkAsync(_workspace, _lifetime.Token); if (!_disposed) { _work = work; _workError = null; } }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or HttpRequestException or NotSupportedException)
+        { if (!_disposed) _workError = "Tasks couldn't refresh. Needs you may be incomplete."; }
+    }
+    private Task LoadMoreAsync() => Queue.NextSkip is { } skip ? LoadAsync(skip, false) : Task.CompletedTask;
+    private void QueueChanged(string workspace)
+    {
+        if (workspace == _workspace && !_disposed) _ = InvokeAsync(RefreshLiveQueueAsync);
+    }
+    private async Task RefreshLiveQueueAsync()
+    {
+        _liveQueuePending = true;
+        if (_liveQueueLoading || _disposed) return;
+        _liveQueueLoading = true;
+        try
+        {
+            while (_liveQueuePending && !_disposed)
+            {
+                _liveQueuePending = false;
+                await Task.Delay(180, _lifetime.Token);
+                if (_loading) { _liveQueuePending = true; continue; }
+                var page = await Data.ListAsync(_workspace, 0, _lifetime.Token);
+                if (_disposed) return;
+                if (_loading) { _liveQueuePending = true; continue; }
+                Session.ApplyLiveHead(_workspace, page, page.NextSkip ?? page.Items.Count);
+                _error = null;
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        { /* Keep the list the person can still read; the next signal or pull-to-refresh reconciles. */ }
+        finally { _liveQueueLoading = false; }
+    }
+    private async Task RefreshControlAsync(InboxConversationKey key)
+    {
+        try
+        {
+            var control = await AgentActions.ReadAsync(_workspace, key, _lifetime.Token);
+            if (!_disposed) Session.ApplyAgentControl(_workspace, key, control);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { if (!_disposed) { Session.ApplyAgentControl(_workspace, key, null, confirmed: false); _error = "Reply control couldn’t refresh. Refresh the list to check it."; } }
+    }
+    private async Task LoadAsync(int skip, bool replace)
+    {
+        if (_loading) return;
+        _loading = true; _error = null;
+        try
+        {
+            var page = await Data.ListAsync(_workspace, skip, _lifetime.Token);
+            if (!_disposed) Session.ApplyPage(_workspace, page, replace);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
+        { if (!_disposed) _error = Data is UnavailableInboxData ? "Inbox access isn’t connected on this device yet." : "We couldn’t load your conversations. Check your connection and try again."; }
+        finally { _loading = false; }
+    }
+    // ── Filters ──────────────────────────────────────────────────────────────────────────────────────────────
+    private bool _filtersOpen;
+    private static readonly string[] ChannelOrder = ["whatsapp", "instagram", "facebook", "tiktok"];
+    private IReadOnlyList<string> Channels => Queue.Items.Select(item => item.Channel).OfType<string>().Distinct()
+        .OrderBy(channel => Array.IndexOf(ChannelOrder, channel) is var at && at < 0 ? int.MaxValue : at).ToArray();
+    // Every agent on a channel can be filtered by, including those sharing one (designer, 23 November 2026).
+    // Each with its look, when the list has it, so the filter shows the same face as the rows.
+    private sealed record AgentChoice(string Name, InboxAuthorIdentity? Look);
+    private IReadOnlyList<AgentChoice> Agents => Queue.Items
+        .SelectMany(item => item.AgentHint is { } hint
+            ? hint.Agents.Select(agent => new AgentChoice(agent.Name, agent))
+                .Append(new AgentChoice(hint.AgentName, hint.Agent is { Kind: InboxAuthorKind.Agent } look && look.Name == hint.AgentName ? look : null))
+            : [])
+        .GroupBy(agent => agent.Name)
+        .Select(group => group.FirstOrDefault(agent => agent.Look is not null) ?? group.First())
+        .OrderBy(agent => agent.Name).ToArray();
+    private static string ChannelName(string channel) => channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Messenger", "tiktok" => "TikTok", _ => channel };
+    private void ClearFilters() { Queue.Channel = null; Queue.Agent = null; }
+    private RenderFragment FiltersFooter => @<div class="mobile-inbox-filters__actions">
+        @if (Queue.FilterCount > 0) { <Button Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear</Button> }
+        <Button Class="mobile-inbox-filters__show" @onclick="() => _filtersOpen = false">@ShowLabel</Button>
+    </div>;
+    private string ShowLabel => VisibleItems.Count() is var count && count == 1 ? "Show 1 conversation" : $"Show {count} conversations";
+
+    // ── Long-press: pin, mark unread (designer, 16 November 2026, as the web's More actions) ──────────────
+    private ElementReference _section;
+    private IJSObjectReference? _module, _binding;
+    private DotNetObjectReference<InboxPage>? _self;
+    private InboxConversationKey? _held;
+    private InboxQueueItem? HeldItem => _held is { } key ? Queue.Items.FirstOrDefault(item => item.Key == key) : null;
+    private string AnchorFor(InboxConversationKey key) => $"mobile-queue-{Queue.Items.FindIndex(item => item.Key == key)}";
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", _lifetime.Token, "./_content/Parrot.SharedComponents/js/mobile-inbox.js");
+            _self = DotNetObjectReference.Create(this);
+            _binding = await _module.InvokeAsync<IJSObjectReference>("bindQueue", _lifetime.Token, _section, _self);
+        }
+        catch (Exception error) when (error is JSException or OperationCanceledException or JSDisconnectedException or ObjectDisposedException) { }
+    }
+    [JSInvokable]
+    public Task ConversationHeld(string key) => InvokeAsync(() =>
+    {
+        _held = Queue.Items.FirstOrDefault(item => $"{item.Key.ConnectionId}:{item.Key.Sender}" == key)?.Key;
+        StateHasChanged();
+    });
+    private async Task TogglePinAsync()
+    {
+        if (HeldItem is not { } item) return;
+        _held = null; var pinned = !item.Pinned;
+        Session.ApplyListMark(_workspace, item.Key, pinned: pinned);
+        try
+        {
+            await ListActions.SetPinnedAsync(_workspace, item.Key, pinned, _lifetime.Token);
+            if (!_disposed) Toasts.Show(pinned ? $"{item.Name} pinned to the top." : $"{item.Name} unpinned.", ToastStatus.Success);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { if (!_disposed) { Session.ApplyListMark(_workspace, item.Key, pinned: item.Pinned); Toasts.ShowError(pinned ? "Couldn’t pin that conversation. Try again." : "Couldn’t unpin that conversation. Try again."); } }
+    }
+    private async Task MarkUnreadAsync()
+    {
+        if (HeldItem is not { } item) return;
+        _held = null;
+        Session.ApplyListMark(_workspace, item.Key, markedUnread: true);
+        try
+        {
+            var total = await ListActions.SetMarkedUnreadAsync(_workspace, item.Key, true, _lifetime.Token);
+            if (!_disposed) { Session.ApplyListMark(_workspace, item.Key, totalUnread: total); Toasts.Show($"{item.Name} marked as unread.", ToastStatus.Success); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { if (!_disposed) { Session.ApplyListMark(_workspace, item.Key, markedUnread: false); Toasts.ShowError("Couldn’t mark that conversation unread. Try again."); } }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true; TaskWork.Changed -= WorkChanged; LiveData.QueueChanged -= QueueChanged; _lifetime.Cancel();
+        try { if (_binding is not null) { await _binding.InvokeVoidAsync("dispose"); await _binding.DisposeAsync(); } if (_module is not null) await _module.DisposeAsync(); }
+        catch (Exception error) when (error is JSDisconnectedException or JSException or ObjectDisposedException or TaskCanceledException) { }
+        _self?.Dispose(); _lifetime.Dispose();
+    }
+}

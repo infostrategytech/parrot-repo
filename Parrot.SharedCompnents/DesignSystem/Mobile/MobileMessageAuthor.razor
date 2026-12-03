@@ -1,0 +1,33 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<span class="mobile-message-author @(AvatarOnly ? "is-avatar-only" : null)">
+    @if (!HideAvatar && Several)
+    {
+        @* Several agents worked on the reply: their group in one avatar's square, so it lines up with a single agent's face. *@
+        <span class="mobile-message-author__avatar is-group"><MobileAgentGroup Agents="Agents" Group /></span>
+    }
+    else if (!HideAvatar && Identity is { Kind: InboxAuthorKind.Agent } agent)
+    {
+        <span class="mobile-message-author__avatar"><PresenceAvatar Direction="@AvatarStyles.Of(agent.AvatarStyle).Direction" State="State" Tone="@Tone" Size="PresenceAvatarSize.Fill" Decorative /></span>
+    }
+    else if (!HideAvatar && Identity is { Kind: InboxAuthorKind.Human } person)
+    {
+        <span class="mobile-message-author__avatar"><PetalAvatar Seed="@person.Id" Initials="@Initials.From(person.Name)" Size="AvatarSize.Sm" SubtleInDarkMode /></span>
+    }
+    @if (!AvatarOnly)
+    { <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-message-author__name">@(Several ? InboxAgentNames.Of(Agents) : Identity?.Name ?? Name)</Typography> }
+</span>
+
+@code {
+    [Parameter] public InboxAuthorIdentity? Identity { get; set; }
+    [Parameter] public string Name { get; set; } = "Business";
+    /// <summary>The agents that worked on an agent's reply. Several are named together ("Tobi and 2 others") with a group avatar.</summary>
+    [Parameter] public IReadOnlyList<InboxAuthorIdentity> Agents { get; set; } = [];
+    [Parameter] public bool AvatarOnly { get; set; }
+    [Parameter] public bool HideAvatar { get; set; }
+    /// <summary>The agent face's state: Waiting when it needs your answer.</summary>
+    [Parameter] public PresenceAvatarState State { get; set; }
+    private bool Several => Identity?.Kind == InboxAuthorKind.Agent && Agents.Count > 1;
+    private PresenceAvatarTone Tone => Enum.TryParse<PresenceAvatarTone>(Identity?.AvatarTone, true, out var tone)
+        ? tone : AvatarStyles.Of(Identity?.AvatarStyle).SuggestedTone;
+}

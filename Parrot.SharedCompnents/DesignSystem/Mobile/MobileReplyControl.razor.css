@@ -1,0 +1,21 @@
+/* --ds-mobile-control-fade: reduce motion opens the choices at once and only fades them in (no motion token for it). */
+.mobile-reply-control { --ds-mobile-control-fade: 150ms; margin: var(--spacing-sm) var(--spacing-md) 0; padding: var(--spacing-xs) var(--spacing-md); background: var(--colors-surface-card); border-radius: var(--radius-radius-xl); box-shadow: var(--ds-mobile-control-lift) var(--colors-surface-shadow); }
+/* A white card on the conversation's muted canvas, with no outline (designer, 15 November 2026). The conversation scrolls
+   behind it, so a soft lift makes it sit on the messages. Missing from Figma: a small floating lift. */
+.mobile-reply-control { --ds-mobile-control-lift: 0 4px 16px; }
+.mobile-reply-control__row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); }
+.mobile-reply-control__expansion { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--ds-mobile-control-motion, var(--ds-motion-base)) var(--ds-motion-ease), opacity var(--ds-mobile-control-motion, var(--ds-motion-base)) var(--ds-motion-ease); }
+.mobile-reply-control.is-expanded .mobile-reply-control__expansion { grid-template-rows: 1fr; opacity: 1; }
+.mobile-reply-control__clip { min-height: 0; overflow: hidden; }
+.mobile-reply-control__durations { display: grid; gap: var(--spacing-md); padding-block: var(--spacing-lg); }
+.mobile-reply-control__choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); }
+.mobile-reply-control__choices ::deep .ds-button { min-width: 0; }
+.mobile-reply-control__icon { display: flex; color: var(--colors-icon-brand); flex: 0 0 auto; }
+.mobile-reply-control__avatar { display: flex; align-items: center; flex: 0 0 auto; }
+.mobile-reply-control__avatar ::deep .mobile-message-author__avatar { width: var(--spacing-2xl); height: var(--spacing-2xl); }
+/* Several agents: the list's face size, so the names keep room beside them; ringed in the card's white. */
+.mobile-reply-control__avatar ::deep .mobile-agent-group { --ds-mobile-agent-group-behind: var(--colors-surface-card); }
+.mobile-reply-control__copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mobile-reply-control ::deep .mobile-reply-control__detail { color: var(--colors-text-muted); }
+.mobile-reply-control ::deep .ds-button { min-height: var(--spacing-4xl); height: auto; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .mobile-reply-control__expansion { transition: opacity var(--ds-mobile-control-fade) ease; } }

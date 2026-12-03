@@ -1,0 +1,49 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* Floating over the conversation (designer, 13 November 2026): the Back button and the name pill are the same
+   frosted glass as the tab bar (MobileGlass), and messages pass softly under the top edge, blurred and dimmed more
+   the higher they go, as in iOS and the ChatGPT app, rather than being cut off by a solid band. Tapping the name pill
+   opens customer details, where the team's notes live; the pill shows how many there are (Composer Lab version 3). *@
+<div class="mobile-chat-header">
+    <Button Variant="ButtonVariant.Ghost" Class="mobile-chat-header__back" aria-label="@BackLabel" @onclick="OnBack">
+        <IconLeft><MobileGlass /><Icon Name="IconName.RiArrowLeftLine" /></IconLeft>
+    </Button>
+    @if (Conversation is { } conversation)
+    {
+        <div class="mobile-chat-header__profile">
+        <MobileGlass />
+        @* The whole pill opens customer details; the button is stretched over it so the name stays a real heading. *@
+        @if (OnDetails.HasDelegate)
+        { <Button Variant="ButtonVariant.Ghost" Class="mobile-chat-header__details" aria-label="@($"{conversation.Name}, customer details{NotesLabel}")" @onclick="OnDetails" /> }
+        <span class="mobile-chat-header__avatar"><PetalAvatar Seed="@($"{conversation.Key.ConnectionId}:{conversation.Key.Sender}")" Initials="@Initials.From(conversation.Name)" Size="AvatarSize.Md" SubtleInDarkMode /></span>
+        <div class="mobile-chat-header__identity">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h1" Prose Class="mobile-chat-header__name" title="@conversation.Name">@conversation.Name</Typography>
+            <span class="mobile-chat-header__channel"><ChannelGlyph Channel="@(conversation.Channel ?? "unknown")" Compact ShowTitle="false" /><Typography TextStyle="TextStyle.Small12Medium">@ChannelLabel</Typography>
+                @if (NoteCount > 0)
+                { <span class="mobile-chat-header__notes" aria-hidden="true"><Typography TextStyle="TextStyle.Small12Medium">·</Typography><Icon Name="IconName.RiStickyNoteFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Semibold">@(NoteCount == 1 ? "1 note" : $"{NoteCount} notes")</Typography></span> }</span>
+        </div>
+        </div>
+    }
+    else if (Loading)
+    {
+        <div class="mobile-chat-header__profile mobile-chat-header__profile--loading" aria-hidden="true">
+            <MobileGlass />
+            <span class="mobile-chat-header__avatar"><Skeleton Shape="SkeletonShape.Circle" Width="var(--ds-mobile-chat-avatar)" Height="var(--ds-mobile-chat-avatar)" /></span>
+            <div class="mobile-chat-header__identity mobile-chat-header__identity--loading">
+                <Skeleton Width="55%" />
+                <Skeleton Width="30%" Height="var(--spacing-sm)" Order="1" />
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public InboxQueueItem? Conversation { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public EventCallback OnBack { get; set; }
+    [Parameter] public string BackLabel { get; set; } = "Back to Inbox";
+    [Parameter] public EventCallback OnDetails { get; set; }
+    [Parameter] public int NoteCount { get; set; }
+    private string NotesLabel => NoteCount switch { 0 => "", 1 => ", 1 note", _ => $", {NoteCount} notes" };
+    private string ChannelLabel => Conversation?.Channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Facebook", "tiktok" => "TikTok", _ => "Messages" };
+}

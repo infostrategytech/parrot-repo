@@ -1,0 +1,58 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-topbar @(Compact ? "mobile-topbar--compact" : null)">
+    @if (ShowBack)
+    {
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-topbar__back" aria-label="@BackLabel" @onclick="OnBack">
+            <IconLeft><Icon Name="IconName.RiArrowLeftLine" Size="IconSize.Md" /></IconLeft>
+            <ChildContent>@BackLabel</ChildContent>
+        </Button>
+    }
+    else
+    {
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-topbar__workspace" aria-label="@($"Switch workspace, {WorkspaceName}")"
+                aria-haspopup="dialog" aria-expanded="@WorkspaceOpen" @onclick="OnWorkspace">
+            <ChildContent>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" Class="mobile-topbar__name">@WorkspaceName</Typography>
+                <Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" Class="@(WorkspaceOpen ? "mobile-topbar__chevron is-open" : "mobile-topbar__chevron")" />
+            </ChildContent>
+        </Button>
+    }
+    <div class="mobile-topbar__actions">
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-topbar__icon" aria-label="@NotificationLabel" @onclick="OnNotifications">
+            <IconLeft>
+                <span class="mobile-topbar__bell">
+                    <Icon Name="IconName.RiNotification3Fill" Size="IconSize.Md" />
+                    @if (Notifications is > 0) { <span class="mobile-topbar__dot @(NotificationsNeedYou ? "is-alert" : null)" aria-hidden="true"></span> }
+                </span>
+            </IconLeft>
+        </Button>
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-topbar__icon mobile-topbar__profile" aria-label="@($"Your profile{(string.IsNullOrWhiteSpace(UserName) ? "" : $", {UserName}")}")"
+                @onclick="OnAccount">
+            <IconLeft>
+                @if (string.IsNullOrWhiteSpace(UserId)) { <Icon Name="IconName.RiUser3Fill" Size="IconSize.Md" /> }
+                else { <PetalAvatar Seed="@UserId" Initials="@Initials.From(UserName)" ImageUrl="@UserImageUrl" Size="AvatarSize.Md" /> }
+            </IconLeft>
+        </Button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public string WorkspaceName { get; set; } = "Your workspace";
+    [Parameter] public string UserId { get; set; } = "";
+    [Parameter] public string UserName { get; set; } = "";
+    [Parameter] public string? UserImageUrl { get; set; }
+    [Parameter] public int? Notifications { get; set; }
+    /// <summary>Red only while something that needs you is unread (an agent's question, a task given to you); otherwise the
+    /// brand colour, as the web's rail does, so red keeps meaning something.</summary>
+    [Parameter] public bool NotificationsNeedYou { get; set; }
+    [Parameter] public bool ShowBack { get; set; }
+    [Parameter] public string BackLabel { get; set; } = "Back";
+    [Parameter] public bool WorkspaceOpen { get; set; }
+    [Parameter] public EventCallback OnWorkspace { get; set; }
+    [Parameter] public EventCallback OnNotifications { get; set; }
+    [Parameter] public EventCallback OnAccount { get; set; }
+    [Parameter] public EventCallback OnBack { get; set; }
+    private string NotificationLabel => Notifications is > 0 ? $"Notifications, {Notifications} unread{(NotificationsNeedYou ? ", some need you" : "")}" : "Notifications";
+}

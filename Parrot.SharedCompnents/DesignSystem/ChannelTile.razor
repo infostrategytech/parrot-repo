@@ -1,0 +1,22 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* A channel's mark on its brand's own colour, as the web's channel screens draw it (the card, the choice, connecting,
+   the test and connected each drew their own; this is that tile, shared). Large for the middle of a screen; Connected
+   adds the tick once a real message has arrived. *@
+<span class="@($"channel-tile channel-tile--{Key}{(Large ? " is-large" : null)} {Class}")" aria-hidden="true">
+    <ChannelIcon Channel="@Channel" Size="@(Large ? IconSize.Lg : IconSize.Md)" OnBrand />
+    @if (Connected)
+    {
+        <span class="channel-tile__badge"><Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" /></span>
+    }
+</span>
+
+@code {
+    /// <summary>whatsapp, instagram, facebook, x or tiktok (case does not matter).</summary>
+    [Parameter, EditorRequired] public string Channel { get; set; } = "";
+    [Parameter] public bool Large { get; set; }
+    [Parameter] public bool Connected { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private string Key => Channel.ToLowerInvariant() is "twitter" ? "x" : Channel.ToLowerInvariant();
+}

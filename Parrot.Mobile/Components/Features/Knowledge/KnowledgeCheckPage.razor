@@ -1,0 +1,500 @@
+@attribute [Route(MobileRoutes.KnowledgeCheck)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject IKnowledgeMemory Knowledge
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@inject MobileHostState Host
+
+@* Checking what was found (designer, 24 November 2026: the web's review deck, for a phone), one card at a time, as its
+   own page under Knowledge (the web opens it full-screen). In the web's order: disagreements, then details found on
+   the channels, then customers' questions. A found detail is swiped (right, that's right; left, not right; up,
+   later) or decided with the bar's buttons; Fix it rewrites it on the card. A disagreement is settled by tapping the
+   right one, or written. A question is answered on the card. Undo takes back the last found detail. It ends on what
+   changed. The deck sits low, just above the buttons, within the thumb's reach, and where a card came from sits right
+   on top of its words (designer, 24 November 2026). *@
+<PageTitle>@MobileBrand.PageTitle("Check what we found")</PageTitle>
+
+<section class="knowledge-check" aria-label="Check what we found">
+    @if (_loading)
+    {
+        <div class="knowledge-check__loading" role="status" aria-label="Getting what to check">
+            <Skeleton Width="40%" />
+            <Skeleton Shape="SkeletonShape.Block" Height="320px" Order="1" />
+        </div>
+    }
+    else if (Current is { } item)
+    {
+        <header class="knowledge-check__head">
+            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1">Check what we found</Typography>
+            <ProgressBar Value="@_done.Count" Max="@Math.Max(1, _order.Count)" Label="@($"{_done.Count} of {_order.Count} checked")" Class="knowledge-check__bar" />
+        </header>
+
+        <div class="knowledge-check__deck">
+            @* The next ones, peeking from behind: how much is left, at a glance. *@
+            @for (var depth = Math.Min(2, Remaining - 1); depth >= 1; depth--)
+            {
+                <div class="@($"knowledge-check__behind is-{depth}")" aria-hidden="true"></div>
+            }
+            <article class="@CardClass(item)" @key="item.Id" @ref="_card" aria-labelledby="check-title" aria-live="polite"
+                     data-swipe="@(item.Kind == Kind.Found && !_writing ? "true" : null)">
+                <span class="knowledge-check__stamp is-yes" aria-hidden="true"><Typography TextStyle="TextStyle.BodySmallSemibold" As="span">That's right</Typography></span>
+                <span class="knowledge-check__stamp is-no" aria-hidden="true"><Typography TextStyle="TextStyle.BodySmallSemibold" As="span">Not right</Typography></span>
+                @switch (item.Kind)
+                {
+                    case Kind.Found when FoundFact(item) is { } fact:
+                        <div class="knowledge-check__body">
+                            @Source(fact.Source)
+                            <Typography TextStyle="TextStyle.Small12Semibold" As="p" Class="knowledge-check__muted">@(fact.Label is { Length: > 0 } label ? $"Is this right? It goes into {label}." : "Is this right?")</Typography>
+                            @if (_writing)
+                            {
+                                <TextArea @ref="_box" Value="@_text" ValueChanged="value => _text = value ?? string.Empty" AriaLabel="What is right" TextStyle="TextStyle.BodyLargeMedium" Rows="3" AutoGrow MaxLength="1200" readonly="@_busy" autocapitalize="sentences" />
+                            }
+                            else
+                            {
+                                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="check-title" Prose>@fact.Text</Typography>
+                            }
+                        </div>
+                        @if (!_writing)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge-check__fix" disabled="@_busy" @onclick="() => Write(fact.Text)">
+                                <IconLeft><Icon Name="IconName.RiPencilFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Fix it</ChildContent>
+                            </Button>
+                        }
+                        break;
+
+                    case Kind.Conflict when ConflictOf(item) is { } conflict:
+                        <div class="knowledge-check__lead">
+                            <span class="knowledge-check__source is-warning">
+                                <Icon Name="IconName.RiErrorWarningFill" Size="IconSize.Sm" />
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span">Two places say different things</Typography>
+                            </span>
+                            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="check-title" Prose>@conflict.Question</Typography>
+                        </div>
+                        @if (_writing)
+                        {
+                            <TextArea @ref="_box" Value="@_text" ValueChanged="value => _text = value ?? string.Empty" AriaLabel="What is right" Placeholder="Write what's right" TextStyle="TextStyle.BodyLargeMedium" Rows="3" AutoGrow MaxLength="1200" readonly="@_busy" autocapitalize="sentences" />
+                        }
+                        else
+                        {
+                            @* This or that: the right one, in one tap. *@
+                            <div class="knowledge-check__claims" role="group" aria-label="Choose what is right">
+                                @foreach (var claim in conflict.Claims)
+                                {
+                                    var picked = claim;
+                                    <RowButton Class="knowledge-check__claim" Disabled="_busy" OnClick="() => ResolveAsync(item, conflict, picked.Text)">
+                                        <span class="knowledge-check__claim-copy">
+                                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" Prose>@picked.Text</Typography>
+                                            @Source(picked.Source)
+                                        </span>
+                                        <Typography TextStyle="TextStyle.Small12Semibold" Class="knowledge-check__use">Use this</Typography>
+                                    </RowButton>
+                                }
+                            </div>
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge-check__fix" disabled="@_busy" @onclick="() => Write(null)">Neither, I'll write it</Button>
+                        }
+                        break;
+
+                    case Kind.Question when QuestionOf(item) is { } question:
+                        <div class="knowledge-check__lead">
+                            <span class="knowledge-check__source">
+                                <ChannelIcon Channel="@question.Channel" Size="IconSize.Sm" />
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span">@($"Customers asked this {Times(question.Asked)} on {ChannelStack.NameOf(question.Channel)}")</Typography>
+                            </span>
+                            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="check-title" Prose>@($"“{question.Question}”")</Typography>
+                        </div>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-check__muted">Your AI passed it to your team instead of guessing. Answer it once, and it knows next time.</Typography>
+                        <TextArea @ref="_box" Value="@_text" ValueChanged="value => _text = value ?? string.Empty" AriaLabel="Your answer" Placeholder="Write the answer in your own words" TextStyle="TextStyle.BodyDefaultMedium" Rows="3" AutoGrow MaxLength="1200" readonly="@_busy" autocapitalize="sentences" />
+                        break;
+                }
+            </article>
+        </div>
+
+        <div class="knowledge-check__under">
+            @if (_last is { } last)
+            {
+                <span class="knowledge-check__last" role="status">
+                    <Icon Name="@(last.Outcome == Outcome.LeftOut ? IconName.RiCloseFill : IconName.RiCheckboxCircleFill)" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span">@last.Said</Typography>
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_busy" @onclick="UndoAsync">Undo</Button>
+                </span>
+            }
+            else if (item.Kind == Kind.Found && !_writing)
+            {
+                @* The swipe can't be seen until it's said. *@
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="knowledge-check__muted">Swipe right if it's right, left if it isn't</Typography>
+            }
+            else
+            {
+                <span></span>
+            }
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_busy" @onclick="() => LaterAsync(item)">Later</Button>
+        </div>
+    }
+    else
+    {
+        @* The end: what changed. *@
+        <section class="knowledge-check__end" aria-labelledby="check-end-title">
+            @if (_order.Count == 0)
+            {
+                <span class="knowledge-check__end-mark"><Icon Name="IconName.RiCheckDoubleFill" Size="IconSize.Lg" /></span>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" id="check-end-title">Nothing to check</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge-check__muted">New details found on your channels, and questions customers ask, show up here.</Typography>
+            }
+            else if (_skipped.Count > 0)
+            {
+                <span class="knowledge-check__end-mark is-paused"><Icon Name="IconName.RiTimeFill" Size="IconSize.Lg" /></span>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" id="check-end-title">@($"{_skipped.Count} left for later")</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge-check__muted">Nothing you left for later is used yet.</Typography>
+                @Tally()
+            }
+            else
+            {
+                <span class="knowledge-check__end-mark is-done"><Icon Name="IconName.RiCheckFill" Size="IconSize.Lg" /></span>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" id="check-end-title">All checked</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge-check__muted">@(_sections.Count > 0 ? "Your AI now uses what you approved." : "Your AI only uses what you approved.")</Typography>
+                @Tally()
+            }
+        </section>
+    }
+</section>
+
+@* The decisions take the tab bar's place, under the thumb; the main one last. *@
+<SectionContent SectionName="mobile-footer">
+@if (!_loading)
+{
+    @if (Current is { } item)
+    {
+        @if (_writing)
+        {
+            <MobileActionBar Label="Save what's right">
+                <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="CancelWriting">Cancel</Button>
+                <Button Busy="_busy" disabled="@(string.IsNullOrWhiteSpace(_text) || _busy)" @onclick="() => SaveWritingAsync(item)">@(item.Kind == Kind.Found ? "Save and approve" : "Save")</Button>
+            </MobileActionBar>
+        }
+        else if (item.Kind == Kind.Found && FoundFact(item) is { } fact)
+        {
+            <MobileActionBar Label="Is this right?">
+                <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="() => LeaveOutAsync(item, fact)"><IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft><ChildContent>Not right</ChildContent></Button>
+                <Button Busy="_busy" disabled="@_busy" @onclick="() => ApproveAsync(item, fact)"><IconLeft><Icon Name="IconName.RiCheckFill" /></IconLeft><ChildContent>That's right</ChildContent></Button>
+            </MobileActionBar>
+        }
+        else if (item.Kind == Kind.Question && QuestionOf(item) is { } question)
+        {
+            <MobileActionBar Label="Answer the question">
+                <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="() => DismissAsync(item, question)">Leave to my team</Button>
+                <Button Busy="_busy" disabled="@(string.IsNullOrWhiteSpace(_text) || _busy)" @onclick="() => AnswerAsync(item, question)">Save answer</Button>
+            </MobileActionBar>
+        }
+    }
+    else if (_skipped.Count > 0)
+    {
+        <MobileActionBar Label="What next">
+            <Button Variant="ButtonVariant.Secondary" @onclick="GoAgain">Check them now</Button>
+            <Button @onclick="Done">Done</Button>
+        </MobileActionBar>
+    }
+    else if (_sections.Count > 0)
+    {
+        @* All checked, and something approved: see it used (as the web). *@
+        <MobileActionBar Label="What next">
+            <Button Variant="ButtonVariant.Secondary" @onclick="Done">Done</Button>
+            <Button @onclick="@(() => Nav.NavigateTo(MobileRoutes.KnowledgeTest))">Test as a customer</Button>
+        </MobileActionBar>
+    }
+    else
+    {
+        <MobileActionBar Label="What next"><Button @onclick="Done">Done</Button></MobileActionBar>
+    }
+}
+</SectionContent>
+
+@code {
+    private enum Kind { Conflict, Found, Question }
+    private sealed record Item(Kind Kind, string Id);
+
+    // The last found detail decided, for Undo: as it was, and what was said.
+    private enum Outcome { Approved, Fixed, LeftOut }
+    private sealed record Decision(Item Item, KnowledgeFact Before, string Said, Outcome Outcome);
+
+    // Matches the card's fly-off (--ds-motion-base), so the next card arrives as this one leaves.
+    private static readonly TimeSpan CardMotion = TimeSpan.FromMilliseconds(220);
+
+    private readonly CancellationTokenSource _life = new();
+    private KnowledgeSnapshot _snapshot = new([], [], []);
+    private List<Item> _order = [];
+    private readonly HashSet<string> _done = [], _skipped = [];
+    private readonly List<string> _sections = [];
+    private int _approved, _fixed, _leftOut, _answered, _leftToTeam, _settled;
+    private Decision? _last;
+    private bool _loading = true, _busy, _writing, _focusBox;
+    private string _text = "";
+    private string? _motion, _attachedTo;
+    private ElementReference _card;
+    private TextArea? _box;
+    private IJSObjectReference? _module, _swipe;
+    private DotNetObjectReference<KnowledgeCheckPage>? _self;
+
+    private Item? Current => _order.FirstOrDefault(item => !_done.Contains(item.Id) && !_skipped.Contains(item.Id) && Exists(item));
+    private int Remaining => _order.Count(item => !_done.Contains(item.Id) && !_skipped.Contains(item.Id) && Exists(item));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _snapshot = await Knowledge.ListAsync(_life.Token);
+            // Disagreements first (two places can't both be right), then what was found, then customers' questions.
+            _order =
+            [
+                .. _snapshot.Conflicts.Select(conflict => new Item(Kind.Conflict, conflict.Id)),
+                .. _snapshot.Facts.Where(fact => fact.State == FactState.ToConfirm).Select(fact => new Item(Kind.Found, fact.Id)),
+                .. _snapshot.Questions.Select(question => new Item(Kind.Question, question.Id)),
+            ];
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { Toasts.ShowError("We couldn't get what to check. Check your connection and try again."); }
+        finally { _loading = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A found detail on top can be swiped.
+        var swipeable = Current is { Kind: Kind.Found } top && !_writing && !_loading ? top.Id : null;
+        if (swipeable != _attachedTo)
+        {
+            await DetachAsync();
+            if (swipeable is not null)
+            {
+                try
+                {
+                    _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-swipe-card.js");
+                    _self ??= DotNetObjectReference.Create(this);
+                    _swipe = await _module.InvokeAsync<IJSObjectReference>("swipe", _card, _self, nameof(SwipedAsync));
+                    _attachedTo = swipeable;
+                }
+                catch (JSException) { }
+            }
+        }
+        if (_focusBox && _box is not null)
+        {
+            _focusBox = false;
+            try { await _box.FocusAsync(); } catch (JSException) { }
+        }
+    }
+
+    private async Task DetachAsync()
+    {
+        _attachedTo = null;
+        if (_swipe is { } swipe)
+        {
+            _swipe = null;
+            try { await swipe.InvokeVoidAsync("dispose"); await swipe.DisposeAsync(); } catch (JSDisconnectedException) { } catch (JSException) { }
+        }
+    }
+
+    // A swipe on a found detail: the card has already flown off, so it decides without its own motion.
+    [JSInvokable]
+    public Task SwipedAsync(string way) => InvokeAsync(async () =>
+    {
+        if (Current is not { Kind: Kind.Found } item || FoundFact(item) is not { } fact || _busy) return;
+        if (way == "right") await ApproveAsync(item, fact, flown: true);
+        else if (way == "left") await LeaveOutAsync(item, fact, flown: true);
+        else if (way == "up") await LaterAsync(item, flown: true);
+        StateHasChanged();
+    });
+
+    private string CardClass(Item item) => $"knowledge-check__card is-{item.Kind.ToString().ToLowerInvariant()}{(_motion is { } motion ? $" {motion}" : null)}";
+
+    private static string Times(int count) => count switch { 1 => "once", 2 => "twice", _ => $"{count} times" };
+
+    private bool Exists(Item item) => item.Kind switch
+    {
+        Kind.Conflict => ConflictOf(item) is not null,
+        Kind.Found => FoundFact(item) is not null,
+        _ => QuestionOf(item) is not null,
+    };
+
+    private KnowledgeFact? FoundFact(Item item) => _snapshot.Facts.FirstOrDefault(fact => fact.Id == item.Id && fact.State == FactState.ToConfirm);
+    private KnowledgeConflict? ConflictOf(Item item) => _snapshot.Conflicts.FirstOrDefault(conflict => conflict.Id == item.Id);
+    private KnowledgeQuestion? QuestionOf(Item item) => _snapshot.Questions.FirstOrDefault(question => question.Id == item.Id);
+
+    private RenderFragment Source(string? source) => @<span class="knowledge-check__source">
+        @if (ChannelIcon.From(source) is { } channel) { <ChannelIcon Channel="@channel" Size="IconSize.Sm" /> }
+        else { <Icon Name="IconName.RiLinksFill" Size="IconSize.Sm" /> }
+        <Typography TextStyle="TextStyle.Small12Medium" As="span">@($"Found on {source ?? "a connected source"}")</Typography>
+    </span>;
+
+    // What was done, in a line of counts.
+    private RenderFragment Tally() => __builder =>
+    {
+        var parts = new List<string>();
+        if (_approved > 0) parts.Add($"{_approved} approved");
+        if (_fixed > 0) parts.Add($"{_fixed} fixed");
+        if (_settled > 0) parts.Add($"{_settled} settled");
+        if (_answered > 0) parts.Add($"{_answered} answered");
+        if (_leftOut > 0) parts.Add($"{_leftOut} left out");
+        if (_leftToTeam > 0) parts.Add($"{_leftToTeam} left to your team");
+        if (parts.Count > 0)
+        {
+            <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose Class="knowledge-check__tally">@string.Join(" · ", parts)</Typography>
+        }
+    };
+
+    private void Reset() { _writing = false; _text = ""; }
+
+    private void Write(string? start) { _writing = true; _text = start ?? ""; _focusBox = true; }
+
+    private void CancelWriting() => Reset();
+
+    private void GoAgain() { _skipped.Clear(); _last = null; Reset(); }
+
+    private void Done() => Nav.NavigateTo(MobileOverviewPreview.Enabled && Host.ShowOverviewConcept && MobileOverviewPreview.IsOrigin(Nav.Uri)
+        ? MobileOverviewPreview.Route : MobileRoutes.Knowledge);
+
+    private void Touched(string label) { if (!_sections.Contains(label, StringComparer.CurrentCultureIgnoreCase)) _sections.Add(label); }
+
+    private async Task ReloadAsync()
+    {
+        try { _snapshot = await Knowledge.ListAsync(_life.Token); }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException or InvalidOperationException or NotSupportedException) { }
+    }
+
+    // A decision: saved, then the card leaves (right for yes, left for no), and the next one rises.
+    private async Task DecideAsync(Item item, string motion, bool flown, Func<Task> act)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await act();
+            if (!flown)
+            {
+                _motion = motion;
+                StateHasChanged();
+                await Task.Delay(CardMotion);
+            }
+            _done.Add(item.Id);
+            _motion = null;
+            Reset();
+            await ReloadAsync();
+        }
+        catch (OperationCanceledException) { _motion = null; }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException or KnowledgeSaveRefusedException)
+        {
+            _motion = null;
+            Toasts.ShowError(error is KnowledgeSaveRefusedException ? error.Message : "We couldn't save that. Check your connection and try again.");
+        }
+        finally { _busy = false; }
+    }
+
+    private Task SaveWritingAsync(Item item) => item.Kind switch
+    {
+        Kind.Found when FoundFact(item) is { } fact => FixAsync(item, fact),
+        Kind.Conflict when ConflictOf(item) is { } conflict => ResolveAsync(item, conflict, _text.Trim()),
+        _ => Task.CompletedTask,
+    };
+
+    private Task ApproveAsync(Item item, KnowledgeFact fact, bool flown = false) =>
+        DecideAsync(item, "is-yes", flown, async () =>
+        {
+            // Where it goes is the store's to say (the AI places it on approval).
+            var saved = await Knowledge.ConfirmAsync(fact.Id, _life.Token);
+            _approved++;
+            Touched(saved.Label);
+            _last = new Decision(item, fact, "Approved", Outcome.Approved);
+        });
+
+    private Task FixAsync(Item item, KnowledgeFact fact) =>
+        DecideAsync(item, "is-yes", false, async () =>
+        {
+            var saved = await Knowledge.UpdateAsync(fact.Id, _text.Trim(), _life.Token);
+            _fixed++;
+            Touched(saved.Label);
+            _last = new Decision(item, fact, "Fixed and approved", Outcome.Fixed);
+        });
+
+    private Task LeaveOutAsync(Item item, KnowledgeFact fact, bool flown = false) =>
+        DecideAsync(item, "is-no", flown, async () =>
+        {
+            await Knowledge.DeleteAsync(fact.Id, _life.Token);
+            _leftOut++;
+            _last = new Decision(item, fact, "Left out", Outcome.LeftOut);
+        });
+
+    private Task ResolveAsync(Item item, KnowledgeConflict conflict, string text) =>
+        DecideAsync(item, "is-yes", false, async () =>
+        {
+            var saved = await Knowledge.ResolveAsync(conflict.Id, text, _life.Token);
+            _settled++;
+            Touched(saved.Label);
+            _last = null;
+        });
+
+    private Task AnswerAsync(Item item, KnowledgeQuestion question) =>
+        DecideAsync(item, "is-yes", false, async () =>
+        {
+            var saved = await Knowledge.AnswerAsync(question.Id, _text.Trim(), _life.Token);
+            _answered++;
+            foreach (var label in saved.Select(fact => fact.Label).Distinct()) Touched(label);
+            _last = null;
+        });
+
+    private Task DismissAsync(Item item, KnowledgeQuestion question) =>
+        DecideAsync(item, "is-no", false, async () =>
+        {
+            await Knowledge.DismissAsync(question.Id, _life.Token);
+            _leftToTeam++;
+            _last = null;
+        });
+
+    // Later: it stays waiting, unused, and comes back at the end.
+    private async Task LaterAsync(Item item, bool flown = false)
+    {
+        if (_busy) return;
+        _busy = true;
+        if (!flown)
+        {
+            _motion = "is-later";
+            StateHasChanged();
+            await Task.Delay(CardMotion);
+        }
+        _skipped.Add(item.Id);
+        _motion = null;
+        _last = null;
+        Reset();
+        _busy = false;
+    }
+
+    // Undo: the last found detail, back as it was, on top of the deck again.
+    private async Task UndoAsync()
+    {
+        if (_last is not { } last || _busy) return;
+        _busy = true;
+        try
+        {
+            await Knowledge.DeleteAsync(last.Before.Id, _life.Token);
+            await Knowledge.RestoreAsync(last.Before, _life.Token);
+            _done.Remove(last.Item.Id);
+            if (last.Outcome == Outcome.Approved) _approved--;
+            else if (last.Outcome == Outcome.Fixed) _fixed--;
+            else _leftOut--;
+            _last = null;
+            await ReloadAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException or KnowledgeSaveRefusedException)
+        { Toasts.ShowError("We couldn't undo that. Try again."); }
+        finally { _busy = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _life.Cancel();
+        await DetachAsync();
+        if (_module is { } module) { try { await module.DisposeAsync(); } catch (JSDisconnectedException) { } }
+        _self?.Dispose();
+        _life.Dispose();
+    }
+}

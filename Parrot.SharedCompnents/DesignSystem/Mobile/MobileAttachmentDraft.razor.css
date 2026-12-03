@@ -1,0 +1,8 @@
+.mobile-attachment-draft { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm); border-radius: var(--radius-radius-xl); background: var(--colors-surface-muted); }
+.mobile-attachment-draft__image, .mobile-attachment-draft__glyph { width: var(--spacing-4xl); height: var(--spacing-4xl); border-radius: var(--radius-radius-lg); object-fit: cover; flex: 0 0 auto; }
+.mobile-attachment-draft__glyph { display: grid; place-items: center; color: var(--colors-icon-brand); }
+.mobile-attachment-draft__copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mobile-attachment-draft__voice { flex: 1; min-width: 0; overflow: hidden; }
+.mobile-attachment-draft__voice ::deep .ds-voice-note__bars i { flex: 1; min-width: 0; }
+.mobile-attachment-draft ::deep .mobile-attachment-draft__size { color: var(--colors-text-muted); }
+.mobile-attachment-draft ::deep .ds-button { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }

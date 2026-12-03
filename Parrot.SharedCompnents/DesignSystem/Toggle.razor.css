@@ -116,6 +116,11 @@
   text-align: left;
 }
 
+/* With a leading mark: mark, words, then the switch at the far right. */
+.toggle.is-stretch.has-leading { justify-content: flex-start; gap: var(--spacing-md); }
+.toggle.has-leading .toggle__text { flex: 1; }
+.toggle__leading { display: inline-flex; flex: none; align-items: center; }
+
 .toggle__text ::deep strong { color: var(--colors-text-primary); }
 .toggle__text ::deep small { color: var(--colors-text-muted); }
 

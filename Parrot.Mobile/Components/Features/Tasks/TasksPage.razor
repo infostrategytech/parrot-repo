@@ -1,0 +1,121 @@
+@attribute [Route(MobileRoutes.Tasks)]
+@layout MainLayout
+@implements IAsyncDisposable
+
+@* Tasks on the phone (designer, 19 November 2026: the web's Tasks, for a phone). One list of what needs doing for
+   customers, raised by agents or added by the team; the title says the action. All is first, then Mine, Unassigned,
+   Waiting and Closed. A task opens as its own page. The web's
+   Status and Assignee columns become a long-press on the row, and adding a task is the round + above the tab bar. *@
+<PageTitle>@MobileBrand.PageTitle("Tasks")</PageTitle>
+
+<section class="mobile-tasks" aria-label="Tasks" @ref="_section">
+    <div class="mobile-tasks__intro">
+        <div class="mobile-tasks__title">
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Tasks</Typography>
+        </div>
+        @if (Board.Available)
+        {
+            <MobileListFind Search="@_search" SearchChanged="@((string? text) => _search = text ?? "")" Placeholder="Search tasks" SearchLabel="Search tasks or customers" FilterLabel="Filter tasks" FilterCount="@FilterCount" OnFilter="() => { _held = null; _filtersOpen = true; }" />
+            <MobileScopeTabs Label="Which tasks">
+                @foreach (var view in Views)
+                {
+                    var current = view;
+                    @* A count on the views that need work; Closed would only grow. *@
+                    <Tab Selected="@(_view == current)" OnClick="() => Show(current)" Count="@(current != TaskView.Closed && InView(current).Count() is > 0 and var count ? count.ToString() : null)"><Typography TextStyle="TextStyle.BodySmallMedium">@ViewLabel(current)</Typography></Tab>
+                }
+            </MobileScopeTabs>
+        }
+    </div>
+    @if (_error is not null && _tasks is not null)
+    {
+        <div class="mobile-tasks__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Ghost" @onclick="ReadAsync">Try again</Button></Action></InlineError></div>
+    }
+    @if (!Board.Available)
+    {
+        @* Real mode until the backend keeps tasks: said plainly, nothing made up (as the web). *@
+        <EmptyState Glyph="IconName.RiClipboardFill" Title="Tasks are on the way" Description="When an agent needs you to act on a conversation, such as an order to confirm or a quote to send, it will show here, with anything your team adds." />
+    }
+    else if (_tasks is null && _error is not null)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="Your tasks couldn't be loaded" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ReadAsync">Try again</Button></Action>
+        </EmptyState>
+    }
+    else if (_tasks is null)
+    {
+        @* Shaped like the task rows that are coming (the type's mark, the title, then who and when), not pills. *@
+        <MobileRowSkeleton Label="Getting your tasks" Mark="MobileRowSkeletonMark.Tile" />
+    }
+    else
+    {
+        @* A sideways swipe on the list moves between the views (designer, 23 November 2026). *@
+        <MobileTabSwipe Index="@((int)_view)" Count="@Views.Count" IndexChanged="@(index => Show(Views[index]))">
+        @if (!Shown.Any())
+        {
+        <EmptyState Glyph="@(Filtering ? IconName.RiSearch2Fill : _view == TaskView.Closed ? IconName.RiCheckboxCircleFill : IconName.RiClipboardFill)" Title="@EmptyTitle" Description="@EmptyText">
+            <Action>@if (Filtering) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear filters</Button> }</Action>
+        </EmptyState>
+        }
+        else
+        {
+        <div class="mobile-tasks__list" aria-label="@ViewLabel(_view)">
+            @foreach (var item in Shown)
+            {
+                <MobileTaskRow @key="item.Task.Id" Item="item.Task" Customer="item.Customer" Viewer="@_viewer" AnchorId="@AnchorFor(item.Task.Id)"
+                               ShowAssignee="@(HasTeam && _view is not (TaskView.Mine or TaskView.Unassigned))" Note="@QuestionNote(item.Task)"
+                               Held="@(_held == item.Task.Id)" OnOpen="@(() => OpenTask(item))" />
+            }
+        </div>
+        }
+        </MobileTabSwipe>
+    }
+</section>
+
+<MobileTaskActions Open="@(_held is not null)" AnchorId="@(_held is { } heldId ? AnchorFor(heldId) : null)" Item="HeldTask?.Task" HasTeam="HasTeam" Viewer="@_viewer"
+                   OnClose="@(() => _held = null)" OnState="SetStateFromMenuAsync" OnTake="TakeFromMenuAsync" OnAssign="OpenAssign" />
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="_filtersOpen" Title="Filter tasks" OnClose="@(() => _filtersOpen = false)" Footer="FiltersFooter">
+    <div class="mobile-tasks__filters">
+        <MobileChoiceGroup Label="Type">
+            <ChoiceChip Selected="@(_kind is null)" OnClick="@(() => _kind = null)">All types</ChoiceChip>
+            @foreach (var kind in TaskBoardWords.Kinds)
+            {
+                var current = kind;
+                <ChoiceChip Selected="@(_kind == current)" OnClick="@(() => _kind = current)">
+                    <Leading><MobileTaskKindMark Kind="@current" Small /></Leading>
+                    <ChildContent>@TaskBoardWords.Kind(current)</ChildContent>
+                </ChoiceChip>
+            }
+        </MobileChoiceGroup>
+        @if (PersonFilterShown)
+        {
+            <MobileChoiceGroup Label="Who's on it">
+                <ChoiceChip Selected="@(_person is null)" OnClick="@(() => _person = null)">Anyone</ChoiceChip>
+                @foreach (var person in _team.OrderBy(person => person.Id == _viewer ? 0 : 1))
+                {
+                    var current = person;
+                    <ChoiceChip Selected="@(_person == current.Id)" OnClick="@(() => _person = current.Id)">
+                        <Leading><PetalAvatar Seed="@current.Id" Initials="@Initials.From(current.Name)" Size="AvatarSize.Sm" /></Leading>
+                        <ChildContent>@TaskBoardWords.Person(current.Name, current.Id == _viewer)</ChildContent>
+                    </ChoiceChip>
+                }
+            </MobileChoiceGroup>
+        }
+    </div>
+</MobileSheet>
+<MobileSheet Open="@(_assigning is not null)" Title="Assign to" OnClose="@(() => _assigning = null)">
+    @if (_assigning is { } task)
+    {
+        <MobileTaskPeople Team="_team" Viewer="@_viewer" Selected="@task.Task.AssigneeId" AllowNone OnPick="@(person => AssignAsync(task, person))" />
+    }
+</MobileSheet>
+<TaskEditorSheet Open="_creating" OnClose="@(() => _creating = false)" OnSaved="CreatedAsync" />
+</SectionContent>
+
+@code {
+    private RenderFragment FiltersFooter => @<div class="mobile-tasks__filter-actions">
+        @if (_kind is not null || _person is not null) { <Button Variant="ButtonVariant.Secondary" @onclick="@(() => { _kind = null; _person = null; })">Clear</Button> }
+        <Button @onclick="() => _filtersOpen = false">@(Shown.Count() is 1 ? "Show 1 task" : $"Show {Shown.Count()} tasks")</Button>
+    </div>;
+}

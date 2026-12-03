@@ -1,0 +1,284 @@
+@attribute [Route(MobileRoutes.ProductImport)]
+@layout MainLayout
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.Components.Forms
+
+@* Bringing items in on the phone (designer, 23 November 2026, step 3: the web's posts first, a post link, and a price
+   list as a photo, an Excel or CSV file, or pasted words). Posts: the business's own, newest first, chosen with a tap, nothing chosen to start; posts already
+   brought in and old ones wait under All posts. They're read, then each becomes an item to check on the item's own
+   page, and only then are they added, together. A link reads one post and opens its item. A price list photo reads its
+   lines into the same review list. *@
+<PageTitle>@MobileBrand.PageTitle(Title)</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="CheckLeaveAsync" />
+
+<section class="product-import" aria-label="@Title">
+    @switch (_stage)
+    {
+        case Stage.Link:
+            <header class="product-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Add from a post link</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__secondary">From Instagram, Facebook or TikTok. We'll fill in the item details.</Typography>
+            </header>
+            <Input @ref="_linkField" FloatingLabel="Post link" Type="url" autocomplete="off" inputmode="url" Value="@_link" ValueChanged="value => { _link = value; _error = null; }"
+                   Error="@(_error is not null)" HelperText="@_error" />
+            break;
+
+        case Stage.Posts:
+            <header class="product-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Choose your posts</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__secondary">Choose posts that show what you sell. You'll review the details next.</Typography>
+            </header>
+            @if (_posts is null)
+            {
+                @* Shaped as the posts will land: a square photo, two lines of caption and when (designer, 23 November 2026). *@
+                <div class="product-import__grid" role="status" aria-label="Getting your recent posts">
+                    @for (var index = 0; index < 6; index++)
+                    {
+                        <div class="product-import__ghost" aria-hidden="true">
+                            <Skeleton Shape="SkeletonShape.Block" Order="index" /><Skeleton Width="90%" Order="index" /><Skeleton Width="60%" Order="index" /><Skeleton Width="30%" Order="index" />
+                        </div>
+                    }
+                </div>
+            }
+            else if (_postsFailed)
+            {
+                <EmptyState Glyph="IconName.RiImageFill" Title="We couldn't get your posts" Description="Check your connection and try again.">
+                    <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="LoadPostsAsync">Try again</Button></Action>
+                </EmptyState>
+            }
+            else
+            {
+                <MobileListFind Search="@_search" SearchChanged="@((string? text) => _search = text ?? "")" Placeholder="Search your posts" SearchLabel="Search posts by caption"
+                                FilterLabel="Where it was posted" FilterCount="@(_channel is null ? 0 : 1)" OnFilter="() => _sheet = ImportSheet.Channel" />
+                <MobileScopeTabs Label="Which posts">
+                    <Tab Selected="!_showAll" OnClick="() => _showAll = false" Count="@Choosable.Count.ToString()"><Typography TextStyle="TextStyle.BodySmallMedium">Recent</Typography></Tab>
+                    <Tab Selected="_showAll" OnClick="() => _showAll = true" Count="@Filtered.Count.ToString()"><Typography TextStyle="TextStyle.BodySmallMedium">All posts</Typography></Tab>
+                </MobileScopeTabs>
+                @* A sideways swipe on the posts moves between Recent and All posts (designer, 23 November 2026). *@
+                <MobileTabSwipe Index="@(_showAll ? 1 : 0)" Count="2" IndexChanged="@(index => _showAll = index == 1)">
+                @if (VisiblePosts.Count == 0)
+                {
+                    <EmptyState Glyph="IconName.RiImageFill" Title="@(_search.Trim().Length > 0 ? "No matching posts" : "Nothing new here")"
+                                Description="@(_search.Trim().Length > 0 ? "Try another word from the caption." : "Posts already brought in and older ones are under All posts.")" />
+                }
+                else
+                {
+                    <ul class="product-import__grid" aria-label="Your posts">
+                        @foreach (var post in VisiblePosts)
+                        {
+                            var current = post;
+                            var why = Unavailable(current);
+                            var chosen = _chosen.Contains(current.Id);
+                            <li @key="current.Id" class="@($"product-import__post{(chosen ? " is-chosen" : null)}{(why is not null ? " is-out" : null)}")">
+                                <RowButton Class="product-import__post-pick" Disabled="@(why is not null)" aria-pressed="@(chosen ? "true" : "false")"
+                                           aria-label="@($"{PostChannels.Name(current.Channel)} post, {PostDraft.Ago(current.DaysAgo).ToLowerInvariant()}: {Excerpt(current.Caption)}{(why is not null ? $". {why}" : null)}")"
+                                           OnClick="() => Toggle(current.Id)">
+                                    <span class="product-import__post-photo">
+                                        @* No picture with the post: a quiet placeholder, never the caption again (as the web). *@
+                                        @if (current.ImageUrl.Length > 0) { <img src="@current.ImageUrl" alt="" loading="lazy" /> }
+                                        else { <span class="product-import__post-none" aria-hidden="true"><Icon Name="IconName.RiImageFill" Size="IconSize.Lg" /></span> }
+                                        <span class="product-import__post-channel"><ChannelIcon Channel="@current.Channel" Size="IconSize.Sm" /></span>
+                                        <span class="@(chosen ? "product-import__tick is-on" : "product-import__tick")" aria-hidden="true">@if (chosen) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> }</span>
+                                        @if (why is not null) { <span class="product-import__post-why"><Typography TextStyle="TextStyle.Small10Semibold">@why</Typography></span> }
+                                    </span>
+                                    <Typography TextStyle="TextStyle.Small12Medium" Prose Class="product-import__caption">@current.Caption</Typography>
+                                    <Typography TextStyle="TextStyle.Small10Semibold" Class="product-import__muted">@PostDraft.Ago(current.DaysAgo)</Typography>
+                                </RowButton>
+                                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="product-import__preview" aria-label="Preview post" @onclick="() => { _preview = current; _sheet = ImportSheet.Preview; }">
+                                    <IconLeft><Icon Name="IconName.RiEyeFill" Size="IconSize.Sm" /></IconLeft>
+                                </Button>
+                            </li>
+                        }
+                    </ul>
+                }
+                </MobileTabSwipe>
+            }
+            break;
+
+        case Stage.List:
+            @* The web's price list window as a page (designer, 23 November 2026): its three ways in as one choice, in its words. *@
+            <header class="product-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Import a price list</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__secondary">We'll extract the item names and prices for you to review.</Typography>
+            </header>
+            <SegmentedControl TValue="ImportSource" Label="How your list comes in" Options="ListWays" Value="@_listWay" ValueChanged="way => { _listWay = way; _error = null; }" />
+            @switch (_listWay)
+            {
+                case ImportSource.Photo:
+                    <div class="product-import__ways">
+                        <MobileMenuRow Label="Take a photo" Glyph="IconName.RiCameraFill" OnClick="@(() => PickListPhotoAsync(InboxFileSource.Camera))" />
+                        <MobileMenuRow Label="Choose from gallery" Glyph="IconName.RiImageFill" OnClick="@(() => PickListPhotoAsync(InboxFileSource.Photos))" />
+                    </div>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="product-import__muted">Use a clear, flat photo taken in good light.</Typography>
+                    break;
+                case ImportSource.Sheet:
+                    <div class="product-import__ways">
+                        <MobileMenuRow Label="Choose an Excel or CSV file" Description="Only the first sheet will be imported." Glyph="IconName.RiFileExcel2Fill" OnClick="PickSheetAsync" />
+                    </div>
+                    break;
+                default:
+                    <TextArea Value="@_text" ValueChanged="value => { _text = value; _error = null; }" AriaLabel="Your list" Rows="7" AutoGrow MaxLength="20000"
+                              TextStyle="TextStyle.BodyDefaultMedium" Placeholder="@PastePlaceholder" />
+                    break;
+            }
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            break;
+
+        case Stage.Columns when _priceSheet is { } priced:
+            @* A file: which column has the names, and which the prices, with the first items they give (the web's step). *@
+            <header class="product-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Check the columns</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__secondary">@(_lines.Count == 1 ? $"1 item found in {_fileName}." : $"{_lines.Count} items found in {_fileName}.")</Typography>
+            </header>
+            <SelectField FloatingLabel="Names" Value="@priced.Columns[_nameColumn]" Open="false" OpenChanged="open => { if (open) _sheet = ImportSheet.NameColumn; }"><ChildContent></ChildContent></SelectField>
+            <SelectField FloatingLabel="Prices" Value="@priced.Columns[_priceColumn]" Open="false" OpenChanged="open => { if (open) _sheet = ImportSheet.PriceColumn; }"><ChildContent></ChildContent></SelectField>
+            @if (_lines.Count > 0)
+            {
+                <ul class="product-import__lines" aria-label="The first items">
+                    @foreach (var line in _lines.Take(5))
+                    {
+                        <li><Typography TextStyle="TextStyle.BodySmallMedium" Prose>@line.Name</Typography><Typography TextStyle="TextStyle.BodySmallSemibold">@PriceOf(line)</Typography></li>
+                    }
+                </ul>
+                @if (_lines.Count > 5) { <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="product-import__muted">@($"And {_lines.Count - 5} more.")</Typography> }
+            }
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            break;
+
+        case Stage.Reading:
+            @* While they're read, the review list's own shape: a row for each post (designer, 23 November 2026), so the items
+               land where their placeholders were. *@
+            <header class="product-import__head" role="status">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Getting your items ready</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__secondary">@(_kind == ProductImport.Kind.List ? "Reading your price list. You'll review the details next." : "Reading your posts. You'll review the details next.")</Typography>
+            </header>
+            <div class="product-import__drafts" aria-hidden="true">
+                @for (var index = 0; index < (_kind == ProductImport.Kind.Posts ? Math.Clamp(_chosen.Count, 1, 6) : 4); index++)
+                {
+                    <div class="product-import__draft product-import__draft-ghost">
+                        <Skeleton Shape="SkeletonShape.Block" Width="var(--ds-product-import-tick)" Height="var(--ds-product-import-tick)" Order="index" />
+                        <Skeleton Shape="SkeletonShape.Block" Width="var(--ds-product-import-thumb)" Height="var(--ds-product-import-thumb)" Order="index" />
+                        <span class="product-import__draft-copy"><Skeleton Width="55%" Order="index" /><Skeleton Width="35%" Order="index" /></span>
+                    </div>
+                }
+            </div>
+            break;
+
+        case Stage.Review:
+            <header class="product-import__head">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">Review items</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__secondary">@SourceLine Check each one before it's added. @ReadyLine</Typography>
+            </header>
+            <ul class="product-import__drafts" aria-label="Items to add">
+                @foreach (var draft in Import.Drafts)
+                {
+                    var current = draft;
+                    var status = Status(current);
+                    <li @key="current.Key" class="@(current.Include ? "product-import__draft" : "product-import__draft is-left-out")">
+                        <Checkbox State="@(current.Include ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="state => current.Include = state == CheckboxState.Checked"
+                                  AriaLabel="@($"Include {DraftName(current)}")" Class="product-import__include" />
+                        <RowButton Class="product-import__draft-open" aria-label="@($"Review {DraftName(current)}, {status.Label}")" OnClick="() => Open(current)">
+                            <span class="product-import__draft-photo" aria-hidden="true">
+                                <PetalAvatar Seed="@current.Key" Initials="@Initials.From(DraftName(current))" Size="AvatarSize.Md" />
+                                @if (current.Item.Photos.FirstOrDefault() is { } photo) { <img src="@photo" alt="" loading="lazy" /> }
+                            </span>
+                            <span class="product-import__draft-copy">
+                                <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="product-import__draft-name">@DraftName(current)</Typography>
+                                <span class="product-import__draft-meta">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold">@(PriceWords.For(current.Item).Missing ? "No price yet" : PriceWords.For(current.Item).Main)</Typography>
+                                    <StatusBadge Tone="status.Tone">@status.Label</StatusBadge>
+                                </span>
+                                @if (current.Update && current.Match is { } match) { <Typography TextStyle="TextStyle.Small12Medium" Class="product-import__muted">@($"Updates {match.Name}")</Typography> }
+                                else if (current.MaybeMany) { <Typography TextStyle="TextStyle.Small12Medium" Class="product-import__muted">May show more than one item</Typography> }
+                            </span>
+                            <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="product-import__chevron" />
+                        </RowButton>
+                    </li>
+                }
+            </ul>
+            @* What's left to do is guidance, not a failure: only a save that fails is said in red. *@
+            @if (_error is not null) { <InlineError Tone="@(_errorIsFailure ? InlineErrorTone.Error : InlineErrorTone.Info)" Message="@_error" /> }
+            break;
+    }
+
+    @if (!Device.UsesNativePicker)
+    {
+        @* In the browser preview, the browser's own picker (no design-system equivalent); the phone uses its camera and gallery. *@
+        <div class="product-import__input"><InputFile @key="_fileKey" @ref="_input" accept="@(_pickingSheet ? ".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "image/jpeg,image/png,image/webp")" capture="@(!_pickingSheet && _source == InboxFileSource.Camera ? "environment" : null)" OnChange="BrowserFileAsync" /></div>
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+@switch (_stage)
+{
+    case Stage.Link:
+        <MobileActionBar Label="Read the post"><Button Busy="_busy" @onclick="ReadLinkAsync">@(_busy ? "Reading the post…" : "Continue")</Button></MobileActionBar>
+        break;
+    case Stage.Posts when _posts is not null && !_postsFailed:
+        <MobileActionBar Label="Review the chosen posts"><Button disabled="@(_chosen.Count == 0)" @onclick="ReadPostsAsync">@(_chosen.Count switch { 0 => "Review posts", 1 => "Review 1 post", var count => $"Review {count} posts" })</Button></MobileActionBar>
+        break;
+    case Stage.List when _listWay == ImportSource.Paste:
+        <MobileActionBar Label="Read your list"><MobileKeepKeyboard><Button FullWidth disabled="@string.IsNullOrWhiteSpace(_text)" @onclick="ReadPasted">Read list</Button></MobileKeepKeyboard></MobileActionBar>
+        break;
+    case Stage.Columns:
+        <MobileActionBar Label="Use these columns"><Button disabled="@(_lines.Count == 0)" @onclick="ContinueColumns">Continue</Button></MobileActionBar>
+        break;
+    case Stage.Review:
+        <MobileActionBar Label="Add the reviewed items"><Button Busy="_busy" disabled="@(Included.Count == 0)" @onclick="AddAllAsync">@(Included.Count == 1 ? "Add 1 item" : $"Add {Included.Count} items")</Button></MobileActionBar>
+        break;
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(_sheet != ImportSheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="CloseSheet" Footer="@SheetFooter">
+    @switch (_sheet)
+    {
+        case ImportSheet.Channel:
+            <div class="product-import__choices" role="radiogroup" aria-label="Where it was posted">
+                <ChoiceCard Label="Everywhere" Picked="@(_channel is null)" OnSelect="@(() => { _channel = null; _sheet = ImportSheet.None; })" />
+                @foreach (var channel in Channels)
+                {
+                    var current = channel;
+                    <ChoiceCard Label="@PostChannels.Name(current)" Picked="@(_channel == current)" OnSelect="@(() => { _channel = current; _sheet = ImportSheet.None; })">
+                        <Leading><ChannelIcon Channel="@current" Size="IconSize.Sm" /></Leading>
+                    </ChoiceCard>
+                }
+            </div>
+            break;
+        case ImportSheet.Preview when _preview is { } post:
+            <div class="product-import__preview-sheet">
+                @if (post.ImageUrl.Length > 0) { <img src="@post.ImageUrl" alt="" /> }
+                <span class="product-import__preview-from"><ChannelIcon Channel="@post.Channel" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Medium" Class="product-import__muted">@($"{PostChannels.Name(post.Channel)} · {PostDraft.Ago(post.DaysAgo).ToLowerInvariant()}")</Typography></span>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-import__preview-caption">@post.Caption</Typography>
+            </div>
+            break;
+        case ImportSheet.NameColumn or ImportSheet.PriceColumn when _priceSheet is { } columns:
+            <div class="product-import__choices" role="radiogroup" aria-label="@SheetTitle">
+                @for (var index = 0; index < columns.Columns.Count; index++)
+                {
+                    var column = index;
+                    var names = _sheet == ImportSheet.NameColumn;
+                    <ChoiceCard Label="@columns.Columns[column]" Picked="@(column == (names ? _nameColumn : _priceColumn))"
+                                OnSelect="@(() => { if (names) PickColumns(column, _priceColumn); else PickColumns(_nameColumn, column); })" />
+                }
+            </div>
+            break;
+        case ImportSheet.Leave:
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="product-import__secondary">Items you haven't added and their edits won't be kept.</Typography>
+            break;
+    }
+</MobileSheet>
+</SectionContent>
+
+@code {
+    private RenderFragment? SheetFooter => _sheet switch
+    {
+        ImportSheet.Preview when _preview is { } post && Unavailable(post) is null =>
+            @<Button FullWidth Variant="@(_chosen.Contains(post.Id) ? ButtonVariant.Secondary : ButtonVariant.Primary)" @onclick="@(() => { Toggle(post.Id); _sheet = ImportSheet.None; })">@(_chosen.Contains(post.Id) ? "Don't use this post" : "Use this post")</Button>,
+        ImportSheet.Leave => @<div class="product-import__sheet-actions">
+            <Button Variant="ButtonVariant.Secondary" @onclick="CloseSheet">Keep reviewing</Button>
+            <Button Variant="ButtonVariant.Destructive" @onclick="LeaveAsync">Leave</Button>
+        </div>,
+        _ => null,
+    };
+}

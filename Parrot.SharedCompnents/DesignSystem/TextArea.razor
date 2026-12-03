@@ -18,7 +18,7 @@
           aria-label="@AriaLabel"
           @oninput="OnInput"
           @onkeydown="OnKeyDown"
-          @attributes="AdditionalAttributes"></textarea>
+          @attributes="AdditionalAttributes">@(StableInitialValue ? _initial : null)</textarea>
 
 @code {
     private readonly string _generatedId = "textarea-" + Guid.NewGuid().ToString("N");
@@ -30,6 +30,12 @@
     // waiting to be pushed to it after the next render.
     private string? _shown;
     private string? _pending;
+    private string _initial = "";
+    private bool _started;
+
+    /// <summary>Opt-in: render the initial draft once, without an asynchronous first-value push racing early typing.
+    /// Existing consumers keep their behaviour. Subsequent page-driven values still use the normal uncontrolled path.</summary>
+    [Parameter] public bool StableInitialValue { get; set; }
 
     [Parameter] public string? Value { get; set; }
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
@@ -76,6 +82,11 @@
     protected override void OnParametersSet()
     {
         var text = Value ?? "";
+        if (!_started)
+        {
+            _started = true; _initial = text;
+            if (StableInitialValue) { _shown = text; return; }
+        }
         if (text == _shown) return;
         _shown = text;
         _pending = text;
@@ -104,9 +115,9 @@
     public Task<bool> SelectAsync(string text) => Interop.SelectTextAsync(_element, text);
 
     /// <summary>Inserts text where the person's caret is, as typing it would (an emoji, say).</summary>
-    public async Task InsertAsync(string text)
+    public async Task InsertAsync(string text, bool focus = true)
     {
-        var value = await Interop.InsertAtCaretAsync(_element, text);
+        var value = await Interop.InsertAtCaretAsync(_element, text, focus);
         if (value is null) return;
         _shown = value;
         await ValueChanged.InvokeAsync(value);
@@ -114,6 +125,7 @@
 
     private Task OnInput(ChangeEventArgs args)
     {
+        if (StableInitialValue) _pending = null;
         _shown = args.Value?.ToString() ?? "";
         return ValueChanged.InvokeAsync(_shown);
     }

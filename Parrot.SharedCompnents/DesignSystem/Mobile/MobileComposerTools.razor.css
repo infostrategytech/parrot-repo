@@ -1,0 +1,35 @@
+.mobile-attach {
+  display: grid;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md) var(--spacing-none) var(--spacing-xs);
+}
+/* Four equal choices in one row: the icon in its colour on a soft rounded tile, the name underneath. */
+.mobile-attach__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-sm); }
+.mobile-attach ::deep .mobile-attach__tile { display: grid; justify-items: center; gap: var(--spacing-xs); height: auto; min-height: 0; padding: var(--spacing-none); background: none; }
+.mobile-attach ::deep .mobile-attach__tile .ds-button__label { display: grid; justify-items: center; gap: var(--spacing-xs); padding: var(--spacing-none); white-space: normal; }
+.mobile-attach ::deep .mobile-attach__tile:active,
+.mobile-attach ::deep .mobile-attach__tile:disabled { background: none; box-shadow: none; }
+/* Not available here (a channel without file replies): the tile simply fades; the reason is written below. */
+.mobile-attach ::deep .mobile-attach__tile:disabled .ds-button__label { opacity: .45; }
+.mobile-attach ::deep .mobile-attach__icon {
+  /* Tile geometry has no Figma token: WhatsApp's proportions, wide and short. */
+  --ds-mobile-attach-tile-width: 64px;
+  --ds-mobile-attach-tile-height: 44px;
+  display: grid;
+  place-items: center;
+  width: var(--ds-mobile-attach-tile-width);
+  height: var(--ds-mobile-attach-tile-height);
+  border-radius: var(--radius-radius-full);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  background: var(--colors-surface-card);
+  transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter);
+}
+.mobile-attach ::deep .mobile-attach__tile:active .mobile-attach__icon { transform: scale(var(--ds-mobile-press-scale, .97)); }
+.mobile-attach ::deep .mobile-attach__label { color: var(--colors-text-secondary); text-align: center; line-height: normal; }
+.mobile-attach ::deep .is-photos .mobile-attach__icon { color: var(--colors-accent-blue-solid); }
+.mobile-attach ::deep .is-camera .mobile-attach__icon { color: var(--colors-accent-pink-solid, var(--colors-accent-rose-solid)); }
+.mobile-attach ::deep .is-files .mobile-attach__icon { color: var(--colors-accent-violet-solid, var(--colors-accent-purple-solid)); }
+.mobile-attach ::deep .is-saved .mobile-attach__icon { color: var(--colors-accent-brand-solid); }
+.mobile-attach ::deep .mobile-attach__note { color: var(--colors-text-muted); }
+.mobile-attach__input { display: none; }
+@media (prefers-reduced-motion: reduce) { .mobile-attach ::deep .mobile-attach__icon { transition: none; } }

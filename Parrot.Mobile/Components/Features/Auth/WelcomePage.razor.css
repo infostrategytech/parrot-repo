@@ -1,0 +1,10 @@
+/* "An AI teammate." in the teammate's own colour, changing with it (the website's). */
+.auth-welcome__accent { --ds-accent-fade: 700ms; color: var(--ds-accent, var(--colors-brand-primary)); transition: color var(--ds-accent-fade) ease; }
+.auth-welcome__accent.tone-amber { --ds-accent: var(--colors-accent-amber-text); }
+.auth-welcome__accent.tone-violet { --ds-accent: var(--colors-accent-violet-text); }
+.auth-welcome__accent.tone-coral { --ds-accent: var(--colors-accent-rose-text); }
+.auth-welcome__accent.tone-green { --ds-accent: var(--colors-accent-green-text); }
+.auth-welcome__accent.tone-fuchsia { --ds-accent: var(--colors-accent-fuchsia-text); }
+.auth-welcome__accent.tone-orange { --ds-accent: var(--colors-accent-orange-text); }
+.auth-welcome__accent.tone-indigo { --ds-accent: var(--colors-accent-indigo-text); }
+.auth-welcome__accent.tone-teal { --ds-accent: var(--colors-accent-teal-text); }

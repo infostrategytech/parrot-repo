@@ -1,0 +1,8 @@
+<Project>
+  <!-- Apply the selected platform to the native host only, never to its RCL. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Parrot.Mobile' and '$(MobileBuildFramework)' != ''">
+    <TargetFrameworks>$(MobileBuildFramework)</TargetFrameworks>
+  </PropertyGroup>
+  <!-- Figma owns these committed outputs. Local device builds only consume them. -->
+  <Target Name="BuildDesignTokens" />
+</Project>

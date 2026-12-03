@@ -1,0 +1,20 @@
+.mobile-note {
+  /* A soft amber: the subtle accent mixed into the card, so it reads as a note in both themes without shouting. */
+  --ds-mobile-note-tint: 40%;
+  /* The native minimum touch target has no Figma token; also applies outside MobileFrame. */
+  --ds-mobile-note-touch-target: 48px;
+  display: grid;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-radius: var(--radius-radius-xl);
+  border: var(--ds-hairline) solid color-mix(in srgb, var(--colors-accent-amber-border) var(--ds-mobile-note-tint), transparent);
+  background: color-mix(in srgb, var(--colors-accent-amber-subtle) var(--ds-mobile-note-tint), var(--colors-surface-card));
+  color: var(--colors-accent-amber-text);
+  overflow-wrap: anywhere;
+}
+.mobile-note.is-in-thread { align-self: center; justify-self: center; width: min(100%, 88%); }
+.mobile-note__heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); }
+.mobile-note__head { display: flex; align-items: center; min-width: 0; gap: var(--spacing-xs); }
+.mobile-note__heading ::deep .mobile-note__delete { flex: none; min-inline-size: var(--ds-mobile-touch-target, var(--ds-mobile-note-touch-target)); }
+.mobile-note__about { padding: var(--spacing-xs) var(--spacing-sm); border-radius: var(--radius-radius-md); background: var(--colors-accent-amber-muted); }
+.mobile-note ::deep .mobile-note__text { color: var(--colors-accent-amber-text); }

@@ -29,7 +29,7 @@
         <MauiXamlInflator>SourceGen</MauiXamlInflator>
 
         <!-- Display name -->
-        <ApplicationTitle>OmniAI</ApplicationTitle>
+        <ApplicationTitle>yára</ApplicationTitle>
 
         <!-- App Identifier -->
         <ApplicationId>com.companyname.parrot.mobile</ApplicationId>
@@ -41,12 +41,18 @@
         <!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
         <WindowsPackageType>None</WindowsPackageType>
 
-        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+        <!-- Blazor Hybrid's framework floor, not a promise that every device is tested. -->
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">16.4</SupportedOSPlatformVersion>
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
         <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
     </PropertyGroup>
+
+    <!-- -p:YaraApiUrl=https://…/ points the app at another server (a test one). The permanent company ID is still to be chosen. -->
+    <ItemGroup Condition="'$(YaraApiUrl)' != ''">
+        <AssemblyMetadata Include="YaraApiUrl" Value="$(YaraApiUrl)" />
+    </ItemGroup>
 
     <ItemGroup>
         <!-- App Icon -->
@@ -57,10 +63,10 @@
 
         <!-- Images -->
         <MauiImage Include="Resources\Images\*" />
-        <MauiImage Update="Resources\Images\dotnet_bot.svg" BaseSize="168,208" />
+        <MauiImage Remove="Resources\Images\dotnet_bot.svg" />
 
         <!-- Custom Fonts -->
-        <MauiFont Include="Resources\Fonts\*" />
+        <!-- Fonts are supplied by the shared UI library, not the template. -->
 
         <!-- Raw Assets (also remove the "Resources\Raw" prefix) -->
         <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
@@ -70,10 +76,23 @@
         <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+        <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.5" />
+    </ItemGroup>
+
+    <!-- The phone's fingerprint prompt (BiometricPrompt), for logging back in. 1.1.0.30 matches the AndroidX the app already uses. -->
+    <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+        <PackageReference Include="Xamarin.AndroidX.Biometric" Version="1.1.0.30" />
     </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\Parrot.SharedCompnents\Parrot.SharedComponents.csproj" />
+        <!-- Native system-area colours read this same export, without a second palette. -->
+        <EmbeddedResource Include="..\Parrot.SharedCompnents\wwwroot\css\tokens.css" LogicalName="MobileTheme.tokens.css" />
+        <Compile Include="..\Parrot.Web\Parrot.Web\Features\Profile\PhoneCountries.cs" Link="AppHost\PhoneCountries.cs" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+        <Content Remove="Components\Pages\Developer\**" />
     </ItemGroup>
 
 </Project>

@@ -1,0 +1,120 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-customer">
+    <div class="mobile-customer__top">
+    <header class="mobile-customer__profile">
+        <PetalAvatar Seed="@AvatarSeed" Initials="@Initials.From(DisplayName)" Size="AvatarSize.Lg" SubtleInDarkMode />
+        <div class="mobile-customer__who"><Typography TextStyle="@(Page ? TextStyle.HeadingH3Semibold : TextStyle.HeadingH4Semibold)" As="@(Page ? "h1" : "h3")" Prose>@DisplayName</Typography>
+            @* The channel line is the way out to the app (designer, 15 November 2026): no extra pill. In the brand colour,
+               naming the app, with the outward arrow, so it reads as a link and not as information. *@
+            @if (Details?.PlatformLink is { IsSafe: true } link)
+            {
+                <span class="mobile-customer__channel"><ChannelGlyph Channel="@(DisplayChannel ?? "unknown")" Compact ShowTitle="false" /><Typography TextStyle="TextStyle.BodySmallMedium">@($"Messaging on {ChannelLabel(DisplayChannel)}")</Typography><span aria-hidden="true">·</span>
+                    <Button Variant="ButtonVariant.Ghost" Class="mobile-customer__open" aria-label="@link.Label" @onclick="OnPlatform"><ChildContent><Typography TextStyle="TextStyle.BodySmallSemibold">Open</Typography></ChildContent><IconRight><Icon Name="IconName.RiExternalLinkLine" Size="IconSize.Sm" /></IconRight></Button></span>
+            }
+            else if (DisplayChannel is not null) { <span class="mobile-customer__channel"><ChannelGlyph Channel="@DisplayChannel" Compact ShowTitle="false" /><Typography TextStyle="TextStyle.BodySmallMedium">@ChannelLabel(DisplayChannel)</Typography></span> }
+        </div>
+    </header>
+    </div>
+    @if (Loading) { <Skeleton Shape="SkeletonShape.Block" Width="100%" Height="64px" /><Skeleton Shape="SkeletonShape.Block" Width="100%" Height="64px" /> }
+    else if (Error is not null) { <InlineError Message="@Error"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnRetry">Try again</Button></Action></InlineError> }
+    else if (Details is { TasksAvailable: true } details)
+    {
+        <section class="mobile-customer__section" aria-label="Tasks">
+            <div class="mobile-customer__heading"><Typography TextStyle="TextStyle.BodySmallSemibold" As="h3">Tasks</Typography>@if (details.Tasks.Count > 3) { <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnTasks">See all</Button> }</div>
+            @if (details.TasksError is { } tasksError) { <InlineError Message="@tasksError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnRetry">Try again</Button></Action></InlineError> }
+            else if (details.Tasks.Count == 0) { <Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-customer__muted">No linked tasks.</Typography> }
+            @foreach (var task in details.Tasks.Take(3)) { <MobileCustomerTask Task="task" OnOpen="@(() => OnTask.InvokeAsync(task))" /> }
+            @if (details.CanCreateTask) { <Button Variant="ButtonVariant.Ghost" FullWidth @onclick="OnAddTask"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add a task</ChildContent></Button> }
+        </section>
+    }
+    @if (WithConversation)
+    {
+    <section class="mobile-customer__section" aria-label="Latest internal note">
+        <div class="mobile-customer__heading"><Typography TextStyle="TextStyle.BodySmallSemibold" As="h3">Latest internal note</Typography>@if (Notes.Count > 1) { <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnNotes">See all</Button> }</div>
+        @if (NotesLoading) { <Skeleton Shape="SkeletonShape.Block" Width="100%" Height="64px" /> }
+        else if (NotesError is not null) { <InlineError Message="@NotesError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnRetryNotes">Try again</Button></Action></InlineError> }
+        else if (Notes.OrderByDescending(note => note.CreatedAt).FirstOrDefault() is { } note)
+        {
+            <MobileNoteCard Note="note" OnDelete="@(OnDeleteNote.HasDelegate ? EventCallback.Factory.Create(this, () => OnDeleteNote.InvokeAsync(note)) : default)" />
+        }
+        else { <Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-customer__muted">No notes yet. Only your team sees these.</Typography> }
+        @if (OnAddNote.HasDelegate)
+        {
+            <Button Variant="ButtonVariant.Ghost" FullWidth @onclick="OnAddNote"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add internal note</ChildContent></Button>
+        }
+    </section>
+    }
+    @if (Details is { } info)
+    {
+        @if (!string.IsNullOrWhiteSpace(info.Email) || !string.IsNullOrWhiteSpace(info.Phone) || !string.IsNullOrWhiteSpace(info.Location) || AddedBy is not null)
+        {
+            <section class="mobile-customer__section" aria-label="Contact details">
+                <Typography TextStyle="TextStyle.BodySmallSemibold" As="h3">Details</Typography>
+                @* One quiet list (designer, 15 November 2026): the same line for each detail, a small icon, the value, and a copy
+                   mark only on what can be copied. *@
+                <div class="mobile-customer__facts">
+                    @if (!string.IsNullOrWhiteSpace(info.Email)) { <RowButton Class="mobile-customer__fact" aria-label="@($"Copy email {info.Email}")" OnClick="@(() => OnCopy.InvokeAsync(info.Email))"><Icon Name="IconName.RiMailFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-customer__fact-value">@info.Email</Typography><Icon Name="IconName.RiFileCopyFill" Size="IconSize.Sm" Class="mobile-customer__fact-copy" /></RowButton> }
+                    @if (!string.IsNullOrWhiteSpace(info.Phone)) { <RowButton Class="mobile-customer__fact" aria-label="@($"Copy phone {info.Phone}")" OnClick="@(() => OnCopy.InvokeAsync(info.Phone))"><Icon Name="IconName.RiPhoneFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-customer__fact-value">@info.Phone</Typography><Icon Name="IconName.RiFileCopyFill" Size="IconSize.Sm" Class="mobile-customer__fact-copy" /></RowButton> }
+                    @if (!string.IsNullOrWhiteSpace(info.Location)) { <div class="mobile-customer__fact"><Icon Name="IconName.RiMapPin2Fill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-customer__fact-value">@info.Location</Typography></div> }
+                    @* Someone added by hand: who added them, here rather than in the list (as the web). *@
+                    @if (AddedBy is not null) { <div class="mobile-customer__fact"><Icon Name="IconName.RiUserAddFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-customer__fact-value">@AddedBy</Typography></div> }
+                </div>
+            </section>
+        }
+    }
+    @Places
+    @if (WithConversation)
+    {
+    <section class="mobile-customer__section" aria-label="Media and files">
+        <div class="mobile-customer__heading"><Typography TextStyle="TextStyle.BodySmallSemibold" As="h3">Media &amp; files</Typography>@if (Media.Count > 0) { <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnMedia">See all</Button> }</div>
+        @if (MediaLoading) { <Skeleton Shape="SkeletonShape.Block" Width="100%" Height="64px" /> }
+        else if (MediaError is not null) { <InlineError Message="@MediaError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OnRetryMedia">Try again</Button></Action></InlineError> }
+        else if (Media.Count == 0) { <Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-customer__muted" Prose>No shared media yet.</Typography> }
+        else { <div class="mobile-customer__media">@foreach (var item in Media.Take(4)) { <Button Variant="ButtonVariant.Ghost" Class="mobile-customer__thumbnail" aria-label="@($"Open {item.File.Name}")" @onclick="@(() => OnOpenMedia.InvokeAsync(item))">@if (item.File.CanPreview) { <img src="@item.File.Url" alt="" loading="lazy" /> } else { <Icon Name="IconName.RiFileTextFill" /> }</Button> }</div> }
+    </section>
+    }
+</div>
+
+@code {
+    /// <summary>The conversation it's opened from (the Inbox). On a customer's page, Name, Seed and Channel say who instead.</summary>
+    [Parameter] public InboxQueueItem? Conversation { get; set; }
+    [Parameter] public string? Name { get; set; }
+    /// <summary>Their avatar's colour key, the same as the Inbox's.</summary>
+    [Parameter] public string? Seed { get; set; }
+    [Parameter] public string? Channel { get; set; }
+    /// <summary>Their own page: the name is the page's heading.</summary>
+    [Parameter] public bool Page { get; set; }
+    /// <summary>Notes and media belong to a conversation: someone who hasn't written yet has neither.</summary>
+    [Parameter] public bool WithConversation { get; set; } = true;
+    /// <summary>"Added by You, 22 Nov 2026", for someone added by hand.</summary>
+    [Parameter] public string? AddedBy { get; set; }
+    /// <summary>Where they message you, when it's more than one channel (after Details, as the web).</summary>
+    [Parameter] public RenderFragment? Places { get; set; }
+    private string DisplayName => Name ?? Conversation?.Name ?? "";
+    private string? DisplayChannel => Channel ?? Conversation?.Channel;
+    private string AvatarSeed => Seed ?? (Conversation is { } chat ? $"{chat.Key.ConnectionId}:{chat.Key.Sender}" : DisplayName);
+    [Parameter] public InboxCustomerDetails? Details { get; set; }
+    [Parameter] public IReadOnlyList<InboxNote> Notes { get; set; } = [];
+    [Parameter] public IReadOnlyList<InboxCustomerMedia> Media { get; set; } = [];
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool NotesLoading { get; set; }
+    [Parameter] public bool MediaLoading { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? NotesError { get; set; }
+    [Parameter] public string? MediaError { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+    [Parameter] public EventCallback OnRetryNotes { get; set; }
+    [Parameter] public EventCallback OnRetryMedia { get; set; }
+    [Parameter] public EventCallback OnNotes { get; set; }
+    [Parameter] public EventCallback OnAddNote { get; set; }
+    [Parameter] public EventCallback<InboxNote> OnDeleteNote { get; set; }
+    [Parameter] public EventCallback OnTasks { get; set; }
+    [Parameter] public EventCallback OnMedia { get; set; }
+    [Parameter] public EventCallback<InboxCustomerTask> OnTask { get; set; }
+    [Parameter] public EventCallback OnPlatform { get; set; }
+    [Parameter] public EventCallback OnAddTask { get; set; }
+    [Parameter] public EventCallback<InboxCustomerMedia> OnOpenMedia { get; set; }
+    [Parameter] public EventCallback<string> OnCopy { get; set; }
+    private static string ChannelLabel(string? channel) => channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Facebook", "tiktok" => "TikTok", _ => "Messages" };
+}

@@ -1,0 +1,100 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@implements IDisposable
+
+@* Something that needs you, arriving while yára is open (designer, 25 November 2026), as WhatsApp and Instagram show a
+   message from another chat: a card slides down from the top in the same glass as the tab bar, with the row's mark,
+   its fixed headline and its second line. Tap it to open; swipe it up, or wait a few seconds, and it goes, still
+   waiting in the bell. One at a time: a newer one replaces it. *@
+@if (Key is not null)
+{
+    <div class="mobile-banner @(_leaving ? "is-leaving" : null) @(_dragging ? "is-dragging" : null)" @key="Key" style="@DragStyle"
+         @onpointerdown="Down" @onpointermove="Move" @onpointerup="UpAsync" @onpointercancel="UpAsync">
+        <MobileGlass />
+        <RowButton Class="mobile-banner__open" OnClick="OpenAsync" aria-label="@($"{Title} Open it.")">
+            <span class="mobile-banner__mark is-@Tone.ToString().ToLowerInvariant()" aria-hidden="true"><Icon Name="Glyph" Size="IconSize.Sm" /></span>
+            <span class="mobile-banner__words" role="status" aria-live="polite">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="span" Class="mobile-banner__title">@Title</Typography>
+                @if (!string.IsNullOrWhiteSpace(Detail))
+                {
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="mobile-banner__detail">@Detail</Typography>
+                }
+            </span>
+        </RowButton>
+    </div>
+}
+
+@code {
+    /// <summary>The item shown; null hides the banner. A new key brings a new banner.</summary>
+    [Parameter] public string? Key { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Detail { get; set; }
+    [Parameter] public IconName Glyph { get; set; } = IconName.RiNotification3Fill;
+    [Parameter] public NotificationListTone Tone { get; set; } = NotificationListTone.Neutral;
+    [Parameter] public EventCallback OnOpen { get; set; }
+    /// <summary>Gone without opening: swiped up, or timed out.</summary>
+    [Parameter] public EventCallback OnDismiss { get; set; }
+
+    private static readonly TimeSpan Stay = TimeSpan.FromSeconds(6);
+    private const double SwipeAway = -24, Slop = 8;
+    private string? _shown;
+    private CancellationTokenSource? _timer;
+    private bool _leaving, _dragging, _moved;
+    private double _startY, _offset;
+
+    private string? DragStyle => _dragging && _offset < 0 ? $"--ds-mobile-banner-drag: {_offset.ToString(System.Globalization.CultureInfo.InvariantCulture)}px" : null;
+
+    protected override void OnParametersSet()
+    {
+        if (Key == _shown) return;
+        _shown = Key;
+        _leaving = _dragging = _moved = false;
+        _offset = 0;
+        if (Key is not null) Restart();
+    }
+
+    private void Restart()
+    {
+        _timer?.Cancel();
+        _timer = new CancellationTokenSource();
+        var token = _timer.Token;
+        _ = Task.Delay(Stay, token).ContinueWith(_ => InvokeAsync(() => LeaveAsync(open: false)), token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+    }
+
+    private void Down(PointerEventArgs e) { _timer?.Cancel(); _dragging = true; _moved = false; _startY = e.ClientY; _offset = 0; }
+
+    private void Move(PointerEventArgs e)
+    {
+        if (!_dragging) return;
+        var dy = e.ClientY - _startY;
+        if (Math.Abs(dy) > Slop) _moved = true;
+        // Up follows the finger; down only gives a little, as a phone's banner does.
+        _offset = dy < 0 ? dy : Math.Min(dy / 4, Slop);
+    }
+
+    private async Task UpAsync(PointerEventArgs e)
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        if (_offset <= SwipeAway) { await LeaveAsync(open: false); return; }
+        _offset = 0;
+        Restart();
+    }
+
+    private Task OpenAsync() => _moved ? Task.CompletedTask : LeaveAsync(open: true);
+
+    private async Task LeaveAsync(bool open)
+    {
+        if (_leaving || Key is null) return;
+        _timer?.Cancel();
+        _leaving = true;
+        StateHasChanged();
+        if (open) await OnOpen.InvokeAsync();
+        else
+        {
+            await Task.Delay(220); // the slide away, before it's gone
+            await OnDismiss.InvokeAsync();
+        }
+    }
+
+    public void Dispose() { _timer?.Cancel(); _timer?.Dispose(); }
+}

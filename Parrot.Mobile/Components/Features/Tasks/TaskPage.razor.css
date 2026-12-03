@@ -1,0 +1,121 @@
+/* One task as its own page: the Tasks list's gutters; what it is and why, a label and value list for where it
+   stands, then who it's for, the items and one list of updates (made simpler for small businesses, 20 November 2026).
+   Missing from Figma: the hairline between rows, a status dot's size, and a fact row's sizes. */
+.task-page {
+  --ds-task-page-hairline: 1px;
+  /* A fact row: the phone's 48px touch target; the label column fits "Assignee" at the largest default size. */
+  --ds-task-page-fact: 48px;
+  --ds-task-page-label: 96px;
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-2xl);
+  min-height: 100%;
+  padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-3xl);
+}
+::deep .task-page__muted { color: var(--colors-text-muted); }
+.task-page__loading { display: grid; gap: var(--spacing-lg); padding-block: var(--spacing-lg); }
+
+.task-page__head { display: grid; gap: var(--spacing-sm); padding-block-start: var(--spacing-sm); }
+/* What it is on the left, Edit on the right, on one line above the title. */
+.task-page__top { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); margin-block-end: calc(var(--spacing-xs) * -1); }
+.task-page__eyebrow { display: inline-flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+::deep .task-page__edit { margin-inline-end: calc(var(--spacing-sm) * -1); }
+::deep .task-page__summary { color: var(--colors-text-secondary); }
+
+/* Where it stands, as the web's panel: labels in a quiet column, values beside them, no card. A pressed row's shade
+   reaches a little past the text, as the list's rows do. */
+.task-page__facts { display: grid; margin-inline: calc(var(--spacing-md) * -1); margin-block-start: calc(var(--spacing-md) * -1); }
+.task-page__facts ::deep .mobile-field-row__control { min-height: var(--ds-task-page-fact); padding-inline: var(--spacing-md); border-radius: var(--radius-radius-lg); }
+.task-page__facts ::deep .mobile-field-row__control:active { background: var(--colors-interaction-pressed); }
+.task-page__facts ::deep .mobile-field-row__label { width: var(--ds-task-page-label); color: var(--colors-text-secondary); }
+.task-page__facts ::deep .mobile-field-row__value { justify-content: flex-start; text-align: start; color: var(--colors-text-primary); }
+/* The agent's face at the size of a person's avatar beside it. */
+.task-page__facts ::deep .mobile-message-author.is-avatar-only .mobile-message-author__avatar { width: var(--spacing-2xl); height: var(--spacing-2xl); }
+
+/* Sized on the dot itself: the status sheet draws it outside the page. */
+.task-page__dot { --ds-task-page-dot: 8px; --ds-task-page-dot-large: 12px; display: inline-block; width: var(--ds-task-page-dot); height: var(--ds-task-page-dot); flex: none; border-radius: var(--radius-radius-full); background: var(--colors-icon-muted); }
+.task-page__dot.is-large { width: var(--ds-task-page-dot-large); height: var(--ds-task-page-dot-large); }
+/* The status tones, as the web's badges. */
+.task-page__dot.is-info { background: var(--colors-feedback-info-text); }
+.task-page__dot.is-brand { background: var(--colors-icon-brand); }
+.task-page__dot.is-warning { background: var(--colors-feedback-warning-text); }
+.task-page__dot.is-success { background: var(--colors-feedback-success-text); }
+.task-page__dot.is-neutral { background: var(--colors-icon-muted); }
+
+.task-page__section { display: grid; gap: var(--spacing-md); }
+.task-page__section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
+/* Its words line up with the page edge; the press shade reaches past them. */
+::deep .task-page__add-note { margin-inline-end: calc(var(--spacing-sm) * -1); }
+
+/* Who it's for: one line, avatar with their channel, name, and their chat a tap away. */
+.task-page__for { display: grid; gap: var(--spacing-md); }
+.task-page__for ::deep .task-page__customer,
+.task-page__customer { display: flex; align-items: center; gap: var(--spacing-md); width: 100%; min-width: 0; text-align: start; }
+.task-page__customer-avatar { position: relative; flex: none; }
+.task-page__customer-avatar ::deep .petal-avatar { border-radius: var(--radius-radius-full); }
+.task-page__customer-channel { position: absolute; inset-block-end: calc(var(--spacing-xs) * -1); inset-inline-end: calc(var(--spacing-xs) * -1); }
+.task-page__customer-copy { display: grid; flex: 1; min-width: 0; }
+.task-page__customer-go { display: grid; place-items: center; flex: none; padding: var(--spacing-sm); border-radius: var(--radius-radius-full); color: var(--colors-icon-brand); background: var(--colors-accent-brand-subtle); }
+/* Where it happens: the pin, the address in full, and its two actions lined up under the words. */
+.task-page__where { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--spacing-sm); color: var(--colors-text-primary); }
+.task-page__where ::deep .ds-icon { margin-block-start: var(--spacing-2xs); color: var(--colors-icon-muted); }
+.task-page__where-actions { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+
+/* The items: the customer's order as a quiet card, amounts lined up on the right. */
+.task-page__order { display: grid; gap: var(--spacing-sm); padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-muted); }
+.task-page__line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; gap: var(--spacing-md); }
+.task-page__line-name { display: grid; min-width: 0; }
+::deep .task-page__amount { text-align: end; font-variant-numeric: tabular-nums; }
+.task-page__charges { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); border-top: var(--ds-task-page-hairline) solid var(--colors-surface-border); color: var(--colors-text-secondary); }
+.task-page__charge { display: flex; justify-content: space-between; gap: var(--spacing-md); }
+.task-page__total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--spacing-md); padding-block-start: var(--spacing-sm); border-top: var(--ds-task-page-hairline) solid var(--colors-surface-border); }
+
+/* Updates: notes as their amber cards, what happened as a quiet line with a dot. */
+.task-page__updates { display: grid; gap: var(--spacing-md); margin: 0; padding: 0; list-style: none; }
+.task-page__event { display: grid; grid-template-columns: var(--spacing-lg) minmax(0, 1fr) auto; align-items: baseline; gap: var(--spacing-sm); color: var(--colors-text-secondary); }
+.task-page__event-dot { --ds-task-page-dot: 8px; justify-self: center; width: var(--ds-task-page-dot); height: var(--ds-task-page-dot); border-radius: var(--radius-radius-full); background: var(--colors-surface-border); }
+::deep .task-page__more { justify-self: start; }
+
+/* Sheets. The calendar uses the sheet's full width, as a phone date picker does. */
+.task-page__calendar ::deep .ds-calendar { width: 100%; }
+.task-page__choices,
+.task-page__people { display: grid; gap: var(--spacing-sm); }
+.task-page__compose,
+.task-page__pass { display: grid; gap: var(--spacing-md); }
+.task-page__asked { display: grid; gap: var(--spacing-2xs); padding: var(--spacing-md); border-radius: var(--radius-radius-lg); background: var(--colors-surface-muted); }
+/* The customer line is one control: a pressed shade that reaches past the text, as the list's rows. */
+.task-page__for ::deep .ds-row-button.task-page__customer { margin-inline: calc(var(--spacing-sm) * -1); padding: var(--spacing-sm); width: calc(100% + var(--spacing-sm) * 2); border-radius: var(--radius-radius-lg); -webkit-tap-highlight-color: transparent; }
+.task-page__for ::deep .ds-row-button.task-page__customer:active { background: var(--colors-interaction-pressed); }
+
+/* Payment, apart from the status (designer, 2 December 2026, as the web): a quiet rounded card under the total. Paid is
+   good news, so it's green with a solid tick that pops in; one to check is amber; pay on delivery is quiet. */
+.task-page__payment {
+  /* Gaps in the token set: the paid tick's circle, and how long it takes to pop in. */
+  --ds-task-page-tick: 28px;
+  --ds-task-page-pop: 420ms;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--spacing-md);
+  align-items: center;
+  padding: var(--spacing-md);
+  border-radius: var(--radius-radius-lg);
+  background: var(--colors-surface-card);
+  border: var(--ds-task-page-hairline) solid var(--colors-surface-border);
+}
+.task-page__payment-mark { display: grid; place-items: center; align-self: start; padding-block-start: var(--spacing-2xs); }
+.task-page__payment-words { display: grid; gap: var(--spacing-2xs); min-width: 0; overflow-wrap: anywhere; color: var(--colors-text-primary); }
+.task-page__payment.is-check .task-page__payment-mark { color: var(--colors-feedback-warning-text); }
+.task-page__payment.is-delivery .task-page__payment-mark, .task-page__payment.is-untracked .task-page__payment-mark { color: var(--colors-icon-secondary); }
+.task-page__payment.is-paid { background: var(--colors-accent-emerald-subtle); border-color: var(--colors-accent-emerald-border); }
+.task-page__payment.is-paid .task-page__payment-mark {
+  align-self: center; width: var(--ds-task-page-tick); height: var(--ds-task-page-tick); padding: var(--spacing-none);
+  border-radius: var(--radius-radius-full); color: var(--colors-accent-emerald-on-solid); background: var(--colors-accent-emerald-solid);
+  animation: task-page-paid var(--ds-task-page-pop) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.task-page__payment.is-paid ::deep .task-page__payment-title { color: var(--colors-accent-emerald-text); }
+@keyframes task-page-paid { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .task-page__payment.is-paid .task-page__payment-mark { animation: none; } }
+
+/* An order's steps of In progress sit indented under it in the status sheet. */
+.task-page__step { padding-inline-start: var(--spacing-xl); }
+.task-page__sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-sm); }

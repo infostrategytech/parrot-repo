@@ -1,0 +1,28 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Inbox
+
+@* An internal note: only the team sees it, never the customer. Amber, so it never reads as a message. Shown in the
+   conversation where it was written and in customer details (designer, 13 November 2026). *@
+<div class="mobile-note @(InThread ? "is-in-thread" : null)" role="note">
+    <div class="mobile-note__heading">
+        <span class="mobile-note__head"><Icon Name="IconName.RiStickyNoteFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Semibold">@Label</Typography></span>
+        @if (OnDelete.HasDelegate)
+        {
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-note__delete" aria-label="Delete internal note" @onclick="OnDelete">
+                <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft>
+            </Button>
+        }
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Note.About))
+    { <span class="mobile-note__about"><Typography TextStyle="TextStyle.Small12Medium" Prose>About “@Note.About”</Typography></span> }
+    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-note__text">@Note.Text</Typography>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public InboxNote Note { get; set; } = default!;
+    /// <summary>In the conversation the card says what it is; in customer details the section already does.</summary>
+    [Parameter] public bool InThread { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    private string Time => Note.CreatedAt.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
+    private string Label => InThread ? $"Internal note · {Note.Author} · {Time}" : $"{Note.Author} · {Time}";
+}
