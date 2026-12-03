@@ -783,14 +783,22 @@
         return Task.CompletedTask;
     }
 
+    private static readonly TimeSpan ErrorToastDuration = TimeSpan.FromSeconds(10);
+
     private async Task ReadLinkAsync()
     {
         if (string.IsNullOrWhiteSpace(_link) || _readingLink) return;
+        string url = _link.Trim();
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            _linkOpen = false;
+            Toasts.ShowError("That doesn't look like a link. Make sure it starts with https://", ErrorToastDuration);
+            return;
+        }
         _readingLink = true;
         try
         {
-            string url = _link.Trim();
-            if (!url.Contains("://")) url = "https://" + url;
             IReadOnlyList<KnowledgeFact> found = await Knowledge.ReadWebsiteAsync(url);
             _linkOpen = false;
             if (Knowledge.ReadLinkIsAsync)
@@ -811,15 +819,18 @@
         }
         catch (KnowledgeSaveRefusedException refused)
         {
-            Toasts.ShowError(refused.Message);
+            _linkOpen = false;
+            Toasts.ShowError(refused.Message, ErrorToastDuration);
         }
         catch (ApiException)
         {
-            Toasts.ShowError("Link reading isn't available right now. Try again later.");
+            _linkOpen = false;
+            Toasts.ShowError("Link reading isn't available right now. Try again later.", ErrorToastDuration);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            Toasts.ShowError("We couldn't read that link. Check your connection and try again.");
+            _linkOpen = false;
+            Toasts.ShowError("We couldn't read that link. Check your connection and try again.", ErrorToastDuration);
         }
         finally
         {
