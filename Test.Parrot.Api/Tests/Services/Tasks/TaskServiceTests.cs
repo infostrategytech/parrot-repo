@@ -309,6 +309,7 @@ public sealed class TaskServiceTests
         Assert.Contains("never guess", view.ForTheAgent);
         Assert.Equal(_tasks.Rows.Single(t => t.Number == order.Number).History.Last().At, only.StatusSince);
         Assert.Equal("not_tracked", only.Payment!.State);
+        Assert.Equal((null, null), (only.OrderId, only.Reference));
         Assert.Null(only.Payment.Amount);
     }
 
@@ -365,7 +366,6 @@ public sealed class TaskServiceTests
 
         Assert.Equal(("PayOnDelivery", 17_500m), (owed.Payment!.State, owed.Payment.Amount));
         Assert.Equal(("pay_on_delivery", 17_500m), (toPay.State, toPay.Amount));
-        Assert.Equal((null, null), (toPay.OrderId, toPay.Reference));
         Assert.Contains("Never say it's been paid", toPay.ForTheCustomer);
         Assert.Equal(("Collected", "Ngozi Eze"), (paid.Payment!.State, paid.Payment.CollectedBy));
         Assert.NotNull(paid.Payment.PaidAt);
@@ -416,6 +416,7 @@ public sealed class TaskServiceTests
         CustomerTasksView byReference = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default, "prt_abc");
 
         Assert.Equal(order.Number, Assert.Single(byId.Tasks).Number);
+        Assert.Equal((orderId, "prt_abc"), (byId.Tasks[0].OrderId, byId.Tasks[0].Reference));
         Assert.Equal("Delivered", byId.Tasks[0].Status.Label);
         Assert.Equal(order.Number, Assert.Single(byReference.Tasks).Number);
     }

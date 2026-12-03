@@ -12,6 +12,8 @@ namespace Parrot.Application.Tasks;
 public sealed record CustomerTasksView(List<CustomerTaskView> Tasks, DateTime Now, string ForTheAgent);
 
 /// <param name="Number">The task's number, e.g. 12. add_task_note takes it. Not for reading out.</param>
+/// <param name="OrderId">The checkout's order id, for a task a checkout payment raised; null otherwise. For get_payment_status, or order_id here.</param>
+/// <param name="Reference">The checkout's prt_ reference, as the customer may quote it; null when there was no checkout.</param>
 /// <param name="Type">order, quote, booking, refund_or_complaint, call_back or other.</param>
 /// <param name="About">What it's about, as the business titled it. For telling tasks apart, never for reading out.</param>
 /// <param name="Phase">open, in_progress, waiting, done or closed: done went ahead, closed didn't.</param>
@@ -23,6 +25,8 @@ public sealed record CustomerTasksView(List<CustomerTaskView> Tasks, DateTime No
 /// <param name="CustomerNumber">The customer's number or handle as the task has it: the [number] for a call back.</param>
 public sealed record CustomerTaskView(
     int Number,
+    Guid? OrderId,
+    string? Reference,
     string Type,
     string About,
     CustomerTaskStatusView Status,
@@ -51,10 +55,7 @@ public sealed record CustomerTaskItemView(string Name, int Quantity, string? Not
 /// <param name="State">paid, to_check, not_tracked, pay_on_delivery or paid_on_delivery.</param>
 /// <param name="Amount">The [amount]: what was paid, or what's to pay on delivery. Null when not tracked.</param>
 /// <param name="PaidAt">When it was paid; null when it hasn't been, or isn't tracked.</param>
-/// <param name="OrderId">The checkout's order id, for get_payment_status or get_customer_tasks; null when it wasn't paid through a checkout.</param>
-/// <param name="Reference">The checkout's prt_ reference, as the customer may quote it; null when it wasn't paid through a checkout.</param>
-public sealed record CustomerTaskPaymentView(string State, decimal? Amount, string? Currency, DateTime? PaidAt, string ForTheCustomer, bool HandOver,
-    Guid? OrderId = null, string? Reference = null);
+public sealed record CustomerTaskPaymentView(string State, decimal? Amount, string? Currency, DateTime? PaidAt, string ForTheCustomer, bool HandOver);
 
 public static class CustomerTasks
 {
@@ -95,6 +96,8 @@ public static class CustomerTasks
         bool finished = stage.State is WorkTaskState.Done or WorkTaskState.Cancelled;
         return new CustomerTaskView(
             task.Number,
+            task.Payment?.OrderId,
+            task.Payment?.Reference,
             Type(task.Kind),
             task.Title,
             new CustomerTaskStatusView(stage.Code, stage.Label, stage.Meaning, stage.ForCustomer, stage.HandOver),
@@ -120,9 +123,9 @@ public static class CustomerTasks
     private static CustomerTaskPaymentView? Payment(WorkTask task) => task.Payment switch
     {
         { State: WorkTaskPaymentState.Paid } p => new("paid", p.Amount, p.Currency, p.PaidAt,
-            "\"We've received your payment of [amount]. Thank you!\"", false, p.OrderId, p.Reference),
+            "\"We've received your payment of [amount]. Thank you!\"", false),
         { State: WorkTaskPaymentState.ToCheck } p => new("to_check", p.Amount, p.Currency, p.PaidAt,
-            "\"We've received [amount]. The team is checking it against your order of [total] and will get back to you.\" Don't say it's paid or what's wrong.", true, p.OrderId, p.Reference),
+            "\"We've received [amount]. The team is checking it against your order of [total] and will get back to you.\" Don't say it's paid or what's wrong.", true),
         { State: WorkTaskPaymentState.PayOnDelivery } p => new("pay_on_delivery", p.Amount, p.Currency, null,
             "\"You'll pay [amount] when it's delivered.\" Never say it's been paid. If they say they've paid, say \"Thanks! I'll let the team know.\" and tell the team with add_task_note; "
             + "don't argue or ask for proof. Never chase them for the money.", false),
