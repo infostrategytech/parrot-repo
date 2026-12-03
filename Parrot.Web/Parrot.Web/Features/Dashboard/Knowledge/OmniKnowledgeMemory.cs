@@ -16,7 +16,7 @@ namespace Parrot.Web.Features.Dashboard.Knowledge;
 /// The service decides who may write, by the person's permissions. On when the web app's configuration says
 /// "OmniAi": { "Knowledge": true } (or OmniAi__Knowledge=true).
 /// </summary>
-public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration configuration, ILogger<OmniKnowledgeMemory> logger) : IKnowledgeMemory
+public sealed class OmniKnowledgeMemory(OmniAiClient omni, HttpClient parrotApi, IConfiguration configuration, ILogger<OmniKnowledgeMemory> logger) : IKnowledgeMemory
 {
     /// <summary>The service's answer when business knowledge is switched off on its side.</summary>
     public const string KnowledgeUnavailable = "KNOWLEDGE_UNAVAILABLE";
@@ -288,7 +288,8 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
         "VERSION_MISMATCH" => new($"Someone else changed {label ?? "this section"} while you were editing.", sectionChanged: true),
         "FORBIDDEN" or "USER_NOT_VALID" => new("You don't have permission to change what your AI knows. Ask the workspace owner."),
         "RATE_LIMITED" => new("That's a lot of changes in a minute. Wait a moment, then try again."),
-        "VALIDATION" => new("We couldn't save that as written. Check it and try again."),
+        // Omni's VALIDATION message is written for the owner (e.g. "jjjj: a link must start with http:// or https://").
+        "VALIDATION" => new(refused.Message),
         "SECTION_NOT_FOUND" => new("That section can't be changed here. Reload the page and try again."),
         "REVIEW_ITEM_NOT_FOUND" => new("This card is no longer available. Reload the page to see the latest."),
         "ALREADY_DECIDED" => new("This was already decided. Reload the page to see the latest."),
@@ -409,29 +410,49 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
     private const long MaxFileBytes = 10 * 1024 * 1024;
 
     /// <summary>
-    /// Uploads each file to Omni for background reading (202). The caller checks ReadFilesIsAsync and shows
-    /// a "we'll get back to you" toast instead of opening the review panel immediately.
+    /// Uploads each file to Parrot's private storage, then queues it with Omni for background reading (202)
+    /// via POST /api/v1/business-knowledge/intro.  Omni fetches the bytes from Parrot's internal endpoint
+    /// when it is ready; the owner sees a "queued" toast immediately.
     /// </summary>
     public async Task<IReadOnlyList<KnowledgeFact>> ReadFilesAsync(IReadOnlyList<IBrowserFile> files, CancellationToken cancellationToken = default)
     {
+        List<IntroFile> uploaded = [];
         foreach (IBrowserFile file in files)
         {
-            await WriteAsync("add_file", null, async () =>
-            {
-                await using Stream stream = file.OpenReadStream(MaxFileBytes, cancellationToken);
-                StreamContent content = new(stream);
-                content.Headers.ContentType = new MediaTypeHeaderValue(
-                    string.IsNullOrEmpty(file.ContentType) ? "application/octet-stream" : file.ContentType);
-                MultipartFormDataContent body = new() { { content, "file", file.Name } };
-                using HttpRequestMessage request = omni.Request(HttpMethod.Post, $"{Root}/files");
-                request.Content = body;
-                using HttpResponseMessage response = await omni.Http.SendAsync(request, cancellationToken);
-                await response.EnsureApiSuccessAsync();
-                return true;
-            });
+            IntroFile introFile = await UploadToParrotAsync(file, cancellationToken);
+            uploaded.Add(introFile);
         }
+
+        await WriteAsync("add_files", null, async () =>
+        {
+            using HttpRequestMessage request = omni.Request(HttpMethod.Post, $"{Root}/intro");
+            request.Content = JsonContent.Create(new IntroRequest(Files: uploaded), options: OmniAiClient.Json);
+            using HttpResponseMessage response = await omni.Http.SendAsync(request, cancellationToken);
+            await response.EnsureApiSuccessAsync();
+            return true;
+        });
+
         logger.LogInformation("knowledge.files.queued Count={Count}", files.Count);
         return [];
+    }
+
+    /// <summary>Uploads one file to Parrot's private storage and returns the reference Omni needs.</summary>
+    private async Task<IntroFile> UploadToParrotAsync(IBrowserFile file, CancellationToken cancellationToken)
+    {
+        await using Stream stream = file.OpenReadStream(MaxFileBytes, cancellationToken);
+        string contentType = string.IsNullOrEmpty(file.ContentType) ? "application/octet-stream" : file.ContentType;
+        StreamContent content = new(stream);
+        content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+
+        using HttpRequestMessage request = new(HttpMethod.Post, "api/knowledge/files");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", omni.Token);
+        request.Content = new MultipartFormDataContent { { content, "file", file.Name } };
+
+        using HttpResponseMessage response = await parrotApi.SendAsync(request, cancellationToken);
+        await response.EnsureApiSuccessAsync();
+        FileUploadResponse result = await response.Content.ReadFromJsonAsync<FileUploadResponse>(cancellationToken: cancellationToken)
+            ?? throw new HttpRequestException("Knowledge file upload returned no file id.");
+        return new IntroFile(result.FileId, result.FileName, result.ContentType, result.SizeBytes);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
@@ -483,4 +504,15 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
     private sealed record LinkRequest(List<string> Links);
 
     private sealed record LinkIntake(string Id, string Status);
+
+    // File intake: each file is stored in Parrot first; Omni fetches the bytes from the internal endpoint.
+    private sealed record FileUploadResponse(string FileId, string FileName, string ContentType, long SizeBytes);
+
+    private sealed record IntroFile(string FileId, string FileName, string ContentType, long SizeBytes);
+
+    private sealed record IntroRequest(
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Text = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InputMode = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? Links = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<IntroFile>? Files = null);
 }
