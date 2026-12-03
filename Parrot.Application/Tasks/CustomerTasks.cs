@@ -60,6 +60,17 @@ public static class CustomerTasks
 
     public const int Limit = 10;
 
+    /// <summary>How many of a customer's tasks are searched for an order id: all of them, in practice.</summary>
+    public const int ByOrderSearched = 500;
+
+    /// <summary>
+    /// No task for that order: a task is raised when the payment is recorded, so the order isn't paid yet, or it's
+    /// another customer's.
+    /// </summary>
+    public static CustomerTasksView NoTaskForOrder(DateTime now) => new([], now,
+        "No task for that order in this conversation. A task is raised once its payment is recorded, so it may not be paid yet: "
+        + "use get_payment_status with the same order_id. Never guess where the order is.");
+
     public const string Rules =
         "These are this customer's tasks: everything open, and what closed in the last 30 days, latest first. Never mention anyone else's. "
         + "When they ask about something they ordered, booked or reported, find the task they mean by what it's about or its items. "

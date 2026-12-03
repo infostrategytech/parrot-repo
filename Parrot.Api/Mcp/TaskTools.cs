@@ -24,15 +24,17 @@ public sealed class TaskTools(TaskService tasks, IHttpContextAccessor http)
         "Where this customer's orders, quotes, bookings, refunds or complaints, call backs and other requests have got to. "
         + "Call it whenever the customer asks about something they ordered, booked or reported (\"where's my order?\", \"is my booking confirmed?\", \"did you send my quote?\"); never answer from memory. "
         + "Each task has a status with for_the_customer (what to tell them) and a payment, answered apart from the status. for_the_agent has the rules for all of them. "
+        + "Pass order_id to get only the task for one checkout (e.g. when the customer quotes their order or you have it from create_cart); leave it out for all of their tasks. "
         + "Only the team moves a task: never say something changed unless this shows it. For a cart not yet paid, use get_payment_status.")]
     public async Task<JsonElement> GetCustomerTasks(
         [Description("The conversation's connection id.")] Guid connection_id,
         [Description("The customer's sender id in this conversation.")] string sender,
+        [Description("Optional: a checkout's order_id (the UUID create_cart returned) or its prt_ reference, for just that order's task.")] string? order_id = null,
         CancellationToken ct = default)
     {
         try
         {
-            return JsonSerializer.SerializeToElement(await tasks.ForCustomerAsync(Workspace(), connection_id, sender, ct), Json);
+            return JsonSerializer.SerializeToElement(await tasks.ForCustomerAsync(Workspace(), connection_id, sender, ct, order_id), Json);
         }
         catch (ValidationException ex)
         {

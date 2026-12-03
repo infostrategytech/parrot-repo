@@ -24,10 +24,17 @@ agent uses lives in Parrot and comes back with every task, so it never has to be
 |---|---|
 | `connection_id` | The conversation's connection id |
 | `sender` | The customer's sender id in this conversation |
+| `order_id` | Optional. A checkout's `order_id` (the UUID `create_cart` returned) or its `prt_` reference |
 
 The workspace comes from the service token. It returns this customer's tasks: everything open, plus anything closed in
 the last 30 days, latest first, up to 10. Tasks from other customers, and internal tasks with no customer (such as
 "Restock indigo dye"), are never included.
+
+**With `order_id`**, it returns only the task that checkout's payment raised, however long ago it closed. Use it when
+you have the order id (from `create_cart`, or the customer quotes their `prt_` reference). It still only searches
+this customer's tasks. If it finds nothing, `tasks` is empty and `for_the_agent` says what to do: a task is only
+raised once the payment is recorded, so an unpaid order has none, and you should call `get_payment_status` with the
+same `order_id` instead. Bookings, quotes, complaints and call backs have no order id, so look those up without it.
 
 ```json
 {

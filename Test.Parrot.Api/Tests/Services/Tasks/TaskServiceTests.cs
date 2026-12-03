@@ -402,6 +402,40 @@ public sealed class TaskServiceTests
     }
 
     [Fact]
+    public async Task ForCustomer_ByOrderId_IsThatOrdersTask_EvenLongClosed_ByIdOrReference()
+    {
+        Guid orderId = Guid.NewGuid();
+        WorkTaskPayment paid = new(WorkTaskPaymentState.Paid, 37_000m, "NGN", DateTime.UtcNow, "prt_abc", "txn_1", orderId);
+        TaskResponse order = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Totes", _whatsApp, "234"), default, paid);
+        await _service.SetStateAsync(Ws, Owner, null, order.Number, "Done", default);
+        _tasks.Rows.Single(t => t.Number == order.Number).ClosedAt = DateTime.UtcNow.AddDays(-90);
+        await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Booking", "Braids", _whatsApp, "234"), default);
+
+        CustomerTasksView byId = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default, orderId.ToString());
+        CustomerTasksView byReference = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default, "prt_abc");
+
+        Assert.Equal(order.Number, Assert.Single(byId.Tasks).Number);
+        Assert.Equal("Delivered", byId.Tasks[0].Status.Label);
+        Assert.Equal(order.Number, Assert.Single(byReference.Tasks).Number);
+    }
+
+    [Fact]
+    public async Task ForCustomer_ByAnOrderThatsAnotherCustomersOrNotPaid_FindsNothing_AndSaysToCheckThePayment()
+    {
+        Guid orderId = Guid.NewGuid();
+        WorkTaskPayment paid = new(WorkTaskPaymentState.Paid, 10m, "NGN", DateTime.UtcNow, "prt_x", "txn_1", orderId);
+        await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Theirs", _whatsApp, "999"), default, paid);
+
+        CustomerTasksView other = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default, orderId.ToString());
+        CustomerTasksView unpaid = await _service.ForCustomerAsync(Ws, _whatsApp, "234", default, Guid.NewGuid().ToString());
+
+        Assert.Empty(other.Tasks);
+        Assert.Empty(unpaid.Tasks);
+        Assert.Contains("get_payment_status", other.ForTheAgent);
+        await Assert.ThrowsAsync<ValidationException>(() => _service.ForCustomerAsync(Ws, _whatsApp, "234", default, "order-12"));
+    }
+
+    [Fact]
     public async Task ForCustomer_InAnotherWorkspace_FindsNothing()
     {
         await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "2 totes", _whatsApp, "234"), default);
