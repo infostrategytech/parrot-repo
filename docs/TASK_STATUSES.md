@@ -66,7 +66,9 @@ same `order_id` instead. Bookings, quotes, complaints and call backs have no ord
         "currency": "NGN",
         "paid_at": "2026-12-02T10:00:00Z",
         "for_the_customer": "\"We've received [amount]. The team is checking it against your order of [total] and will get back to you.\" Don't say it's paid or what's wrong.",
-        "hand_over": true
+        "hand_over": true,
+        "order_id": "3f2c9a7e-1b4d-4e8a-9c61-7d2e5b8f0a13",
+        "reference": "prt_7QK2M9"
       },
       "updated_at": "2026-12-03T09:12:00Z"
     }
@@ -94,6 +96,7 @@ same `order_id` instead. Bookings, quotes, complaints and call backs have no ord
 | `customer_number` | The customer's number or handle on the task: the **[number]** for a call back |
 | `items`, `total` | The **[items]** and the **[total]**. Charges such as delivery fees are left out of `items`. |
 | `payment` | Answered separately from the status (see Payment). Null means there's nothing to pay, such as a quote. |
+| `payment.order_id`, `payment.reference` | The checkout's order id and `prt_` reference, for a task raised by a checkout payment; null otherwise. Pass either to `get_payment_status`, or as `order_id` here. Don't read them out unless the customer asks for their reference. |
 | `now` | When this was read, for working out "today" and "tomorrow" |
 
 The agent never sees the team's internal notes, the history, the task's "What's needed" text, who it's assigned to,
