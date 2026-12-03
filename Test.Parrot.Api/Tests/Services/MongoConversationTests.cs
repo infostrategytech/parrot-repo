@@ -22,6 +22,40 @@ public class MongoConversationTests
     }
 
     [MongoFact]
+    public async Task RealMongoKeepsTheAgentsThatHelpedOnThatOwnersReplyOnly()
+    {
+        MongoClient client = new(Environment.GetEnvironmentVariable("PARROT_TEST_MONGO"));
+        string database = "parrot_test_" + Guid.NewGuid().ToString("N");
+        IOptions<MongoDbSettings> settings = Options.Create(new MongoDbSettings { Database = database, Collection = "messages" });
+        try
+        {
+            MongoConversationStore store = new(client, settings);
+            Guid connection = Guid.NewGuid(), request = Guid.NewGuid();
+            WhatsAppMessageDocument reply = new()
+            {
+                MessageId = ConversationService.RequestKey("owner", request), OwnerUserId = "owner", ConnectionId = connection,
+                Platform = MessagingPlatform.WhatsApp, ExternalAccountId = "456", ChannelId = "123", ChannelDisplayName = "123",
+                From = "2348012345678", Type = "text", TextBody = "It left Ikeja.", Timestamp = "1790589123",
+                ReceivedAt = DateTime.UtcNow, Outgoing = true, SendStatus = "accepted", IsAiReply = true,
+            };
+            await store.ReserveAsync(reply, default);
+            List<ReplyContributor> helpers =
+                [new ReplyContributor { AgentId = "agt_1", Name = "Tobi", Avatar = "Nova", Question = "Where is it?", Answer = "It left Ikeja.", Status = "answered" }];
+
+            // The same request id under another owner names a different reply, so it changes nothing here.
+            await store.SetContributorsAsync("other", request, [new ReplyContributor { AgentId = "agt_x", Name = "X", Question = "", Answer = "", Status = "answered" }], default);
+            await store.SetContributorsAsync("owner", request, helpers, default);
+
+            ConversationMessage read = Assert.Single((await store.ReadAsync("owner", connection, reply.From, null, default)).Messages);
+            Assert.Equal([new ReplyAgent("agt_1", "Tobi", "Nova", "Where is it?", "It left Ikeja.", "answered")], read.Agents);
+        }
+        finally
+        {
+            await client.DropDatabaseAsync(database);
+        }
+    }
+
+    [MongoFact]
     public async Task RealMongoDeduplicatesIncomingAndOutgoingAndIsolatesHistory()
     {
         var client = new MongoClient(Environment.GetEnvironmentVariable("PARROT_TEST_MONGO"));
@@ -72,6 +106,45 @@ public class MongoConversationTests
             Assert.Equal(100, firstPage.Messages.Count);
             Assert.Equal(7, secondPage.Messages.Count);
             Assert.Equal(107, firstPage.Messages.Concat(secondPage.Messages).Select(x => x.Id).Distinct().Count());
+        }
+        finally { await client.DropDatabaseAsync(database); }
+    }
+
+    // An agent's question names its chat by conversation key; the inbox names it by connection and customer.
+    [MongoFact]
+    public async Task FindByConversationKeysAsync_ReturnsTheOwnersInboxConversationForEachKeyAndNothingOfAnotherOwners()
+    {
+        MessageSerializationRegistry.Register();
+        var client = new MongoClient(Environment.GetEnvironmentVariable("PARROT_TEST_MONGO"));
+        string database = "parrot_test_" + Guid.NewGuid().ToString("N");
+        var settings = Options.Create(new MongoDbSettings { Database = database, Collection = "messages" });
+        try
+        {
+            var store = new MongoConversationStore(client, settings);
+            var messages = client.GetDatabase(database).GetCollection<MessageDocument>("messages");
+            const string ada = "whatsapp:2348012345678:2349011112222", bayo = "whatsapp:2348099999999:2349011112222";
+            Guid oldConnection = Guid.NewGuid(), newConnection = Guid.NewGuid(), theirs = Guid.NewGuid();
+            WhatsAppMessageDocument Message(string id, string owner, Guid connection, string from, string key, bool outgoing = false) => new()
+            {
+                MessageId = id, OwnerUserId = owner, ConnectionId = connection, Platform = MessagingPlatform.WhatsApp,
+                ExternalAccountId = "2349011112222", ChannelId = "123", ChannelDisplayName = "123", From = from, Type = "text",
+                TextBody = "Hello", Timestamp = "0", ReceivedAt = DateTime.UtcNow, Outgoing = outgoing, ConversationKey = key,
+            };
+            // Ada wrote before the channel was connected again, and after; the reply is stored under her too.
+            await messages.InsertOneAsync(Message("wamid.1", "owner", oldConnection, "2348012345678", ada));
+            await messages.InsertOneAsync(Message("wamid.2", "owner", newConnection, "2348012345678", ada));
+            await messages.InsertOneAsync(Message("outgoing:3", "owner", newConnection, "2348012345678", ada, outgoing: true));
+            // Another workspace's chat that happens to have the same key, and a key only they have.
+            await messages.InsertOneAsync(Message("wamid.4", "other", theirs, "2348012345678", ada));
+            await messages.InsertOneAsync(Message("wamid.5", "other", theirs, "2348099999999", bayo));
+
+            IReadOnlyDictionary<string, (Guid Connection, string Sender)> found =
+                await store.FindByConversationKeysAsync("owner", [ada, bayo, "whatsapp:unknown:2349011112222"], default);
+
+            Assert.Equal((newConnection, "2348012345678"), Assert.Single(found).Value);
+            Assert.Equal(ada, found.Keys.Single());
+            Assert.Empty(await store.FindByConversationKeysAsync("owner", [], default));
+            Assert.Equal((theirs, "2348099999999"), (await store.FindByConversationKeysAsync("other", [bayo], default))[bayo]);
         }
         finally { await client.DropDatabaseAsync(database); }
     }

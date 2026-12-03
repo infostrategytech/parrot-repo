@@ -1,9 +1,12 @@
 namespace Parrot.Domain.Entities;
 
-/// <summary>What a task is about. It picks the icon and the words; every kind is worked the same way.</summary>
+/// <summary>What a task is about. It picks the icon, the words and the statuses it can have (<see cref="WorkTaskStages"/>).</summary>
 public enum WorkTaskKind { Order, Quote, Booking, Issue, CallBack, Other }
 
-/// <summary>Where a task has got to. Open and InProgress need the business, Waiting the customer; Done and Cancelled are closed.</summary>
+/// <summary>
+/// Where a task has got to, the same for every type: Open and InProgress need the business, Waiting is on someone
+/// else; Done and Cancelled are closed. Each type's own statuses (<see cref="WorkTask.Stage"/>) sit in one of these.
+/// </summary>
 public enum WorkTaskState { Open, InProgress, Waiting, Done, Cancelled }
 
 /// <summary>
@@ -72,7 +75,23 @@ public class WorkTask
     /// <summary>Their name when it was given to them, so a task still says who had it after they leave the team.</summary>
     public string? AssigneeName { get; set; }
 
+    /// <summary>The state its status sits in. Kept with <see cref="Stage"/>: the lists and counts go by it.</summary>
     public WorkTaskState State { get; set; } = WorkTaskState.Open;
+
+    /// <summary>
+    /// Its status in its type's words, by code (InFulfillment, Sent, NoAnswer): one of <see cref="WorkTaskStages.For"/>.
+    /// Null for a task saved before statuses had types; <see cref="WorkTaskStages.Of"/> reads it from the state then.
+    /// </summary>
+    public string? Stage { get; set; }
+
+    /// <summary>
+    /// What's known about paying for it: the wallet's record of a checkout payment, copied in when the payment raised
+    /// it, or pay on delivery as the team set it. Null: not tracked (paid some other way, or not yet).
+    /// </summary>
+    public WorkTaskPayment? Payment { get; set; }
+
+    /// <summary>A quote's last day (UTC); null for no end. Once it passes, a sent quote reads Expired (<see cref="WorkTaskStages.Shown"/>).</summary>
+    public DateTime? ValidUntil { get; set; }
 
     public bool Urgent { get; set; }
 
@@ -103,6 +122,36 @@ public class WorkTask
 /// </summary>
 public sealed record WorkTaskLine(string Name, int Quantity, decimal? Price = null, string? Note = null, bool Charge = false);
 
+/// <summary>
+/// Paid and ToCheck are the wallet's: a checkout payment in full, or one that doesn't match the order. PayOnDelivery
+/// and Collected are the team's: the customer pays the rider, and it's paid only once a person says so.
+/// </summary>
+public enum WorkTaskPaymentState { Paid, ToCheck, PayOnDelivery, Collected }
+
+/// <summary>
+/// A task's payment, kept apart from its status: a paid order can still be on hold. The wallet's record is copied in
+/// when a checkout payment raises the task, and nothing changes it after. Pay on delivery is set by the team.
+/// </summary>
+/// <param name="PaidAt">When it was paid; null while a pay-on-delivery order is still to collect.</param>
+/// <param name="Reference">The checkout's reference; null for pay on delivery.</param>
+/// <param name="OrderId">The checkout's order; null for pay on delivery.</param>
+/// <param name="Problem">Why it needs checking: the wrong amount, items sold out meanwhile. Null when it's paid in full.</param>
+/// <param name="CollectedBy">Who on the team said a pay-on-delivery order was paid.</param>
+public sealed record WorkTaskPayment(
+    WorkTaskPaymentState State,
+    decimal Amount,
+    string Currency,
+    DateTime? PaidAt,
+    string? Reference,
+    string? TransactionId,
+    Guid? OrderId,
+    string? Problem = null,
+    string? CollectedBy = null)
+{
+    /// <summary>The wallet's record: never changed by the team.</summary>
+    public bool FromWallet => State is WorkTaskPaymentState.Paid or WorkTaskPaymentState.ToCheck;
+}
+
 /// <summary>What a history entry records. The screens put it into words.</summary>
 public static class WorkTaskActions
 {
@@ -114,7 +163,7 @@ public static class WorkTaskActions
 
     public const string Edited = "edited";
 
-    /// <summary>Value: the state it moved to.</summary>
+    /// <summary>Value: the status it moved to, by its type's code (InFulfillment); older entries name a state (InProgress).</summary>
     public const string State = "state";
 
     /// <summary>Value: the assignee's name; TargetId: their user id.</summary>
@@ -128,8 +177,17 @@ public static class WorkTaskActions
     /// <summary>Value: "on" or "off".</summary>
     public const string Urgent = "urgent";
 
-    /// <summary>An internal note for the team, in Note.</summary>
+    /// <summary>An internal note for the team, in Note. From an agent, it's what the customer said for the team.</summary>
     public const string Note = "note";
+
+    /// <summary>Value: "PayOnDelivery", "Collected" or "cleared".</summary>
+    public const string Payment = "payment";
+
+    /// <summary>A quote's last day. Value: the day (yyyy-MM-dd), or "cleared".</summary>
+    public const string ValidUntil = "valid";
+
+    /// <summary>An agent put a booking in the business's calendar and raised it Confirmed. Value: Confirmed.</summary>
+    public const string Booked = "booked";
 }
 
 /// <summary>

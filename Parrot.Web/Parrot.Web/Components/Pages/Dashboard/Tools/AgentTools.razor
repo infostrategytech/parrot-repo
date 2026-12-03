@@ -5,13 +5,71 @@
 @inject ToastService Toasts
 @implements IDisposable
 
-@if (Store.Available && SummaryOnly && Readiness is { } summary)
+@if (Store.SupportsAgentAccess && SummaryOnly && Readiness is { } summary)
 {
     <InlineError Tone="InlineErrorTone.Info" Message="@summary">
         <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenTools">Choose a booking tool</Button></Action>
     </InlineError>
 }
-else if (Store.Available && !SummaryOnly)
+else if (Store.SupportsAgentAccess && Picks is not null)
+{
+    @* While creating an agent (designer, 2 December 2026): the same rows, chosen before it exists and saved with it.
+       Only when the business has connected a tool, so the step never sends anyone away; the tools that fit the job
+       first and switched on, the rest folded away. *@
+    var usable = Usable;
+    if (usable.Count > 0)
+    {
+        var shown = _showAll ? usable : usable.Where(connection => ToolPicks.Fits(connection.ToolId, UseCase) || Picks.For(connection.Id) is not null).ToList();
+        if (shown.Count == 0) shown = usable;
+        var hidden = usable.Count - shown.Count;
+        <section class="agent-tools is-choosing" aria-labelledby="@_titleId">
+            <div class="agent-tools__intro">
+                <Typography TextStyle="TextStyle.HeadingH4Semibold" As="h2" id="@_titleId">Tools it can use</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agent-tools__hint">@($"Picked for its job. You can change this anytime on {AgentName}'s page.")</Typography>
+            </div>
+            <div class="agent-tools__card">
+                @foreach (var connection in shown)
+                {
+                    var current = connection;
+                    var tool = ToolCatalog.Find(current.ToolId)!;
+                    var pick = Picks.For(current.Id);
+                    var on = pick is not null;
+                    var ability = ToolAccessCopy.Ability(current.ToolId, pick?.Actions ?? current.Granted);
+                    <div class="agent-tools__item @(on ? "is-on" : null)">
+                        <div class="agent-tools__row">
+                            <ToolMark Provider="@tool.Id" Small />
+                            <span class="agent-tools__words">
+                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@tool.Name</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@(current.Status == ToolConnectionStatus.NeedsAttention ? "Needs reconnecting in Tools." : current.ToolId == "google-sheets" && current.Summary is { } sheets ? $"{ability} · {sheets}" : ability)</Typography>
+                            </span>
+                            @if (on && ToolAccessCopy.AskWords(current.ToolId) is { } ask && ToolAccessCopy.CanAskFirst(current.ToolId, pick!.Actions))
+                            {
+                                <div class="agent-tools__mode">
+                                    <SelectField FloatingLabel="@ask.Label" Value="@(pick.Mode == ToolActionMode.Automatic ? ask.Straight : "Ask me first")"
+                                                 Open="@(_modeOpen == current.Id)" OpenChanged="open => _modeOpen = open ? current.Id : null">
+                                        <PopoverOption Label="Ask me first" Active="@(pick.Mode == ToolActionMode.AskFirst)" OnSelect="() => PickMode(current, ToolActionMode.AskFirst)" />
+                                        <PopoverOption Label="@ask.Straight" Active="@(pick.Mode == ToolActionMode.Automatic)" OnSelect="() => PickMode(current, ToolActionMode.Automatic)" />
+                                    </SelectField>
+                                </div>
+                            }
+                            else { <span class="agent-tools__no-mode" aria-hidden="true"></span> }
+                            <Toggle Checked="on" CheckedChanged="value => PickOn(current, value)" Disabled="@(current.Status != ToolConnectionStatus.Connected)"
+                                    AriaLabel="@($"{tool.Name}: {ability}")" />
+                        </div>
+                    </div>
+                }
+            </div>
+            @if (hidden > 0)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-tools__more" @onclick="() => _showAll = true">
+                    <ChildContent>@(hidden == 1 ? "1 more tool" : $"{hidden} more tools")</ChildContent>
+                    <IconRight><Icon Name="IconName.RiArrowDownSLine" /></IconRight>
+                </Button>
+            }
+        </section>
+    }
+}
+else if (Store.SupportsAgentAccess && !SummaryOnly)
 {
     @* What it can do with the business's tools (designer, 2 November 2026): one row per connected tool, in plain words,
        with one switch. A tool that acts keeps one choice under it: ask first, or go straight ahead. The same access as
@@ -93,6 +151,20 @@ else if (Store.Available && !SummaryOnly)
     [Parameter, EditorRequired] public string AgentName { get; set; } = "";
     [Parameter] public string? UseCase { get; set; }
     [Parameter] public bool SummaryOnly { get; set; }
+
+    /// <summary>While creating an agent: the tools picked for it, saved once it exists. The rows change these, not its access.</summary>
+    [Parameter] public ToolPicks? Picks { get; set; }
+    [Parameter] public EventCallback OnPicksChanged { get; set; }
+    private bool _showAll;
+
+    // The tools an agent can be given: connected, or connected and needing a reconnect (shown, not switchable).
+    private List<ToolConnection> Usable => _snapshot is { } snapshot
+        ? [.. snapshot.Connections.Where(connection => connection.Status != ToolConnectionStatus.SetupIncomplete && ToolCatalog.Find(connection.ToolId) is not null)
+            .OrderBy(connection => ToolPicks.Fits(connection.ToolId, UseCase) ? 0 : 1)]
+        : [];
+
+    private Task PickOn(ToolConnection connection, bool on) { Picks?.Set(connection, on); return OnPicksChanged.InvokeAsync(); }
+    private Task PickMode(ToolConnection connection, ToolActionMode mode) { _modeOpen = null; Picks?.SetMode(connection.Id, mode); return OnPicksChanged.InvokeAsync(); }
     private readonly string _titleId = "agent-tools-" + Guid.NewGuid().ToString("N");
     private WorkspaceToolsSnapshot? _snapshot;
     private bool _loading, _busy, _disposed, _focusPending;
@@ -113,7 +185,9 @@ else if (Store.Available && !SummaryOnly)
 
     protected override Task OnParametersSetAsync()
     {
-        if (!Store.Available || AgentId == _forAgent) return Task.CompletedTask;
+        // Choosing: the job picks the tools that fit until the person changes one (going back to change the job too).
+        if (Picks is not null && _snapshot is not null) Picks.Suggest(UseCase, Usable);
+        if (!Store.SupportsAgentAccess || AgentId == _forAgent) return Task.CompletedTask;
         _snapshot = null; _modeOpen = null;
         _forAgent = AgentId; return LoadAsync();
     }
@@ -122,7 +196,11 @@ else if (Store.Available && !SummaryOnly)
         _load?.Cancel(); _load?.Dispose();
         var mine = _load = new CancellationTokenSource(); var ct = mine.Token;
         _loading = true; _error = null;
-        try { var snapshot = await Store.ReadAsync(ct); if (!ct.IsCancellationRequested && !_disposed) _snapshot = snapshot; }
+        try
+        {
+            var snapshot = await Store.ReadAsync(ct);
+            if (!ct.IsCancellationRequested && !_disposed) { _snapshot = snapshot; Picks?.Suggest(UseCase, Usable); }
+        }
         catch (OperationCanceledException) { }
         catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException) { if (!ct.IsCancellationRequested) _error = "Tools couldn't be loaded. Try again."; }
         finally { if (_load == mine) _loading = false; }

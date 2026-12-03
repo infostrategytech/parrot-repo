@@ -72,11 +72,30 @@ public class ConversationItem
     public InboxPersonDto? Assignee { get; set; }
     public DateTime? ControlUntil { get; set; }
     public bool NeedsAnswer { get; set; }
+
+    /// <summary>Agents' questions closed here this session (done, or answered by a reply): a read already on its way
+    /// when one was closed must not show it again.</summary>
+    public HashSet<string> ClosedQuestions { get; } = [];
     public InboxAttentionDto? Attention { get; set; }
     public InboxCustomerDto? Customer { get; set; }
 
     /// <summary>The live agent covering this conversation's channel. Null when no agent is connected to it.</summary>
     public InboxPersonDto? ChannelAgent { get; set; }
+
+    /// <summary>Every live agent switched on for this conversation's number, in the AI service's order.</summary>
+    public IReadOnlyList<InboxPersonDto> Agents { get; set; } = [];
+
+    /// <summary>Several agents answer here, through the AI service's super agent: the screens name them together.</summary>
+    public bool HasAgentTeam => Agents.Count > 1;
+
+    /// <summary>"Nia and 2 others", or the one agent's name.</summary>
+    public string TeamName => AgentTeam.Names(Agents.Select(a => a.Name).ToList());
+
+    /// <summary>The agents are named together, unless one of them is waiting on the team: then that one is.</summary>
+    public bool RepliesAsTeam => HasAgentTeam && !NeedsAnswer;
+
+    /// <summary>Who the screens say is replying here: "Nia and 2 others", or one agent's name.</summary>
+    public string ReplyingName => RepliesAsTeam ? TeamName : AiAgent?.Name ?? ChannelAgent?.Name ?? "the AI agent";
 
     /// <summary>An AI agent owns this conversation, so the AI controls apply.</summary>
     public bool HasAiAgent => AiAgent is not null && AiState is not null;
@@ -126,4 +145,10 @@ public class ConvMessage
     public string? Answer { get; set; }
     /// <summary>The message this one replies to (quotes), or null.</summary>
     public InboxQuoteDto? ReplyTo { get; set; }
+
+    /// <summary>The agents the AI service asked for this AI reply, when several helped write it, in its order.</summary>
+    public IReadOnlyList<InboxReplyAgentDto> Agents { get; set; } = [];
+
+    /// <summary>Those whose answers made the reply: the reply is theirs.</summary>
+    public IReadOnlyList<InboxReplyAgentDto> AnsweredBy => Agents.Where(a => a.Status == "answered").ToList();
 }

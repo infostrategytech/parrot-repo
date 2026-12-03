@@ -15,6 +15,8 @@
 @inject Parrot.Web.Services.Realtime.RealtimeClient Realtime
 @inject Parrot.Web.Services.InboxUnreadState Unread
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore Tasks
+@inject Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient CalendarEvents
+@inject Parrot.Web.Features.Dashboard.Tools.BookingLinksClient BookingLinks
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskQuestions TaskQuestions
 @inject Parrot.Web.Features.Dashboard.AiAgents.State.AiAgentsState AgentSetup
 
@@ -212,7 +214,8 @@
                                          OnSelect="() => SelectConversationAsync(conversation.Id)"
                                          OnTogglePin="() => TogglePinAsync(conversation)"
                                          OnToggleUnread="() => ToggleMarkedUnreadAsync(conversation)"
-                                         AgentLook="@AgentLookup.Look(conversation.AiAgent?.Id, conversation.AiAgent?.Name, AgentSetup.Agents)" />
+                                         AgentLook="@AgentLookup.Look(conversation.AiAgent?.Id, conversation.AiAgent?.Name, AgentSetup.Agents)"
+                                         TeamLooks="@TeamLooks(conversation)" />
                     }
 
                     @if (_more)
@@ -274,15 +277,8 @@
                     </ChildContent>
                 </Button>
                 <div class="inbox-conversation__actions">
-                    @if (_selected.HasAiAgent)
-                    {
-                        <span class="inbox-agent-presence is-@_selected.AiState.ToString()!.ToLowerInvariant()">
-                            <span class="agent-face-inline"><Parrot.Web.Components.Pages.Dashboard.AiAgents.AgentFace Look="@SelectedLook" Paused="@(_selected.AiState != AiState.Active)" /></span>
-                            <Typography TextStyle="TextStyle.Small12Semibold" As="span">@_selected.AiAgent!.Name</Typography>
-                            <i aria-hidden="true"></i>
-                            <Typography TextStyle="TextStyle.Small12Semibold" As="span">@(_selected.AiState == AiState.Active ? "Replying" : "Paused")</Typography>
-                        </span>
-                    }
+                    @* Who is replying is said once, on the takeover card above the reply box (designer, 23 November 2026): the
+                       header no longer repeats it. The escalation chip stays: only it says that. *@
                     @if (_selected.HasAiAgent && _selected.ActiveEscalation is { } esc)
                     {
                         <span class="inbox-escalation-chip" title="@(esc.Problem is { Length: > 0 } p ? p : null)">
@@ -293,7 +289,7 @@
                     <ActionMenu Label="More actions" Glyph="IconName.RiMore2Fill">
                         @if (_selected.HasChannelAgent && _selected.AiState != AiState.Active)
                         {
-                            <ActionMenuItem Label="@ResponseControl.ReturnWords(_selected, _selected.AiAgent?.Name ?? _selected.ChannelAgent!.Name)" Glyph="IconName.RiRobot3Fill"
+                            <ActionMenuItem Label="@ResponseControl.ReturnWords(_selected, _selected.ReplyingName)" Glyph="IconName.RiRobot3Fill"
                                             OnClick="() => ActAsync(conversation => Client.ReturnToAiAsync(conversation.ConnectionId, conversation.Sender, _lifetime.Token))" />
                         }
                         <ActionMenuItem Label="@(_selected.Pinned ? "Unpin" : "Pin to top")" Glyph="IconName.RiPushpin2Fill"
@@ -304,16 +300,21 @@
                         {
                             <ActionMenuItem Label="Create task" Glyph="IconName.RiClipboardFill" OnClick="StartTask" />
                         }
+                        @if (BookingLinks.Available)
+                        {
+                            <ActionMenuItem Label="Send booking link" Glyph="IconName.RiCalendarCheckFill" OnClick="StartBooking" />
+                        }
                     </ActionMenu>
                 </div>
             </header>
             <div class="inbox-conversation__content">
                 <div class="inbox-conversation__body">
-                    <ConversationTimeline @key="_selected.Id" Conversation="@_selected"
+                    <ConversationTimeline @ref="_timeline" @key="_selected.Id" Conversation="@_selected"
                                           AuthorName="@AuthorName" AuthorSeed="@AuthorSeed" Busy="@_busy"
                                           OnLoadOlder="LoadOlderAsync" OnSent="RefreshAsync" OnChanged="RefreshAsync"
                                           OnCustomerDetails="OpenCustomerDetailsAsync" FocusMessageId="@FocusMessage"
                                           AgentLook="@AgentLookup.Look(_selected.AiAgent?.Id, _selected.AiAgent?.Name, AgentSetup.Agents)"
+                                          TeamLooks="@TeamLooks(_selected)"
                                           OnOpenTask="OpenTaskAsync" />
                 </div>
 
@@ -341,9 +342,16 @@
 @if (_selected is not null)
 {
     <Parrot.Web.Components.Pages.Dashboard.TaskRequests.NewTaskDialog Open="_taskOpen" Customer="TaskCustomer(_selected)"
+                                                                      ConnectionId="_selected.ConnectionId" Sender="@_selected.Sender" CustomerName="@_selected.CustomerName"
                                                                       OnClose="() => _taskOpen = false" OnCreated="TaskAddedAsync" />
+
 }
 
+
+@if (_selected is not null && BookingLinks.Available)
+{
+    <NewBookingDialog Open="_bookingOpen" OnClose="() => _bookingOpen = false" OnLinkCreated="BookingLinkCreatedAsync" />
+}
 
 @* A chat's task, over the chat: its details, status and actions without leaving the Inbox. *@
 <Parrot.Web.Components.Pages.Dashboard.TaskRequests.TaskPanel Item="OpenTask" Team="_taskTeam" Now="DateTime.UtcNow"
@@ -353,6 +361,14 @@
 @code {
     private bool _taskOpen;
     private void StartTask() => _taskOpen = true;
+
+    private bool _bookingOpen;
+    private ConversationTimeline? _timeline;
+    private void StartBooking() => _bookingOpen = true;
+    private async Task BookingLinkCreatedAsync(string url)
+    {
+        if (_timeline is not null) await _timeline.PrefillReplyAsync(url);
+    }
 
     private static Parrot.Web.Features.Dashboard.TaskRequests.TaskCustomer TaskCustomer(ConversationItem conversation) =>
         new(conversation.CustomerName, conversation.Channel,
@@ -394,7 +410,9 @@
     private ElementReference _customerPanel;
     private bool _customerFocusPending;
 
-    private string? SelectedLook => AgentLookup.Look(_selected?.AiAgent?.Id, _selected?.AiAgent?.Name, AgentSetup.Agents);
+    // Every agent on the conversation's number, by its look in the Inbox.
+    private IReadOnlyList<string> TeamLooks(ConversationItem conversation) =>
+        conversation.Agents.Select(a => AgentLookup.Look(a.Id, a.Name, AgentSetup.Agents)).OfType<string>().ToList();
 
     private static readonly (InboxScope Value, string Label)[] ScopeOptions =
         [(InboxScope.All, "All"), (InboxScope.Unread, "Unread"), (InboxScope.NeedsYou, "Needs you")];
@@ -413,7 +431,11 @@
         _openTaskId = id;
     }
     private int _questionsGeneration;
-    private InboxNeed Need(ConversationItem conversation) => InboxAttentionRules.Reason(conversation, Tasks.Me.Id, _taskQuestions);
+    private InboxNeed Need(ConversationItem conversation) => InboxAttentionRules.Reason(conversation, Tasks.Me.Id, _taskQuestions, AnswersAgents);
+    // The people the agents' waiting questions are for; the API only flags questions for them, and a pushed approval is checked here too.
+    private bool AnswersAgents => AuthState.CurrentUser?.Can(Parrot.Application.Teams.WorkspacePermissions.ConversationsTakeOver) == true;
+    // What the banner's "questions need your answer" counts: agents' questions and the approvals they wait on.
+    private static bool HasAgentQuestion(ConversationItem item) => item.NeedsAnswer || item.PendingApproval is not null;
     private bool NeedsMe(ConversationItem conversation) => Need(conversation) != InboxNeed.None;
     private void QuestionsChanged() { if (!_disposed) _ = InvokeAsync(async () => { await LoadQuestionsAsync(); await RefreshAsync(); StateHasChanged(); }); }
     private async Task LoadQuestionsAsync()
@@ -505,7 +527,7 @@
                 InboxScope.NeedsYou => list.Where(NeedsMe),
                 _ => list
             };
-            if (_onlyAiQuestions) list = list.Where(item => item.NeedsAnswer);
+            if (_onlyAiQuestions) list = list.Where(HasAgentQuestion);
             if (_filters.Channel is { } channel) list = list.Where(item => item.Channel == channel);
             if (_filters.Status is { } status) list = list.Where(item => item.Status == status);
             if (_filters.AgentId is { } agent) list = list.Where(item => item.AiAgent?.Id == agent);
@@ -815,7 +837,8 @@
         if (!older && item.HistoryLoaded && item.Messages.Count > 0)
         {
             var known = item.Messages.Select(m => m.Id).ToHashSet();
-            while (cursor is not null && !messages.Any(m => known.Contains(m.Id)))
+            // An agent's question rides on every newest page, so it never proves the pages meet.
+            while (cursor is not null && !messages.Any(m => m.Kind != "ai_question" && known.Contains(m.Id)))
             {
                 var previous = await Client.ReadAsync(item.ConnectionId, item.Sender, cursor, _lifetime.Token);
                 if (token != AuthState.CurrentUser?.Token || _disposed) return;
@@ -827,6 +850,7 @@
         // own replies and a first load of the history do not.
         var seen = item.Messages.Select(m => m.Id).ToHashSet();
         var wasLoaded = item.HistoryLoaded;
+        if (!older) ConversationsState.DropClosedQuestions(item, page.Messages);
         ConversationsState.Merge(item, messages);
         if (!older && wasLoaded && item.Messages.Any(m => m.Kind == MessageKind.Customer && !seen.Contains(m.Id)))
             Feedback.Play(Parrot.Web.Services.FeedbackSound.Incoming);
@@ -835,7 +859,8 @@
         if (!older) await LoadNotesAsync(item);
         if (!older) await ClearMarkedUnreadAsync(item);
         // Reading a thread reads its messages, up to the newest this read returned.
-        if (!older && item.UnreadCount > 0 && page.Messages.LastOrDefault() is { } newest)
+        // Up to the newest message, not an agent's question: the channel knows nothing of those.
+        if (!older && item.UnreadCount > 0 && page.Messages.LastOrDefault(m => m.Kind != "ai_question") is { } newest)
             await TryMarkReadAsync(item, newest.Id);
     }
 

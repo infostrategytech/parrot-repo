@@ -47,6 +47,8 @@
 
 .task-row__words ::deep .task-row__meta { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); color: var(--colors-text-muted); }
 .task-row__words ::deep .task-row__urgent { color: var(--colors-text-destructive); }
+.task-row__words ::deep .task-row__paid { color: var(--colors-accent-emerald-text); }
+.task-row__words ::deep .task-row__check { color: var(--colors-feedback-warning-text); }
 
 .task-row__customer { display: grid; gap: var(--spacing-xs); }
 .task-row__customer ::deep .task-row__name { overflow: hidden; color: var(--colors-text-primary); text-overflow: ellipsis; white-space: nowrap; }
@@ -109,3 +111,4 @@
   .task-row__status { grid-row: 4; justify-content: flex-start; padding-left: calc(var(--ds-tasks-icon) + var(--spacing-md)); }
   .task-row__status ::deep .filter-popover.is-quiet { left: var(--spacing-none); }
 }
+.task-row__words ::deep .task-row__owed { color: var(--colors-text-secondary); }

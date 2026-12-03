@@ -35,10 +35,22 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<WorkspacePaymentSettings> WorkspacePaymentSettings => Set<WorkspacePaymentSettings>();
+    public DbSet<WorkspaceWallet> WorkspaceWallets => Set<WorkspaceWallet>();
+    public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
+
+    /// <summary>The unique index on a ledger entry's reference: one entry per event.</summary>
+    public const string WalletTransactionReferenceIndex = "UQ_WalletTransactions_Reference";
 
     public DbSet<BusinessSource> BusinessSources => Set<BusinessSource>();
     public DbSet<WorkspaceSourceState> WorkspaceSourceStates => Set<WorkspaceSourceState>();
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
+    public DbSet<PaymentEventOutbox> PaymentEventOutbox => Set<PaymentEventOutbox>();
+
+    public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
+
+    // A task's payment as JSON: its state by name, so the column reads on its own.
+    private static readonly JsonSerializerOptions TaskPaymentJson = new() { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -374,6 +386,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasColumnType("jsonb")
                 .IsRequired();
 
+            entity.Property(t => t.Stage).HasMaxLength(WorkTaskStages.MaxCode);
+
+            // Copied in once and only ever read whole, so one JSON document like the lines.
+            entity.Property(t => t.Payment)
+                .HasConversion(
+                    payment => payment == null ? null : JsonSerializer.Serialize(payment, TaskPaymentJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<WorkTaskPayment>(json, TaskPaymentJson))
+                .HasColumnType("jsonb");
+
             entity.HasIndex(t => new { t.WorkspaceId, t.Number }).IsUnique();
             entity.HasIndex(t => new { t.WorkspaceId, t.State });
             entity.HasIndex(t => new { t.ConnectionId, t.CustomerSender });
@@ -402,6 +423,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(o => o.WorkspaceId).IsRequired().HasMaxLength(450);
             entity.HasOne<Workspace>().WithMany().HasForeignKey(o => o.WorkspaceId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(o => o.AgentId).HasMaxLength(64);
             entity.Property(o => o.CustomerSender).HasMaxLength(256).IsRequired();
             entity.Property(o => o.CustomerName).HasMaxLength(120);
             entity.Property(o => o.CustomerEmail).HasMaxLength(254);
@@ -409,6 +431,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(o => o.Note).HasMaxLength(500);
             entity.Property(o => o.Reference).HasMaxLength(64).IsRequired();
             entity.Property(o => o.IdempotencyKey).HasMaxLength(100).IsRequired();
+            entity.Property(o => o.LastChangeKey).HasMaxLength(100);
             entity.Property(o => o.Status).HasConversion<string>().HasMaxLength(32);
             entity.Property(o => o.Currency).HasMaxLength(3).IsRequired();
             entity.Property(o => o.Provider).HasMaxLength(32).IsRequired();
@@ -444,6 +467,46 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         });
 
         // A workspace's checkout settings: one row per workspace, made when the business first saves.
+        // One wallet per workspace, keyed by it and gone with it. A balance below zero is refused here
+        // as well as in code, so no bug can leave a business owing money it never had.
+        builder.Entity<WorkspaceWallet>(entity =>
+        {
+            entity.HasKey(w => w.WorkspaceId);
+            entity.Property(w => w.WorkspaceId).HasMaxLength(450);
+            entity.HasOne<Workspace>().WithOne().HasForeignKey<WorkspaceWallet>(w => w.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(w => w.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(w => w.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.ToTable(t => t.HasCheckConstraint("CK_WorkspaceWallets_BalanceMinor", "\"BalanceMinor\" >= 0"));
+        });
+
+        // A wallet's ledger: added to, never changed. The reference is unique across every wallet, so one event
+        // (an order's payment) is only ever counted once.
+        builder.Entity<WalletTransaction>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.Id).ValueGeneratedNever();
+            entity.Property(t => t.WorkspaceId).IsRequired().HasMaxLength(450);
+            entity.HasOne<WorkspaceWallet>().WithMany().HasForeignKey(t => t.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(t => t.Type).HasConversion<string>().HasMaxLength(16);
+            entity.Property(t => t.Status).HasConversion<string>().HasMaxLength(16);
+            entity.Property(t => t.ActionBy).HasMaxLength(450).IsRequired();
+            entity.Property(t => t.Kind).HasConversion<string>().HasMaxLength(32);
+            entity.Property(t => t.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(t => t.Reference).HasMaxLength(128).IsRequired();
+            entity.Property(t => t.ProviderTransactionId).HasMaxLength(256);
+            entity.Property(t => t.Description).HasMaxLength(500).IsRequired();
+            entity.Property(t => t.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasIndex(t => t.Reference).IsUnique().HasDatabaseName(WalletTransactionReferenceIndex);
+            entity.HasIndex(t => new { t.WorkspaceId, t.CreatedAt }).HasDatabaseName("IX_WalletTransactions_Workspace_CreatedAt");
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_WalletTransactions_AmountMinor", "\"AmountMinor\" > 0");
+                t.HasCheckConstraint("CK_WalletTransactions_BalanceAfterMinor", "\"BalanceAfterMinor\" >= 0");
+            });
+        });
+
         builder.Entity<WorkspacePaymentSettings>(entity =>
         {
             entity.HasKey(s => s.WorkspaceId);
@@ -458,6 +521,39 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_CheckoutMinutes", "\"CheckoutMinutes\" BETWEEN 5 AND 1440");
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_PaymentMinutes", "\"PaymentMinutes\" BETWEEN 5 AND 120");
             });
+        });
+
+        // An app a workspace connected for its agents (Google Calendar, …): one per tool per workspace.
+        builder.Entity<ToolConnection>(entity =>
+        {
+            entity.HasKey(c => c.Id);
+            entity.Property(c => c.Id).ValueGeneratedNever();
+            entity.Property(c => c.WorkspaceId).IsRequired().HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(c => c.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(c => c.ToolId).IsRequired().HasMaxLength(64);
+            entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(c => c.AccountName).HasMaxLength(320);
+            // Encrypted with Data Protection, so a long text column.
+            entity.Property(c => c.RefreshTokenEncrypted);
+            entity.Property(c => c.ConnectedBy).HasMaxLength(450);
+            entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
+            entity.Property(c => c.SettingsJson).HasColumnType("text");
+            entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
+        });
+
+        // An event the team added to the workspace's Google Calendar from a conversation. The notes stay in Google.
+        builder.Entity<CalendarEvent>(entity =>
+        {
+            entity.HasKey(e => new { e.WorkspaceId, e.Id });
+            entity.Property(e => e.WorkspaceId).HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(e => e.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(e => e.CustomerSender).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.TimeZone).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Link).HasMaxLength(2048);
+            entity.Property(e => e.CreatedBy).HasMaxLength(450);
         });
 
         // One row per independently identifiable business resource on a connected channel.
@@ -516,6 +612,25 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => e.NextAttemptAt)
                 .HasFilter("\"PublishedAt\" IS NULL")
                 .HasDatabaseName("IX_OutboxEvents_Eligible");
+        });
+
+        // Payment events for payment.events, written with the payment they describe. The id is the event id,
+        // made from the order and the type, so the key stops a second event for the same order.
+        builder.Entity<PaymentEventOutbox>(entity =>
+        {
+            entity.ToTable("PaymentEventOutbox");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.WorkspaceId).IsRequired().HasMaxLength(450);
+            entity.Property(e => e.Type).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.Key).IsRequired().HasMaxLength(512);
+            entity.Property(e => e.Payload).IsRequired().HasColumnType("text");
+            entity.Property(e => e.LastError).HasMaxLength(2000);
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasIndex(e => e.OrderId);
+            entity.HasIndex(e => e.NextAttemptAt)
+                .HasFilter("\"PublishedAt\" IS NULL")
+                .HasDatabaseName("IX_PaymentEventOutbox_Eligible");
         });
     }
 

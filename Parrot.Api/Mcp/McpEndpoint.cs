@@ -19,7 +19,8 @@ public static class McpEndpoint
         services.AddMcpServer(options => options.ServerInfo = new () { Name = "parrot", Title = "Parrot", Version = "1" })
             .WithHttpTransport()
             .WithTools<ProductTools>()
-            .WithTools<PaymentTools>();
+            .WithTools<PaymentTools>()
+            .WithTools<TaskTools>();
         return services;
     }
 

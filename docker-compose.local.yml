@@ -48,6 +48,9 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # On the kafka_data volume. Without this the image keeps its default, /tmp/kafka-logs, in the
+      # container, and a recreate (not a restart) loses every topic, message and offset.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -85,7 +88,10 @@ services:
         create messages.outbound 24
         create messages.outbound.dlq 3
         create agent.events 6
+        create ai.reply.requested 24
+        create ai.reply.requested.dlq 3
         create business.knowledge.sources 6
+        create payment.events 6
     restart: "no"
     networks: [parrot]
 
@@ -183,6 +189,8 @@ services:
       Redis__ConnectionString: redis:6379
       GoogleOAuth__ClientId: ${GOOGLE_CLIENT_ID:-local-placeholder.apps.googleusercontent.com}
       GoogleOAuth__ClientSecret: ${GOOGLE_CLIENT_SECRET:-local-placeholder}
+      # Google Calendar on the Tools page (uses the Google client above; Google returns people to the web app).
+      Tools__GoogleCalendar__Enabled: ${TOOLS_GOOGLE_CALENDAR_ENABLED:-false}
       # Facebook sign-in: off until a Facebook app is set (FACEBOOK_APP_ID and FACEBOOK_APP_SECRET).
       FacebookOAuth__AppId: ${FACEBOOK_APP_ID:-}
       FacebookOAuth__AppSecret: ${FACEBOOK_APP_SECRET:-}
@@ -203,10 +211,10 @@ services:
       OmniAi__BaseUrl: ${OMNI_AI_BASE_URL:-http://host.docker.internal:8000}
       # The orientation service (talking to the AI about the business, by voice). Empty: not offered.
       OmniAi__OrientationUrl: ${OMNI_ORIENTATION_URL:-}
-      # Checkouts (create_checkout): the customer pays from the checkout page, through the
+      # Checkouts (create_cart): the customer pays from the checkout page, through the
       # platform's Accelerate account (the sandbox unless ACCELERATE_BASE_URL says otherwise).
       # The keys come from the shell (ACCELERATE_PUBLIC_KEY / ACCELERATE_SECRET_KEY, and
-      # ACCELERATE_CLIENT_SECRET for webhooks), never this file. Without them checkouts are
+      # ACCELERATE_WEBHOOK_SECRET for webhooks), never this file. Without them checkouts are
       # still made, but Pay is refused. PAYMENT_LINKS_ENABLED=false turns checkouts off.
       FeatureFlags__PaymentLinks: ${PAYMENT_LINKS_ENABLED:-true}
       Payments__CallbackUrl: ${PAYMENT_CALLBACK_URL:-http://localhost:5255/payment/complete}
@@ -215,6 +223,7 @@ services:
       Payments__Accelerate__PublicKey: ${ACCELERATE_PUBLIC_KEY:-}
       Payments__Accelerate__SecretKey: ${ACCELERATE_SECRET_KEY:-}
       Payments__Accelerate__ClientSecret: ${ACCELERATE_CLIENT_SECRET:-}
+      Payments__Accelerate__WebhookSecret: ${ACCELERATE_WEBHOOK_SECRET:-}
       # The object store for image uploads. The app writes to MinIO over the
       # compose network; the URLs it hands back are read by the browser
       # through the published port, so the two bases are not the same host.
@@ -226,6 +235,8 @@ services:
       Storage__AccessKey: ${MINIO_ROOT_USER:-parrot-local}
       Storage__SecretKey: ${MINIO_ROOT_PASSWORD:-parrot-local-secret}
       Storage__MediaBucket: parrot-private
+      # The start of the download links in MessagePersisted: the API as this machine reaches it.
+      Storage__MediaLinkBaseUrl: http://localhost:5222
       # The verification code every sign-up on this stack accepts, so no
       # mailbox is needed to finish one; the API refuses to start with it set
       # outside Development. The breach lookup is off to keep the stack offline.
@@ -279,7 +290,8 @@ services:
   # One program, four jobs, each its own service so each scales on its own backlog (Worker__Roles):
   #   message-processor: messages.inbound -> MongoDB -> messages.persisted, the only thing that stores incoming messages.
   #     It also reads each channel's business profile (businessknowledge) and sends the snapshots to
-  #     business.knowledge.sources (sourcesoutbox); both take rows by lease, so running several is safe.
+  #     business.knowledge.sources (sourcesoutbox), and publishes payment events to payment.events (paymentevents);
+  #     all take rows by lease, so running several is safe.
   #   media-worker: copies customers' pictures and files into private storage (messages.media).
   #   outbound-worker: hands agents' pictures and files to WhatsApp or Messenger (messages.outbound).
   #   ai-reply-worker: consumes ai.reply.requested events and routes AI-generated replies back through the channel.
@@ -291,7 +303,7 @@ services:
     restart: unless-stopped
     environment: &message-worker-env
       DOTNET_ENVIRONMENT: Development
-      Worker__Roles: messages,sourcesoutbox,businessknowledge
+      Worker__Roles: messages,sourcesoutbox,businessknowledge,paymentevents
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=parrot;Username=postgres;Password=${POSTGRES_PASSWORD:-parrot_dev_password}
       Kafka__BootstrapServers: kafka:9092
       MongoDB__ConnectionString: mongodb://mongodb:27017
@@ -306,6 +318,8 @@ services:
       Storage__ServiceUrl: http://minio:9000
       Storage__AccessKey: ${MINIO_ROOT_USER:-parrot-local}
       Storage__SecretKey: ${MINIO_ROOT_PASSWORD:-parrot-local-secret}
+      # The start of the download links in MessagePersisted: the API as this machine reaches it.
+      Storage__MediaLinkBaseUrl: http://localhost:5222
       # The AI service: needed so inbound messages are tagged UserToAgent when an agent is live.
       JwtSettings__Secret: ${JWT_SECRET:-dev-secret-at-least-32-characters-long}
       JwtSettings__Issuer: ParrotApi
@@ -359,6 +373,8 @@ services:
       GrpcSettings__BaseUrl: http://parrot-grpc:8080
       # Must match the API's: with it on, agents live in the API and can be turned on.
       OmniAi__Enabled: ${OMNI_AI_ENABLED:-true}
+      # The Tools page and the inbox's "Create event". Off: the page says tools aren't available yet.
+      Tools__Enabled: ${TOOLS_ENABLED:-false}
       # Shows "Continue with Facebook" on Sign in and Sign up; turn on with the API's Facebook app.
       Sso__Facebook: ${FACEBOOK_SSO_ENABLED:-false}
       OmniAi__OrientationVoice: ${OMNI_ORIENTATION_VOICE:-true}

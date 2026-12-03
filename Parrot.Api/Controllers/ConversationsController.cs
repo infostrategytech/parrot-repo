@@ -8,6 +8,7 @@ using Parrot.Api.Monitoring;
 using Parrot.Api.Security;
 using Parrot.Api.Utils;
 using Parrot.Application.Agents;
+using Parrot.Application.Contracts.Conversations;
 using Parrot.Application.Conversations;
 using Parrot.Application.Integrations;
 using Parrot.Application.Logging;
@@ -26,8 +27,17 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     IWhatsAppConnectionRepository connections, IFacebookConnectionRepository facebook,
     ITikTokConnectionRepository tikTokConnections, IInstagramConnectionRepository instagram,
     IHumanTakeoverStore humanTakeover, IAgentOrchestratorClient orchestrator, IMemoryCache cache,
-    IAppLogger<ConversationsController> logger) : ControllerBase
+    IAiOperationsService operations, IAppLogger<ConversationsController> logger) : ControllerBase
 {
+    // The AI service's agents for the workspace, shared for 30 s: they rarely change, and every inbox read needs them.
+    private async Task<T> CachedAsync<T>(string key, Func<Task<T>> read) where T : class
+    {
+        if (cache.TryGetValue(key, out T? cached) && cached is not null) return cached;
+        T fresh = await read();
+        cache.Set(key, fresh, TimeSpan.FromSeconds(30));
+        return fresh;
+    }
+
     // The workspace owns the conversations; what has been read, what is pinned
     // or set aside, and who wrote a note, belong to the person signed in.
     private string Owner => User.WorkspaceId()
@@ -39,6 +49,10 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     // The connections a channel-limited team member reaches; null for everyone else.
     private IReadOnlySet<Guid>? Reach => HttpContext.WorkspaceAccess().AllowedConnections;
 
+    // Who may change what the agents know, as the web's Knowledge access rule names them; the owner always may.
+    private static readonly string[] KnowledgeEditors =
+        [WorkspacePermissions.AgentsCreate, WorkspacePermissions.AgentsEdit, WorkspacePermissions.WorkspaceManage];
+
     [HttpGet]
     public async Task<IActionResult> List(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
     {
@@ -49,38 +63,42 @@ public sealed class ConversationsController(IConversationStore store, IConversat
             : await store.ListAsync(Owner, skip, take, cancellationToken);
         IReadOnlyDictionary<(Guid Connection, string Sender), ConversationFlags> marks = await ReachableFlagsAsync(cancellationToken);
 
-        // Pinned conversations lead the first page wherever they fall in the newest-first order, so a pin older
-        // than the page is still there. A page that holds one already is not repeated by it.
+        // Open agent questions and approvals, for the people the waiting list is for.
+        Dictionary<(Guid, string), ConversationQuestions> questions = HttpContext.WorkspaceAccess().Can(WorkspacePermissions.ConversationsTakeOver)
+            ? (await operations.OpenByConversationAsync(Owner, HttpContext.SessionToken(), Reach, cancellationToken)).ToDictionary(q => (q.ConnectionId, q.Sender))
+            : [];
+
+        // Pinned conversations, and those with an open question, lead the first page wherever they fall in the
+        // newest-first order, so an older one is still there. A page that holds one already is not repeated by it.
         List<ConversationSummary> rows = [.. page];
         if (skip == 0)
         {
             HashSet<(Guid, string)> listed = [.. page.Select(c => (c.ConnectionId, c.Sender))];
-            List<(Guid, string)> missing = [.. marks.Where(m => m.Value.Pinned).Select(m => m.Key).Where(k => !listed.Contains(k))];
+            List<(Guid, string)> missing = [.. marks.Where(m => m.Value.Pinned).Select(m => m.Key).Concat(questions.Keys)
+                .Where(k => !listed.Contains(k)).Distinct()];
             rows.AddRange(await store.FindAsync(Owner, missing, cancellationToken));
         }
 
         IReadOnlyDictionary<(Guid, string), int> unread = await reads.CountUnreadAsync(Owner, Reader,
             rows.Select(c => (c.ConnectionId, c.Sender)).ToList(), cancellationToken);
 
-        // One call to the AI service returns every live agent mapped to its channel platform.
+        // One call to the AI service returns every live agent switched on for each number (several can share one).
         // The result is cached per workspace for 30 s; agents rarely change and the cache stays fresh enough.
         // If the AI service is unreachable the inbox degrades gracefully: no channel agent shown.
-        IReadOnlyDictionary<string, ConversationAgentRef> agentByChannel;
+        IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>> agentsByConnection = new Dictionary<Guid, IReadOnlyList<ConversationAgentRef>>();
         try
         {
-            string cacheKey = $"channel_agents:{Owner}";
-            if (!cache.TryGetValue(cacheKey, out IReadOnlyDictionary<string, ConversationAgentRef>? cached) || cached is null)
-            {
-                cached = await orchestrator.GetChannelAgentMapAsync(Owner, cancellationToken);
-                cache.Set(cacheKey, cached, TimeSpan.FromSeconds(30));
-            }
-            agentByChannel = cached;
+            agentsByConnection = await CachedAsync($"connection_agents:{Owner}", () => orchestrator.GetConnectionAgentsAsync(Owner, cancellationToken));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "channel_agents.unavailable OwnerId={OwnerId} — inbox degrades: no channel agent shown", Owner);
-            agentByChannel = new Dictionary<string, ConversationAgentRef>();
         }
+
+        // The orchestrator names its live agents; Parrot's own agent list may not know the one that asked.
+        Dictionary<string, ConversationAgentRef> liveAgents = agentsByConnection.Values.SelectMany(agents => agents)
+            .DistinctBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
 
         // One batch query for active human takeovers across the whole page.
         List<(Guid, string)> keys = [.. rows.Select(c => (c.ConnectionId, c.Sender))];
@@ -91,16 +109,23 @@ public sealed class ConversationsController(IConversationStore store, IConversat
             .Select(c =>
             {
                 marks.TryGetValue((c.ConnectionId, c.Sender), out ConversationFlags? mark);
+                questions.TryGetValue((c.ConnectionId, c.Sender), out ConversationQuestions? open);
                 bool hasActiveTakeover = activeTakeovers.ContainsKey((c.ConnectionId, c.Sender));
-                ConversationAgentRef? channelAgent = agentByChannel.GetValueOrDefault(c.Channel);
+                IReadOnlyList<ConversationAgentRef> onNumber = agentsByConnection.GetValueOrDefault(c.ConnectionId) ?? [];
+                // The first of them, for a web app from before agents could share a channel.
+                ConversationAgentRef? channelAgent = onNumber.FirstOrDefault();
                 return c with
                 {
                     UnreadCount = unread.GetValueOrDefault((c.ConnectionId, c.Sender)),
                     Pinned = mark?.Pinned ?? false,
                     MarkedUnread = mark?.MarkedUnread ?? false,
                     ChannelAgent = channelAgent,
+                    Agents = onNumber,
                     ControlUntil = activeTakeovers.TryGetValue((c.ConnectionId, c.Sender), out DateTime? until) ? until : null,
                     AiState = hasActiveTakeover ? "handoff" : channelAgent is not null ? "active" : null,
+                    NeedsAnswer = open?.NeedsAnswer ?? false,
+                    PendingApproval = open?.Approval,
+                    AiAgent = open?.Agent is { } asker ? liveAgents.GetValueOrDefault(asker.Id) ?? asker : null,
                 };
             })
             .OrderByDescending(c => c.Pinned).ThenByDescending(c => c.UpdatedAt));
@@ -194,7 +219,41 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         [FromQuery] string? before, CancellationToken cancellationToken)
     {
         await EnsureConnectionOwnedAsync(connectionId, cancellationToken);
-        return Ok(mediaLinks.Sign(await store.ReadAsync(Owner, connectionId, sender, before, cancellationToken)));
+        MessagePage page = await store.ReadAsync(Owner, connectionId, sender, before, cancellationToken);
+
+        // The newest page also carries the agents' open questions here, for the people who can answer them.
+        if (before is null && HttpContext.WorkspaceAccess().Can(WorkspacePermissions.ConversationsTakeOver))
+        {
+            IReadOnlyList<ConversationMessage> questions = await operations.OpenQuestionsAsync(
+                Owner, HttpContext.SessionToken(), Reach, connectionId, sender, cancellationToken);
+            if (questions.Count > 0) page = page with { Messages = [.. page.Messages.Concat(questions).OrderBy(m => m.ReceivedAt)] };
+        }
+
+        return Ok(mediaLinks.Sign(page));
+    }
+
+    // Closes an agent's question without a reply from here: the person dealt with it another way.
+    [HttpPost("{connectionId:guid}/questions/{questionId}/done")]
+    [RequirePermission(WorkspacePermissions.ConversationsTakeOver)]
+    public async Task<IActionResult> MarkQuestionDone(Guid connectionId, string questionId, [FromQuery] string sender, CancellationToken cancellationToken)
+    {
+        HttpContext.RequireReach(connectionId);
+        await operations.CloseQuestionAsync(Owner, HttpContext.SessionToken(), Reach, connectionId, sender, questionId, Reader, cancellationToken);
+        return NoContent();
+    }
+
+    // Gives the agent that asked the person's answer; it replies to the customer unless someone has taken over.
+    [Monitor("conversations.answer_question", SlowMs = 5000)] // waits on the AI service, which may reply before it answers
+    [HttpPost("{connectionId:guid}/questions/{questionId}/answer")]
+    [RequirePermission(WorkspacePermissions.ConversationsTakeOver)]
+    public async Task<IActionResult> AnswerQuestion(Guid connectionId, string questionId, [FromQuery] string sender,
+        [FromBody] QuestionAnswerRequest request, CancellationToken cancellationToken)
+    {
+        HttpContext.RequireReach(connectionId);
+        // Saving it changes what the agents know for every customer: for the people who may change that on the Knowledge page.
+        if (request.SaveForNextTime && !KnowledgeEditors.Any(HttpContext.WorkspaceAccess().Can))
+            throw new ForbiddenException("Your role in this workspace does not allow saving answers for next time. Untick Save for next time, or ask the owner for access.");
+        return Ok(await operations.AnswerQuestionAsync(Owner, HttpContext.SessionToken(), Reach, connectionId, sender, questionId, request, cancellationToken));
     }
 
     // Every file this customer has sent, newest first, for the customer details panel.

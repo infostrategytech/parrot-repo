@@ -87,6 +87,8 @@ builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Team.TeamClient>();
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Team.PendingInvite>();
 // How checkout links behave (Settings > Payments), and the checkout page customers open without signing in.
 builder.Services.AddScoped<Parrot.Web.Features.Settings.PaymentSettingsClient>();
+// The workspace's wallet: what customers have paid it, and every movement in and out (Settings > Wallet).
+builder.Services.AddScoped<Parrot.Web.Features.Settings.WalletClient>();
 builder.Services.AddScoped<Parrot.Web.Features.Checkout.CheckoutClient>();
 
 builder.Services.AddGrpcClient<MessageVerificationService.MessageVerificationServiceClient>(o =>
@@ -165,7 +167,9 @@ if (builder.Configuration.GetValue<bool>("OmniAi:Enabled"))
     // OmniAi:AgentSetup: agents and their channels kept by the AI service itself (/api/v1/agents),
     // instead of Parrot's api/agent. Needs OmniAi:BaseUrl and the service on the same signing key.
     if (builder.Configuration.GetValue<bool>("OmniAi:AgentSetup"))
+    {
         builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentStore, Parrot.Web.Features.Dashboard.AiAgents.OmniAgentStore>();
+    }
     else
         builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentStore, Parrot.Web.Features.Dashboard.AiAgents.ApiAgentStore>();
     builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAiOperationsFeed, Parrot.Web.Features.Dashboard.AiAgents.ApiAiOperationsFeed>();
@@ -204,7 +208,8 @@ if (Uri.TryCreate(builder.Configuration["CatalogApi:BaseUrl"], UriKind.Absolute,
         {
             InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>()) { InnerHandler = new HttpClientHandler() },
         }) { BaseAddress = catalogUri },
-        sp.GetRequiredService<AuthState>()));
+        sp.GetRequiredService<AuthState>(),
+        sp.GetRequiredService<ILogger<Parrot.Web.Features.Dashboard.Catalog.ApiCatalogStore>>()));
 else
     builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Catalog.ICatalogStore, Parrot.Web.Features.Dashboard.Catalog.SessionCatalogStore>();
 // The backend does not expose owned social content or extraction yet: posts and post links are not offered.
@@ -220,8 +225,21 @@ builder.Services.AddScoped<QaInsightsState>();
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore, Parrot.Web.Features.Dashboard.TaskRequests.ApiTaskStore>();
 // The person's own time zone, read from their browser, so "Today" is their today.
 builder.Services.AddScoped<Parrot.Web.Services.UserClock>();
-// Tools: the screens are ready, the API isn't yet, so these say so rather than pretend (integrations backend requests).
-builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.UnavailableWorkspaceTools>();
+// Tools: on (Tools__Enabled=true), the Tools page and the inbox's "Create event" use the API; anything else, even a
+// value it can't read, leaves them off without stopping the app. The startup line "tools.page" says which.
+Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions = new()
+{
+    Enabled = bool.TryParse(builder.Configuration[$"{Parrot.Web.Features.Dashboard.Tools.ToolsOptions.SectionName}:Enabled"], out bool toolsEnabled) && toolsEnabled,
+};
+builder.Services.AddSingleton(toolsOptions);
+// Events the team adds from a conversation to the workspace's Google Calendar; offered with the same switch.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient>();
+// Calendly booking links from a conversation (api/tools/booking-links); offered with the same switch.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.BookingLinksClient>();
+if (toolsOptions.Enabled)
+    builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.ApiWorkspaceTools>();
+else
+    builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.UnavailableWorkspaceTools>();
 builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Tools.IToolActionRequests, Parrot.Web.Features.Dashboard.Tools.UnavailableToolActionRequests>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.IBusinessDetailsStore, Parrot.Web.Features.Settings.UnavailableBusinessDetails>();
 builder.Services.AddScoped<TeamState>();
@@ -232,6 +250,8 @@ builder.Services.AddScoped<Parrot.Web.Features.Settings.WorkspaceCurrency>();
 builder.Services.AddScoped<Parrot.Web.Features.Auth.ResetPassword.State.PasswordResetHandoff>();
 builder.Services.AddScoped<Parrot.Web.Features.Auth.ResetPassword.State.PasswordResetSignOut>();
 builder.Services.AddScoped<Parrot.Web.Features.Auth.ResetPassword.Services.IPasswordResetPreview, Parrot.Web.Features.Auth.ResetPassword.Services.UnavailablePasswordResetPreview>();
+// The Contact page's form: the backend can't receive website messages yet, so the page offers the email instead.
+builder.Services.AddScoped<Parrot.Web.Services.IContactMessages, Parrot.Web.Services.UnavailableContactMessages>();
 // The sign-in waiting for its two-factor code, and the browser's "don't ask again on this device".
 builder.Services.AddScoped<Parrot.Web.Features.Auth.TwoFactor.TwoFactorSignInState>();
 builder.Services.AddScoped<Parrot.Web.Features.Auth.TwoFactor.RememberedDeviceStorage>();
@@ -258,6 +278,10 @@ app.Logger.LogInformation("knowledge.page Source={Source} OmniBaseUrl={OmniBaseU
         : Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "Knowledge:Preview") ? "preview (this browser only)"
         : "placeholder (OmniAi:Knowledge is off)",
     omniBaseUrl?.ToString() ?? "(OmniAi:BaseUrl not set)");
+
+// The same for Tools: the "aren't available in this workspace yet" banner is this switch being off.
+app.Logger.LogInformation("tools.page Source={Source} CreateEvent={CreateEvent}",
+    toolsOptions.Enabled ? "api" : "placeholder (Tools:Enabled is not true)", toolsOptions.Enabled ? "offered" : "hidden");
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

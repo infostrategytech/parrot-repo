@@ -1,14 +1,16 @@
+using Parrot.Domain.Entities;
+
 namespace Parrot.Web.Features.Dashboard.TaskRequests;
 
 /// <summary>
 /// What a task is about (designer, 20 October 2026). It picks the icon, the words and which details
-/// the panel shows; it never changes how a task moves: every kind is opened, worked and closed the same way.
+/// the panel shows, and the statuses it can have (WorkTaskStages, through TaskWords).
 /// </summary>
 public enum TaskKind { Order, Quote, Booking, Issue, CallBack, Other, Question }
 
 /// <summary>
-/// Where a task has got to. Open and InProgress need the business; Waiting is on the customer.
-/// Done and Cancelled are closed.
+/// Where a task's status sits, the same for every type: Open and InProgress need the business, Waiting is on someone
+/// else; Done and Cancelled are closed. The lists and tabs go by it; the status itself is <see cref="TaskRequest.Stage"/>.
 /// </summary>
 public enum TaskState { Open, InProgress, Waiting, Done, Cancelled }
 
@@ -33,6 +35,30 @@ public sealed record TaskCustomer(string Name, string Channel, string? Contact =
 
 /// <summary>Something the business sells, to add to a task with its price: from Products & Services.</summary>
 public sealed record TaskItem(string Name, decimal? Price, string? CurrencyCode = null);
+
+/// <summary>
+/// What the business's wallet knows about a task's payment (designer, 2 December 2026). Only a payment made through
+/// a yára checkout is known: the AI sends the link, the wallet confirms it. Paid is confirmed in full; ToCheck arrived
+/// but doesn't match (the wrong amount, or items sold out meanwhile), so a person looks before sending anything.
+/// Kept apart from the task's status: a paid order can still be waiting to go out, and a cancelled one isn't refunded.
+/// Pay on delivery (designer, 2 December 2026: some vendors offer it): the customer pays the rider, so nothing is
+/// owed until it's delivered, and it's only paid once a person says so (Collected). Never claimed by the wallet.
+/// </summary>
+public enum TaskPaymentState { Paid, ToCheck, PayOnDelivery, Collected }
+
+/// <summary>A payment on a task: confirmed by the wallet (with what identifies it there), or paid on delivery.</summary>
+public sealed record TaskPayment(
+    TaskPaymentState State,
+    decimal Amount,
+    DateTime? PaidAt = null,
+    string? Reference = null,
+    string? TransactionId = null,
+    string? CurrencyCode = null,
+    string? Problem = null,
+    /// <summary>The transaction's page in the wallet, which "View transaction" opens.</summary>
+    string? TransactionUrl = null,
+    /// <summary>Who said a pay-on-delivery order was paid.</summary>
+    string? CollectedBy = null);
 
 /// <summary>A person on the team: who a task is assigned to.</summary>
 public sealed record TaskPerson(string Id, string Name);
@@ -78,7 +104,11 @@ public sealed class TaskRequest
     /// <summary>Who is on it; null for nobody yet. Only shown once the business has a team.</summary>
     public TaskPerson? Assignee { get; set; }
 
-    public TaskState State { get; set; } = TaskState.Open;
+    /// <summary>Its status, by the API's code for its type (InFulfillment, Sent, NoAnswer). Empty reads as the type's first.</summary>
+    public string Stage { get; set; } = "";
+
+    /// <summary>Where its status sits.</summary>
+    public TaskState State => TaskWords.StateOf(Kind, Stage);
     public bool Urgent { get; set; }
 
     /// <summary>When it's due (UTC). Without a time it's due by the end of that day.</summary>
@@ -92,14 +122,29 @@ public sealed class TaskRequest
     /// <summary>Saved with the amounts. Null means legacy NGN, not the current workspace default.</summary>
     public string? CurrencyCode { get; set; }
 
+    /// <summary>The payment the wallet confirmed for it; null when it wasn't paid through a yára checkout.</summary>
+    public TaskPayment? Payment { get; set; }
+
+    /// <summary>
+    /// A quote's last day (designer, 2 December 2026): optional, as prices hold for a week or a month depending on the
+    /// business. Once it has passed, a sent quote reads Expired. Null: it never expires.
+    /// </summary>
+    public DateTime? ValidUntil { get; set; }
+
+    /// <summary>A sent quote whose last day has passed.</summary>
+    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && TaskWords.Stage(Kind, Stage).Code == WorkTaskStages.Waiting && ValidUntil is { } until && until < now;
+
     public List<TaskEvent> History { get; init; } = [];
     public DateTime LastActivityAt { get; set; }
 
     public bool IsClosed => State is TaskState.Done or TaskState.Cancelled;
     public bool IsOpen => !IsClosed;
 
-    /// <summary>The business has to act (not waiting on the customer, not closed).</summary>
-    public bool NeedsAction => State is TaskState.Open or TaskState.InProgress;
+    /// <summary>
+    /// The business has to act: To do, or plain In progress. On its way, ready for pickup and a confirmed booking are
+    /// under way with nothing to do until they happen; waiting is on someone else.
+    /// </summary>
+    public bool NeedsAction => TaskWords.Stage(Kind, Stage).NeedsBusiness;
 }
 
 /// <summary>

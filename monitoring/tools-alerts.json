@@ -1,0 +1,115 @@
+{
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "parrot-tools",
+      "folder": "Parrot",
+      "interval": "1m",
+      "rules": [
+        {
+          "uid": "parrot-google-access-lost",
+          "title": "Google Calendar connections lost",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 3600,
+                "to": 0
+              },
+              "datasourceUid": "PROMETHEUS_DATASOURCE_UID",
+              "model": {
+                "refId": "A",
+                "expr": "sum(increase(tool_connections_needing_attention_total[1h]))",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        20
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "0m",
+          "labels": {
+            "severity": "warning",
+            "team": "parrot"
+          },
+          "annotations": {
+            "summary": "Many Google Calendar connections stopped working in the last hour",
+            "description": "{{ $values.A }} connections were marked Needs attention in the last hour (threshold 20). A few is normal (people remove access in Google). Many at once usually means the Google client's secret changed, its consent screen or scopes changed, or Google suspended the app: check Google Auth Platform and the API logs for 'Google Calendar needs reconnecting'."
+          }
+        },
+        {
+          "uid": "parrot-google-errors",
+          "title": "Google API failing",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "PROMETHEUS_DATASOURCE_UID",
+              "model": {
+                "refId": "A",
+                "expr": "sum(rate(google_api_requests_total{outcome=~\"server_error|network_error|rate_limited\"}[10m])) / clamp_min(sum(rate(google_api_requests_total[10m])), 0.0001)",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0.2
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "10m",
+          "labels": {
+            "severity": "critical",
+            "team": "parrot"
+          },
+          "annotations": {
+            "summary": "More than 20% of calls to Google are failing",
+            "description": "{{ $values.A }} of Google calls in the last 10 minutes ended busy, rate-limited or unreachable, after retries. Teams can't add events while this lasts. rate_limited means the project's Calendar quota is too low for the load: ask Google for more in the Cloud console (APIs & Services > Google Calendar API > Quotas)."
+          }
+        }
+      ]
+    }
+  ]
+}

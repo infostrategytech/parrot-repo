@@ -110,10 +110,63 @@
 .task-panel__section ::deep .task-panel__more { justify-self: start; margin-left: calc(var(--spacing-sm) * -1); }
 
 /* Cancel on the left, quietly; reply and finish on the right. */
-.task-panel__footer { display: flex; gap: var(--spacing-md); align-items: center; justify-content: space-between; width: 100%; }
+/* One row: Edit (its pencil) on the left, the actions on the right. Should a very long name still wrap them, Edit lines up with the last row. */
+.task-panel__footer { display: flex; gap: var(--spacing-md); align-items: flex-end; justify-content: space-between; width: 100%; }
 .task-panel__footer-main { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); justify-content: flex-end; margin-left: auto; }
 
 @media (max-width: 760px) {
   .task-panel__prop { grid-template-columns: minmax(0, 1fr); gap: var(--spacing-2xs); padding-block: var(--spacing-xs); }
   .task-panel__footer { flex-wrap: wrap; }
 }
+
+/* The payment the wallet confirmed (designer, 2 December 2026): a quiet card under the total, green for paid, amber
+   for one to check, grey when the wallet can't see it. */
+.task-panel__payment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--spacing-md);
+  align-items: center;
+  padding: var(--spacing-md);
+  border-radius: var(--radius-radius-lg);
+  background: var(--colors-surface-muted);
+  /* Outlined as well, as the items card above: in dark mode the muted fill is the panel's own colour. */
+  border: var(--ds-task-panel-hairline) solid var(--colors-surface-border);
+}
+.task-panel__payment-mark { display: grid; place-items: center; align-self: start; padding-block-start: var(--spacing-2xs); }
+.task-panel__payment.is-paid .task-panel__payment-mark { color: var(--colors-accent-emerald-text); }
+.task-panel__payment.is-check .task-panel__payment-mark { color: var(--colors-feedback-warning-text); }
+.task-panel__payment.is-untracked .task-panel__payment-mark { color: var(--colors-icon-muted); }
+.task-panel__payment-words { display: grid; gap: var(--spacing-2xs); min-width: 0; color: var(--colors-text-primary); }
+
+/* Paid is good news (designer, 2 December 2026): the card turns green, the tick sits in a solid green circle that
+   pops in once, and the amount is the loudest thing in it. */
+.task-panel__payment.is-paid {
+  /* Gaps in the token set: the paid tick's circle, and how long it takes to pop in. */
+  --ds-task-panel-tick: 28px;
+  --ds-task-panel-pop: 420ms;
+  background: var(--colors-accent-emerald-subtle);
+  border-color: var(--colors-accent-emerald-border);
+}
+.task-panel__payment.is-paid .task-panel__payment-mark {
+  align-self: center;
+  width: var(--ds-task-panel-tick);
+  height: var(--ds-task-panel-tick);
+  padding: var(--spacing-none);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-accent-emerald-on-solid);
+  background: var(--colors-accent-emerald-solid);
+  animation: task-panel-paid var(--ds-task-panel-pop) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.task-panel__payment.is-paid ::deep .task-panel__payment-title { color: var(--colors-accent-emerald-text); }
+@keyframes task-panel-paid { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* The footer stays one row: the reply's label gives way first. */
+.task-panel__footer-main { flex-wrap: nowrap; min-width: 0; }
+.task-panel__footer-main ::deep .task-panel__reply { min-width: 0; flex-shrink: 1; }
+.task-panel__footer-main ::deep .task-panel__reply .ds-button__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) { .task-panel__footer-main { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .task-panel__payment.is-paid .task-panel__payment-mark { animation: none; } }
+
+/* Pay on delivery: owed, nothing wrong yet, so quiet (the truck in the secondary colour). Two actions sit together. */
+.task-panel__payment.is-delivery .task-panel__payment-mark { color: var(--colors-icon-secondary); }
+.task-panel__payment-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); justify-content: flex-end; }

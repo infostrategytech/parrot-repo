@@ -1,10 +1,11 @@
+using Parrot.Application.Contracts.Conversations;
 using Parrot.Domain.Entities.Messages;
 using Parrot.Domain.Enums;
 
 namespace Parrot.Application.Conversations;
 
-/// <summary>An agent that covers this conversation's channel (id and display name).</summary>
-public sealed record ConversationAgentRef(string Id, string Name);
+/// <summary>An agent that covers this conversation's channel: id, display name and, when the AI service gave one, its avatar key.</summary>
+public sealed record ConversationAgentRef(string Id, string Name, string? Avatar = null);
 
 public record ConversationSummary(Guid ConnectionId, string Sender, string Name, string Preview, DateTime UpdatedAt)
 {
@@ -13,6 +14,11 @@ public record ConversationSummary(Guid ConnectionId, string Sender, string Name,
 
     /// <summary>The live agent covering this conversation's channel, or null when no agent is connected to it.</summary>
     public ConversationAgentRef? ChannelAgent { get; init; }
+
+    /// <summary>
+    /// Every live agent switched on for this conversation's number, in the AI service's order; empty when none is.
+    /// </summary>
+    public IReadOnlyList<ConversationAgentRef> Agents { get; init; } = [];
 
     /// <summary>Customer messages the signed-in user has not read. Zero for a read conversation.</summary>
     public int UnreadCount { get; init; }
@@ -40,6 +46,15 @@ public record ConversationSummary(Guid ConnectionId, string Sender, string Name,
 
     /// <summary>active when an AI agent covers this channel and no human has taken over; handoff when a human is in control; null when no agent is connected.</summary>
     public string? AiState { get; init; }
+
+    /// <summary>An agent asked the team something here that is still open. Only sent to people who can answer it.</summary>
+    public bool NeedsAnswer { get; init; }
+
+    /// <summary>An action an agent is waiting for the team to approve here, or null. Only sent to people who can decide it.</summary>
+    public ConversationApproval? PendingApproval { get; init; }
+
+    /// <summary>The agent that asked the open question or approval; null when nothing is open.</summary>
+    public ConversationAgentRef? AiAgent { get; init; }
 }
 public record ConversationMessage(string Id, string Text, bool Outgoing, string Status, DateTime ReceivedAt)
 {
@@ -51,7 +66,19 @@ public record ConversationMessage(string Id, string Text, bool Outgoing, string 
 
     /// <summary>The message this one replies to (quotes), or null when it quotes nothing.</summary>
     public MessageQuote? ReplyTo { get; init; }
+
+    /// <summary>
+    /// The agents the AI service asked for this AI reply, in its order, when several helped write it; null otherwise.
+    /// Only those with status answered shaped the text.
+    /// </summary>
+    public IReadOnlyList<ReplyAgent>? Agents { get; init; }
 }
+
+/// <summary>
+/// An agent asked for one AI reply: what it was asked, what it answered (empty when it didn't), and its status
+/// (answered, failed or timed_out). Avatar is the AI service's look key, when it gave one.
+/// </summary>
+public sealed record ReplyAgent(string Id, string Name, string? Avatar, string Question, string Answer, string Status);
 
 /// <summary>
 /// A quoted message, as shown above a reply. <see cref="Id"/> is the quoted message's
@@ -170,6 +197,14 @@ public interface IConversationStore
 
     /// <summary>The summaries of just these conversations (those with no messages are absent), newest first.</summary>
     Task<IReadOnlyList<ConversationSummary>> FindAsync(string owner, IReadOnlyCollection<(Guid Connection, string Sender)> conversations, CancellationToken ct);
+
+    /// <summary>
+    /// The inbox conversation each conversation key names (see <see cref="Messaging.ConversationKey"/>), from the
+    /// newest message stored under it. A key with no message here is absent.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, (Guid Connection, string Sender)>> FindByConversationKeysAsync(
+        string owner, IReadOnlyCollection<string> conversationKeys, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, (Guid Connection, string Sender)>>(new Dictionary<string, (Guid, string)>());
     Task<MessagePage> ReadAsync(string owner, Guid connection, string sender, string? before, CancellationToken ct);
 
     /// <summary>The files this customer sent, newest first, a page at a time. Pass the previous page's NextBefore for the next.</summary>
@@ -197,6 +232,10 @@ public interface IConversationStore
     /// which case its outcome is the worker's to record and must not be overwritten.
     /// </summary>
     Task<bool> FailPendingAsync(string id, CancellationToken ct);
+
+    /// <summary>Keeps the agents that helped write the owner's AI reply sent under this request id, with that reply.</summary>
+    Task SetContributorsAsync(string owner, Guid request, IReadOnlyList<ReplyContributor> contributors, CancellationToken ct) =>
+        Task.CompletedTask;
 }
 
 // When a reply was sent, found by the wamid Meta gave it: for delivery latency

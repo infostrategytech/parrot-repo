@@ -188,8 +188,35 @@ public class WhatsAppWebhookService : IWhatsAppWebhookService
             connection.Id,
             payload.Entry.Count);
 
+        await RememberDisplayPhoneNumberAsync(connection, payload);
         await ProcessEventAsync(payload, rawBody, connection.Id, connection.WorkspaceId, cancellationToken);
         return true;
+    }
+
+    // Meta puts the business's number on every message webhook: keep it on the connection
+    // (set up without one, or changed in Meta since). Best-effort: the messages still go through.
+    private async Task RememberDisplayPhoneNumberAsync(WhatsAppConnection connection, WhatsAppWebhookPayload payload)
+    {
+        string? number = payload.Entry
+            .SelectMany(entry => entry.Changes)
+            .Where(change => change.Field == "messages")
+            .Select(change => change.Value.Metadata.DisplayPhoneNumber?.Trim())
+            .FirstOrDefault(value => !string.IsNullOrEmpty(value) && value.Length <= 32);
+        if (number is null || number == connection.DisplayPhoneNumber)
+        {
+            return;
+        }
+
+        try
+        {
+            await _connections.SaveDisplayPhoneNumberAsync(connection.Id, number);
+            _logger.LogInformation("WhatsApp display number saved. ConnectionId={ConnectionId} DisplayPhone={DisplayPhone}",
+                connection.Id, LogMask.Phone(number));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "WhatsApp display number not saved. ConnectionId={ConnectionId}", connection.Id);
+        }
     }
 
     private static bool Rejected(string result)

@@ -10,6 +10,8 @@
 @inject Parrot.Web.Features.Dashboard.TaskRequests.TaskReplyDraft ReplyDraft
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore Tasks
 @inject ToastService Toasts
+@inject AuthState Auth
+@inject Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory Knowledge
 
 
 @* The page owns the conversation data (it polls the list and reads the
@@ -84,9 +86,9 @@
                     <ConversationMessageItem @key="message.Id" @ref="_items[message.Id]" Message="message"
                                              CustomerName="@Conversation.CustomerName" CustomerSeed="@Conversation.Id"
                                              CustomerInitials="@Conversation.CustomerInitials"
-                                             AuthorName="@(message.Kind == MessageKind.Ai && Conversation.AiAgent?.Name is { } agentLabel ? agentLabel : AuthorName)" AuthorSeed="@AuthorSeed"
+                                             AuthorName="@(message.Kind == MessageKind.Ai ? LegacyAiReplyName : AuthorName)" AuthorSeed="@AuthorSeed"
                                              AgentMascot="@AiAgentMascot"
-                                             CanTeach="@Features.Available" AgentLook="@AgentLook"
+                                             CanTeach="@Features.Available" AgentLook="@AgentLook" ReplyLooks="@ReplyLooks(message)"
                                              OnDeleteNote="DeleteNoteAsync"
                                              OnCorrect="OpenCorrection"
                                              OnCustomerDetails="OnCustomerDetails"
@@ -105,9 +107,13 @@
                      && Conversation.AiState == AiState.Active && Conversation.PendingApproval is null)
                 {
                     <div class="ai-typing-indicator" role="status"
-                         aria-label="@($"{Conversation.AiAgent?.Name ?? "AI agent"} is replying")">
+                         aria-label="@($"{Conversation.ReplyingName} {(Conversation.RepliesAsTeam ? "are" : "is")} replying")">
                         <span class="ai-typing-indicator__avatar" aria-hidden="true">
-                            @if (AiAgentMascot is not null)
+                            @if (Conversation.RepliesAsTeam && TeamLooks.Count > 1)
+                            {
+                                <AgentFaces Looks="TeamLooks" Size="20" />
+                            }
+                            else if (AiAgentMascot is not null)
                             {
                                 <AgentFace Look="@AiAgentMascot" Size="Parrot.SharedComponents.DesignSystem.PresenceAvatarSize.Small" />
                             }
@@ -160,12 +166,9 @@
                             }
                             else
                             {
-                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">
-                                    @(_approvalDecision == "approved" ? "Approved" : "Denied")
-                                </Typography>
-                                <Typography TextStyle="TextStyle.Small12Regular" As="p">
-                                    Decision sent. Waiting for the AI agent to continue.
-                                </Typography>
+                                (string Title, string Note) outcome = ApprovalOutcome.Describe(_approvalDecision, _approvalStatus, Conversation.AiAgent?.Name);
+                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@outcome.Title</Typography>
+                                <Typography TextStyle="TextStyle.Small12Regular" As="p">@outcome.Note</Typography>
                             }
                         </div>
                     </div>
@@ -193,21 +196,25 @@
                 }
                 @if (Slot < TeamQuestionStart && PendingAgentQuestions.ElementAtOrDefault(Slot) is { } question)
                 {
+                    var questionAgent = question.Author?.Name ?? Conversation.AiAgent?.Name ?? "An agent";
                     <div class="conversation-timeline__task conversation-timeline__agent-question" data-agent-question-prompt="@question.Id"
-                         role="region" aria-label="@($"{LearningAgent} needs your answer")">
+                         role="region" aria-label="@($"{questionAgent} needs your answer")">
                         <span class="conversation-timeline__task-copy">
-                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="conversation-timeline__task-who">@LearningAgent needs your answer</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="conversation-timeline__task-who">@questionAgent needs your answer</Typography>
                             <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="conversation-timeline__agent-question-text">@question.Text</Typography>
                         </span>
-                        @if (Features.Available)
-                        {
-                            <span class="conversation-timeline__agent-actions">
+                        @* The API only sends questions to people who can answer them, so whoever sees one can act on it.
+                           Once the reply window has closed nothing can be sent from here: they answer on the customer's
+                           own app (the handoff below) and mark it done. *@
+                        <span class="conversation-timeline__agent-actions">
+                            @if (!Conversation.ReplyWindowClosed)
+                            {
                                 <Button Size="ButtonSize.Small" disabled="@(_savingLearning || _resolving)" aria-label="@($"Answer {LearningAgent}")"
                                         @onclick="() => OpenAnswer(question)">Answer</Button>
-                                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="_resolving" disabled="@_savingLearning"
-                                        @onclick="() => MarkAgentQuestionDoneAsync(question)">Done</Button>
-                            </span>
-                        }
+                            }
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="_resolving" disabled="@_savingLearning"
+                                    @onclick="() => MarkAgentQuestionDoneAsync(question)">Done</Button>
+                        </span>
                     </div>
                 }
                 <Parrot.Web.Components.Pages.Dashboard.TaskRequests.TaskQuestions ConversationId="@Conversation.Id" Compact OnUseAnswer="UseAnswer"
@@ -242,7 +249,7 @@
             }
             else
             {
-                <ResponseControl @ref="_control" Conversation="@Conversation" CanAct="@Conversation.HasChannelAgent" AgentLook="@AgentLook" Countdown="@CountdownLabel"
+                <ResponseControl @ref="_control" Conversation="@Conversation" CanAct="@Conversation.HasChannelAgent" AgentLook="@AgentLook" ChannelAvatars="@ChannelAgentAvatars" Countdown="@CountdownLabel"
                                  Busy="@_acting" OnTakeOver="TakeOverAsync" OnReturn="ReturnToAiAsync" OnDismiss="() => _quoteOnTakeOver = null" />
             }
 
@@ -276,20 +283,37 @@
                 @* On the agent's side, as its messages are in the chat. *@
                 <div class="learning-dialog__bubble">
                     <span class="learning-dialog__avatar" aria-hidden="true">
-                        @if (AgentLook is { } look) { <Parrot.Web.Components.Pages.Dashboard.AiAgents.AgentFace Look="@look" /> }
+                        @if (IsSharedCorrection) { <Icon Name="IconName.RiGroupFill" Size="IconSize.Sm" /> }
+                        else if ((MessageAgentLook(learningMessage) ?? AgentLook) is { } look) { <Parrot.Web.Components.Pages.Dashboard.AiAgents.AgentFace Look="@look" /> }
                         else { <Icon Name="IconName.RiRobot3Fill" Size="IconSize.Sm" /> }
                     </span>
                     <div class="learning-dialog__said">
-                        <Typography TextStyle="TextStyle.Small12Semibold" As="strong">@(_learningMode == LearningMode.Correction ? $"{LearningAgent} said" : $"{LearningAgent} asked")</Typography>
+                        <Typography TextStyle="TextStyle.Small12Semibold" As="strong">@(IsSharedCorrection ? "Reply from your agents" : _learningMode == LearningMode.Correction ? $"{LearningAgent} said" : $"{LearningAgent} asked")</Typography>
                         <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@learningMessage.Text</Typography>
                     </div>
                 </div>
                 <TextArea Value="@_learningText" ValueChanged="value => _learningText = value ?? string.Empty"
                           AriaLabel="@LearningPrompt" Rows="4" AutoGrow Placeholder="@LearningPrompt" />
                 <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="learning-dialog__note">@LearningCommitment</Typography>
+                @* Above the save option, so a refusal is in view without scrolling the dialog. *@
                 @if (_learningError is not null)
                 {
                     <InlineError Message="@_learningError" OnDismiss="() => _learningError = null" />
+                }
+                @if (_learningMode == LearningMode.Answer)
+                {
+                    @* The answer goes to the agent, which replies to the customer. Saving is on unless unticked (owner,
+                       25 November 2026): the AI service writes it up from the question, so one box is enough. *@
+                    @if (CanSaveForNextTime)
+                    {
+                        <Checkbox State="@(_saveForNextTime ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="SetSaveForNextTime"
+                                  Label="Save for next time"
+                                  Description="@($"{CapitalisedAgent} will use it with every customer. Untick it for an answer about this customer only, like their order.")" />
+                    }
+                    @* Off unless the person is replying here themselves: most answers are only for the agent to work with. *@
+                    <Checkbox State="@(_addToReply ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="SetAddToReply"
+                              Label="Also put it in my reply box"
+                              Description="@($"Ready to check and send to {Conversation.CustomerName} yourself.")" />
                 }
             </div>
         }
@@ -300,6 +324,8 @@
     [Parameter, EditorRequired] public ConversationItem Conversation { get; set; } = default!;
     /// <summary>The conversation agent's saved look, for its face on its bubbles.</summary>
     [Parameter] public string? AgentLook { get; set; }
+    /// <summary>The looks of every agent on the conversation's number: shown together where it says who is replying.</summary>
+    [Parameter] public IReadOnlyList<string> TeamLooks { get; set; } = [];
     /// <summary>Open one of this chat's tasks over the chat.</summary>
     [Parameter] public EventCallback<string> OnOpenTask { get; set; }
     /// <summary>Who outbound replies are shown as when the API does not name a teammate: the business.</summary>
@@ -322,6 +348,25 @@
             ? AgentsState.Agents.FirstOrDefault(a => a.Id == agentId)?.Mascot
             : null;
 
+    // The look of each agent asked for an AI reply, in its order, as the Inbox shows each agent. Every helper has a name,
+    // so every one has a look.
+    private IReadOnlyList<string> ReplyLooks(ConvMessage message) =>
+        message.Agents.Select(a => AgentLookup.Look(a.Id, a.Name, AgentsState.Agents, a.Avatar) ?? AgentBuilderCopy.Mascots[0]).ToList();
+
+    // A reply from before agents' answers were kept, where several agents answer: not put on one of them.
+    private string LegacyAiReplyName => Conversation.HasAgentTeam ? "AI reply" : Conversation.AiAgent?.Name ?? AuthorName;
+
+    // The face of the agent that wrote a message: the one whose answer made an AI reply, else its author, else the chat's agent.
+    private string? MessageAgentLook(ConvMessage message) =>
+        (message.AnsweredBy is [{ } answered] ? AgentLookup.Look(answered.Id, answered.Name, AgentsState.Agents, answered.Avatar) : null)
+        ?? AgentLookup.Look(message.Author?.Id, message.Author?.Name, AgentsState.Agents)
+        ?? AgentLook ?? AiAgentMascot;
+
+    // The agents on the number, for the takeover card (several agents only).
+    private IReadOnlyList<AgentAvatarStackItem> ChannelAgentAvatars => !Conversation.HasAgentTeam ? [] :
+        [.. Conversation.Agents.Select(agent => new AgentAvatarStackItem(agent.Name,
+            AgentLooks.Of(AgentLookup.Look(agent.Id, agent.Name, AgentsState.Agents))))];
+
     private readonly CancellationTokenSource _lifetime = new();
     private ElementReference _scrollElement;
     private ElementReference _composerElement;
@@ -342,6 +387,7 @@
     // Approval card state: the approval id we last saw, the decision sent, and any send error.
     private string? _pendingApprovalId;
     private string? _approvalDecision;
+    private string? _approvalStatus;
     private string? _approvalError;
     private bool _deciding;
 
@@ -349,6 +395,20 @@
     private LearningMode _learningMode;
     private string _learningText = "";
     private string? _learningError;
+    private bool _saveForNextTime;
+    private bool _addToReply;
+
+    // Saving an answer as knowledge: when the AI service keeps it, and for people who may change it (as on the Knowledge page).
+    private bool CanSaveForNextTime => Knowledge.Enabled
+        && Auth.CurrentUser?.Allows(Parrot.SharedComponents.Layout.AccessRules.Knowledge) == true;
+
+    private void SetSaveForNextTime(CheckboxState state)
+    {
+        _saveForNextTime = state == CheckboxState.Checked;
+        _learningError = null;
+    }
+
+    private void SetAddToReply(CheckboxState state) => _addToReply = state == CheckboxState.Checked;
     private bool _savingLearning;
 
     // Questions stay as state for the attention strip; their completion is a real conversation event,
@@ -382,6 +442,7 @@
         {
             _pendingApprovalId = incomingApprovalId;
             _approvalDecision = null;
+            _approvalStatus = null;
             _approvalError = null;
             if (incomingApprovalId is not null) _scrollPending = true;
         }
@@ -464,6 +525,9 @@
             return;
         }
         if (!_scrollPending) return;
+        // The thread isn't on the page while it loads (an approval card can ask for the scroll then): scroll once it is.
+        // An empty reference reaches the script as a plain object, and the circuit fails.
+        if (string.IsNullOrEmpty(_scrollElement.Id)) return;
         _scrollPending = false;
         var force = _forceScrollPending;
         _forceScrollPending = false;
@@ -575,12 +639,23 @@
         _composer?.Focus();
     }
 
-    // A teammate's answer, into the reply box to read over and send (after anything already typed). While the agent is
-    // replying, the take-over choice opens, as Reply does; the words wait in the box.
-    private void UseAnswer(string text)
+    // A teammate's answer, into the reply box to read over and send (after anything already typed).
+    private void UseAnswer(string text) =>
+        PutInReplyBox(string.IsNullOrWhiteSpace(Conversation.Draft) ? text : $"{Conversation.Draft.TrimEnd()}\n{text}");
+
+    /// <summary>Pre-fills text into the reply box from the outside (e.g. a booking link from the Calendly dialog).</summary>
+    public Task PrefillReplyAsync(string text)
+    {
+        PutInReplyBox(text);
+        return Task.CompletedTask;
+    }
+
+    // The reply box holds this draft, to read over and send. While the agent is replying, the take-over choice opens, as
+    // Reply does; the words wait in the box.
+    private void PutInReplyBox(string draft)
     {
         if (_composerMode != ComposerMode.Reply) ChangeComposerMode(ComposerMode.Reply);
-        Conversation.Draft = string.IsNullOrWhiteSpace(Conversation.Draft) ? text : $"{Conversation.Draft.TrimEnd()}\n{text}";
+        Conversation.Draft = draft;
         Conversation.DraftRequestId = null;
         Conversation.SendError = null;
         _draftedBy = null;
@@ -621,6 +696,7 @@
                     new Parrot.Web.Services.InboxReplyDto(item.DraftRequestId.Value, item.Draft) { ReplyToMessageId = replyTo }, CancellationToken.None);
             ConversationsState.Merge(item, new[] { result });
             ConversationsState.SettleReplyNeed(item, result);
+            ConversationsState.SettleAgentQuestions(item, result);
             item.SendError = result.Status switch
             {
                 "failed" => "WhatsApp rejected this reply. Check the recipient and server credentials before sending a new message.",
@@ -743,6 +819,9 @@
         _learningMessage = message;
         _learningText = "";
         _learningError = null;
+        _saveForNextTime = true;
+        // Ticked while a person is replying here: the agent won't message the customer, so the reply is theirs to send.
+        _addToReply = !Conversation.ReplyLocked;
     }
 
     private void CloseLearning()
@@ -756,54 +835,100 @@
     private async Task SaveLearningAsync()
     {
         if (_learningMessage is null || string.IsNullOrWhiteSpace(_learningText) || _savingLearning) return;
+        if (_learningMode == LearningMode.Answer)
+        {
+            await SendAnswerAsync(_learningMessage, _learningText.Trim());
+            return;
+        }
+
         _savingLearning = true;
         _learningError = null;
         try
         {
-            if (_learningMode == LearningMode.Correction)
-            {
-                await Features.CorrectAsync(Conversation.ConnectionId, Conversation.Sender, _learningMessage.Id, _learningText);
-            }
-            else
-            {
-                // The answer goes into the composer for review before it is sent.
-                var agentReplies = Conversation.ReplyLocked;
-                var reply = await Features.AnswerAsync(Conversation.ConnectionId, Conversation.Sender, _learningMessage.Id, _learningText);
-                _learningMessage.Answered = true;
-                SettleNeedsAnswer();
-                _view = ThreadView.Messages;
-                if (!agentReplies)
-                {
-                    // You're replying: the answer waits in the reply box. AI questions are not tasks.
-                    _composerMode = ComposerMode.Reply;
-                    Conversation.Draft = reply;
-                    _draftedBy = null;
-                }
-            }
+            await Features.CorrectAsync(Conversation.ConnectionId, Conversation.Sender, _learningMessage.Id, _learningText);
             _learningMessage = null;
             _learningText = "";
             _scrollPending = true;
             await OnChanged.InvokeAsync();
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException) { _learningError = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !_lifetime.IsCancellationRequested))
+        {
+            // Refused in a way the store has no words for, or the AI service took too long.
+            _learningError = "We couldn't save it for next time. Try again, or untick Save for next time.";
+        }
         finally { _savingLearning = false; }
     }
 
-    private string LearningAgent => Conversation.AiAgent?.Name ?? "the AI agent";
+    // The answer goes to the agent that asked, which closes the question (and saves it, when ticked, on the AI service's
+    // side). A refusal keeps the dialog open with the API's reason; a question closed elsewhere since keeps the words.
+    private async Task SendAnswerAsync(ConvMessage question, string answer)
+    {
+        _savingLearning = true;
+        _learningError = null;
+        ConversationItem conversation = Conversation;
+        string agent = LearningAgent;
+        bool save = _saveForNextTime && CanSaveForNextTime;
+        try
+        {
+            Parrot.Application.Contracts.Conversations.QuestionAnswerResponse sent =
+                await Client.AnswerQuestionAsync(conversation.ConnectionId, conversation.Sender, question.Id, answer, save, _lifetime.Token);
+            ConversationsState.CloseAgentQuestion(conversation, question.Id);
+            if (_addToReply)
+            {
+                _view = ThreadView.Messages;
+                PutInReplyBox(answer);
+            }
+            (string title, string description) = AgentAnswerOutcome.Sent(agent, conversation.CustomerName, sent.AgentReplies, save);
+            Toasts.Show(title, description: description);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // Done, answered or replied to since this chat was read: nothing went to the agent, so the words wait in the reply box.
+            ConversationsState.CloseAgentQuestion(conversation, question.Id);
+            _view = ThreadView.Messages;
+            PutInReplyBox(answer);
+            Toasts.Show("This question was already closed.", description: "Your answer is in the reply box.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+        {
+            _learningError = ex.Message;
+            return;
+        }
+        catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
+        {
+            _learningError = $"Couldn't reach {agent}. Try again in a moment.";
+            return;
+        }
+        finally { _savingLearning = false; }
+
+        _learningMessage = null;
+        _learningText = "";
+        _scrollPending = true;
+        await OnChanged.InvokeAsync();
+    }
+
+    // A reply several agents wrote together is corrected for all of them.
+    private bool IsSharedCorrection => _learningMode == LearningMode.Correction && _learningMessage?.AnsweredBy.Count > 1;
+    // The agent that wrote the message; else the conversation's, by the workspace's own name for it when its list has it (the API may only know it by id).
+    private string LearningAgent => IsSharedCorrection ? "your agents"
+        : _learningMessage?.AnsweredBy.FirstOrDefault()?.Name ?? _learningMessage?.Author?.Name
+        ?? (Conversation.AiAgent is { } agent ? AgentsState.GetAgent(agent.Id)?.Name ?? agent.Name : null) ?? "the AI agent";
+    // The same, starting a sentence.
+    private string CapitalisedAgent => LearningAgent.Length == 0 ? LearningAgent : char.ToUpperInvariant(LearningAgent[0]) + LearningAgent[1..];
     private string LearningTitle => _learningMode == LearningMode.Correction ? "Correct for next time" : $"Answer {LearningAgent}";
     private RenderFragment<string> LearningFooter => _ => @<div class="learning-dialog__footer">
         <Button Variant="ButtonVariant.Secondary" disabled="@_savingLearning" @onclick="CloseLearning">Cancel</Button>
         <Button Busy="@_savingLearning" disabled="@string.IsNullOrWhiteSpace(_learningText)" @onclick="SaveLearningAsync">@LearningConfirmLabel</Button>
     </div>;
-    private string LearningConfirmLabel => _learningMode == LearningMode.Correction ? "Save correction" : "Save answer";
+    private string LearningConfirmLabel => _learningMode == LearningMode.Correction ? "Save correction" : $"Send to {LearningAgent}";
     private string LearningPrompt => _learningMode == LearningMode.Correction
         ? $"What should {LearningAgent} use next time?"
-        : "Type the answer";
-    private string LearningCommitment => _learningMode == LearningMode.Correction
+        : $"Your answer for {LearningAgent}";
+    private string LearningCommitment => IsSharedCorrection ? "What was already sent stays as it is. Your agents will use this next time."
+        : _learningMode == LearningMode.Correction
         ? $"What was already sent stays as it is. {LearningAgent} will use this next time."
-        : Conversation.ReplyLocked
-            ? $"{LearningAgent} will use this to answer {Conversation.CustomerName} in its own words, and remember it for next time."
-            : $"{LearningAgent} will remember this for next time. You'll check the reply before it goes to {Conversation.CustomerName}.";
+        : AgentAnswerOutcome.Commitment(LearningAgent, Conversation.CustomerName, personReplying: !Conversation.ReplyLocked);
 
     private static string DateLabel(DateOnly date)
     {
@@ -823,8 +948,14 @@
         _approvalError = null;
         try
         {
-            await Client.DecideApprovalAsync(approval.ApprovalId, decision, null, _lifetime.Token);
-            _approvalDecision = decision;
+            Parrot.Application.Agents.ApprovalDecisionResponse result = await Client.DecideApprovalAsync(approval.ApprovalId, decision, null, _lifetime.Token);
+            _approvalStatus = result.Status;
+            _approvalDecision = ApprovalOutcome.State(decision, result.Status);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // Decided by someone else, or expired, since the card was shown: there is nothing left to decide here.
+            _approvalDecision = ApprovalOutcome.Gone;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
         { _approvalError = ex is HttpRequestException ? ex.Message : "Could not send the decision. Try again."; }
@@ -882,24 +1013,27 @@
 
     private void ChatTasksChanged() => _ = InvokeAsync(async () => { await LoadChatTasksAsync(); StateHasChanged(); });
 
-    // The list row and Needs you follow straight away, without waiting for the next refresh.
-    private void SettleNeedsAnswer() => Conversation.NeedsAnswer = Conversation.Messages.Any(m => m.Kind == MessageKind.AiQuestion && !m.Answered);
-
     // Done clears this Inbox question only. It never creates/settles a task, learns or sends a customer reply.
     private async Task MarkAgentQuestionDoneAsync(ConvMessage question)
     {
-        if (_resolving || _savingLearning || !Features.Available || !IsPendingAgentQuestion(question)) return;
+        if (_resolving || _savingLearning || !IsPendingAgentQuestion(question)) return;
         _resolving = true;
         var conversation = Conversation;
         try
         {
-            await Features.ResolveQuestionAsync(conversation.ConnectionId, conversation.Sender, question.Id);
-            question.Answered = true;
-            conversation.NeedsAnswer = conversation.Messages.Any(m => m.Kind == MessageKind.AiQuestion && !m.Answered);
+            await Client.MarkQuestionDoneAsync(conversation.ConnectionId, conversation.Sender, question.Id, _lifetime.Token);
+            ConversationsState.CloseAgentQuestion(conversation, question.Id);
             Toasts.Show("Marked as done.");
             await OnChanged.InvokeAsync();
         }
-        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or NotSupportedException)
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // Someone else closed it, or a reply did, since this chat was read: it is no longer waiting either way.
+            ConversationsState.CloseAgentQuestion(conversation, question.Id);
+            Toasts.Show("This question was already closed.");
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException)
         {
             _actionError = "Couldn't mark the question done. Try again.";
         }

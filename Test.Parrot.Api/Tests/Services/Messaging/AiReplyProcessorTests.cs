@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -67,7 +68,8 @@ public class AiReplyProcessorTests
     private static ConversationService ServiceThatSucceeds() => WhatsAppService(out _, out _, out _);
 
     // A WhatsApp conversation whose sends are recorded: text, pictures, the stored copies.
-    private static ConversationService WhatsAppService(out Mock<IWhatsAppSender> sender, out FakeStore store, out MemoryStorage storage)
+    private static ConversationService WhatsAppService(out Mock<IWhatsAppSender> sender, out FakeStore store, out MemoryStorage storage,
+        IMessagePersistedPublisher? publisher = null)
     {
         WhatsAppConnection connection = new()
         {
@@ -121,7 +123,19 @@ public class AiReplyProcessorTests
         return new ConversationService(
             store, connections.Object, sender.Object, protector,
             new FakeSequence(), pages.Object, facebookSender.Object, new FakePageProtector(),
-            instagramAccounts.Object, instagramSender.Object, new FakeAccountProtector(), mediaStorage: storage);
+            instagramAccounts.Object, instagramSender.Object, new FakeAccountProtector(), mediaStorage: storage, publisher: publisher);
+    }
+
+    /// <summary>What was announced on messages.persisted.</summary>
+    private sealed class RecordingPublisher : IMessagePersistedPublisher
+    {
+        public List<MessagePersisted> Published { get; } = [];
+
+        public Task PublishAsync(MessagePersisted message, CancellationToken cancellationToken)
+        {
+            Published.Add(message);
+            return Task.CompletedTask;
+        }
     }
 
     private static AiReplyProcessor MakeProcessor(IServiceScopeFactory factory) =>
@@ -183,6 +197,77 @@ public class AiReplyProcessorTests
         Assert.IsType<ValidationException>(ex.InnerException);
     }
 
+    // A send the channel set-up refuses (disconnected, no token, a request id reused for other text) never succeeds on
+    // a retry: it is dead-lettered, not read again for ever while it holds up the other replies in its batch.
+    [Fact]
+    public async Task ProcessAsync_WhenTheSendIsRefused_ThrowsUnprocessableSoItIsDeadLetteredNotRetried()
+    {
+        AiReplyProcessor processor = MakeProcessor(new ScopeFactory(ServiceThatThrows(new ConflictException("This connection is disabled or unverified."))));
+        AiReplyRequested request = new()
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection,
+            Recipient = ValidRecipient, RequestId = ValidRequest, Text = ValidText,
+        };
+
+        UnprocessableMessageException ex = await Assert.ThrowsAsync<UnprocessableMessageException>(
+            () => processor.ProcessAsync(request, default));
+
+        Assert.Equal("send_refused", ex.Reason);
+        Assert.IsType<ConflictException>(ex.InnerException);
+    }
+
+    // The common case: the agent answers after the customer's 24 hours have passed. WhatsApp would refuse it today and
+    // every day after, so it goes to the dead-letter topic, and nothing is stored or sent.
+    [Fact]
+    public async Task ProcessAsync_WhenTheCustomersReplyWindowHasClosed_ThrowsUnprocessableAndSendsNothing()
+    {
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out FakeStore store, out _);
+        DateTime lastWrote = DateTime.UtcNow.AddHours(-25);
+        store.SetLatestIncoming(new WhatsAppMessageDocument
+        {
+            MessageId = "whatsapp:incoming-old", OwnerUserId = ValidWorkspace, Platform = MessagingPlatform.WhatsApp,
+            ExternalAccountId = "456", ChannelId = "123", ChannelDisplayName = "", From = ValidRecipient,
+            Timestamp = new DateTimeOffset(lastWrote).ToUnixTimeSeconds().ToString(), Type = "text",
+            SentAt = lastWrote, ReceivedAt = lastWrote, ConversationKey = $"whatsapp:123:{ValidRecipient}", Sequence = 1,
+            Receiver = ValidRecipient, ConnectionId = ValidConnection,
+        });
+        AiReplyRequested request = new()
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection,
+            Recipient = ValidRecipient, RequestId = ValidRequest, Text = ValidText,
+        };
+
+        UnprocessableMessageException ex = await Assert.ThrowsAsync<UnprocessableMessageException>(
+            () => MakeProcessor(new ScopeFactory(service)).ProcessAsync(request, default));
+
+        Assert.Equal("send_refused", ex.Reason);
+        sender.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // A batch read again (one bad reply in it rewinds the lot) hands every reply in it over again. One already sent is
+    // not sent again, and must not be announced to Omni again either: that repeat was the endless stream of AgentToUser.
+    [Fact]
+    public async Task ProcessAsync_WhenTheSameReplyIsDeliveredAgain_AnnouncesItOnlyOnce()
+    {
+        RecordingPublisher published = new();
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out _, out _, published);
+        AiReplyProcessor processor = MakeProcessor(new ScopeFactory(service));
+        AiReplyRequested request = new()
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection,
+            Recipient = ValidRecipient, RequestId = ValidRequest, Text = ValidText,
+        };
+
+        await processor.ProcessAsync(request, default);
+        await processor.ProcessAsync(request, default);
+        await processor.ProcessAsync(request, default);
+
+        MessagePersisted announced = Assert.Single(published.Published);
+        Assert.Equal(CommsType.AgentToUser, announced.Data.CommsType);
+        Assert.True(announced.Data.Outgoing);
+        sender.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task ProcessAsync_WhenRequestIsValid_SendsWithoutException()
     {
@@ -195,6 +280,137 @@ public class AiReplyProcessorTests
 
         // Should route to WhatsApp and complete without throwing.
         await processor.ProcessAsync(request, default);
+    }
+
+    // The AI service names the customer message the reply answers, as it sends it today (messageId) or by a clearer name.
+    [Theory]
+    [InlineData("""{"messageId":"whatsapp:wamid.q"}""", "whatsapp:wamid.q")]
+    [InlineData("""{"messageId":"whatsapp:wamid.q","replyToMessageId":"whatsapp:wamid.named"}""", "whatsapp:wamid.named")]
+    [InlineData("""{"messageId":""}""", null)]
+    [InlineData("""{}""", null)]
+    public void AiReplyRequested_ReadsTheMessageTheReplyAnswers(string fields, string? answers)
+    {
+        string extra = fields[1..^1];
+        string json = $$"""{"workspaceId":"w","connectionId":"{{ValidConnection}}","recipient":"1","requestId":"{{ValidRequest}}","text":"Hi"{{(extra.Length > 0 ? "," + extra : "")}}}""";
+        AiReplyRequested request = JsonSerializer.Deserialize<AiReplyRequested>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        Assert.Equal(answers, request.Answers);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WithTheCustomerMessageItAnswers_QuotesItOnWhatsApp()
+    {
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out _, out _);
+        sender.Setup(x => x.SendReplyAsync("123", "token", ValidRecipient, ValidText, "incoming-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.quoted");
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(new AiReplyRequested
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection, Recipient = ValidRecipient, RequestId = ValidRequest,
+            Text = ValidText, MessageId = "whatsapp:incoming-1",
+        }, default);
+
+        sender.Verify(x => x.SendReplyAsync("123", "token", ValidRecipient, ValidText, "incoming-1", It.IsAny<CancellationToken>()), Times.Once);
+        sender.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WhenTheMessageItAnswersIsntInTheChat_StillSendsTheReply()
+    {
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out _, out _);
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(new AiReplyRequested
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection, Recipient = ValidRecipient, RequestId = ValidRequest,
+            Text = ValidText, MessageId = "whatsapp:wamid.gone",
+        }, default);
+
+        sender.Verify(x => x.SendAsync("123", "token", ValidRecipient, ValidText, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // The AI service's super agent names the agents it asked, with what each was asked and answered.
+    private const string TwoHelpers = """
+        [{"agentId":"agt_01JC","name":"Tracking","avatar":"tr","useCase":"tracking","input":"Where is ORD-1041?",
+          "output":"Your parcel ORD-1041 left Ikeja this morning.","status":"answered","latencyMs":812.0},
+         {"agentId":"agt_01JB","name":"Sales","avatar":null,"useCase":null,"input":"How much are the blue sneakers?",
+          "output":"","status":"timed_out","latencyMs":null}]
+        """;
+
+    private static AiReplyRequested WithHelpers(string contributors) => new()
+    {
+        WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection,
+        Recipient = ValidRecipient, RequestId = ValidRequest, Text = ValidText,
+        Contributors = JsonDocument.Parse(contributors).RootElement.Clone(),
+    };
+
+    [Fact]
+    public async Task ProcessAsync_WithTheAgentsThatHelped_KeepsThemWithTheReply()
+    {
+        ConversationService service = WhatsAppService(out _, out FakeStore store, out _);
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(WithHelpers(TwoHelpers), default);
+
+        List<ReplyContributor> kept = store.Sent[ConversationService.RequestKey(ValidWorkspace, ValidRequest)].Contributors!;
+        Assert.Equal(2, kept.Count);
+        Assert.Equal(("agt_01JC", "Tracking", "tr"), (kept[0].AgentId, kept[0].Name, kept[0].Avatar));
+        Assert.Equal(("Where is ORD-1041?", "Your parcel ORD-1041 left Ikeja this morning.", "answered"), (kept[0].Question, kept[0].Answer, kept[0].Status));
+        Assert.Equal(("Sales", null, "", "timed_out"), (kept[1].Name, kept[1].Avatar, kept[1].Answer, kept[1].Status));
+    }
+
+    [Theory]
+    [InlineData("\"not a list\"")]
+    [InlineData("""[{"agentId":7,"name":["Tracking"],"input":{"a":1},"status":true}]""")]
+    [InlineData("""[{"name":"No id"},{"agentId":"agt_1"}]""")]
+    public async Task ProcessAsync_WithHelpersItCantRead_StillSendsTheReplyAndKeepsNone(string contributors)
+    {
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out FakeStore store, out _);
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(WithHelpers(contributors), default);
+
+        sender.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), ValidText, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Null(store.Sent[ConversationService.RequestKey(ValidWorkspace, ValidRequest)].Contributors);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_KeepsAtMostThreeHelpersWithTheirWordsCutTo1500Characters()
+    {
+        ConversationService service = WhatsAppService(out _, out FakeStore store, out _);
+        string longWords = new('a', 2000);
+        string five = "[" + string.Join(",", Enumerable.Range(1, 5).Select(i =>
+            $$"""{"agentId":"agt_{{i}}","name":"Agent {{i}}","input":"{{longWords}}","output":"{{longWords}}","status":"answered"}""")) + "]";
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(WithHelpers(five), default);
+
+        List<ReplyContributor> kept = store.Sent[ConversationService.RequestKey(ValidWorkspace, ValidRequest)].Contributors!;
+        Assert.Equal(["agt_1", "agt_2", "agt_3"], kept.Select(c => c.AgentId));
+        Assert.All(kept, c => Assert.Equal((1500, 1500), (c.Question.Length, c.Answer.Length)));
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WhenTheHelpersCantBeKept_TheReplyStillCountsAsSentAndIsAnnouncedOnce()
+    {
+        RecordingPublisher published = new();
+        ConversationService service = WhatsAppService(out Mock<IWhatsAppSender> sender, out FakeStore store, out _, published);
+        store.ContributorsFailure = new IOException("Mongo is down");
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(WithHelpers(TwoHelpers), default);
+
+        sender.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), ValidText, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Single(published.Published);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_WithoutHelpers_KeepsNoneAsBefore()
+    {
+        ConversationService service = WhatsAppService(out _, out FakeStore store, out _);
+
+        await MakeProcessor(new ScopeFactory(service)).ProcessAsync(new AiReplyRequested
+        {
+            WorkspaceId = ValidWorkspace, ConnectionId = ValidConnection, Recipient = ValidRecipient, RequestId = ValidRequest, Text = ValidText,
+        }, default);
+
+        Assert.Null(store.Sent[ConversationService.RequestKey(ValidWorkspace, ValidRequest)].Contributors);
+        Assert.Equal(0, store.ContributorWrites);
     }
 
     private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4];
@@ -320,6 +536,10 @@ public class AiReplyProcessorTests
 
         public void SetLatestIncoming(MessageDocument doc) => _latestIncoming = doc;
 
+        // The customer's message is the one a reply can quote.
+        public Task<MessageDocument?> FindMessageAsync(string owner, Guid connection, string sender, string messageId, CancellationToken ct) =>
+            Task.FromResult(_latestIncoming is { } incoming && incoming.MessageId == messageId ? incoming : null);
+
         public Task<IReadOnlyList<ConversationSummary>> ListAsync(string owner, int skip, int take, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ConversationSummary>>([]);
 
@@ -353,6 +573,17 @@ public class AiReplyProcessorTests
 
         public Task<bool> FailPendingAsync(string id, CancellationToken ct) =>
             Task.FromResult(false);
+
+        public Exception? ContributorsFailure { get; set; }
+        public int ContributorWrites { get; private set; }
+
+        public Task SetContributorsAsync(string owner, Guid request, IReadOnlyList<ReplyContributor> contributors, CancellationToken ct)
+        {
+            ContributorWrites++;
+            if (ContributorsFailure is not null) throw ContributorsFailure;
+            if (Sent.TryGetValue(ConversationService.RequestKey(owner, request), out MessageDocument? doc)) doc.Contributors = [.. contributors];
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeSequence : IConversationSequence

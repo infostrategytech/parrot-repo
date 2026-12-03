@@ -41,3 +41,10 @@
   .agent-tools__mode { grid-column: 2 / -1; grid-row: 2; width: auto; }
   .agent-tools__no-mode { display: none; }
 }
+
+/* While creating an agent: a heading of its own above the same card, with the one line that says it's already
+   picked and where to change it. */
+.agent-tools.is-choosing { gap: var(--spacing-lg); }
+.agent-tools__intro { display: grid; gap: var(--spacing-xs); color: var(--colors-text-primary); }
+.agent-tools__intro ::deep .agent-tools__hint { color: var(--colors-text-muted); }
+.agent-tools.is-choosing ::deep .agent-tools__more { justify-self: start; }

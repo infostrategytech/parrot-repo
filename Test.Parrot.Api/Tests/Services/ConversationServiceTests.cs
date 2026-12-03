@@ -12,6 +12,7 @@ using Parrot.Domain.Entities;
 using Parrot.Domain.Entities.Messages;
 using Parrot.Domain.Enums;
 using Parrot.Domain.Exceptions;
+using Test.Parrot.Api.Tests.Services.Messaging;
 
 namespace Test.Parrot.Api.Tests.Services;
 
@@ -118,6 +119,35 @@ public class ConversationServiceTests
         doc.ReadAt = read ? DateTime.UtcNow : null;
 
         Assert.Equal(shown, ConversationService.ToMessage(doc).Status);
+    }
+
+    [Fact]
+    public void AnAiReplyNamesTheAgentsThatHelpedWithIt()
+    {
+        MessageDocument doc = PageIncoming(DateTime.UtcNow);
+        doc.Outgoing = true;
+        doc.IsAiReply = true;
+        doc.Contributors =
+        [
+            new ReplyContributor { AgentId = "agt_1", Name = "Tobi", Avatar = "Nova", Question = "Where is OM-9821?", Answer = "It left Ikeja.", Status = "answered" },
+            new ReplyContributor { AgentId = "agt_2", Name = "Kora", Question = "How much?", Answer = "", Status = "failed" },
+        ];
+
+        ConversationMessage message = ConversationService.ToMessage(doc);
+
+        Assert.Equal(
+            [new ReplyAgent("agt_1", "Tobi", "Nova", "Where is OM-9821?", "It left Ikeja.", "answered"), new ReplyAgent("agt_2", "Kora", null, "How much?", "", "failed")],
+            message.Agents);
+    }
+
+    [Fact]
+    public void AReplyFromBeforeHelpersWereKeptNamesNoAgents()
+    {
+        MessageDocument doc = PageIncoming(DateTime.UtcNow);
+        doc.Outgoing = true;
+        doc.IsAiReply = true;
+
+        Assert.Null(ConversationService.ToMessage(doc).Agents);
     }
 
     [Fact]
@@ -504,6 +534,42 @@ public class ConversationServiceTests
 
         await Assert.ThrowsAsync<ConflictException>(() => Create().SendAsync(Owner, _connection.Id, Recipient,
             new SendReplyRequest(Guid.NewGuid(), "Hi") { ReplyToMessageId = "outgoing:owner:failed" }, default));
+    }
+
+    // The AI service names the customer message an agent's reply answers; the reply quotes it, as a person's would.
+    [Fact]
+    public async Task AnAgentsReply_QuotesTheCustomerMessageItAnswers()
+    {
+        _store.Messages["whatsapp:wamid.question"] = Stored("whatsapp:wamid.question", outgoing: false);
+        _sender.Setup(x => x.SendReplyAsync("123", "connection-token", Recipient, "Yes, we do", "wamid.question", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.answer");
+
+        ConversationMessage sent = await Create().SendAgentReplyAsync(Owner, _connection.Id, Recipient,
+            new SendReplyRequest(Guid.NewGuid(), "Yes, we do") { ReplyToMessageId = "whatsapp:wamid.question" }, default);
+
+        Assert.Equal("Do you deliver to Yaba?", sent.ReplyTo?.Text);
+        Assert.Equal("wamid.question", _store.Messages[sent.Id].ReplyTo?.ProviderMessageId);
+    }
+
+    // A quote is a courtesy on an agent's reply: one that can't be shown is left off, never the reply.
+    [Theory]
+    [InlineData("whatsapp:wamid.other")]
+    [InlineData("outgoing:owner:failed")]
+    [InlineData("whatsapp:wamid.never-stored")]
+    public async Task AnAgentsReply_ToAMessageThatCantBeQuoted_GoesWithoutTheQuote(string answers)
+    {
+        WhatsAppMessageDocument elsewhere = Stored("whatsapp:wamid.other", outgoing: false);
+        elsewhere.From = "2348099999999";
+        _store.Messages[elsewhere.MessageId] = elsewhere;
+        _store.Messages["outgoing:owner:failed"] = Stored("outgoing:owner:failed", outgoing: true, providerId: null);
+        _sender.Setup(x => x.SendAsync("123", "connection-token", Recipient, "Yes, we do", It.IsAny<CancellationToken>())).ReturnsAsync("wamid.plain");
+
+        ConversationMessage sent = await Create().SendAgentReplyAsync(Owner, _connection.Id, Recipient,
+            new SendReplyRequest(Guid.NewGuid(), "Yes, we do") { ReplyToMessageId = answers }, default);
+
+        Assert.Equal("accepted", sent.Status);
+        Assert.Null(sent.ReplyTo);
+        _sender.Verify(x => x.SendReplyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -971,6 +1037,42 @@ public class ConversationServiceTests
         Assert.Empty(takeover.TouchCalls);
     }
 
+    // The customer sees their messages read when the agent answers, not only once someone opens the chat in Parrot.
+    private ConversationService CreateWithChannelReads() => new(_store, _connections.Object, _sender.Object,
+        _protector, _sequence, _pages.Object, _facebookSender.Object, new PageProtector(),
+        _instagramAccounts.Object, _instagramSender.Object, new AccountProtector(), receipts: _receipts.Object,
+        channelReads: new ChannelReadReceipts(_connections.Object, _sender.Object, _protector, _pages.Object, _facebookSender.Object,
+            new PageProtector(), _instagramAccounts.Object, _instagramSender.Object, new AccountProtector(),
+            Microsoft.Extensions.Options.Options.Create(new InboxSettings()), Mock.Of<IAppLogger<ChannelReadReceipts>>()));
+
+    [Fact]
+    public async Task SendAgentReplyAsync_TellsWhatsAppTheCustomersNewestMessageWasRead_OnceForARedeliveredReply()
+    {
+        _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, _connection.Id)).ReturnsAsync(_connection);
+        _sender.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.agent-reply");
+        ConversationService service = CreateWithChannelReads();
+        SendReplyRequest reply = new(Guid.NewGuid(), "Here's the answer");
+
+        await service.SendAgentReplyAsync(Owner, _connection.Id, Recipient, reply, default);
+        await service.SendAgentReplyAsync(Owner, _connection.Id, Recipient, reply, default);
+
+        _sender.Verify(x => x.MarkReadAsync("123", "connection-token", "wamid.incoming", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // A teammate's reply is sent from the open chat, which already told the channel when it was read.
+    [Fact]
+    public async Task SendAsync_FromATeammate_LeavesTheReadToOpeningTheChat()
+    {
+        _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, _connection.Id)).ReturnsAsync(_connection);
+        _sender.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.human");
+
+        await CreateWithChannelReads().SendAsync(Owner, _connection.Id, Recipient, new SendReplyRequest(Guid.NewGuid(), "Hi"), default);
+
+        _sender.Verify(x => x.MarkReadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task SendAgentReplyAsync_PublishesAgentToUserEvent()
     {
@@ -1011,14 +1113,14 @@ public class ConversationServiceTests
             throw new InvalidOperationException("Kafka is down");
     }
 
-    private ConversationService CreateWithPublisher(IMessagePersistedPublisher publisher)
+    private ConversationService CreateWithPublisher(IMessagePersistedPublisher publisher, IMediaLinkSigner? mediaLinks = null)
     {
         _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, _connection.Id)).ReturnsAsync(_connection);
         return new ConversationService(_store, _connections.Object, _sender.Object,
             _protector, _sequence, _pages.Object, _facebookSender.Object, new PageProtector(),
             _instagramAccounts.Object, _instagramSender.Object, new AccountProtector(),
             receipts: _receipts.Object, mediaStorage: _media.Object, logger: new NullAppLogger(),
-            publisher: publisher, tenantLookup: new FakeTenantIdLookup("root-account-1"));
+            publisher: publisher, tenantLookup: new FakeTenantIdLookup("root-account-1"), mediaLinks: mediaLinks);
     }
 
     [Fact]
@@ -1095,5 +1197,21 @@ public class ConversationServiceTests
             Guid.NewGuid(), null, File("menu.png", Png), default);
 
         Assert.Equal(CommsType.AgentToUser, Assert.Single(publisher.Published).Data.CommsType);
+    }
+
+    [Fact]
+    public async Task SendAgentFileAsync_PublishesThePhotoWithADownloadLink()
+    {
+        _sender.Setup(x => x.SendMediaAsync(It.IsAny<string>(), It.IsAny<string>(), Recipient, "image", "image/png", "menu.png",
+            It.IsAny<Stream>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync("wamid.ai-file");
+        FakeMessagePersistedPublisher publisher = new();
+        Guid requestId = Guid.NewGuid();
+
+        await CreateWithPublisher(publisher, new FakeMediaLinkSigner()).SendAgentFileAsync(Owner, _connection.Id, Recipient,
+            requestId, null, File("menu.png", Png), default);
+
+        StoredAttachment photo = Assert.Single(Assert.Single(publisher.Published).Data.Attachments!);
+        Assert.Equal("menu.png", photo.FileName);
+        Assert.Equal(FakeMediaLinkSigner.LinkFor($"business-media/{Owner}/{requestId:N}.png", "menu.png"), photo.Url);
     }
 }

@@ -48,6 +48,28 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
         return Task.FromResult(true);
     }
 
+    /// <summary>Wallet credits recorded with payments, in order, each with its balance after.</summary>
+    public List<WalletTransaction> Credits { get; } = [];
+
+    /// <summary>Payment events queued with payments, in order.</summary>
+    public List<PaymentEventOutbox> Events { get; } = [];
+
+    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct)
+    {
+        if (!await TryUpdateFromAsync(order, expected, ct)) return false;
+        if (Events.All(e => e.Id != paymentEvent.Id)) Events.Add(paymentEvent);
+        if (Credits.Any(c => c.Reference == credit.Reference)) return true;
+        credit.BalanceAfterMinor = Credits.Where(c => c.WorkspaceId == credit.WorkspaceId).Sum(c => c.AmountMinor) + credit.AmountMinor;
+        Credits.Add(credit);
+        return true;
+    }
+
+    public Task<IReadOnlyList<PaymentOrder>> ListUnconfirmedAsync(string workspaceId, DateTime since, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PaymentOrder>>(Orders
+            .Where(o => o.WorkspaceId == workspaceId && o.PaidAt is null && o.PaymentUrl is not null && o.CreatedAt >= since
+                && o.Status is PaymentOrderStatus.Pending or PaymentOrderStatus.Expired or PaymentOrderStatus.Cancelled)
+            .OrderByDescending(o => o.CreatedAt).Take(limit).Select(o => Copy(o)!).ToList());
+
     public Task<bool> TryMoveAsync(PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct)
     {
         PaymentOrder stored = Orders.Single(o => o.Id == order.Id && o.WorkspaceId == order.WorkspaceId);
@@ -55,6 +77,25 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
         BeforeConditionalUpdate = null;
         stored = Orders.Single(o => o.Id == order.Id);
         if (stored.Status != expected || stored.PaidAt is not null) return Task.FromResult(false);
+        Orders[Orders.IndexOf(stored)] = Copy(order)!;
+        return Task.FromResult(true);
+    }
+
+    public Task<PaymentOrder?> FindOpenCartAsync(string workspaceId, Guid connectionId, string sender, DateTime now, CancellationToken ct) =>
+        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender
+            && o.Status == PaymentOrderStatus.AwaitingCheckout && o.PaidAt is null && o.ExpiresAt > now).Reverse().OrderByDescending(o => o.CreatedAt).FirstOrDefault()));
+
+    public Task<PaymentOrder?> FindLatestCartAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct) =>
+        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender)
+            .Reverse().OrderByDescending(o => o.CreatedAt).FirstOrDefault()));
+
+    public Task<bool> TryReplaceCartAsync(PaymentOrder order, DateTime readAt, CancellationToken ct)
+    {
+        PaymentOrder stored = Orders.Single(o => o.Id == order.Id && o.WorkspaceId == order.WorkspaceId);
+        BeforeConditionalUpdate?.Invoke(stored);
+        BeforeConditionalUpdate = null;
+        stored = Orders.Single(o => o.Id == order.Id);
+        if (stored.Status != PaymentOrderStatus.AwaitingCheckout || stored.PaidAt is not null || stored.UpdatedAt != readAt) return Task.FromResult(false);
         Orders[Orders.IndexOf(stored)] = Copy(order)!;
         return Task.FromResult(true);
     }
@@ -80,7 +121,7 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     {
         Id = order.Id, WorkspaceId = order.WorkspaceId, AgentId = order.AgentId, ConnectionId = order.ConnectionId, CustomerSender = order.CustomerSender,
         CustomerName = order.CustomerName, CustomerEmail = order.CustomerEmail, CustomerPhone = order.CustomerPhone, Note = order.Note,
-        Reference = order.Reference, IdempotencyKey = order.IdempotencyKey, Status = order.Status, Currency = order.Currency, TotalMinor = order.TotalMinor,
+        Reference = order.Reference, IdempotencyKey = order.IdempotencyKey, LastChangeKey = order.LastChangeKey, Status = order.Status, Currency = order.Currency, TotalMinor = order.TotalMinor,
         Lines = [.. order.Lines], Provider = order.Provider, ProviderSessionId = order.ProviderSessionId, PaymentUrl = order.PaymentUrl,
         FailureReason = order.FailureReason, CreatedAt = order.CreatedAt, UpdatedAt = order.UpdatedAt, ExpiresAt = order.ExpiresAt, PaidAt = order.PaidAt,
         PaidMinor = order.PaidMinor, ProviderTransactionId = order.ProviderTransactionId, AttentionReason = order.AttentionReason,
@@ -99,6 +140,9 @@ public sealed class FakeStockClient : ICatalogStockClient
 
     public string? ShortWith { get; set; }
 
+    /// <summary>Short for some holds only: the message for the lines asked for, or null to hold them.</summary>
+    public Func<IReadOnlyList<StockLine>, string?>? ShortIf { get; set; }
+
     public bool Down { get; set; }
 
     public IReadOnlyList<StockLine> CommitShort { get; set; } = [];
@@ -107,6 +151,7 @@ public sealed class FakeStockClient : ICatalogStockClient
     {
         if (Down) throw new CatalogStockUnavailableException("The catalog can't be reached right now.");
         if (ShortWith is not null) throw new StockShortException(ShortWith);
+        if (ShortIf?.Invoke(lines) is { } shortMessage) throw new StockShortException(shortMessage);
         Held.Add((workspaceId, reference, expiresAt, lines));
         return Task.CompletedTask;
     }
@@ -159,6 +204,20 @@ public sealed class FakePaymentProvider : IPaymentProvider
         ReturnUrls.Add(returnUrl);
         if (FailWith is not null) throw FailWith;
         return Task.FromResult(new PaymentLink("session-" + reference, "https://pay.example/" + reference));
+    }
+
+    /// <summary>What the provider says about each reference when asked; not paid unless set.</summary>
+    public Dictionary<string, PaymentCheck> Checks { get; } = [];
+
+    public List<string> Checked { get; } = [];
+
+    public PaymentProviderException? CheckFailsWith { get; set; }
+
+    public Task<PaymentCheck> CheckAsync(string reference, long expectedMinor, CancellationToken ct)
+    {
+        Checked.Add(reference);
+        if (CheckFailsWith is not null) throw CheckFailsWith;
+        return Task.FromResult(Checks.GetValueOrDefault(reference) ?? new PaymentCheck(false, null, null, "Pending"));
     }
 }
 

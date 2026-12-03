@@ -39,6 +39,12 @@ else
                         <span aria-hidden="true">·</span>
                     }
                     <span>@TaskWords.Label(Item.Kind)</span>
+                    @* Paid through a yára checkout, apart from the status: a paid order can still be waiting to go out. *@
+                    @if (Item.Payment is { } payment)
+                    {
+                        <span aria-hidden="true">·</span>
+                        <span class="@(payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "task-row__paid", TaskPaymentState.ToCheck => "task-row__check", _ => "task-row__owed" })">@(payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "Paid", TaskPaymentState.ToCheck => "Check payment", _ => "Pay on delivery" })</span>
+                    }
                     @if (QuestionNote is { } note) { <span aria-hidden="true">·</span><span class="task-row__question">@note</span> }
                     <span aria-hidden="true">·</span>
                     @* Who raised it, here only when its column is folded away (a narrower screen). *@
@@ -99,7 +105,7 @@ else
         }
 
         <div class="task-row__status" role="cell">
-            <TaskStatusMenu State="Item.State" AlignEnd Busy="StatusBusy" Open="MenuOpen" OpenChanged="MenuOpenChanged" OnState="OnState" />
+            <TaskStatusMenu Kind="Item.Kind" Stage="@Item.Stage" Expired="@Item.IsExpired(Now)" AlignEnd Busy="StatusBusy" Open="MenuOpen" OpenChanged="MenuOpenChanged" OnState="OnState" />
         </div>
     </div>
 }
@@ -137,7 +143,7 @@ else
     [Parameter] public EventCallback<bool> AssignOpenChanged { get; set; }
 
     [Parameter] public EventCallback OnOpen { get; set; }
-    [Parameter] public EventCallback<TaskState> OnState { get; set; }
+    [Parameter] public EventCallback<string> OnState { get; set; }
 
     /// <summary>A status or an assignee change from this row is saving.</summary>
     [Parameter] public bool StatusBusy { get; set; }

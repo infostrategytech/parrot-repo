@@ -42,6 +42,8 @@ using Parrot.Infrastructure.Storage;
 using Parrot.Api.Mcp;
 using Parrot.Application.Payments;
 using Parrot.Infrastructure.Payments;
+using Parrot.Application.Tools;
+using Parrot.Infrastructure.Tools;
 using Parrot.Api.Middleware;
 using Parrot.Api.Monitoring;
 using Parrot.Api.OpenApi;
@@ -495,6 +497,7 @@ builder.Services.AddSingleton<MonitoringStore>();
 builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics
     .AddAspNetCoreInstrumentation()
     .AddMeter(MessageMetrics.MeterName)
+    .AddMeter(ToolMetrics.MeterName)
     .AddPrometheusExporter());
 
 // Services
@@ -506,6 +509,7 @@ builder.Services.AddScoped<IConnectionService, ConnectionService>();
 builder.Services.AddSingleton<ICustomerRepository, EfCustomerRepository>();
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddSingleton<Parrot.Application.Tasks.IWorkTaskRepository, Parrot.Infrastructure.Tasks.EfWorkTaskRepository>();
+builder.Services.AddScoped<Parrot.Application.Tasks.ITaskAgentDirectory, Parrot.Infrastructure.Agents.OmniAiTaskAgentDirectory>();
 builder.Services.AddScoped<Parrot.Application.Tasks.TaskService>();
 builder.Services.AddScoped<IAiOperationsService, AiOperationsService>();
 
@@ -535,7 +539,7 @@ builder.Services.AddHttpClient<ICatalogToolsClient, HttpCatalogToolsClient>((sp,
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
 });
 builder.Services.AddAgentTools();
-// Checkouts (create_checkout) and their payment links: the platform's Accelerate account, whose keys
+// Checkouts (create_cart) and their payment links: the platform's Accelerate account, whose keys
 // come from the environment (Payments__Accelerate__PublicKey / SecretKey), never a committed file.
 builder.Services.AddOptions<PaymentSettings>().BindConfiguration(PaymentSettings.SectionName);
 builder.Services.AddSingleton<AccelerateSession>();
@@ -550,6 +554,49 @@ builder.Services.AddHttpClient<IPaymentProvider, AccelerateClient>((sp, client) 
 builder.Services.AddSingleton<IPaymentOrderRepository, EfPaymentOrderRepository>();
 builder.Services.AddSingleton<IWorkspacePaymentSettingsRepository, EfWorkspacePaymentSettingsRepository>();
 builder.Services.AddScoped<WorkspacePaymentSettingsService>();
+// Tools: the apps a workspace connects for its agents, and which agents may use them.
+builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
+builder.Services.AddScoped<WorkspaceToolsService>();
+builder.Services.AddScoped<ToolSetupService>();
+builder.Services.AddScoped<BookingLinkService>();
+builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
+// Google Calendar uses login's Google client and returns people to the web app. Off unless turned on. Nothing here
+// can stop the API starting: a value it can't use (even "yes" for Enabled) leaves Google Calendar off, and the
+// startup line "tools.google_calendar" says why.
+builder.Services.AddOptions<GoogleCalendarSettings>()
+    .Configure(settings =>
+    {
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{GoogleCalendarSettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration["GoogleOAuth:ClientId"];
+        settings.ClientSecret = builder.Configuration["GoogleOAuth:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
+// Google calls are retried when Google is busy (GoogleRetryHandler) and measured on the Parrot.Tools meter.
+builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
+// Events the team adds from conversations to the workspace's Google Calendar.
+builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
+builder.Services.AddScoped<CalendarEventService>();
+builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+// Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.
+// Nothing here stops the API starting: a missing value leaves Calendly off, and the startup line says why.
+builder.Services.AddOptions<CalendlySettings>()
+    .Configure(settings =>
+    {
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{CalendlySettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration[$"{CalendlySettings.SectionName}:ClientId"];
+        settings.ClientSecret = builder.Configuration[$"{CalendlySettings.SectionName}:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
+builder.Services.AddHttpClient<ICalendlyOAuthClient, CalendlyOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient<ICalendlyClient, CalendlyClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+});
+builder.Services.AddScoped<ICalendlyAccessTokens, CalendlyAccessTokens>();
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();
@@ -562,10 +609,20 @@ builder.Services.AddHttpClient<ICatalogStockClient, HttpCatalogStockClient>((sp,
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
 });
 builder.Services.AddScoped<IPaymentNotifier, TaskPaymentNotifier>();
+builder.Services.AddSingleton<IPaymentConversationLookup, MongoPaymentConversationLookup>();
 builder.Services.AddScoped<PaymentConfirmationService>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.PaymentExpiryService>();
 
 builder.Services.AddHttpClient<IAgentOrchestratorClient, AgentOrchestratorClient>(client =>
+{
+    if (Uri.TryCreate(omniAiSettings.BaseUrl?.TrimEnd('/') + "/", UriKind.Absolute, out Uri? baseUrl))
+        client.BaseAddress = baseUrl;
+    client.Timeout = TimeSpan.FromSeconds(Math.Max(1, omniAiSettings.TimeoutSeconds));
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
+}).AddHttpMessageHandler(sp => new ThirdPartyCallLogger("Omni-AI", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()));
+// The AI service's waiting list, called as the signed-in person. An inbox list load can wait on it, so its reads give
+// up after OmniWaitingListClient.ShortTimeout and nothing shows as waiting; an answer may take as long as a turn.
+builder.Services.AddHttpClient<IWaitingListClient, OmniWaitingListClient>(client =>
 {
     if (Uri.TryCreate(omniAiSettings.BaseUrl?.TrimEnd('/') + "/", UriKind.Absolute, out Uri? baseUrl))
         client.BaseAddress = baseUrl;
@@ -583,6 +640,8 @@ builder.Services.AddHttpClient<IOrientationClient, OrientationClient>(client =>
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
+builder.Services.AddScoped<Parrot.Application.Wallets.IWalletRepository, Parrot.Infrastructure.Wallets.EfWalletRepository>();
+builder.Services.AddScoped<Parrot.Application.Wallets.WalletService>();
 builder.Services.AddScoped<IWorkspaceService, WorkspaceService>();
 builder.Services.AddScoped<Parrot.Application.Teams.ITeamRepository, Parrot.Infrastructure.Teams.TeamRepository>();
 builder.Services.AddScoped<Parrot.Application.Teams.IWorkspaceConnectionDirectory, Parrot.Infrastructure.Teams.WorkspaceConnectionDirectory>();
@@ -611,6 +670,8 @@ else
 
 builder.Services.AddScoped<IImageService, ImageService>();
 builder.Services.AddSingleton<Parrot.Api.Media.MediaLinks>();
+// The week-long links in the MessagePersisted a teammate's or the AI's reply publishes.
+builder.Services.AddSingleton<Parrot.Application.Messaging.IMediaLinkSigner, Parrot.Infrastructure.Storage.MediaLinkSigner>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IFeatureFlagService, FeatureFlagService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
@@ -779,6 +840,22 @@ bool googleSecretSet = !string.IsNullOrWhiteSpace(builder.Configuration["GoogleO
 string frontendBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"] ?? "(not set)";
 string? fbAppId = builder.Configuration["FacebookOAuth:AppId"];
 bool fbSecretSet = !string.IsNullOrWhiteSpace(builder.Configuration["FacebookOAuth:AppSecret"]);
+
+// Whether Google Calendar can be connected, and if not why: the Tools page shows "Coming soon" either way, so this
+// is where to look. The redirect is what must be in Google Cloud's Authorized redirect URIs. No secret is logged.
+GoogleCalendarSettings googleCalendar = app.Services.GetRequiredService<IOptions<GoogleCalendarSettings>>().Value;
+app.Logger.LogInformation(
+    "tools.google_calendar Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    googleCalendar.IsConfigured,
+    googleCalendar.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(googleCalendar.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : googleCalendar.RedirectUri);
+// Calendly: the redirect URI must be registered in the Calendly developer portal. No secret is logged.
+CalendlySettings calendlyConfig = app.Services.GetRequiredService<IOptions<CalendlySettings>>().Value;
+app.Logger.LogInformation(
+    "tools.calendly Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    calendlyConfig.IsConfigured,
+    calendlyConfig.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(calendlyConfig.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : calendlyConfig.RedirectUri);
 
 bool googlePlaceholder = string.IsNullOrWhiteSpace(googleClientId)
     || googleClientId.Contains("your-google", StringComparison.OrdinalIgnoreCase);

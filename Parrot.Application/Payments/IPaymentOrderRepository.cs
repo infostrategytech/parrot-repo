@@ -24,10 +24,41 @@ public interface IPaymentOrderRepository
     Task<bool> TryUpdateFromAsync(PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct);
 
     /// <summary>
+    /// As <see cref="TryUpdateFromAsync"/> for a payment, and credits the workspace's wallet with
+    /// <paramref name="credit"/> in the same transaction: the order is never paid without the money in
+    /// the wallet, nor the other way round. Fills in the credit's BalanceAfterMinor. The payment event
+    /// <paramref name="paymentEvent"/> is queued in that transaction too, so it exists exactly when the payment
+    /// does. False, with nothing saved, when the order has moved on.
+    /// </summary>
+    Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct);
+
+    /// <summary>
+    /// The workspace's unpaid orders that got a payment link since <paramref name="since"/> (waiting, run out or replaced),
+    /// newest first: the ones a business may have been paid for without hearing from Accelerate.
+    /// </summary>
+    Task<IReadOnlyList<PaymentOrder>> ListUnconfirmedAsync(string workspaceId, DateTime since, int limit, CancellationToken ct);
+
+    /// <summary>
     /// Moves an order from one status to another, with the fields given, only if it's still in
     /// <paramref name="expected"/> and unpaid. Two presses of Pay at once: only one starts the payment.
     /// </summary>
     Task<bool> TryMoveAsync(PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct);
+
+    /// <summary>
+    /// The conversation's cart the customer hasn't pressed Pay on yet and whose time isn't up: the one
+    /// create_cart changes rather than replaces. The newest, should there be more than one.
+    /// </summary>
+    Task<PaymentOrder?> FindOpenCartAsync(string workspaceId, Guid connectionId, string sender, DateTime now, CancellationToken ct);
+
+    /// <summary>The conversation's newest cart, whatever its state; null when it has never had one.</summary>
+    Task<PaymentOrder?> FindLatestCartAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct);
+
+    /// <summary>
+    /// Saves a cart's new contents (lines, totals, times, reference, hold, customer details) only if
+    /// it's still unpaid, Pay hasn't been pressed and nobody changed it since it was read
+    /// (<paramref name="readAt"/> is the UpdatedAt it was read with). False when any of that changed.
+    /// </summary>
+    Task<bool> TryReplaceCartAsync(PaymentOrder order, DateTime readAt, CancellationToken ct);
 
     /// <summary>Cancels the conversation's other open orders (awaiting checkout or payment). Returns them, to let their stock go.</summary>
     Task<IReadOnlyList<PaymentOrder>> CancelOpenAsync(string workspaceId, Guid connectionId, string sender, Guid keep, DateTime at, CancellationToken ct);

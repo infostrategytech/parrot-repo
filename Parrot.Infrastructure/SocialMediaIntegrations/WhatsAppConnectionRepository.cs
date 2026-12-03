@@ -53,6 +53,14 @@ public class WhatsAppConnectionRepository : IWhatsAppConnectionRepository
     public Task<WhatsAppConnection?> GetActiveByIdentifierAsync(string identifier) =>
         _db.WhatsAppConnections.AsNoTracking().SingleOrDefaultAsync(c => c.WebhookIdentifier == identifier && c.DisabledAt == null);
 
+    public Task SaveDisplayPhoneNumberAsync(Guid id, string displayPhoneNumber) =>
+        _db.WhatsAppConnections
+            .Where(c => c.Id == id && c.DisabledAt == null
+                && (c.DisplayPhoneNumber == null || c.DisplayPhoneNumber != displayPhoneNumber))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.DisplayPhoneNumber, displayPhoneNumber)
+                .SetProperty(c => c.UpdatedAt, DateTime.UtcNow));
+
     public async Task<bool> MarkWebhookVerifiedAsync(Guid id, DateTime verifiedAt)
     {
         // Preserve the first verification time on repeated challenges; recheck disabled state atomically.

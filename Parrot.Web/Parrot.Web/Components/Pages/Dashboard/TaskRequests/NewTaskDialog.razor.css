@@ -27,6 +27,12 @@
   padding-top: var(--spacing-lg);
   border-top: var(--ds-new-task-hairline) solid var(--colors-surface-border);
 }
+
+/* Booking channel section: the checkbox row, then the inline calendar fields. */
+.new-task__booking-channels { display: grid; gap: var(--spacing-sm); }
+.new-event { display: grid; gap: var(--spacing-md); }
+.new-event__when { display: grid; gap: var(--spacing-xs); }
+.new-event__zone { color: var(--colors-text-muted); }
 .new-task__add > header { display: flex; align-items: center; justify-content: space-between; min-height: var(--spacing-2xl); color: var(--colors-text-secondary); }
 
 .new-task__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-md); }

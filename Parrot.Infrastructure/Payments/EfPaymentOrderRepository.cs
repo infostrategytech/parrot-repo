@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Parrot.Application.Payments;
 using Parrot.Domain.Entities;
 using Parrot.Infrastructure.Data;
+using Parrot.Infrastructure.Wallets;
 
 namespace Parrot.Infrastructure.Payments;
 
@@ -55,6 +57,36 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
     public async Task<bool> TryUpdateFromAsync(PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await UpdateFromAsync(db, order, expected, ct);
+    }
+
+    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await UpdateFromAsync(db, order, expected, ct))
+        {
+            return false;
+        }
+
+        // Only one webhook can get past the order's update, so this credit is new; its reference stops a second one regardless.
+        await WalletLedger.PostAsync(db, credit, ct);
+
+        // The event for Omni-AI goes with the payment. Its id is the event id, so a second one for the order adds nothing.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO "PaymentEventOutbox" ("Id", "WorkspaceId", "OrderId", "Type", "Key", "Payload", "CreatedAt", "AttemptCount")
+            VALUES ({paymentEvent.Id}, {paymentEvent.WorkspaceId}, {paymentEvent.OrderId}, {paymentEvent.Type}, {paymentEvent.Key},
+                {paymentEvent.Payload}, {paymentEvent.CreatedAt}, 0)
+            ON CONFLICT ("Id") DO NOTHING
+            """,
+            ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    private static async Task<bool> UpdateFromAsync(ApplicationDbContext db, PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct)
+    {
         int changed = await db.PaymentOrders
             .Where(o => o.Id == order.Id && o.Status == expected && o.PaidAt == null)
             .ExecuteUpdateAsync(set => set
@@ -66,6 +98,17 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
                 .SetProperty(o => o.FailureReason, order.FailureReason)
                 .SetProperty(o => o.UpdatedAt, order.UpdatedAt), ct);
         return changed == 1;
+    }
+
+    public async Task<IReadOnlyList<PaymentOrder>> ListUnconfirmedAsync(string workspaceId, DateTime since, int limit, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.PaymentOrders.AsNoTracking()
+            .Where(o => o.WorkspaceId == workspaceId && o.PaidAt == null && o.PaymentUrl != null && o.CreatedAt >= since
+                && (o.Status == PaymentOrderStatus.Pending || o.Status == PaymentOrderStatus.Expired || o.Status == PaymentOrderStatus.Cancelled))
+            .OrderByDescending(o => o.CreatedAt)
+            .Take(limit)
+            .ToListAsync(ct);
     }
 
     public async Task<bool> TryMoveAsync(PaymentOrder order, PaymentOrderStatus expected, CancellationToken ct)
@@ -83,6 +126,50 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
                 .SetProperty(o => o.ProviderSessionId, order.ProviderSessionId)
                 .SetProperty(o => o.PaymentStartedAt, order.PaymentStartedAt)
                 .SetProperty(o => o.FailureReason, order.FailureReason)
+                .SetProperty(o => o.UpdatedAt, order.UpdatedAt), ct);
+        return changed == 1;
+    }
+
+    public async Task<PaymentOrder?> FindOpenCartAsync(string workspaceId, Guid connectionId, string sender, DateTime now, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.PaymentOrders.AsNoTracking()
+            .Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender
+                && o.Status == PaymentOrderStatus.AwaitingCheckout && o.PaidAt == null && o.ExpiresAt > now)
+            .OrderByDescending(o => o.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<PaymentOrder?> FindLatestCartAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.PaymentOrders.AsNoTracking()
+            .Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender)
+            .OrderByDescending(o => o.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<bool> TryReplaceCartAsync(PaymentOrder order, DateTime readAt, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        List<PaymentOrderLine> lines = [.. order.Lines];
+        int changed = await db.PaymentOrders
+            .Where(o => o.Id == order.Id && o.WorkspaceId == order.WorkspaceId && o.Status == PaymentOrderStatus.AwaitingCheckout
+                && o.PaidAt == null && o.UpdatedAt == readAt)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(o => o.Lines, lines)
+                .SetProperty(o => o.TotalMinor, order.TotalMinor)
+                .SetProperty(o => o.QuotedTotalMinor, order.QuotedTotalMinor)
+                .SetProperty(o => o.Reference, order.Reference)
+                .SetProperty(o => o.HoldMode, order.HoldMode)
+                .SetProperty(o => o.AgentId, order.AgentId)
+                .SetProperty(o => o.CustomerName, order.CustomerName)
+                .SetProperty(o => o.CustomerEmail, order.CustomerEmail)
+                .SetProperty(o => o.CustomerPhone, order.CustomerPhone)
+                .SetProperty(o => o.Note, order.Note)
+                .SetProperty(o => o.LastChangeKey, order.LastChangeKey)
+                .SetProperty(o => o.CheckoutExpiresAt, order.CheckoutExpiresAt)
+                .SetProperty(o => o.ExpiresAt, order.ExpiresAt)
                 .SetProperty(o => o.UpdatedAt, order.UpdatedAt), ct);
         return changed == 1;
     }

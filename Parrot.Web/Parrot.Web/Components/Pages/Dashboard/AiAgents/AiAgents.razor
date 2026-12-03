@@ -252,7 +252,9 @@
 
     private List<AiAgent> LiveAgents => AiAgentsState.Agents.Where(a => a.IsActive && !a.IsDraft).ToList();
 
-    private AgentToday Totals => AgentToday.Sum(LiveAgents.Select(agent => Feed.Today(agent)));
+    // With agents sharing numbers, one reply counts for each agent that answered in it, so adding agents up would count
+    // it more than once.
+    private AgentToday Totals => Feed.WorkspaceToday();
 
     private IReadOnlyList<WaitingQuestion> Waiting => Feed.Waiting(AiAgentsState.Agents);
 

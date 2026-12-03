@@ -21,6 +21,7 @@ using Parrot.Infrastructure.Customers;
 using Parrot.Infrastructure.Data;
 using Parrot.Infrastructure.MessageBus;
 using Parrot.Infrastructure.Messaging;
+using Parrot.Infrastructure.Payments;
 using Parrot.Infrastructure.SocialMediaIntegrations;
 using Parrot.Infrastructure.Storage;
 
@@ -118,6 +119,8 @@ builder.Services.AddSingleton<IMessagePersistedPublisher, KafkaMessagePersistedP
 builder.Services.AddSingleton<IMediaJobPublisher, KafkaMediaJobPublisher>();
 builder.Services.AddSingleton<IOutboundJobPublisher, KafkaOutboundJobPublisher>();
 builder.Services.AddSingleton<IMessageSettledPublisher, KafkaMessageSettledPublisher>();
+// The week-long download links each file in MessagePersisted carries, for the AI team.
+builder.Services.AddSingleton<IMediaLinkSigner, MediaLinkSigner>();
 builder.Services.AddSingleton(sp => ActivatorUtilities.CreateInstance<InboundMessageProcessor>(
     sp, sp.GetRequiredService<IOptions<StorageSettings>>().Value.DeferInboundMedia));
 builder.Services.AddSingleton<MediaJobProcessor>(sp => ActivatorUtilities.CreateInstance<MediaJobProcessor>(sp));
@@ -139,6 +142,9 @@ builder.Services.AddScoped<IFacebookConnectionRepository, FacebookConnectionRepo
 builder.Services.AddScoped<IInstagramConnectionRepository, InstagramConnectionRepository>();
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(AppLogger<>));
 builder.Services.AddScoped<ConversationService>();
+// An agent's reply also tells the customer's channel their messages were read.
+builder.Services.Configure<InboxSettings>(builder.Configuration.GetSection(InboxSettings.SectionName));
+builder.Services.AddScoped<ChannelReadReceipts>();
 builder.Services.AddSingleton<AiReplyProcessor>();
 // The product photos the AI sends with a reply are downloaded here, then sent like a teammate's picture.
 builder.Services.AddHttpClient<IAgentPhotoFetcher, Parrot.Infrastructure.Messaging.HttpAgentPhotoFetcher>(client =>
@@ -172,6 +178,12 @@ if (roles.HasFlag(WorkerRoles.Outbound)) builder.Services.AddHostedService<Outbo
 if (roles.HasFlag(WorkerRoles.AiReply)) builder.Services.AddHostedService<AiReplyWorker>();
 if (roles.HasFlag(WorkerRoles.SourcesOutbox)) builder.Services.AddHostedService<SourcesOutboxWorker>();
 if (roles.HasFlag(WorkerRoles.BusinessKnowledge)) builder.Services.AddHostedService<BusinessKnowledgeWorker>();
+if (roles.HasFlag(WorkerRoles.PaymentEvents))
+{
+    builder.Services.AddSingleton<PaymentEventRelay>();
+    builder.Services.AddHostedService<PaymentEventsOutboxWorker>();
+}
+
 if (roles.HasFlag(WorkerRoles.Media | WorkerRoles.Outbound))
 {
     builder.Services.AddSingleton<PendingSweeper>(sp => ActivatorUtilities.CreateInstance<PendingSweeper>(sp));
@@ -201,10 +213,10 @@ host.Services.GetRequiredService<MongoMessageRepository>();
 static string OnOff(WorkerRoles roles, WorkerRoles role) => roles.HasFlag(role) ? "on" : "off";
 host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("MessageProcessor.WorkerRoles").LogInformation(
     "worker.roles Configured={Configured} Messages={Messages} Media={Media} Outbound={Outbound} AiReplies={AiReplies} " +
-    "SourcesOutbox={SourcesOutbox} BusinessKnowledge={BusinessKnowledge}",
+    "SourcesOutbox={SourcesOutbox} BusinessKnowledge={BusinessKnowledge} PaymentEvents={PaymentEvents}",
     builder.Configuration[WorkerRoleSettings.Key] ?? "(not set, so all)",
     OnOff(roles, WorkerRoles.Messages), OnOff(roles, WorkerRoles.Media), OnOff(roles, WorkerRoles.Outbound),
-    OnOff(roles, WorkerRoles.AiReply), OnOff(roles, WorkerRoles.SourcesOutbox), OnOff(roles, WorkerRoles.BusinessKnowledge));
+    OnOff(roles, WorkerRoles.AiReply), OnOff(roles, WorkerRoles.SourcesOutbox), OnOff(roles, WorkerRoles.BusinessKnowledge), OnOff(roles, WorkerRoles.PaymentEvents));
 
 // The meter provider must exist first: measurements made before it are dropped.
 host.Services.GetRequiredService<MeterProvider>();

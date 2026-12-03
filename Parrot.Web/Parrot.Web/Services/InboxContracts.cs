@@ -39,12 +39,16 @@ public sealed record InboxConversationDto(Guid ConnectionId, string Sender, stri
     public DateTime? ControlUntil { get; init; }
     /// <summary>The AI agent has asked the team a question it could not answer.</summary>
     public bool? NeedsAnswer { get; init; }
+    /// <summary>An action the AI agent is waiting for the team to approve. Only sent to people who can decide it.</summary>
+    public InboxApprovalDto? PendingApproval { get; init; }
     /// <summary>Canonical conversation input/recipient state, not a projection of open or urgent tasks.
     /// Null on older APIs: do not guess a reply obligation from unread counts or partial history.</summary>
     public InboxAttentionDto? Attention { get; init; }
     public InboxCustomerDto? Customer { get; init; }
     /// <summary>The live agent covering this conversation's channel. Null when no agent is connected to it.</summary>
     public InboxPersonDto? ChannelAgent { get; init; }
+    /// <summary>Every live agent switched on for this conversation's number. Empty or missing on older APIs: ChannelAgent then.</summary>
+    public List<InboxPersonDto>? Agents { get; init; }
 }
 
 /// <summary>Unread customer messages across every conversation and channel.</summary>
@@ -54,6 +58,9 @@ public sealed record InboxUnreadDto(int Total);
 /// after a confirmed customer-facing reply or return to AI, independently of the task's lifecycle.
 /// HandoverTaskId links the actual handoff work; an ordinary linked order is not a handoff.</summary>
 public sealed record InboxAttentionDto(string ResponsiblePersonId, bool ReplyNeeded = false, string? HandoverTaskId = null);
+
+/// <summary>An approval the AI agent is waiting on. Tool and Reason may be absent.</summary>
+public sealed record InboxApprovalDto(string ApprovalId, string? Tool, string? Reason);
 
 public sealed record InboxPinDto(bool Pinned);
 
@@ -93,7 +100,15 @@ public sealed record InboxMessageDto(string Id, string Text, bool Outgoing, stri
     public string? Answer { get; init; }
     /// <summary>The message this one replies to (quotes), or null when it quotes nothing.</summary>
     public InboxQuoteDto? ReplyTo { get; init; }
+    /// <summary>The agents the AI service asked for this AI reply, when several helped write it. Null otherwise and on older APIs.</summary>
+    public List<InboxReplyAgentDto>? Agents { get; init; }
 }
+
+/// <summary>
+/// An agent asked for one AI reply: what it was asked, what it answered (empty when it didn't), and its status
+/// (answered, failed or timed_out). Avatar is the AI service's look key, when it gave one.
+/// </summary>
+public sealed record InboxReplyAgentDto(string Id, string Name, string? Avatar, string Question, string Answer, string Status);
 
 /// <summary>
 /// A quoted message, shown above a reply. Id is the quoted message's InboxMessageDto.Id, null when it is not

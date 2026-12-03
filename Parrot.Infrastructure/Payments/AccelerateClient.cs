@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Parrot.Application.Payments;
@@ -16,7 +17,7 @@ namespace Parrot.Infrastructure.Payments;
 /// <see cref="AccelerateSession"/>, and logs in again when it's refused.
 /// Docs: https://istrategytech.gitbook.io/accelerate-1/api-documentation/payments/payment-links
 /// </summary>
-public sealed class AccelerateClient(HttpClient http, AccelerateSession session, IOptions<PaymentSettings> settings, ILogger<AccelerateClient> logger) : IPaymentProvider
+public sealed partial class AccelerateClient(HttpClient http, AccelerateSession session, IOptions<PaymentSettings> settings, ILogger<AccelerateClient> logger) : IPaymentProvider
 {
     public const string ProviderName = "accelerate";
 
@@ -50,7 +51,9 @@ public sealed class AccelerateClient(HttpClient http, AccelerateSession session,
             throw new PaymentProviderException("There's no page to send the customer back to after paying.");
         }
 
-        object body = new { PayAmount = amountMinor, Reference = reference, CallbackUrl = callback, Description = description };
+        // Accelerate takes the amount in naira ("pay_amount": 800 is ₦800), not kobo.
+        decimal payAmount = amountMinor / 100m;
+        object body = new { PayAmount = payAmount, Reference = reference, CallbackUrl = callback, Description = description };
 
         // A token the account no longer accepts is replaced once.
         HttpResponseMessage response = await SendAsync(body, await session.TokenAsync(LoginAsync, ct), ct);
@@ -63,18 +66,109 @@ public sealed class AccelerateClient(HttpClient http, AccelerateSession session,
 
         using (response)
         {
-            Answer<TicketData>? answer = await ReadAsync<Answer<TicketData>>(response, ct);
+            string raw = await response.Content.ReadAsStringAsync(ct);
+            Answer<TicketData>? answer = Parse<Answer<TicketData>>(raw);
             if (response.IsSuccessStatusCode && answer is { Success: true, OperationCode: Success, Data: { SessionToken.Length: > 0, RedirectUrl.Length: > 0 } data })
             {
                 return new PaymentLink(data.SessionToken, PayPage(data.RedirectUrl, reference));
             }
 
             string code = answer?.OperationCode ?? ((int)response.StatusCode).ToString();
-            logger.LogWarning("Accelerate refused the payment link. Status={Status} Code={Code} Message={Message}", (int)response.StatusCode, code, answer?.Message);
+            // Everything that went, but the keys, the bearer token and the checkout token in the callback, and everything
+            // that came back: Accelerate's message is often only "Unknown Error", so the request is what tells why.
+            logger.LogWarning(
+                "Accelerate refused the payment link. Status={Status} Code={Code} Message={Message} Host={Host} PayAmount={PayAmount} Reference={Reference} "
+                + "Description={Description} Callback={Callback} CallbackLength={CallbackLength} Body={Body}",
+                (int)response.StatusCode, code, answer?.Message, http.BaseAddress?.Host, payAmount, reference,
+                description, Shape(callback), callback.Length, ForLog(raw));
             throw new PaymentProviderException(response.StatusCode == HttpStatusCode.TooManyRequests
                 ? "Accelerate's rate limit was reached."
                 : answer?.Message ?? $"Accelerate answered {(int)response.StatusCode}.", code);
         }
+    }
+
+    /// <summary>
+    /// GET api/merchant/verify-payment/{reference}, with the account's token: the payment as Accelerate has it. Paid
+    /// when its state says so (Successful, Completed…) or, with no state, when it has a paidAt. Its amounts are
+    /// counted the way the ticket was made; ticket_amount against the order's total tells naira from kobo.
+    /// </summary>
+    public async Task<PaymentCheck> CheckAsync(string reference, long expectedMinor, CancellationToken ct)
+    {
+        if (!IsConfigured)
+        {
+            throw new PaymentProviderException("Accelerate isn't configured.");
+        }
+
+        string path = "api/merchant/verify-payment/" + Uri.EscapeDataString(reference);
+        HttpResponseMessage response = await GetAsync(path, await session.TokenAsync(LoginAsync, ct), ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            response.Dispose();
+            session.Forget();
+            response = await GetAsync(path, await session.TokenAsync(LoginAsync, ct), ct);
+        }
+
+        using (response)
+        {
+            string raw = await response.Content.ReadAsStringAsync(ct);
+            // Rare, and the only record of what Accelerate said: always logged, tokens hidden.
+            logger.LogInformation("Accelerate payment check. Reference={Reference} Status={Status} Body={Body}", reference, (int)response.StatusCode, ForLog(raw));
+            if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                throw new PaymentProviderException($"Accelerate answered {(int)response.StatusCode}.", ((int)response.StatusCode).ToString());
+            }
+
+            Answer<PaymentData>? answer = Parse<Answer<PaymentData>>(raw);
+            return Checked(answer, expectedMinor);
+        }
+    }
+
+    /// <summary>What a verify-payment answer means for an order of <paramref name="expectedMinor"/> kobo.</summary>
+    private static PaymentCheck Checked(Answer<PaymentData>? answer, long expectedMinor)
+    {
+        if (answer is not { Success: true, Data: { } data })
+        {
+            return new PaymentCheck(false, null, null, answer?.Message);
+        }
+
+        string? state = data.TransactionState?.Trim();
+        bool paid = state is { Length: > 0 }
+            ? IsPaidState(state)
+            : data.PaidAt is { Year: > 2000 };
+        decimal amount = data.Amount is > 0 ? data.Amount.Value : data.AccumulatedAmount ?? 0;
+        // The ticket was made in naira; should Accelerate answer in kobo, its ticket_amount equals the order's total.
+        decimal toMinor = data.TicketAmount is { } ticket && ticket == expectedMinor ? 1 : 100;
+        long? paidMinor = amount > 0 ? (long)Math.Round(amount * toMinor, MidpointRounding.AwayFromZero) : null;
+        string? transaction = data.PaymentId ?? data.OrderId;
+        return new PaymentCheck(paid && paidMinor is > 0, paidMinor, transaction, state ?? answer.Message);
+    }
+
+    /// <summary>
+    /// Whether Accelerate's transaction_state means the money arrived. Its words vary and aren't spelled the same way
+    /// twice ("payment_succesful" on prod), so the state is read by its stem: success, complete, paid, approved,
+    /// settled or fulfilled is paid, unless it also says failed, unsuccessful, pending, cancelled, reversed, declined,
+    /// abandoned, expired or not paid.
+    /// </summary>
+    public static bool IsPaidState(string state)
+    {
+        string word = new (state.ToLowerInvariant().Where(char.IsAsciiLetterLower).ToArray());
+        if (NotPaidStems.Any(word.Contains))
+        {
+            return false;
+        }
+
+        return PaidStems.Any(word.Contains);
+    }
+
+    private static readonly string[] PaidStems = ["succes", "complet", "paid", "approv", "settl", "fulfil"];
+
+    private static readonly string[] NotPaidStems = ["fail", "unsucces", "notsucces", "pend", "cancel", "revers", "declin", "abandon", "expir", "notpaid", "unpaid", "refund", "incomplet", "partial"];
+
+    private async Task<HttpResponseMessage> GetAsync(string path, string token, CancellationToken ct)
+    {
+        using HttpRequestMessage request = new (HttpMethod.Get, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await Guard(() => http.SendAsync(request, ct), ct);
     }
 
     /// <summary>
@@ -103,13 +197,15 @@ public sealed class AccelerateClient(HttpClient http, AccelerateSession session,
         using HttpRequestMessage request = new (HttpMethod.Get, new Uri(new Uri(Keys.AuthBaseUrl.TrimEnd('/') + "/"), "auth/api-client/token"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Keys.PublicKey}:{Keys.SecretKey}")));
         using HttpResponseMessage response = await Guard(() => http.SendAsync(request, ct), ct);
-        LoginAnswer? answer = await ReadAsync<LoginAnswer>(response, ct);
+        string raw = await response.Content.ReadAsStringAsync(ct);
+        LoginAnswer? answer = Parse<LoginAnswer>(raw);
         if (response.IsSuccessStatusCode && answer?.Data?.Token is { Length: > 0 } token)
         {
             return token;
         }
 
-        logger.LogError("Accelerate login failed. Status={Status} GotToken={GotToken} Message={Message}", (int)response.StatusCode, answer?.Data?.Token is { Length: > 0 }, answer?.Message);
+        logger.LogError("Accelerate login failed. Status={Status} GotToken={GotToken} Message={Message} Url={Url} Body={Body}",
+            (int)response.StatusCode, answer?.Data?.Token is { Length: > 0 }, answer?.Message, request.RequestUri, ForLog(raw));
         throw new PaymentProviderException("Accelerate wouldn't log in with the configured keys.", ((int)response.StatusCode).ToString());
     }
 
@@ -129,18 +225,52 @@ public sealed class AccelerateClient(HttpClient http, AccelerateSession session,
         }
     }
 
-    private static async Task<T?> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    private static T? Parse<T>(string raw)
         where T : class
     {
         try
         {
-            return await response.Content.ReadFromJsonAsync<T>(Json, ct);
+            return string.IsNullOrWhiteSpace(raw) ? null : JsonSerializer.Deserialize<T>(raw, Json);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return null;
         }
     }
+
+    private const int MaxLoggedBody = 2000;
+
+    /// <summary>An answer for the log: any token in it hidden, and cut short.</summary>
+    public static string ForLog(string raw)
+    {
+        string hidden = TokenValue().Replace(raw, m => $"\"{m.Groups["name"].Value}\":\"(hidden)\"");
+        // A checkout link opens the customer's order and its payment, so its token is hidden too.
+        hidden = CheckoutToken().Replace(hidden, "/checkout/(hidden)");
+        return hidden.Length <= MaxLoggedBody ? hidden : hidden[..MaxLoggedBody] + "…";
+    }
+
+    /// <summary>
+    /// A callback for the log without what can open the checkout: its site and the first part of its path
+    /// ("https://app.example/checkout/…"), and whether it has a query.
+    /// </summary>
+    public static string Shape(string callback)
+    {
+        if (!Uri.TryCreate(callback, UriKind.Absolute, out Uri? uri))
+        {
+            return "(not an absolute URL)";
+        }
+
+        string[] path = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string first = path.Length == 0 ? "/" : $"/{path[0]}" + (path.Length > 1 ? "/…" : "");
+        return $"{uri.Scheme}://{uri.Authority}{first}" + (uri.Query.Length > 1 ? " (with a query)" : "");
+    }
+
+    // "token": "…", "session_token": "…", "access_token": "…" and the like.
+    [GeneratedRegex(@"""(?<name>[A-Za-z_]*token)""\s*:\s*""[^""]*""", RegexOptions.IgnoreCase)]
+    private static partial Regex TokenValue();
+
+    [GeneratedRegex(@"/checkout/[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+")]
+    private static partial Regex CheckoutToken();
 
     // Only the fields used are read, so a field we ignore (login's status, the token's
     // expires_in) can't fail the parse by arriving in a different type.
@@ -153,6 +283,16 @@ public sealed class AccelerateClient(HttpClient http, AccelerateSession session,
     private sealed record LoginData(string? Token);
 
     private sealed record TicketData(string? SessionToken, string? RedirectUrl, string? Reference);
+
+    // Verify-payment's data: snake_case but for paidAt.
+    private sealed record PaymentData(
+        string? OrderId,
+        string? PaymentId,
+        decimal? Amount,
+        decimal? AccumulatedAmount,
+        decimal? TicketAmount,
+        string? TransactionState,
+        [property: JsonPropertyName("paidAt")] DateTime? PaidAt);
 }
 
 /// <summary>

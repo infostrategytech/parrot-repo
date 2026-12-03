@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Parrot.Api.Security;
+using Parrot.Application.FeatureFlags;
 using Parrot.Application.Tasks;
 using Parrot.Application.Teams;
 using Parrot.Domain.Exceptions;
@@ -18,7 +19,7 @@ namespace Parrot.Api.Controllers;
 [Route("api/tasks")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver, WorkspacePermissions.AnalyticsTasks)]
-public sealed class TasksController(TaskService tasks) : ControllerBase
+public sealed class TasksController(TaskService tasks, IFeatureFlagService flags) : ControllerBase
 {
     // Tasks belong to the workspace the session works in.
     private string Workspace => User.WorkspaceId()
@@ -33,6 +34,15 @@ public sealed class TasksController(TaskService tasks) : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken = default) =>
         Ok(await tasks.ListAsync(Workspace, Reach, cancellationToken));
+
+    /// <summary>Whether payments in the chat are on: agents send checkout links and the wallet confirms them.</summary>
+    [HttpGet("setup")]
+    public async Task<IActionResult> Setup(CancellationToken cancellationToken = default) =>
+        Ok(new TaskSetupResponse(await flags.IsEnabledAsync(FeatureFlagKeys.PaymentLinks, defaultValue: false, cancellationToken)));
+
+    /// <summary>Every type of task and its statuses, in menu order, with what each means.</summary>
+    [HttpGet("stages")]
+    public IActionResult Stages() => Ok(TaskService.Stages());
 
     /// <summary>Who tasks can be given to, and the person asking.</summary>
     [HttpGet("team")]
@@ -56,6 +66,16 @@ public sealed class TasksController(TaskService tasks) : ControllerBase
     [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]
     public async Task<IActionResult> SetState(int number, [FromBody] SetTaskStateRequest request, CancellationToken cancellationToken = default) =>
         Ok(await tasks.SetStateAsync(Workspace, Me, Reach, number, request.State, cancellationToken));
+
+    [HttpPut("{number:int}/valid-until")]
+    [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]
+    public async Task<IActionResult> SetValidUntil(int number, [FromBody] SetTaskValidUntilRequest request, CancellationToken cancellationToken = default) =>
+        Ok(await tasks.SetValidUntilAsync(Workspace, Me, Reach, number, request.ValidUntil, cancellationToken));
+
+    [HttpPut("{number:int}/payment")]
+    [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]
+    public async Task<IActionResult> SetPayment(int number, [FromBody] SetTaskPaymentRequest request, CancellationToken cancellationToken = default) =>
+        Ok(await tasks.SetPaymentAsync(Workspace, Me, Reach, number, request.State, cancellationToken));
 
     [HttpPut("{number:int}/urgent")]
     [RequireAnyPermission(WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsTakeOver)]

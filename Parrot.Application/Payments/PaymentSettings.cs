@@ -55,6 +55,12 @@ public sealed class AccelerateSettings
 
     public string? SecretKey { get; set; }
 
-    /// <summary>Signs Accelerate's webhooks (HMAC-SHA512 of the event id). Without it no payment is accepted.</summary>
+    /// <summary>The account's client secret. Webhooks are checked with it only when <see cref="WebhookSecret"/> isn't set.</summary>
     public string? ClientSecret { get; set; }
+
+    /// <summary>Signs Accelerate's webhooks (HMAC-SHA512 of the event id). Without it (or a ClientSecret) no webhook is trusted as it stands.</summary>
+    public string? WebhookSecret { get; set; }
+
+    /// <summary>The key webhooks are checked with: the WebhookSecret, else the ClientSecret.</summary>
+    public string? SigningSecret => string.IsNullOrEmpty(WebhookSecret) ? ClientSecret : WebhookSecret;
 }
