@@ -789,7 +789,9 @@
         _readingLink = true;
         try
         {
-            IReadOnlyList<KnowledgeFact> found = await Knowledge.ReadWebsiteAsync(_link.Trim());
+            string url = _link.Trim();
+            if (!url.Contains("://")) url = "https://" + url;
+            IReadOnlyList<KnowledgeFact> found = await Knowledge.ReadWebsiteAsync(url);
             _linkOpen = false;
             if (Knowledge.ReadLinkIsAsync)
             {

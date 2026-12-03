@@ -288,7 +288,8 @@ public sealed class OmniKnowledgeMemory(OmniAiClient omni, IConfiguration config
         "VERSION_MISMATCH" => new($"Someone else changed {label ?? "this section"} while you were editing.", sectionChanged: true),
         "FORBIDDEN" or "USER_NOT_VALID" => new("You don't have permission to change what your AI knows. Ask the workspace owner."),
         "RATE_LIMITED" => new("That's a lot of changes in a minute. Wait a moment, then try again."),
-        "VALIDATION" => new("We couldn't save that as written. Check it and try again."),
+        // Omni's VALIDATION message is written for the owner (e.g. "jjjj: a link must start with http:// or https://").
+        "VALIDATION" => new(refused.Message),
         "SECTION_NOT_FOUND" => new("That section can't be changed here. Reload the page and try again."),
         "REVIEW_ITEM_NOT_FOUND" => new("This card is no longer available. Reload the page to see the latest."),
         "ALREADY_DECIDED" => new("This was already decided. Reload the page to see the latest."),
