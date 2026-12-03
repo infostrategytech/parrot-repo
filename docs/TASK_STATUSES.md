@@ -41,6 +41,8 @@ same `order_id` instead. Bookings, quotes, complaints and call backs have no ord
   "tasks": [
     {
       "number": 12,
+      "order_id": "3f2c9a7e-1b4d-4e8a-9c61-7d2e5b8f0a13",
+      "reference": "prt_7QK2M9",
       "type": "order",
       "about": "Paid: 2 x Sand Canvas Tote",
       "status": {
@@ -79,6 +81,7 @@ same `order_id` instead. Bookings, quotes, complaints and call backs have no ord
 | Field | What it is |
 |---|---|
 | `number` | The task's number. `add_task_note` takes it. Never read it out. |
+| `order_id`, `reference` | The checkout's order id and `prt_` reference, for a task raised by a checkout payment; null otherwise (bookings, quotes, pay on delivery). Pass either to `get_payment_status`, or as `order_id` here. Don't read them out unless the customer asks for their reference. |
 | `type` | `order`, `quote`, `booking`, `refund_or_complaint`, `call_back` or `other` |
 | `about` | The business's title for the task. Use it to tell tasks apart; never read it out. |
 | `status.code` | The status, from the tables below. `Expired` means a sent quote whose `valid_until` has passed. |
