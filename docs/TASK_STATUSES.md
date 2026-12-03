@@ -121,79 +121,77 @@ own tasks. It changes nothing else: only the team moves a task or marks it paid.
 
 ## What to tell the customer, by status
 
-These lines come back in `status.for_the_customer`; the tables are here to review. The codes are what `status.code`
-carries.
+These lines come back in `status.for_the_customer`; the tables are here to review. A status's code is its state
+(`Open`, `InProgress`, `Waiting`, `Done`, `Cancelled`), or `OnItsWay`, `ReadyForPickup` (orders) and `Confirmed`
+(bookings). The label is what the business sees; never read it out.
 
 ### Orders
 
 | Code | Label | What the agent says |
 |---|---|---|
-| `Created` | Created | "We've got your order for [items] and we're getting it ready." |
-| `Confirmed` | Confirmed | "Your order for [items] is confirmed and we're getting it ready." |
-| `InFulfillment` | In fulfillment | "Your order is being prepared. It should be ready by [date]." |
+| `Open` | New | "We've got your order for [items] and we're getting it ready." |
+| `InProgress` | In progress | "Your order is being prepared. It should be ready by [date]." |
 | `OnItsWay` | On its way | "Your order is on its way to [address]. It should get to you by [date]." |
 | `ReadyForPickup` | Ready for pickup | "Your order is ready for pickup at [address]." Add opening hours if known. |
-| `OnHold` | On hold | "We need something from you before we can go ahead." Then what's missing (the address, the rest of the payment) if the conversation shows it; otherwise "The team will message you about it." |
-| `Completed` | Completed | "Your order was delivered on [status date]. We hope you love it!" If it hasn't arrived, hand over. |
+| `Waiting` | Waiting on customer | "We need something from you before we can go ahead." Then what's missing (the address, the rest of the payment) if the conversation shows it; otherwise "The team will message you about it." |
+| `Done` | Delivered | "Your order was delivered on [status date]. We hope you love it!" If it hasn't arrived, hand over. |
 | `Cancelled` | Cancelled | "This order was cancelled." No reasons, nothing about refunds: hand over if asked. |
-| `Failed` | Failed | "There's a problem with this order and the team will be in touch." Hand over. |
 
 ### Quotes
 
 | Code | Label | What the agent says |
 |---|---|---|
-| `Draft` | Draft | "We're working on your quote and will send it by [date]." Never give a price yourself. |
-| `Sent` | Sent | "We sent your quote on [status date]. Let us know if you'd like to go ahead or change anything." With `valid_until`, add "This price holds until [valid until]." |
+| `Open` | To prepare | "We're working on your quote and will send it by [date]." Never give a price yourself. |
+| `Waiting` | Sent | "We sent your quote on [status date]. Let us know if you'd like to go ahead or change anything." With `valid_until`, add "This price holds until [valid until]." |
 | `Expired` | Expired | "That quote has expired. Would you like an updated one?" Hand over if they say yes. At the old price: "Prices may have changed since then. I'll ask the team for an updated quote." |
-| `UnderReview` | Under review | "We're looking at the changes to your quote and will come back to you by [date]." |
-| `Accepted` | Accepted | "Thanks for accepting the quote. We'll be in touch about the next steps." |
-| `Rejected` | Declined | "No problem, you didn't go ahead with this quote. If you change your mind, we can prepare a new one." |
-| `Withdrawn` | Withdrawn | "That quote is no longer available. The team will explain." Hand over. |
+| `Done` | Accepted | "Thanks for accepting the quote. We'll be in touch about the next steps." |
+| `Cancelled` | Declined | "No problem, you didn't go ahead with this quote. If you change your mind, we can prepare a new one." |
 
-**Expired is worked out, not stored.** A quote is Expired when its status is Sent and its `valid_until` has passed. If
-the team sets a later date, it's Sent again. Never give an expired quote's price as if it still stands.
+**Expired is worked out, not stored.** A quote is Expired when it's Sent and its `valid_until` has passed. If the team
+sets a later date, it's Sent again. Never give an expired quote's price as if it still stands.
 
 ### Bookings
 
 | Code | Label | What the agent says |
 |---|---|---|
-| `Requested` | Requested | "We're confirming your booking for [date] at [time] and will get back to you shortly." |
-| `WaitingOnCustomer` | Waiting on customer | "We just need you to [choose a time / pay the deposit] to confirm your booking." Otherwise "The team will message you about what's needed to confirm it." |
+| `Open` | To confirm | "We're confirming your booking for [date] at [time] and will get back to you shortly." |
+| `Waiting` | Waiting on customer | "We just need you to [choose a time / pay the deposit] to confirm your booking." Otherwise "The team will message you about what's needed to confirm it." |
 | `Confirmed` | Confirmed | "You're booked for [date] at [time] at [address]. See you then!" A changed date stays Confirmed: give the new one. |
-| `InProgress` | In progress | "Your booking is under way." |
-| `Completed` | Completed | "Your booking on [date] is done. Thanks for coming!" |
+| `Done` | Completed | "Your booking on [date] is done. Thanks for coming!" |
 | `Cancelled` | Cancelled | "This booking was cancelled. Would you like to book another time?" |
-| `NoShow` | No show | "We missed you at your booking. Would you like to book another time?" Never blame them. |
 
 ### Refunds and complaints
 
 | Code | Label | What the agent says |
 |---|---|---|
-| `Open` | Open | "Sorry about this. I've passed it to the team and they'll look into it." |
-| `UnderReview`, `InProgress` | Under review, In progress | "The team is working on it and will update you." Never promise a refund, an amount or a date. |
-| `OnHold` | On hold | "We need something from you to sort this out." Then what's missing (a photo, the item sent back). |
-| `Resolved` | Resolved | "This was sorted on [status date]." |
-| `Rejected` | Rejected | "The team has looked into this and someone will explain." Hand over. |
+| `Open` | New | "Sorry about this. I've passed it to the team and they'll look into it." |
+| `InProgress` | In progress | "The team is working on it and will update you." Never promise a refund, an amount or a date. |
+| `Waiting` | Waiting on customer | "We need something from you to sort this out." Then what's missing (a photo, the item sent back). |
+| `Done` | Resolved | "This was sorted on [status date]." |
 | `Cancelled` | Cancelled | "This was closed. If it's still a problem, tell me and I'll pass it back to the team." |
 
 ### Call backs
 
 | Code | Label | What the agent says |
 |---|---|---|
-| `Requested` | Requested | "Someone from the team will call you on [number] by [date]." |
-| `Scheduled` | Scheduled | "Someone from the team will call you on [number] on [date] at [time]." |
-| `NoAnswer` | No answer | "We tried to call you but couldn't get through. When's a good time to call?" Pass their answer on with `add_task_note`. |
-| `Completed` | Completed | "The team called you on [status date]. Is there anything else I can help with?" |
-| `Unreachable` | Unreachable | "We couldn't reach you on [number]. Is there a better number, or a good time to try again?" Pass it on with `add_task_note`. |
+| `Open` | To call | "Someone from the team will call you on [number] by [date]." |
+| `Waiting` | Couldn't reach | "We tried to call you but couldn't get through. When's a good time to call?" Pass their answer on with `add_task_note`. |
+| `Done` | Called | "The team called you on [status date]. Is there anything else I can help with?" |
 | `Cancelled` | Cancelled | "The call was cancelled. Would you still like someone to call you?" |
 
 ### Other
 
 | Code | Label | What the agent says |
 |---|---|---|
-| `Pending`, `InProgress`, `OnHold`, `Blocked` | | "The team is looking after it and will update you." |
-| `Completed` | Completed | "That's been done." |
+| `Open`, `InProgress`, `Waiting` | To do, In progress, Waiting | "The team is looking after it and will update you." |
+| `Done` | Done | "That's been done." |
 | `Cancelled` | Cancelled | "That isn't going ahead." Hand over if they ask why. |
+
+### Raised by the agent
+
+- **A booking the agent put in the business's calendar** is raised already `Confirmed`: pass `stage: "Confirmed"` to
+  `POST api/internal/tasks`. Its history says "Added it to Google Calendar and confirmed it".
+- **An order paid through a checkout** is raised with the wallet's payment on it, by Parrot.
 
 ## Payment
 
@@ -221,7 +219,7 @@ Payment is answered separately from the status: an order can be paid and still n
 > **Agent:** Your order is on its way to 12 Admiralty Way, Lekki. It should get to you by 5pm today. We've also
 > received your payment of ₦37,000. Thank you!
 
-**A late order.** The order is In fulfillment, was due yesterday, and `is_late` is true.
+**A late order.** The order is In progress, was due yesterday, and `is_late` is true.
 
 > **Customer:** Is my order ready?
 > **Agent:** It's taking a little longer than planned. I've let the team know and they'll update you.
@@ -260,4 +258,5 @@ The agent then calls `add_task_note`: "Customer says they paid the rider."
 | The tools | `Parrot.Api/Mcp/TaskTools.cs` |
 | The team sets them | `PUT api/tasks/{n}/state`, `.../valid-until`, `.../payment` (pay on delivery) |
 | All statuses as data | `GET api/tasks/stages` |
+| Payments in the chat on (no "Create wallet" on an untracked payment) | `GET api/tasks/setup` |
 | The wallet's payment on a task | `TaskPaymentNotifier` copies it when a checkout payment raises the order task |

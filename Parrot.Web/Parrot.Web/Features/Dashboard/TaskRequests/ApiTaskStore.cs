@@ -42,6 +42,11 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         return tasks.Select(ToTask).ToList();
     }
 
+    private bool? _chatPayments;
+
+    public async Task<bool> ChatPaymentsAsync(CancellationToken cancellationToken = default) =>
+        _chatPayments ??= (await RequestAsync<TaskSetupResponse>(HttpMethod.Get, "api/tasks/setup", null, cancellationToken))?.ChatPayments ?? false;
+
     public async Task<IReadOnlyList<TaskPerson>> TeamAsync(CancellationToken cancellationToken = default)
     {
         var team = await RequestAsync<TaskTeamResponse>(HttpMethod.Get, "api/tasks/team", null, cancellationToken)

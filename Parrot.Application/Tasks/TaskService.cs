@@ -154,6 +154,10 @@ public sealed class TaskService(
             At = Now,
             Value = task.CustomerName,
         });
+        // A booking the agent put in the business's calendar starts Confirmed, and says so (designer, 2 December 2026).
+        if (task.Kind == WorkTaskKind.Booking && task.Stage == WorkTaskStages.Confirmed)
+            task.History.Add(new WorkTaskEvent { Action = WorkTaskActions.Booked, Who = agentName, WhoId = agentId, At = Now, Value = WorkTaskStages.Confirmed });
+
         await tasks.AddAsync(task, ct);
         return ToResponse(task);
     }
@@ -237,8 +241,11 @@ public sealed class TaskService(
             // The type's own status by code first (Confirmed is a status and not a state), then one of the five states.
             WorkTaskStage target = WorkTaskStages.Find(task.Kind, state)
                 ?? (Enum.TryParse(state.Trim(), ignoreCase: true, out WorkTaskState parsed) && Enum.IsDefined(parsed)
+                    && WorkTaskStages.For(task.Kind).Any(s => s.State == parsed)
                     ? WorkTaskStages.Default(task.Kind, parsed)
-                    : throw new ValidationException($"A {Words(task.Kind)} can't be {state.Trim()}."));
+                    : throw new ValidationException(string.Equals(state.Trim(), WorkTaskStages.Expired.Code, StringComparison.OrdinalIgnoreCase)
+                        ? "Expired comes from the quote's last day: change Valid until instead."
+                        : $"A {Words(task.Kind)} can't be {state.Trim()}."));
             if (WorkTaskStages.Of(task).Code == target.Code) return null;
             MoveTo(task, target);
             return Event(WorkTaskActions.State, me, target.Code);
@@ -266,7 +273,7 @@ public sealed class TaskService(
             if (task.Kind != WorkTaskKind.Quote) throw new ValidationException("Only a quote has a last day.");
             if (task.ValidUntil == until) return null;
             task.ValidUntil = until;
-            return Event(WorkTaskActions.ValidUntil, me, until is null ? "cleared" : "set");
+            return Event(WorkTaskActions.ValidUntil, me, until is { } day ? day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "cleared");
         }, ct);
     }
 

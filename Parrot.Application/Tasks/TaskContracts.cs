@@ -138,6 +138,12 @@ public sealed record SetTaskStateRequest(string State);
 
 public sealed record SetTaskUrgentRequest(bool Urgent);
 
+/// <summary>
+/// How the workspace's tasks are set up. <paramref name="ChatPayments"/>: agents send checkout links and the wallet
+/// confirms payments, so a task with no payment was paid some other way and isn't told to create a wallet.
+/// </summary>
+public sealed record TaskSetupResponse(bool ChatPayments);
+
 /// <summary>A quote's last day; null for no end.</summary>
 public sealed record SetTaskValidUntilRequest(DateTime? ValidUntil);
 

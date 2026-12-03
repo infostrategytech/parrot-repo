@@ -183,8 +183,11 @@ public static class WorkTaskActions
     /// <summary>Value: "PayOnDelivery", "Collected" or "cleared".</summary>
     public const string Payment = "payment";
 
-    /// <summary>A quote's last day. Value: "set" or "cleared".</summary>
+    /// <summary>A quote's last day. Value: the day (yyyy-MM-dd), or "cleared".</summary>
     public const string ValidUntil = "valid";
+
+    /// <summary>An agent put a booking in the business's calendar and raised it Confirmed. Value: Confirmed.</summary>
+    public const string Booked = "booked";
 }
 
 /// <summary>

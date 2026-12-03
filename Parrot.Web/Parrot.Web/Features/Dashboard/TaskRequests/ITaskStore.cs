@@ -21,6 +21,12 @@ public interface ITaskStore
     /// <summary>A quote's last day; null for no end.</summary>
     Task SetValidUntilAsync(string id, DateTime? validUntil, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+    /// <summary>
+    /// Whether agents take payments in the chat (checkout links the wallet confirms). When they do, a task with no
+    /// payment was paid some other way, so it isn't told to create a wallet.
+    /// </summary>
+    Task<bool> ChatPaymentsAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     /// <summary>The person using the app, for the record and for "Mine".</summary>
     TaskPerson Me { get; }
 
