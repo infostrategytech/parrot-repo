@@ -8,6 +8,7 @@ using Parrot.Api.Security;
 using Parrot.Api.Utils;
 using Parrot.Application.Auth;
 using Parrot.Application.DTOs.Auth;
+using Parrot.Domain.Exceptions;
 
 namespace Parrot.Api.Controllers;
 
@@ -133,7 +134,80 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        await _authService.ChangePasswordAsync(userId, request);
+        await _authService.ChangePasswordAsync(userId, request, User.SessionId());
         return NoContent();
+    }
+
+    [Monitor("auth.refresh")]
+    [AllowAnonymous]
+    [HttpPost("refresh")]
+    [EndpointSummary("Trade a refresh token for a new session token")]
+    [EndpointDescription("Call it before the session token expires (expiresAt), or when a request comes back 401. Answers with a new token and a new refreshToken: the one sent stops working, so keep the new one at once. Sending a refresh token that was already traded is a 401, and once the brief allowance for two refreshes at the same moment has passed it also signs that device out, as the token must have been copied. A signed-out, expired or unknown refresh token is a 401: sign in again.")]
+    [EnableRateLimiting(RateLimitPolicies.Refresh)]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<AuthResponse>> RefreshAsync([FromBody] RefreshRequest request) =>
+        Ok(await _authService.RefreshAsync(request.RefreshToken));
+
+    [Authorize]
+    [AllowWithoutWorkspace]
+    [HttpPost("logout")]
+    [EndpointSummary("Sign out this device")]
+    [EndpointDescription("Ends the session the token belongs to: its refresh token stops working at once, and its session token within a minute. Other devices stay signed in.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> LogoutAsync([FromServices] AuthSessions sessions)
+    {
+        if (User.SessionId() is { } id && User.UserId() is { } userId)
+        {
+            await sessions.RevokeAsync(userId, id, "signed_out");
+        }
+
+        return NoContent();
+    }
+
+    [Authorize]
+    [AllowWithoutWorkspace]
+    [HttpGet("sessions")]
+    [EndpointSummary("The devices and browsers signed in to this account")]
+    [EndpointDescription("Every session still signed in, most recently used first. current marks the one making this request.")]
+    [ProducesResponseType(typeof(IReadOnlyList<SessionResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<SessionResponse>>> SessionsAsync([FromServices] AuthSessions sessions)
+    {
+        string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
+        Guid? current = User.SessionId();
+        IReadOnlyList<Parrot.Domain.Entities.AuthSession> active = await sessions.ListAsync(userId);
+        return Ok(active.Select(s => new SessionResponse(s.Id, s.Client, s.DeviceName, s.IpAddress, s.CreatedAt, s.LastUsedAt, s.ExpiresAt, s.Id == current)).ToList());
+    }
+
+    [Authorize]
+    [AllowWithoutWorkspace]
+    [HttpDelete("sessions/{id:guid}")]
+    [EndpointSummary("Sign out one device")]
+    [EndpointDescription("Ends one of the account's sessions, this one included. A session that isn't the account's, or has already ended, is a 404.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeSessionAsync(Guid id, [FromServices] AuthSessions sessions)
+    {
+        string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
+        return await sessions.RevokeAsync(userId, id, "revoked")
+            ? NoContent()
+            : throw new NotFoundException("That session has already ended.");
+    }
+
+    [Authorize]
+    [AllowWithoutWorkspace]
+    [HttpPost("sessions/sign-out-others")]
+    [EndpointSummary("Sign out every other device")]
+    [EndpointDescription("Ends every session of the account but the one making this request. Answers with how many were ended.")]
+    [ProducesResponseType(typeof(SignedOutResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<SignedOutResponse>> SignOutOthersAsync([FromServices] AuthSessions sessions)
+    {
+        string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
+        return Ok(new SignedOutResponse(await sessions.RevokeAllAsync(userId, User.SessionId(), "others_revoked")));
     }
 }

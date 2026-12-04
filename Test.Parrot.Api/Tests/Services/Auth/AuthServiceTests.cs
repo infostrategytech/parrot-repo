@@ -12,6 +12,7 @@ using Parrot.Application.FeatureFlags;
 using Parrot.Application.Logging;
 using Parrot.Application.Models;
 using Parrot.Application.Utils;
+using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 using Parrot.Application.Workspaces;
 using Test.Parrot.Api.Tests.Services.Workspaces;
@@ -80,6 +81,8 @@ public class AuthServiceTests
 
     // The fixture carries the development code so tests can show it is honoured
     // only when the environment says Development as well.
+    private readonly FakeAuthSessionRepository _sessions = new();
+
     private AuthService CreateSut(IOptions<EmailSettings> emailSettings) =>
         new AuthService(
             _userManagerMock.Object,
@@ -91,7 +94,8 @@ public class AuthServiceTests
             emailSettings,
             Options.Create(new AuthSettings { DevelopmentVerificationCode = "222222", CheckBreachedPasswords = false }),
             _loggerMock.Object,
-            _envMock.Object);
+            _envMock.Object,
+            AuthSessionFixture.Sessions(_sessions));
 
     // ---------------------------------------------------------------------------
     // LoginAsync
@@ -1290,6 +1294,121 @@ public class AuthServiceTests
         _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
 
         await Assert.ThrowsAsync<NotFoundException>(() => _sut.SwitchWorkspaceAsync(user.Id, "no-such-workspace"));
+    }
+
+    // ---------------------------------------------------------------------------
+    // Sessions and refresh tokens
+    // ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_sign_in_hands_back_a_refresh_token_and_names_its_session_in_the_access_token()
+    {
+        ApplicationUser user = SignsIn(CreateUser(emailConfirmed: true));
+        _workspaces.Seed(user.Id, user.Id, name: "First");
+        List<Claim> claims = CaptureClaims();
+
+        AuthResponse response = await _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" });
+
+        AuthSession session = Assert.Single(_sessions.Sessions);
+        Assert.Equal(session.Id, response.SessionId);
+        Assert.Equal(AuthSessions.Hash(response.RefreshToken!), session.RefreshTokenHash);
+        Assert.Equal(session.ExpiresAt, response.RefreshTokenExpiresAt);
+        Assert.Contains(claims, c => c.Type == AuthService.SessionClaim && c.Value == session.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_refresh_gives_a_new_pair_for_the_same_session_and_workspace()
+    {
+        ApplicationUser user = SignsIn(CreateUser(emailConfirmed: true));
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _workspaces.Seed(user.Id, user.Id, name: "First");
+        AuthResponse signedIn = await _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" });
+
+        AuthResponse refreshed = await _sut.RefreshAsync(signedIn.RefreshToken);
+
+        Assert.Equal(signedIn.SessionId, refreshed.SessionId);
+        Assert.Equal(user.Id, refreshed.WorkspaceId);
+        Assert.NotEqual(signedIn.RefreshToken, refreshed.RefreshToken);
+        Assert.Single(_sessions.Sessions);
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _sut.RefreshAsync("made-up"));
+    }
+
+    [Fact]
+    public async Task A_locked_account_cant_refresh_and_its_session_ends()
+    {
+        ApplicationUser user = SignsIn(CreateUser(emailConfirmed: true));
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _workspaces.Seed(user.Id, user.Id, name: "First");
+        AuthResponse signedIn = await _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" });
+        _userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(true);
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _sut.RefreshAsync(signedIn.RefreshToken));
+
+        Assert.Equal("locked", _sessions.Sessions[0].RevokedReason);
+    }
+
+    [Fact]
+    public async Task Someone_removed_from_the_workspace_refreshes_into_their_own()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(false);
+        _workspaces.Seed(user.Id, user.Id, name: "Own");
+        AuthSessions sessions = AuthSessionFixture.Sessions(_sessions);
+        (AuthSession session, string token) = await sessions.StartAsync(user.Id, "someone-elses");
+
+        AuthResponse refreshed = await _sut.RefreshAsync(token);
+
+        Assert.Equal(user.Id, refreshed.WorkspaceId);
+        Assert.Equal(user.Id, _sessions.Sessions.Single(s => s.Id == session.Id).WorkspaceId);
+    }
+
+    [Fact]
+    public async Task Switching_workspace_keeps_the_device_signed_in_on_the_same_session()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.UpdateAsync(user)).ReturnsAsync(IdentityResult.Success);
+        _workspaces.Seed(user.Id, user.Id, name: "First");
+        _workspaces.Seed("ws-2", user.Id, name: "Second");
+        (AuthSession session, _) = await AuthSessionFixture.Sessions(_sessions).StartAsync(user.Id, user.Id);
+
+        AuthResponse switched = await _sut.SwitchWorkspaceAsync(user.Id, "ws-2", session.Id);
+
+        Assert.Equal(session.Id, switched.SessionId);
+        Assert.Null(switched.RefreshToken);
+        Assert.Equal("ws-2", Assert.Single(_sessions.Sessions).WorkspaceId);
+    }
+
+    [Fact]
+    public async Task Changing_the_password_signs_out_every_other_device()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.ChangePasswordAsync(user, "OldPass1!", "NewPass1!")).ReturnsAsync(IdentityResult.Success);
+        AuthSessions sessions = AuthSessionFixture.Sessions(_sessions);
+        (AuthSession here, _) = await sessions.StartAsync(user.Id, user.Id);
+        await sessions.StartAsync(user.Id, user.Id);
+
+        await _sut.ChangePasswordAsync(user.Id, new ChangePasswordRequest { CurrentPassword = "OldPass1!", NewPassword = "NewPass1!", ConfirmNewPassword = "NewPass1!" }, here.Id);
+
+        Assert.Equal([here.Id], _sessions.Sessions.Where(s => s.RevokedAt is null).Select(s => s.Id));
+        Assert.Equal("password_changed", _sessions.Sessions.Single(s => s.Id != here.Id).RevokedReason);
+    }
+
+    [Fact]
+    public async Task Resetting_a_forgotten_password_signs_out_everywhere()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.ResetPasswordAsync(user, "reset-token", "NewPass1!")).ReturnsAsync(IdentityResult.Success);
+        AuthSessions sessions = AuthSessionFixture.Sessions(_sessions);
+        await sessions.StartAsync(user.Id, user.Id);
+        await sessions.StartAsync(user.Id, user.Id);
+
+        await _sut.ResetPasswordAsync(new ResetPasswordRequest { UserId = user.Id, Token = "reset-token", NewPassword = "NewPass1!", ConfirmNewPassword = "NewPass1!" });
+
+        Assert.All(_sessions.Sessions, s => Assert.Equal("password_reset", s.RevokedReason));
     }
 
     private ApplicationUser SignsIn(ApplicationUser user)

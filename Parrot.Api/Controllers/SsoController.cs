@@ -52,7 +52,7 @@ public class SsoController : ControllerBase
 
     [HttpGet("google/callback")]
     [EndpointSummary("Finish Google sign-in")]
-    [EndpointDescription("Called by Google. Creates the account on a first sign-in, then redirects to the frontend at /sso-callback with the token and the profile as query parameters — business name and logo are still empty until setup has run. A cancelled exchange or one missing an email address or Google id lands on /login with error=sso_failed or error=sso_missing_claims.")]
+    [EndpointDescription("Called by Google. Creates the account on a first sign-in, then redirects to the frontend at /sso-callback with the token, a short-lived refreshToken to trade at POST /api/auth/refresh straight away, and the profile as query parameters — business name and logo are still empty until setup has run. A cancelled exchange or one missing an email address or Google id lands on /login with error=sso_failed or error=sso_missing_claims.")]
     public Task<IActionResult> GoogleCallback() =>
         FinishAsync("Google", failed: "sso_failed", missing: "sso_missing_claims");
 
@@ -109,14 +109,16 @@ public class SsoController : ControllerBase
         await HttpContext.SignOutAsync(ExternalCookieScheme);
 
         _logger.LogInformation("{Provider} SSO callback — calling ExternalLoginAsync. Email={Email}", provider, email);
-        AuthResponse authResponse = await _authService.ExternalLoginAsync(email, provider, providerKey);
+        // The session goes to the frontend in this redirect's address, so its refresh token is a short-lived one the
+        // page trades at once (POST /api/auth/refresh): left in a log or the browser's history, it's soon worthless.
+        AuthResponse authResponse = await _authService.ExternalLoginAsync(email, provider, providerKey, handoff: true);
 
         _logger.LogInformation("{Provider} SSO callback — session issued. UserId={UserId} WorkspaceId={WorkspaceId}", provider, authResponse.UserId, authResponse.WorkspaceId);
 
         // Business name and logo are filled in by the setup step after sign-in,
         // so both are optional here and the callback must not assume them.
         string redirectUrl = string.Format(
-            "{0}/sso-callback?token={1}&expiresAt={2}&userId={3}&email={4}&businessName={5}&logoUrl={6}&phoneNumber={7}&workspaceId={8}&role={9}&permissions={10}",
+            "{0}/sso-callback?token={1}&expiresAt={2}&userId={3}&email={4}&businessName={5}&logoUrl={6}&phoneNumber={7}&workspaceId={8}&role={9}&permissions={10}&refreshToken={11}",
             _frontendSettings.BaseUrl,
             Uri.EscapeDataString(authResponse.Token),
             Uri.EscapeDataString(authResponse.ExpiresAt.ToString("O")),
@@ -127,7 +129,8 @@ public class SsoController : ControllerBase
             Uri.EscapeDataString(authResponse.PhoneNumber ?? string.Empty),
             Uri.EscapeDataString(authResponse.WorkspaceId),
             Uri.EscapeDataString(authResponse.Role),
-            Uri.EscapeDataString(string.Join(',', authResponse.Permissions)));
+            Uri.EscapeDataString(string.Join(',', authResponse.Permissions)),
+            Uri.EscapeDataString(authResponse.RefreshToken ?? string.Empty));
 
         return Redirect(redirectUrl);
     }

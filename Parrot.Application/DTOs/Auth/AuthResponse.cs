@@ -24,5 +24,11 @@ public record AuthResponse(
     [property: Description("\"Owner\" in a workspace the person made; otherwise the role they were given, e.g. \"Analyst\".")]
     string Role,
     [property: Description("What this session may do in the workspace, e.g. conversations.reply. An owner has every permission, team.manage and workspace.manage among them.")]
-    IReadOnlyList<string> Permissions
+    IReadOnlyList<string> Permissions,
+    [property: Description("Trade it at POST /api/auth/refresh for a new token before this one expires. It changes every time it's used: keep the new one. Kept by the client like a password (secure storage on a phone).")]
+    string? RefreshToken = null,
+    [property: Description("When the refresh token stops working if it isn't used. Each refresh moves it on.")]
+    DateTime? RefreshTokenExpiresAt = null,
+    [property: Description("This signed-in device or browser, as GET /api/auth/sessions lists it.")]
+    Guid? SessionId = null
 );

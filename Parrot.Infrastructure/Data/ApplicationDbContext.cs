@@ -34,6 +34,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<WorkTaskEvent> WorkTaskEvents => Set<WorkTaskEvent>();
 
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
+    public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<WorkspacePaymentSettings> WorkspacePaymentSettings => Set<WorkspacePaymentSettings>();
     public DbSet<WorkspaceWallet> WorkspaceWallets => Set<WorkspaceWallet>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
@@ -350,6 +351,24 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         // A workspace's tasks, numbered 1 up within it. Kind and state are kept
         // by name, so a value added later never shifts the ones stored.
+        // Signed-in devices (AuthSessions). A refresh token is found by its hash, current or the one it replaced.
+        builder.Entity<AuthSession>(entity =>
+        {
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.UserId).HasMaxLength(450).IsRequired();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(s => s.WorkspaceId).HasMaxLength(450).IsRequired();
+            entity.Property(s => s.Client).HasMaxLength(16).IsRequired();
+            entity.Property(s => s.DeviceName).HasMaxLength(120);
+            entity.Property(s => s.IpAddress).HasMaxLength(64);
+            entity.Property(s => s.RefreshTokenHash).HasMaxLength(64).IsRequired();
+            entity.Property(s => s.PreviousTokenHash).HasMaxLength(64);
+            entity.Property(s => s.RevokedReason).HasMaxLength(32);
+            entity.HasIndex(s => s.RefreshTokenHash).IsUnique().HasDatabaseName("UQ_AuthSessions_RefreshTokenHash");
+            entity.HasIndex(s => s.PreviousTokenHash).HasDatabaseName("IX_AuthSessions_PreviousTokenHash");
+            entity.HasIndex(s => new { s.UserId, s.RevokedAt }).HasDatabaseName("IX_AuthSessions_User");
+        });
+
         builder.Entity<WorkTask>(entity =>
         {
             entity.HasKey(t => t.Id);

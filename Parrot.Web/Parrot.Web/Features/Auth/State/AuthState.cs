@@ -19,7 +19,7 @@ public class AuthState
 
     public void SetUser(AuthResponse user)
     {
-        CurrentUser = user;
+        CurrentUser = user.CarryRefreshFrom(CurrentUser);
         NotifyStateChanged();
     }
 

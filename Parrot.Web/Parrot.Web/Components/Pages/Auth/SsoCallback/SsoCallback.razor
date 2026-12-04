@@ -3,6 +3,7 @@
 @using Parrot.Web.Components.Pages.Auth
 @inject AuthState AuthState
 @inject TokenStorageService TokenStorage
+@inject SessionRenewal Renewal
 @inject NavigationManager Navigation
 @inject Parrot.Web.Features.Auth.TwoFactor.TwoFactorSignInState TwoFactorSignIn
 
@@ -61,6 +62,11 @@ else
     // Comma-separated permission keys.
     [SupplyParameterFromQuery]
     private string? permissions { get; set; }
+
+    // A short-lived refresh token (two minutes) the page trades at once for a full session's (SessionRenewal), so
+    // the one in this address is worthless by the time it could be read from a log or the history.
+    [SupplyParameterFromQuery]
+    private string? refreshToken { get; set; }
 
     // Two-factor is on (designer, 9 November 2026: Google and Facebook ask for the code too): the API sends the
     // sign-in waiting for its code instead of a session (settings-backend-requests). The API doesn't do this yet.
@@ -126,6 +132,8 @@ else
             // An API from before teams sends neither: the session was its owner's.
             Role = string.IsNullOrEmpty(role) ? "Owner" : role,
             Permissions = [.. (permissions ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)],
+            RefreshToken = string.IsNullOrEmpty(refreshToken) ? null : refreshToken,
+            RefreshTokenExpiresAt = string.IsNullOrEmpty(refreshToken) ? null : DateTime.UtcNow.AddMinutes(2),
         };
     }
 
@@ -144,6 +152,9 @@ else
 
         AuthState.SetUser(_session);
         await TokenStorage.SaveAsync(_session);
+        // Trade the handed-over refresh token for a full session's straight away; if that fails, the session still
+        // works until its token expires.
+        if (_session.CanRenew) await Renewal.RenewAsync();
         // Replace, not push: this address carries the session token, and it
         // must not stay in the browser history for Back to reopen.
         Navigation.NavigateTo("/dashboard", replace: true);

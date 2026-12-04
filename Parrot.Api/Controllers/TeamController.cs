@@ -181,6 +181,6 @@ public sealed class InvitesController(ITeamService team, IAuthService auth, IInv
     {
         string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
         string workspaceId = await team.AcceptInviteAsync(userId, token);
-        return Ok(await auth.SwitchWorkspaceAsync(userId, workspaceId));
+        return Ok(await auth.SwitchWorkspaceAsync(userId, workspaceId, User.SessionId()));
     }
 }

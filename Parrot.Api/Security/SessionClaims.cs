@@ -24,6 +24,10 @@ public static class SessionClaims
     public static string? WorkspaceId(this ClaimsPrincipal principal) =>
         principal.FindFirstValue(WorkspaceClaims.WorkspaceId) ?? principal.UserId();
 
+    /// <summary>The signed-in device or browser (AuthSession) the token belongs to; null for a token from before sessions.</summary>
+    public static Guid? SessionId(this ClaimsPrincipal principal) =>
+        Guid.TryParse(principal.FindFirstValue(Parrot.Application.Auth.AuthService.SessionClaim), out Guid id) ? id : null;
+
     /// <summary>
     /// The session token exactly as the person sent it, for a service that acts as them (the AI service's waiting
     /// list records who closed an item). Passed on to that service only, never logged or returned.

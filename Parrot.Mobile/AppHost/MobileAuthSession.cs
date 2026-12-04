@@ -86,6 +86,24 @@ public sealed class MobileAuthSession(bool requireSignIn, TimeProvider? clock = 
         return true;
     }
 
+    /// <summary>
+    /// The session was renewed (a refresh moved its end on): it now lasts until <paramref name="expiresAt"/>. Not a new
+    /// sign-in, so nothing that waits on one (SignInVersion) is disturbed.
+    /// </summary>
+    public bool ExtendTo(DateTimeOffset expiresAt)
+    {
+        lock (_gate)
+        {
+            var now = _clock.GetUtcNow();
+            if (_session is not { ExpiresAt: { } current } || current <= now || expiresAt <= current) return false;
+            var extended = _session with { ExpiresAt = expiresAt };
+            _expiryTimer?.Dispose();
+            _session = extended;
+            _expiryTimer = _clock.CreateTimer(_ => Expire(extended), null, expiresAt - now, Timeout.InfiniteTimeSpan);
+        }
+        return true;
+    }
+
     public bool TryUpdateEmail(string expected, string email)
     {
         lock (_gate)

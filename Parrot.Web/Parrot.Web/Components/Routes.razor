@@ -2,6 +2,7 @@
 @inject AuthState AuthState
 @inject TokenStorageService TokenStorage
 @inject PasswordResetSignOut ResetSignOut
+@inject SessionRenewal Renewal
 @implements IDisposable
 
 <WorkspaceCurrencyProvider>
@@ -36,6 +37,8 @@
     ];
     private readonly CancellationTokenSource _lifetime = new();
     private bool _ready, _endingSession, _disposed;
+    // When the session token was last renewed or tried, so a failing API isn't asked every second.
+    private DateTime _renewTriedAt = DateTime.MinValue;
 
     // The page's RequiresAccess rule, checked against the session before it renders.
     private RouteData Permitted(RouteData routeData)
@@ -81,6 +84,9 @@
             if (_disposed) return;
             if (stored is not null && AuthState.CurrentUser is null) AuthState.SetUser(stored);
         }
+        // A saved session whose token ran out while the browser was closed: its refresh token renews it.
+        if (AuthState.CurrentUser is { CanRenew: true } && !AuthState.IsAuthenticated) await Renewal.RenewAsync();
+        if (_disposed) return;
         _ready = true;
         if (TokenStorage.LastLoadExpired || (AuthState.CurrentUser is not null && !AuthState.IsAuthenticated))
         {
@@ -106,7 +112,13 @@
         StateHasChanged();
     });
 
-    private void SessionExpired() => _ = InvokeAsync(EndSessionAsync);
+    // The API refused the token: renew it if the session still stands, otherwise sign out.
+    private void SessionExpired() => _ = InvokeAsync(async () =>
+    {
+        if (_disposed || _endingSession) return;
+        if (AuthState.CurrentUser is { CanRenew: true } && await Renewal.RenewAsync()) return;
+        await EndSessionAsync();
+    });
 
     private void LocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(async () =>
     {
@@ -128,6 +140,7 @@
         }
         if (AuthState.CurrentUser is not null && !AuthState.IsAuthenticated)
         {
+            if (AuthState.CurrentUser.CanRenew && await Renewal.RenewAsync()) return;
             await EndSessionAsync();
         }
         else if (!AuthState.IsAuthenticated && !IsPublicPath())
@@ -145,7 +158,15 @@
             {
                 await InvokeAsync(async () =>
                 {
-                    if (!_disposed && AuthState.CurrentUser is not null && !AuthState.IsAuthenticated)
+                    if (_disposed || _endingSession) return;
+                    // Renewed a couple of minutes before it runs out; tried again every 15 seconds if the API is down.
+                    if (Renewal.IsDue && DateTime.UtcNow - _renewTriedAt > TimeSpan.FromSeconds(15))
+                    {
+                        _renewTriedAt = DateTime.UtcNow;
+                        if (!await Renewal.RenewAsync() && !AuthState.IsAuthenticated) await EndSessionAsync();
+                        return;
+                    }
+                    if (AuthState.CurrentUser is not null && !AuthState.IsAuthenticated && !AuthState.CurrentUser.CanRenew)
                         await EndSessionAsync();
                 });
             }

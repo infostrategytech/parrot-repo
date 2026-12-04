@@ -194,3 +194,14 @@ static class SecureStorage
         public bool Remove(string key) => true;
     }
 }
+
+static class DeviceInfo
+{
+    public static DeviceInfoStub Current { get; } = new();
+    public sealed class DeviceInfoStub
+    {
+        public string Manufacturer => "Contract";
+        public string Model => "Check";
+        public string Platform => "Test";
+    }
+}

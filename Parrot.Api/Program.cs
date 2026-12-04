@@ -388,6 +388,13 @@ builder.Services.AddRateLimiter(options =>
             _ => PerIp(5, 15)));
 
     // 5 change-password attempts per IP per 15 minutes
+    // Refreshing is routine (every few minutes per open tab or phone), so the cap is generous: 120 per IP per
+    // 15 minutes leaves room for an office behind one address, and still stops guessing refresh tokens.
+    options.AddPolicy(RateLimitPolicies.Refresh, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => PerIp(120, 15)));
+
     options.AddPolicy(RateLimitPolicies.ChangePassword, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -638,6 +645,11 @@ builder.Services.AddHttpClient<IOrientationClient, OrientationClient>(client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
 }).AddHttpMessageHandler(sp => new ThirdPartyCallLogger("Omni-AI orientation", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()));
 builder.Services.AddScoped<IAuthService, AuthService>();
+// Signed-in devices and their refresh tokens (AuthSessions); the client says what it is in X-Yara-Client / X-Yara-Device.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IAuthSessionRepository, Parrot.Infrastructure.Auth.EfAuthSessionRepository>();
+builder.Services.AddScoped<IAuthClientContext, Parrot.Api.Security.HttpAuthClientContext>();
+builder.Services.AddScoped<AuthSessions>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
 builder.Services.AddScoped<Parrot.Application.Wallets.IWalletRepository, Parrot.Infrastructure.Wallets.EfWalletRepository>();
@@ -777,7 +789,12 @@ builder.Services.AddHostedService<Parrot.Api.Realtime.AgentEventsConsumer>();
 // Controllers & OpenAPI
 // Every signed-in request is checked against the person's access in the
 // session's workspace; see WorkspaceAccessFilter.
-builder.Services.AddControllers(options => options.Filters.Add<Parrot.Api.Security.WorkspaceAccessFilter>()).ConfigureApiBehaviorOptions(options =>
+builder.Services.AddControllers(options =>
+{
+    // A signed-out device's token stops working before it expires (SessionActiveFilter), then workspace access.
+    options.Filters.Add<Parrot.Api.Security.SessionActiveFilter>();
+    options.Filters.Add<Parrot.Api.Security.WorkspaceAccessFilter>();
+}).ConfigureApiBehaviorOptions(options =>
 {
     Func<Microsoft.AspNetCore.Mvc.ActionContext, Microsoft.AspNetCore.Mvc.IActionResult> defaultResponseFactory = options.InvalidModelStateResponseFactory;
     options.InvalidModelStateResponseFactory = context =>

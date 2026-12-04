@@ -40,6 +40,10 @@ public class AuthService : IAuthService
     private readonly AuthSettings _authSettings;
     private readonly IAppLogger<AuthService> _logger;
     private readonly IWebHostEnvironment _env;
+    private readonly AuthSessions _sessions;
+
+    /// <summary>The claim naming the session (AuthSession) an access token belongs to.</summary>
+    public const string SessionClaim = "sid";
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
@@ -51,7 +55,8 @@ public class AuthService : IAuthService
         IOptions<EmailSettings> emailSettings,
         IOptions<AuthSettings> authSettings,
         IAppLogger<AuthService> logger,
-        IWebHostEnvironment env)
+        IWebHostEnvironment env,
+        AuthSessions sessions)
     {
         _userManager = userManager;
         _passwordHasher = passwordHasher;
@@ -63,6 +68,7 @@ public class AuthService : IAuthService
         _authSettings = authSettings.Value;
         _logger = logger;
         _env = env;
+        _sessions = sessions;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request)
@@ -346,13 +352,16 @@ public class AuthService : IAuthService
             throw new ValidationException(result.Errors.Select(e => e.Description));
         }
 
+        // Whoever knew the old password may be signed in somewhere: every session ends.
+        int ended = await _sessions.RevokeAllAsync(user.Id, keep: null, "password_reset");
+
         using (_logger.BeginEntityScope("User", user.Id))
         {
-            _logger.LogInformation("Password reset successfully. Email: {Email}", user.Email);
+            _logger.LogInformation("Password reset successfully. Email: {Email} SessionsEnded={Ended}", user.Email, ended);
         }
     }
 
-    public async Task ChangePasswordAsync(string userId, ChangePasswordRequest request)
+    public async Task ChangePasswordAsync(string userId, ChangePasswordRequest request, Guid? currentSession = null)
     {
         ApplicationUser? user = await _userManager.FindByIdAsync(userId);
         if (user is null)
@@ -379,13 +388,16 @@ public class AuthService : IAuthService
             throw new ValidationException(result.Errors.Select(e => e.Description));
         }
 
+        // Every other device is signed out; the one that changed it stays signed in.
+        int ended = await _sessions.RevokeAllAsync(user.Id, currentSession, "password_changed");
+
         using (_logger.BeginEntityScope("User", user.Id))
         {
-            _logger.LogInformation("Password changed successfully. Email: {Email}", user.Email);
+            _logger.LogInformation("Password changed successfully. Email: {Email} OtherSessionsEnded={Ended}", user.Email, ended);
         }
     }
 
-    public async Task<AuthResponse> ExternalLoginAsync(string email, string provider, string providerKey)
+    public async Task<AuthResponse> ExternalLoginAsync(string email, string provider, string providerKey, bool handoff = false)
     {
         ApplicationUser? user = await _userManager.FindByEmailAsync(email);
 
@@ -424,7 +436,7 @@ public class AuthService : IAuthService
             _logger.LogInformation("User signed in via {Provider}. Email: {Email}", provider, email);
         }
 
-        return await BuildAuthResponseAsync(user);
+        return await BuildAuthResponseAsync(user, handoff);
     }
 
     // The account row is already committed by the time the verification code
@@ -505,7 +517,7 @@ public class AuthService : IAuthService
         return (user, "phone");
     }
 
-    public async Task<AuthResponse> SwitchWorkspaceAsync(string userId, string workspaceId)
+    public async Task<AuthResponse> SwitchWorkspaceAsync(string userId, string workspaceId, Guid? sessionId = null)
     {
         ApplicationUser user = await _userManager.FindByIdAsync(userId)
             ?? throw new NotFoundException("Account not found.");
@@ -526,18 +538,58 @@ public class AuthService : IAuthService
             _logger.LogInformation("Switched to workspace {WorkspaceId}", workspace.Id);
         }
 
-        return BuildAuthResponse(user, access);
+        // The same device keeps its session, now working in the other workspace; a sign-up that lands straight in a
+        // workspace (an invite) starts one.
+        if (sessionId is { } id && await _sessions.IsActiveAsync(id))
+        {
+            await _sessions.MoveAsync(id, workspace.Id);
+            return BuildAuthResponse(user, access, id, refreshToken: null, refreshExpires: null);
+        }
+
+        (AuthSession started, string refresh) = await _sessions.StartAsync(user.Id, workspace.Id);
+        return BuildAuthResponse(user, access, started.Id, refresh, started.ExpiresAt);
     }
 
-    private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user) =>
-        BuildAuthResponse(user, await _workspaces.ResolveForSignInAsync(user));
+    public async Task<AuthResponse> RefreshAsync(string? refreshToken)
+    {
+        (AuthSession session, string next) = await _sessions.RotateAsync(refreshToken);
+
+        ApplicationUser? user = await _userManager.FindByIdAsync(session.UserId);
+        if (user is null || await _userManager.IsLockedOutAsync(user))
+        {
+            await _sessions.RevokeAsync(session.UserId, session.Id, "locked");
+            throw new UnauthorizedException(AuthSessions.Expired);
+        }
+
+        // Still the workspace it was working in, unless the person has lost it (removed from the team): then the one
+        // a sign-in would land in.
+        WorkspaceAccess access;
+        try
+        {
+            access = await _workspaces.GetAccessibleAsync(user.Id, session.WorkspaceId);
+        }
+        catch (NotFoundException)
+        {
+            access = await _workspaces.ResolveForSignInAsync(user);
+            await _sessions.MoveAsync(session.Id, access.Workspace.Id);
+        }
+
+        return BuildAuthResponse(user, access, session.Id, next, session.ExpiresAt);
+    }
+
+    private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, bool handoff = false)
+    {
+        WorkspaceAccess access = await _workspaces.ResolveForSignInAsync(user);
+        (AuthSession session, string refresh) = await _sessions.StartAsync(user.Id, access.Workspace.Id, handoff);
+        return BuildAuthResponse(user, access, session.Id, refresh, session.ExpiresAt);
+    }
 
     // A session works in one workspace at a time. Switching issues a new token
     // rather than letting a request name the workspace, so every request is
     // scoped by a claim that was checked against access when it was signed.
     // Access is checked again on every request, so a removed member's token
     // stops working at once.
-    private AuthResponse BuildAuthResponse(ApplicationUser user, WorkspaceAccess access)
+    private AuthResponse BuildAuthResponse(ApplicationUser user, WorkspaceAccess access, Guid sessionId, string? refreshToken, DateTime? refreshExpires)
     {
         Workspace workspace = access.Workspace;
         List<Claim> claims =
@@ -550,6 +602,7 @@ public class AuthService : IAuthService
             new Claim(WorkspaceClaims.WorkspaceRole, access.Role),
             new Claim(WorkspaceClaims.Permissions, WorkspacePermissions.Abbreviate(access)),
             new Claim(WorkspaceClaims.Channels, WorkspaceChannels.Abbreviate(access)),
+            new Claim(SessionClaim, sessionId.ToString()),
         ];
 
         if (!string.IsNullOrEmpty(workspace.Name))
@@ -583,7 +636,10 @@ public class AuthService : IAuthService
             PhoneNormalizer.ToDisplay(user.PhoneDialCode, user.PhoneNumber),
             workspace.Id,
             access.Role,
-            WorkspacePermissions.Effective(access));
+            WorkspacePermissions.Effective(access),
+            refreshToken,
+            refreshExpires,
+            sessionId);
     }
 
     // People type "222 222" as readily as "222222"; only the digits matter.

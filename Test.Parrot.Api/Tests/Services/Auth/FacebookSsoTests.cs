@@ -68,7 +68,7 @@ public class FacebookSsoTests
     [Fact]
     public async Task AFacebookSignIn_FindsOrCreatesTheAccountByEmail_AndHandsOverTheSession()
     {
-        _auth.Setup(a => a.ExternalLoginAsync("ada@example.test", "Facebook", "fb-123"))
+        _auth.Setup(a => a.ExternalLoginAsync("ada@example.test", "Facebook", "fb-123", true))
             .ReturnsAsync(new AuthResponse("token", DateTime.UtcNow.AddHours(1), "user-1", "ada@example.test", null, null, null, "user-1", "Owner", ["*"]));
 
         IActionResult result = await Create(Person("ada@example.test")).FacebookCallback();
@@ -82,7 +82,7 @@ public class FacebookSsoTests
         IActionResult result = await Create(Person(email: null)).FacebookCallback();
 
         Assert.Equal($"{Frontend}/login?error=facebook_no_email", Assert.IsType<RedirectResult>(result).Url);
-        _auth.Verify(a => a.ExternalLoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _auth.Verify(a => a.ExternalLoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]

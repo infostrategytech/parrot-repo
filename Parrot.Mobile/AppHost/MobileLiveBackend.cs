@@ -24,8 +24,17 @@ public static class MobileLiveBackend
             // Opens signed in while the kept session lasts.
             if (api.Current is { } kept) session.Start(kept.ToSignInResult());
             // Logging out, or the session running out, forgets it on the phone; the API refusing it ends it.
-            session.Changed += () => { if (!session.SignedIn) api.Clear(); };
+            session.Changed += () =>
+            {
+                if (session.SignedIn) return;
+                // Signed out (or the session ran out): the API ends it too, so its refresh token can't be used again.
+                var leaving = api.Current;
+                api.Clear();
+                if (leaving is not null) _ = api.SignOutAsync(leaving, CancellationToken.None);
+            };
             api.Refused += session.End;
+            // A renewed session lasts longer: the phone stays signed in while it's used.
+            api.Renewed += until => session.ExtendTo(until);
             return session;
         });
         services.AddScoped<IMobileSignIn, ApiMobileSignIn>();
