@@ -6,6 +6,33 @@ public class AuthResponse
 {
     public string Token { get; set; } = string.Empty;
     public DateTime ExpiresAt { get; set; }
+
+    // What keeps the browser signed in past the short-lived Token: traded at api/auth/refresh for a new pair before
+    // ExpiresAt (SessionRenewal). Null in a session saved before refresh tokens, and in a workspace switch's answer,
+    // which keeps the session's own (CarryRefreshFrom).
+    public string? RefreshToken { get; set; }
+    public DateTime? RefreshTokenExpiresAt { get; set; }
+    public Guid? SessionId { get; set; }
+
+    /// <summary>Whether the refresh token can still be traded for a new session token.</summary>
+    [JsonIgnore]
+    public bool CanRenew => !string.IsNullOrEmpty(RefreshToken) && (RefreshTokenExpiresAt is null || RefreshTokenExpiresAt > DateTime.UtcNow);
+
+    /// <summary>
+    /// A session without a refresh token of its own (a workspace switch, a profile update) keeps the one it replaces,
+    /// when it's the same person's.
+    /// </summary>
+    public AuthResponse CarryRefreshFrom(AuthResponse? previous)
+    {
+        if (string.IsNullOrEmpty(RefreshToken) && previous is { RefreshToken.Length: > 0 } && previous.UserId == UserId)
+        {
+            RefreshToken = previous.RefreshToken;
+            RefreshTokenExpiresAt = previous.RefreshTokenExpiresAt;
+            SessionId ??= previous.SessionId;
+        }
+
+        return this;
+    }
     public string UserId { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
 

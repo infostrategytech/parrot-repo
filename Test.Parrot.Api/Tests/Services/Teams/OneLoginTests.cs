@@ -45,8 +45,8 @@ public class OneLoginTests
         _users.Setup(u => u.GeneratePasswordResetTokenAsync(It.IsAny<ApplicationUser>())).ReturnsAsync("reset");
         _users.Setup(u => u.ResetPasswordAsync(It.IsAny<ApplicationUser>(), "reset", It.IsAny<string>())).ReturnsAsync(IdentityResult.Success);
         _users.Setup(u => u.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
-        _auth.Setup(a => a.SwitchWorkspaceAsync(It.IsAny<string>(), It.IsAny<string>()))
-            .ReturnsAsync((string user, string ws) => new AuthResponse("token", DateTime.UtcNow.AddHours(1), user, "x", null, null, null, ws, "Analyst", []));
+        _auth.Setup(a => a.SwitchWorkspaceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>()))
+            .ReturnsAsync((string user, string ws, Guid? _) => new AuthResponse("token", DateTime.UtcNow.AddHours(1), user, "x", null, null, null, ws, "Analyst", []));
     }
 
     private ApplicationUser Account(string id, string email, bool proved = true) =>

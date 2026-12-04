@@ -9,6 +9,7 @@ public static class RateLimitPolicies
     public const string ForgotPassword = "auth:forgot-password";
     public const string ResetPassword = "auth:reset-password";
     public const string ChangePassword = "auth:change-password";
+    public const string Refresh = "auth:refresh";
     public const string WhatsAppWebhook = "webhooks:whatsapp";
     public const string FacebookWebhook = "webhooks:facebook";
     public const string TikTokWebhook = "webhooks:tiktok";

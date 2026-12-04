@@ -105,5 +105,5 @@ public sealed class WorkspacesController(IWorkspaceService workspaces, IAuthServ
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AuthResponse>> SwitchAsync(string id) =>
-        Ok(await auth.SwitchWorkspaceAsync(UserId, id));
+        Ok(await auth.SwitchWorkspaceAsync(UserId, id, User.SessionId()));
 }

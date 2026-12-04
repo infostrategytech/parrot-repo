@@ -6,6 +6,7 @@
 @inject TeamClient TeamApi
 @inject PendingInvite Pending
 @inject TokenStorageService TokenStorage
+@inject SessionRenewal Renewal
 @implements IDisposable
 
 <PageTitle>@(_preview is null ? "Join a Team · yára" : $"Join {_preview.TeamName} · yára")</PageTitle>
@@ -312,6 +313,7 @@ else
 
     private async Task SignOutAsync()
     {
+        await Renewal.SignOutAsync();
         await TokenStorage.ClearAsync();
         AuthState.ClearUser();
         await GoAsync("/login");

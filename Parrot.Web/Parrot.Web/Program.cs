@@ -54,11 +54,21 @@ string apiBaseUrl = builder.Configuration["ApiSettings:BaseUrl"]!;
 string grpcBaseUrl = builder.Configuration["GrpcSettings:BaseUrl"]!;
 
 builder.Services.AddScoped<AuthFormState>();
-builder.Services.AddHttpClient<ILoginService, LoginService>(c => c.BaseAddress = new Uri(apiBaseUrl));
-builder.Services.AddHttpClient<IRegisterService, RegisterService>(c => c.BaseAddress = new Uri(apiBaseUrl));
-builder.Services.AddHttpClient<IForgotPasswordService, ForgotPasswordService>(c => c.BaseAddress = new Uri(apiBaseUrl));
-builder.Services.AddHttpClient<IResetPasswordService, ResetPasswordService>(c => c.BaseAddress = new Uri(apiBaseUrl));
-builder.Services.AddHttpClient<IVerifyEmailService, VerifyEmailService>(c => c.BaseAddress = new Uri(apiBaseUrl));
+// Every call to the API says it's the web app, so a sign-in's session is listed as a browser (api/auth/sessions).
+void ToApi(HttpClient c)
+{
+    c.BaseAddress = new Uri(apiBaseUrl);
+    c.DefaultRequestHeaders.Add("X-Yara-Client", "web");
+    c.DefaultRequestHeaders.Add("X-Yara-Device", "Web browser");
+}
+builder.Services.AddHttpClient<ILoginService, LoginService>(ToApi);
+builder.Services.AddHttpClient<IRegisterService, RegisterService>(ToApi);
+builder.Services.AddHttpClient<IForgotPasswordService, ForgotPasswordService>(ToApi);
+builder.Services.AddHttpClient<IResetPasswordService, ResetPasswordService>(ToApi);
+builder.Services.AddHttpClient<IVerifyEmailService, VerifyEmailService>(ToApi);
+// Renewing the session token with the refresh token before it runs out, and signing out on the API.
+builder.Services.AddHttpClient(SessionRenewal.ApiClient, ToApi);
+builder.Services.AddScoped<SessionRenewal>();
 // Authenticated clients share the current circuit's AuthState for session-expiry notifications.
 // The activity handler feeds the hairline progress bar in the dashboard shell.
 builder.Services.AddScoped<ActivityState>();
@@ -69,7 +79,7 @@ builder.Services.AddScoped<HttpClient>(sp => new HttpClient(new ActivityHandler(
     {
         InnerHandler = new HttpClientHandler(),
     },
-}) { BaseAddress = new Uri(apiBaseUrl) });
+}) { BaseAddress = new Uri(apiBaseUrl), DefaultRequestHeaders = { { "X-Yara-Client", "web" }, { "X-Yara-Device", "Web browser" } } });
 builder.Services.AddScoped<IIntegrationsService, IntegrationsService>();
 // What the real API can connect today; the Channels screens offer only that.
 builder.Services.AddSingleton<IChannelCapabilities, LiveChannelCapabilities>();

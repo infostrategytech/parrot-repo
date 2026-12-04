@@ -58,7 +58,7 @@ public class GoogleSsoTests
     [Fact]
     public async Task AGoogleSignIn_FindsOrCreatesTheAccountByEmail_AndHandsOverTheSession()
     {
-        _auth.Setup(a => a.ExternalLoginAsync("ada@example.test", "Google", "google-456"))
+        _auth.Setup(a => a.ExternalLoginAsync("ada@example.test", "Google", "google-456", true))
             .ReturnsAsync(new AuthResponse("token", DateTime.UtcNow.AddHours(1), "user-1", "ada@example.test", null, null, null, "user-1", "Owner", ["*"]));
 
         IActionResult result = await Create(Person("ada@example.test")).GoogleCallback();
@@ -72,7 +72,7 @@ public class GoogleSsoTests
         IActionResult result = await Create(Person(email: null)).GoogleCallback();
 
         Assert.Equal($"{Frontend}/login?error=sso_missing_claims", Assert.IsType<RedirectResult>(result).Url);
-        _auth.Verify(a => a.ExternalLoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _auth.Verify(a => a.ExternalLoginAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]

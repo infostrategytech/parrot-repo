@@ -17,10 +17,22 @@ public interface IAuthService
 
     Task ResetPasswordAsync(ResetPasswordRequest request);
 
-    Task ChangePasswordAsync(string userId, ChangePasswordRequest request);
+    /// <summary>Changes the password and signs out every other session (<paramref name="currentSession"/> stays signed in).</summary>
+    Task ChangePasswordAsync(string userId, ChangePasswordRequest request, Guid? currentSession = null);
 
-    Task<AuthResponse> ExternalLoginAsync(string email, string provider, string providerKey);
+    /// <summary>
+    /// Google or Facebook sign-in. <paramref name="handoff"/>: the session is passed on in a redirect, so its first
+    /// refresh token works only briefly (AuthSessions.HandoffLifetime) until the page trades it.
+    /// </summary>
+    Task<AuthResponse> ExternalLoginAsync(string email, string provider, string providerKey, bool handoff = false);
 
-    /// <summary>A new session working in <paramref name="workspaceId"/>, which the user has to own.</summary>
-    Task<AuthResponse> SwitchWorkspaceAsync(string userId, string workspaceId);
+    /// <summary>
+    /// A token working in <paramref name="workspaceId"/>, which the user has to own or belong to. With
+    /// <paramref name="sessionId"/> (the caller's own, still active) the same session moves there and no new refresh
+    /// token is issued; otherwise a session starts.
+    /// </summary>
+    Task<AuthResponse> SwitchWorkspaceAsync(string userId, string workspaceId, Guid? sessionId = null);
+
+    /// <summary>Trades a refresh token for a new access token and a new refresh token. 401 when the session has ended.</summary>
+    Task<AuthResponse> RefreshAsync(string? refreshToken);
 }

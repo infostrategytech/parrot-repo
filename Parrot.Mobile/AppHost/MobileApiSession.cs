@@ -11,6 +11,11 @@ public sealed class MobileApiSessionData
 {
     public string Token { get; set; } = "";
     public DateTime ExpiresAt { get; set; }
+    /// <summary>Traded at api/auth/refresh for a new pair before ExpiresAt; it changes each time. Null in a session saved
+    /// before refresh tokens, and in a workspace switch's answer (which keeps the session's own).</summary>
+    public string? RefreshToken { get; set; }
+    public DateTime? RefreshTokenExpiresAt { get; set; }
+    public Guid? SessionId { get; set; }
     public string UserId { get; set; } = "";
     public string Email { get; set; } = "";
     /// <summary>The workspace the session works in; switching workspaces issues a new session.</summary>
@@ -31,7 +36,14 @@ public sealed class MobileApiSessionData
     [JsonIgnore] public DateTimeOffset Expiry => new(ExpiresAt.Kind == DateTimeKind.Unspecified
         ? DateTime.SpecifyKind(ExpiresAt, DateTimeKind.Utc) : ExpiresAt.ToUniversalTime());
 
-    public MobileSignInResult ToSignInResult() => new(Expiry, Email: Email, NeedsWorkspaceSetup: NeedsWorkspaceSetup);
+    /// <summary>Until when the person stays signed in: while the refresh token works, or else until the token runs out.</summary>
+    [JsonIgnore] public DateTimeOffset SignedInUntil => RefreshTokenExpiresAt is { } refresh && !string.IsNullOrEmpty(RefreshToken)
+        ? new(refresh.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(refresh, DateTimeKind.Utc) : refresh.ToUniversalTime())
+        : Expiry;
+
+    [JsonIgnore] public bool CanRenew => !string.IsNullOrEmpty(RefreshToken) && SignedInUntil > DateTimeOffset.UtcNow;
+
+    public MobileSignInResult ToSignInResult() => new(SignedInUntil, Email: Email, NeedsWorkspaceSetup: NeedsWorkspaceSetup);
 }
 
 /// <summary>
@@ -49,6 +61,12 @@ public sealed class MobileApiSession
     public MobileApiSession(HttpClient http, bool load = false)
     {
         Http = http;
+        // Every call says it's the phone app and which phone, for the person's list of signed-in devices.
+        if (!http.DefaultRequestHeaders.Contains("X-Yara-Client"))
+        {
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Yara-Client", "mobile");
+            http.DefaultRequestHeaders.TryAddWithoutValidation("X-Yara-Device", DeviceName());
+        }
         if (load) _current = Load();
     }
 
@@ -64,7 +82,7 @@ public sealed class MobileApiSession
         var session = await response.Content.ReadFromJsonAsync<MobileApiSessionData>(cancellationToken);
         if (session?.TwoFactor is { ValueKind: not JsonValueKind.Null })
             return new(null, MobileSignInProblem.TwoFactorRequired);
-        if (session is not { Token.Length: > 0, UserId.Length: > 0, Email.Length: > 0 } || session.Expiry <= DateTimeOffset.UtcNow)
+        if (session is not { Token.Length: > 0, UserId.Length: > 0, Email.Length: > 0 } || session.SignedInUntil <= DateTimeOffset.UtcNow)
             return new(null, MobileSignInProblem.Unexpected);
         cancellationToken.ThrowIfCancellationRequested();
         await KeepAsync(session);
@@ -74,7 +92,17 @@ public sealed class MobileApiSession
     public async Task KeepAsync(MobileApiSessionData session)
     {
         session.TwoFactor = null;
-        lock (_gate) _current = session;
+        lock (_gate)
+        {
+            // A workspace switch answers without a refresh token: the session keeps its own.
+            if (string.IsNullOrEmpty(session.RefreshToken) && _current is { RefreshToken.Length: > 0 } before && before.UserId == session.UserId)
+            {
+                session.RefreshToken = before.RefreshToken;
+                session.RefreshTokenExpiresAt = before.RefreshTokenExpiresAt;
+                session.SessionId ??= before.SessionId;
+            }
+            _current = session;
+        }
         Changed?.Invoke();
         // If the phone can't keep it, the session still works until the app is closed.
         try { await SecureStorage.Default.SetAsync(StorageKey, JsonSerializer.Serialize(session)); }
@@ -98,8 +126,61 @@ public sealed class MobileApiSession
         return request;
     }
 
+    /// <summary>Renewed this long before the token would run out.</summary>
+    public static readonly TimeSpan RenewAhead = TimeSpan.FromMinutes(2);
+
+    private readonly SemaphoreSlim _renewing = new(1, 1);
+
+    /// <summary>
+    /// Trades the refresh token for a new token (api/auth/refresh), one trade at a time. False when the session has
+    /// ended (the API refused it); the caller's request then goes ahead and its 401 signs the person out.
+    /// </summary>
+    public async Task<bool> RenewAsync(CancellationToken cancellationToken)
+    {
+        var before = Current;
+        if (before is not { CanRenew: true }) return false;
+        await _renewing.WaitAsync(cancellationToken);
+        try
+        {
+            if (Current is { } now && !ReferenceEquals(now, before) && now.Expiry - DateTimeOffset.UtcNow > RenewAhead) return true;
+            using var response = await Http.PostAsJsonAsync("api/auth/refresh", new { refreshToken = before.RefreshToken }, cancellationToken);
+            if (!response.IsSuccessStatusCode) return false;
+            var renewed = await response.Content.ReadFromJsonAsync<MobileApiSessionData>(cancellationToken);
+            if (renewed is not { Token.Length: > 0, UserId.Length: > 0 }) return false;
+            await KeepAsync(renewed);
+            Renewed?.Invoke(renewed.SignedInUntil);
+            return true;
+        }
+        catch (HttpRequestException) { return false; }
+        finally { _renewing.Release(); }
+    }
+
+    /// <summary>The session was renewed: it now lasts until the given time.</summary>
+    public event Action<DateTimeOffset>? Renewed;
+
+    /// <summary>Signs this phone's session out on the API (best effort: the phone forgets it either way).</summary>
+    public async Task SignOutAsync(MobileApiSessionData? session, CancellationToken cancellationToken)
+    {
+        if (session is not { Token.Length: > 0 }) return;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/auth/logout");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
+            using var _ = await Http.SendAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+    }
+
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        // A token about to run out is renewed first, and the request goes with the new one.
+        if (Current is { CanRenew: true } current && current.Expiry - DateTimeOffset.UtcNow <= RenewAhead
+            && request.Headers.Authorization is { Scheme: "Bearer" } bearer && bearer.Parameter == current.Token
+            && await RenewAsync(cancellationToken) && Current is { } fresh)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fresh.Token);
+        }
+
         var response = await Http.SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.Unauthorized) Refused?.Invoke();
         return response;
@@ -154,6 +235,16 @@ public sealed class MobileApiSession
     public string? Absolute(string? url) =>
         url is null || Uri.IsWellFormedUriString(url, UriKind.Absolute) ? url : new Uri(Http.BaseAddress ?? MobileBackend.Address, url).ToString();
 
+    private static string DeviceName()
+    {
+        try
+        {
+            var model = $"{DeviceInfo.Current.Manufacturer} {DeviceInfo.Current.Model}".Trim();
+            return string.IsNullOrEmpty(model) ? $"{DeviceInfo.Current.Platform} phone" : model;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return "Phone"; }
+    }
+
     // Read once as the app starts, before the first page decides whether to ask for a log-in. Off the main thread, so
     // waiting for the phone's keystore can't lock it.
     private static MobileApiSessionData? Load()
@@ -162,7 +253,8 @@ public sealed class MobileApiSession
         {
             var json = Task.Run(() => SecureStorage.Default.GetAsync(StorageKey)).GetAwaiter().GetResult();
             var saved = json is null ? null : JsonSerializer.Deserialize<MobileApiSessionData>(json);
-            return saved is { Token.Length: > 0 } && saved.Expiry > DateTimeOffset.UtcNow ? saved : null;
+            // Kept while its refresh token works, though its token may have run out: the first request renews it.
+            return saved is { Token.Length: > 0 } && saved.SignedInUntil > DateTimeOffset.UtcNow ? saved : null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
     }

@@ -77,7 +77,8 @@ public class AuthErrorMessagesTests
             }),
             Options.Create(new AuthSettings { CheckBreachedPasswords = false }),
             _loggerMock.Object,
-            _envMock.Object);
+            _envMock.Object,
+            AuthSessionFixture.Sessions());
     }
 
     // ------------------------------------------------------------- Sign In

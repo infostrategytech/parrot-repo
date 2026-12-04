@@ -1,6 +1,7 @@
 ﻿@inherits LayoutComponentBase
 @inject AuthState AuthState
 @inject TokenStorageService TokenStorage
+@inject SessionRenewal Renewal
 @inject NavigationManager Nav
 @inject Parrot.Web.Services.InboxUnreadState Unread
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore Tasks
@@ -288,6 +289,8 @@
         _logoutError = null;
         try
         {
+            // Sign this browser's session out on the API, so its refresh token stops working too.
+            await Renewal.SignOutAsync();
             // Remove persisted credentials before navigating so refresh cannot restore the session.
             await TokenStorage.ClearAsync();
             AuthState.ClearUser();
