@@ -61,7 +61,7 @@
     private bool IsCheckoutPath()
     {
         var path = new Uri(Nav.Uri).AbsolutePath;
-        return path.StartsWith("/checkout/", StringComparison.OrdinalIgnoreCase)
+        return Parrot.Web.Features.Checkout.CheckoutPaths.IsCheckout(path)
             || path.TrimEnd('/').Equals("/payment/complete", StringComparison.OrdinalIgnoreCase);
     }
 

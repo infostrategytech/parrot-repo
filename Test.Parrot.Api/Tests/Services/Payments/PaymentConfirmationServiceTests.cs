@@ -525,7 +525,7 @@ public sealed class PaymentConfirmationServiceTests
         unopened.CheckoutExpiresAt = unopened.ExpiresAt;
         PaymentStatusResult notYet = await _service.GetStatusAsync(Ws, unopened.Id, default);
         Assert.Equal(("awaiting_payment", (string?)null), (notYet.Status, notYet.PaymentUrl));
-        Assert.StartsWith("https://app.example/checkout/", notYet.CheckoutUrl);
+        Assert.Matches("^https://app.example/pay/[A-Za-z0-9]{10}$", notYet.CheckoutUrl);
         Assert.Null(waiting.CheckoutUrl);
 
         PaymentStatusResult ranOut = await _service.GetStatusAsync(Ws, lapsed.Id, default);

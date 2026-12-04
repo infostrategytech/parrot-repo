@@ -431,6 +431,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(o => o.Note).HasMaxLength(500);
             entity.Property(o => o.Reference).HasMaxLength(64).IsRequired();
             entity.Property(o => o.IdempotencyKey).HasMaxLength(100).IsRequired();
+            entity.Property(o => o.LinkCode).HasMaxLength(16);
             entity.Property(o => o.LastChangeKey).HasMaxLength(100);
             entity.Property(o => o.Status).HasConversion<string>().HasMaxLength(32);
             entity.Property(o => o.Currency).HasMaxLength(3).IsRequired();
@@ -458,6 +459,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
             // The provider sends the reference back with the payment; it finds exactly one order.
             entity.HasIndex(o => o.Reference).IsUnique().HasDatabaseName("UQ_PaymentOrders_Reference");
+            // A checkout link's short code finds exactly one order, whichever workspace it's in.
+            entity.HasIndex(o => o.LinkCode).IsUnique().HasDatabaseName("UQ_PaymentOrders_LinkCode");
             entity.HasIndex(o => new { o.WorkspaceId, o.IdempotencyKey }).IsUnique()
                 .HasDatabaseName(Parrot.Infrastructure.Payments.EfPaymentOrderRepository.IdempotencyIndex);
             entity.HasIndex(o => new { o.WorkspaceId, o.ConnectionId, o.CustomerSender, o.Status })

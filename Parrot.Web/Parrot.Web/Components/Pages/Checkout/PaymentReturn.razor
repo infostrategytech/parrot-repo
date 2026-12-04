@@ -1,3 +1,4 @@
+@page "/pay/{Token}/paid"
 @page "/checkout/{Token}/paid"
 @layout BareLayout
 @using System.Globalization
@@ -12,7 +13,7 @@
 @* Where Accelerate sends the customer after paying (CheckoutLinks.ReturnFor). It doesn't take the customer's word
    or the redirect's: it asks Accelerate straight away (api/checkout/{token}/check, which records the payment if it
    was made, as the webhook would), then watches the checkout for the webhook. Still nothing after that, and the
-   customer can ask again with "I've paid, check again". The cart itself is /checkout/{token}; this page never
+   customer can ask again with "I've paid, check again". The cart itself is /pay/{code} (or /checkout/{token}); this page never
    offers to pay, so a customer who has paid isn't led to pay twice. *@
 <main class="payment-return">
     <div class="payment-return__panel">
@@ -238,7 +239,7 @@
         _ => view.Message ?? "Ask the business for help with your order.",
     };
 
-    private void ToCheckout() => Navigation.NavigateTo($"checkout/{Uri.EscapeDataString(Token)}");
+    private void ToCheckout() => Navigation.NavigateTo($"{CheckoutPaths.Of(Navigation.Uri)}/{Uri.EscapeDataString(Token)}");
 
     // A whole page load: the chat is another site.
     private void Go(string? url)
