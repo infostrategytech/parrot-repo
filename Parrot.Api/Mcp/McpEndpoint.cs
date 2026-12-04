@@ -11,8 +11,8 @@ public static class McpEndpoint
 {
     public const string Path = "/api/mcp";
 
-    /// <summary>The MCP server and its tools. The caller registers <see cref="Parrot.Application.Agents.ICatalogToolsClient"/>
-    /// and <see cref="Parrot.Application.Payments.CheckoutService"/>.</summary>
+    /// <summary>The MCP server and its tools. The caller registers <see cref="Parrot.Application.Agents.ICatalogToolsClient"/>,
+    /// <see cref="Parrot.Application.Payments.CheckoutService"/> and <see cref="Parrot.Application.Tools.CalendarEventService"/>.</summary>
     public static IServiceCollection AddAgentTools(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
@@ -20,7 +20,8 @@ public static class McpEndpoint
             .WithHttpTransport()
             .WithTools<ProductTools>()
             .WithTools<PaymentTools>()
-            .WithTools<TaskTools>();
+            .WithTools<TaskTools>()
+            .WithTools<CalendarTools>();
         return services;
     }
 
