@@ -3,7 +3,7 @@
 @* Initials on a tint derived from the seed, so one person reads as the same
    person across the inbox, the customer panel and a task request. *@
 
-<span class="petal-avatar petal-avatar--@Size.ToString().ToLowerInvariant() @Petal.ClassFor(Seed) @InitialsStyle.ToClassName()"
+<span class="petal-avatar petal-avatar--@Size.ToString().ToLowerInvariant() @Petal.ClassFor(Seed) @InitialsStyle.ToClassName() @(SubtleInDarkMode ? "petal-avatar--subtle-dark" : null)"
       aria-hidden="true">
     @if (string.IsNullOrWhiteSpace(ImageUrl))
     {
@@ -29,6 +29,9 @@
 
     /// <summary>Optional. Shown in place of the initials when there is one.</summary>
     [Parameter] public string? ImageUrl { get; set; }
+
+    /// <summary>Opt-in quieter dark fill; retains the person's hue, text and light-mode appearance.</summary>
+    [Parameter] public bool SubtleInDarkMode { get; set; }
 
     // Initials are the smallest readable type in the product, so they take the
     // smallest semibold style rather than a size set by hand; on a person's own

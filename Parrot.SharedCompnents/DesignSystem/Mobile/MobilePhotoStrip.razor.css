@@ -1,0 +1,87 @@
+.mobile-photo-strip {
+  /* Gap in the token set: no photo-tile size. */
+  --ds-mobile-photo-tile: 96px;
+  /* Gap in the token set: no border-width scale (the amber edge). */
+  --ds-mobile-photo-edge: 2px;
+  /* Gap in the token set: no progress-ring size or thickness. */
+  --ds-mobile-photo-ring: 40px;
+  /* Gap in the token set: no progress-ring thickness. */
+  --ds-mobile-photo-ring-width: 4px;
+  /* Gap in the token set: no motion scale for a progress step. */
+  --ds-mobile-photo-motion: 150ms;
+  /* Gap in the token set: no opacity scale (a photo dims while it uploads). */
+  --ds-mobile-photo-dim: 0.6;
+  /* Gap in the token set: the ring's unfilled track, as a share of the card colour. */
+  --ds-mobile-photo-track: 35%;
+  display: grid;
+  gap: var(--spacing-sm);
+}
+.mobile-photo-strip__head { display: flex; align-items: baseline; justify-content: space-between; color: var(--colors-text-primary); }
+.mobile-photo-strip ::deep .mobile-photo-strip__muted { color: var(--colors-text-muted); }
+
+/* The tiles run to the screen's edges and scroll there, as the views do. */
+.mobile-photo-strip__tiles {
+  display: flex;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-none) calc(var(--spacing-xl) * -1);
+  padding: var(--spacing-2xs) var(--spacing-xl);
+  list-style: none;
+  overflow-x: auto;
+  scroll-padding-inline: var(--spacing-xl);
+  scrollbar-width: none;
+}
+.mobile-photo-strip__tiles::-webkit-scrollbar { display: none; }
+.mobile-photo-strip__tile { position: relative; flex: none; width: var(--ds-mobile-photo-tile); height: var(--ds-mobile-photo-tile); }
+.mobile-photo-strip ::deep .mobile-photo-strip__tile-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--spacing-xs);
+  width: 100%;
+  height: 100%;
+  padding: var(--spacing-none);
+  overflow: hidden;
+  color: var(--colors-text-secondary);
+  background: var(--colors-surface-muted);
+  border: var(--spacing-none);
+  border-radius: var(--radius-radius-lg);
+}
+.mobile-photo-strip__tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mobile-photo-strip__tile.is-add ::deep .mobile-photo-strip__tile-button { background: transparent; box-shadow: inset 0 0 0 var(--ds-mobile-photo-edge) var(--colors-surface-border); }
+.mobile-photo-strip__tile.is-flagged ::deep .mobile-photo-strip__tile-button { box-shadow: inset 0 0 0 var(--ds-mobile-photo-edge) var(--colors-feedback-warning-border); }
+
+.mobile-photo-strip__cover {
+  position: absolute;
+  inset-inline-start: var(--spacing-xs);
+  inset-block-end: var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-sm);
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-card);
+  border-radius: var(--radius-radius-full);
+}
+.mobile-photo-strip__mark {
+  position: absolute;
+  inset-inline-start: var(--spacing-xs);
+  inset-block-start: var(--spacing-xs);
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-2xs);
+  color: var(--colors-feedback-warning-text);
+  background: var(--colors-surface-card);
+  border-radius: var(--radius-radius-full);
+}
+
+/* Uploading: the photo dims a little under a ring that fills clockwise. */
+.mobile-photo-strip__tile.is-uploading img { opacity: var(--ds-mobile-photo-dim); }
+.mobile-photo-strip__progress {
+  position: absolute;
+  width: var(--ds-mobile-photo-ring);
+  height: var(--ds-mobile-photo-ring);
+  border-radius: var(--radius-radius-full);
+  background: conic-gradient(var(--colors-surface-card) calc(var(--ds-mobile-photo-progress) * 1%), color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-photo-track), transparent) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ds-mobile-photo-ring-width)), var(--colors-surface-card) calc(100% - var(--ds-mobile-photo-ring-width) + 1px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--ds-mobile-photo-ring-width)), var(--colors-surface-card) calc(100% - var(--ds-mobile-photo-ring-width) + 1px));
+  transition: background var(--ds-mobile-photo-motion) ease-out;
+}
+@media (prefers-reduced-motion: reduce) { .mobile-photo-strip__progress { transition: none; } }

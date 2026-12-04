@@ -1,0 +1,30 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A phone list while it loads (designer, 23 November 2026: no big pills). Each placeholder is shaped like the row that's
+   coming, with the rows' own gutter: a round avatar (Inbox, Customers) or a task's square mark (Tasks), then short
+   lines of differing widths for the words. *@
+<div class="mobile-row-skeleton @Class" role="status" aria-label="@Label">
+    @for (var index = 0; index < Count; index++)
+    {
+        var row = index;
+        <div class="mobile-row-skeleton__row @(Mark == MobileRowSkeletonMark.Tile ? "is-tile" : null)">
+            <Skeleton Shape="@(Mark == MobileRowSkeletonMark.Tile ? SkeletonShape.Block : SkeletonShape.Circle)" Order="row" />
+            <div class="mobile-row-skeleton__lines">
+                @for (var line = 0; line < Math.Max(1, Lines); line++)
+                {
+                    <Skeleton Shape="SkeletonShape.Line" Width="@Widths[(row + line) % Widths.Length]" Order="row" />
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>What's loading, for screen readers ("Loading conversations").</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public int Count { get; set; } = 6;
+    [Parameter] public int Lines { get; set; } = 2;
+    [Parameter] public MobileRowSkeletonMark Mark { get; set; } = MobileRowSkeletonMark.Round;
+    [Parameter] public string? Class { get; set; }
+    private static readonly string[] Widths = ["58%", "40%", "72%", "46%", "64%"];
+}

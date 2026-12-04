@@ -1,0 +1,473 @@
+@attribute [Route(MobileRoutes.BusinessProfile)]
+@layout MainLayout
+@implements IDisposable
+@using System.Globalization
+@using Parrot.Web.Features.Settings
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@inject IMobileBusinessProfile Business
+@inject IInboxAttachmentDevice Device
+@inject IMobileShellData Shell
+@inject MobileHostState Host
+@inject NavigationManager Nav
+@inject MobileAuthSession Auth
+@inject ToastService Toasts
+
+@* The web's Business profile on the phone (designer, 26 November 2026): the same details and rules (BusinessDetails,
+   shared), laid out the phone's way. Shaped like Profile: the logo at the top with a camera, the name under it.
+   Choices (kind of business, currency, status, time zone) are rows that open a sheet, as Notifications' levels do;
+   each day's hours open in a sheet with the phone's own time picker, in place of the web's grid of selects. The logo
+   is kept as soon as it's picked; every other change waits for Save at the foot of the screen. *@
+<PageTitle>@MobileBrand.PageTitle("Business profile")</PageTitle>
+<div class="mobile-business">
+    <header class="mobile-business__head">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Business profile</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-business__muted">What customers and your agents know about the business.</Typography>
+    </header>
+    @if (_loading)
+    {
+        <Skeleton Shape="SkeletonShape.Block" />
+    }
+    else if (_draft is null)
+    {
+        <InlineError Message="@(_loadError ?? "Your business profile isn’t connected on this phone yet.")">
+            <Action>
+                @if (_loadError is not null) { <Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button> }
+            </Action>
+        </InlineError>
+    }
+    else
+    {
+        var details = _draft.Details;
+        @if (!Business.DetailsAvailable)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="Only the name, logo and kind of business are saved for now. The other details need an update to yára first." />
+        }
+        <div class="mobile-business__identity">
+            <AvatarPicker Seed="@_workspaceId" Initials="@Initials.From(NameShown)" ImageUrl="@_draft.LogoUrl" Size="AvatarSize.Xl"
+                          Label="@(_draft.LogoUrl is null ? "Add logo" : "Change logo")" Busy="_logoBusy" Disabled="_saving" OnChange="LogoFromFileAsync"
+                          OnPick="@(Device.UsesNativePicker ? EventCallback.Factory.Create(this, LogoFromPhoneAsync) : default)" />
+            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@NameShown</Typography>
+            @if (_draft.LogoUrl is not null)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@(_logoBusy || _saving)" @onclick="RemoveLogoAsync">Remove logo</Button>
+            }
+            @if (_logoError is not null) { <InlineError Message="@_logoError" /> }
+        </div>
+
+        <section class="mobile-business__group" aria-label="About the business">
+            <Input Id="business-name" FloatingLabel="Business name" Value="@_draft.Name" ValueChanged="value => Edit(_draft with { Name = value ?? string.Empty })" maxlength="80"
+                   Disabled="_saving" Error="@(_nameError is not null)" HelperText="@_nameError" autocomplete="organization" />
+            <div class="mobile-business__card">
+                <MobileFieldRow Label="Kind of business" Value="@(AgentIndustry.Of(_draft.Industry)?.Name)" Placeholder="Choose" OnClick="ChooseKind" Disabled="_saving" />
+                <MobileFieldRow Label="Currency" Value="@BusinessChoices.CurrencyName(details.Currency)" OnClick="ChooseCurrency" ReadOnly="@(!Business.DetailsAvailable)" Disabled="_saving" />
+            </div>
+            <TextArea Value="@details.Description" ValueChanged="value => EditDetails(details with { Description = value ?? string.Empty })" AriaLabel="What you do"
+                      Placeholder="What you do" Rows="3" AutoGrow MaxLength="400" TextStyle="TextStyle.BodyDefaultMedium" Disabled="@(!Business.DetailsAvailable || _saving)" />
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-business__muted">The currency is used for new prices and amounts. Existing ones keep theirs.</Typography>
+        </section>
+
+        <section class="mobile-business__group" aria-labelledby="business-hours">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-business__muted" id="business-hours">Opening hours</Typography>
+            <div class="mobile-business__card">
+                <MobileFieldRow Label="Status" Value="@(details.TemporarilyClosed ? "Temporarily closed" : "Open")" OnClick="ChooseStatus" ReadOnly="@(!Business.DetailsAvailable)" Disabled="_saving" />
+                @if (!details.TemporarilyClosed)
+                {
+                    <MobileFieldRow Label="Hours are in" Value="@BusinessChoices.TimeZoneName(details.TimeZone)" OnClick="ChooseZone" ReadOnly="@(!Business.DetailsAvailable)" Disabled="_saving" />
+                }
+            </div>
+            @if (details.TemporarilyClosed)
+            {
+                <InlineError Tone="InlineErrorTone.Info" Message="Agents tell customers you’re closed for now. Your hours are kept for when you reopen." />
+            }
+            else
+            {
+                <div class="mobile-business__card">
+                    @foreach (var day in details.Hours)
+                    {
+                        var current = day.Day;
+                        <MobileFieldRow @key="current" Label="@current.ToString()" Value="@HoursText(day)" Tone="@(day.TimesProblem(current.ToString()) is null ? null : StatusTone.Warning)"
+                                        OnClick="() => _day = current" ReadOnly="@(!Business.DetailsAvailable)" Disabled="_saving" />
+                    }
+                </div>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-business__muted">Agents use these to answer “are you open?”, and bookings follow them.</Typography>
+            }
+        </section>
+
+        @if (!details.TemporarilyClosed)
+        {
+            <section class="mobile-business__group" aria-labelledby="business-special">
+                <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-business__muted" id="business-special">Holidays and special days</Typography>
+                @if (details.SpecialDays is { Count: > 0 } specials)
+                {
+                    <div class="mobile-business__card">
+                        @for (var i = 0; i < specials.Count; i++)
+                        {
+                            var index = i;
+                            var special = specials[index];
+                            <MobileFieldRow @key="@($"{special.Date}-{index}")" Label="@DateName(special.Date)" Value="@SpecialText(special)" OnClick="() => _special = index" ReadOnly="@(!Business.DetailsAvailable)" Disabled="_saving" />
+                        }
+                    </div>
+                }
+                <div>
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(!Business.DetailsAvailable || _saving)" @onclick="AddSpecial">
+                        <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
+                        <ChildContent>Add a day</ChildContent>
+                    </Button>
+                </div>
+            </section>
+        }
+
+        @* Where vendors sell first (the web's order, designer, 7 November 2026): WhatsApp, email, Instagram and TikTok,
+           then the rest, and last a phone line only for a business that takes calls on another number. *@
+        <section class="mobile-business__group" aria-labelledby="business-contact">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-business__muted" id="business-contact">Contact and socials</Typography>
+            <div class="mobile-business__fields">
+                <Input FloatingLabel="WhatsApp number" Type="tel" Numeric="NumericInputKind.Phone" Value="@details.Contact.WhatsApp" autocomplete="tel" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       ValueChanged="value => EditDetails(details with { Contact = details.Contact with { WhatsApp = value ?? string.Empty } })" />
+                <Input FloatingLabel="Business email" Type="email" Value="@details.Contact.Email" autocomplete="email" inputmode="email" autocapitalize="none" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       Error="@(_emailError is not null)" HelperText="@_emailError"
+                       ValueChanged="value => { _emailError = null; EditDetails(details with { Contact = details.Contact with { Email = value ?? string.Empty } }); }" />
+                <Input FloatingLabel="Instagram" PrefixText="@("@")" Value="@details.Contact.Instagram" autocapitalize="none" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       ValueChanged="value => EditDetails(details with { Contact = details.Contact with { Instagram = Handle(value) } })" />
+                <Input FloatingLabel="TikTok" PrefixText="@("@")" Value="@details.Contact.TikTok" autocapitalize="none" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       ValueChanged="value => EditDetails(details with { Contact = details.Contact with { TikTok = Handle(value) } })" />
+                <Input FloatingLabel="Facebook page" PrefixText="facebook.com/" Value="@details.Contact.Facebook" autocapitalize="none" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       ValueChanged="value => EditDetails(details with { Contact = details.Contact with { Facebook = BusinessContact.FacebookPage(value) } })" />
+                <Input FloatingLabel="Website" Type="url" Value="@details.Contact.Website" autocomplete="url" autocapitalize="none" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       ValueChanged="value => EditDetails(details with { Contact = details.Contact with { Website = value ?? string.Empty } })" />
+                <Input FloatingLabel="Other phone number" Type="tel" Numeric="NumericInputKind.Phone" Value="@details.Contact.Phone" autocomplete="tel" Disabled="@(!Business.DetailsAvailable || _saving)"
+                       ValueChanged="value => EditDetails(details with { Contact = details.Contact with { Phone = value ?? string.Empty } })" />
+            </div>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-business__muted">Shared with customers when they ask how to reach you.</Typography>
+        </section>
+
+        <section class="mobile-business__group" aria-labelledby="business-delete">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-business__muted" id="business-delete">Delete this business</Typography>
+            <div class="mobile-business__card mobile-business__delete">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Removes its chats, tasks, products and agents for everyone on the team. This can’t be undone.</Typography>
+                <div><Button Variant="ButtonVariant.Destructive" Size="ButtonSize.Small" disabled="_saving" @onclick="OpenDelete">Delete business</Button></div>
+                @if (_deleteNote is not null) { <InlineError Tone="InlineErrorTone.Info" Message="@_deleteNote" /> }
+            </div>
+        </section>
+    }
+</div>
+
+@* Save and Discard take the foot of the screen while something has changed, where the thumb is. *@
+<SectionContent SectionName="mobile-footer">
+    @if (Changed)
+    {
+        <MobileActionBar Label="Business profile changes">
+            <Button Variant="ButtonVariant.Secondary" disabled="_saving" @onclick="DiscardChanges">Discard</Button>
+            <Button Busy="_saving" disabled="@(_saving || _logoBusy)" @onclick="SaveAsync">Save changes</Button>
+        </MobileActionBar>
+    }
+</SectionContent>
+
+<NavigationLock OnBeforeInternalNavigation="GoingAway" />
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="@(_choice is not null)" Title="@(_choice?.Title ?? "")" OnClose="() => _choice = null">
+        @if (_choice is { } choice)
+        {
+            <div class="mobile-business__options" role="radiogroup" aria-label="@choice.Title">
+                @foreach (var (id, label) in choice.Options)
+                {
+                    var value = id;
+                    <MobileMenuRow @key="value" Label="@label" Selectable ShowIcon="false" Selected="@(choice.Current == value)" OnClick="() => { choice.Pick(value); _choice = null; }" />
+                }
+            </div>
+        }
+    </MobileSheet>
+
+    <MobileSheet Open="@(_day is not null)" Title="@(_day?.ToString() ?? "")" OnClose="() => _day = null">
+        <ChildContent>
+            @if (_day is { } dayName && _draft?.Details.Hours.FirstOrDefault(item => item.Day == dayName) is { } day)
+            {
+                <div class="mobile-business__sheet">
+                    <div class="mobile-business__card">
+                        <Toggle Label="Open" Checked="day.Open" CheckedChanged="open => SetDay(day with { Open = open })" Stretch />
+                        @if (day.Open)
+                        {
+                            <Toggle Label="Open 24 hours" Checked="day.AllDay" CheckedChanged="allDay => SetDay(day with { AllDay = allDay })" Stretch />
+                        }
+                    </div>
+                    @if (day.Open && !day.AllDay)
+                    {
+                        <div class="mobile-business__times">
+                            <Input FloatingLabel="Opens" Type="time" Value="@TimeText(day.Opens)" ValueChanged="value => SetDayTime(day.Day, value, opens: true)" />
+                            <Input FloatingLabel="Closes" Type="time" Value="@TimeText(day.Closes)" ValueChanged="value => SetDayTime(day.Day, value, opens: false)" />
+                        </div>
+                        @if (day.TimesProblem(day.Day.ToString()) is { } problem) { <InlineError Message="@problem" /> }
+                    }
+                </div>
+            }
+        </ChildContent>
+        <Footer>
+            @if (_day is { } shown && _draft?.Details.Hours.FirstOrDefault(item => item.Day == shown) is { Open: true } open && OtherDaysDiffer(open))
+            {
+                <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => CopyToAll(open)">Use these hours on every open day</Button>
+            }
+            <Button FullWidth @onclick="() => _day = null">Done</Button>
+        </Footer>
+    </MobileSheet>
+
+    <MobileSheet Open="@(_special is not null)" Title="@(_special is { } i && SpecialAt(i) is { } s ? DateName(s.Date) : "Special day")" OnClose="() => _special = null">
+        <ChildContent>
+            @if (_special is { } index && SpecialAt(index) is { } special)
+            {
+                <div class="mobile-business__sheet">
+                    <Input FloatingLabel="Date" Type="date" Value="@special.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)"
+                           ValueChanged="value => SetSpecialDate(index, special, value)" />
+                    <div class="mobile-business__options" role="radiogroup" aria-label="Hours that day">
+                        <MobileMenuRow Label="Closed" Selectable ShowIcon="false" Selected="@(!special.Open)" OnClick="() => SetSpecial(index, special with { Open = false })" />
+                        <MobileMenuRow Label="Open 24 hours" Selectable ShowIcon="false" Selected="@(special.Open && special.AllDay)" OnClick="() => SetSpecial(index, special with { Open = true, AllDay = true })" />
+                        <MobileMenuRow Label="Open other hours" Selectable ShowIcon="false" Selected="@(special.Open && !special.AllDay)" OnClick="() => SetSpecial(index, special with { Open = true, AllDay = false })" />
+                    </div>
+                    @if (special.Open && !special.AllDay)
+                    {
+                        <div class="mobile-business__times">
+                            <Input FloatingLabel="Opens" Type="time" Value="@TimeText(special.Opens)" ValueChanged="value => SetSpecialTime(index, value, opens: true)" />
+                            <Input FloatingLabel="Closes" Type="time" Value="@TimeText(special.Closes)" ValueChanged="value => SetSpecialTime(index, value, opens: false)" />
+                        </div>
+                    }
+                </div>
+            }
+        </ChildContent>
+        <Footer>
+            @if (_special is { } removing)
+            {
+                <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => RemoveSpecial(removing)">Remove this day</Button>
+            }
+            <Button FullWidth @onclick="() => _special = null">Done</Button>
+        </Footer>
+    </MobileSheet>
+
+    <MobileSheet Open="_deleting" Title="@($"Delete {NameShown}?")" OnClose="() => _deleting = false">
+        <ChildContent>
+            <div class="mobile-business__sheet">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Its chats, tasks, products and agents are removed for everyone on the team. Customers can no longer reach it through yára.</Typography>
+                <Input FloatingLabel="@($"Type {NameShown} to confirm")" Value="@_confirm" ValueChanged="value => _confirm = value ?? string.Empty" autocomplete="off" />
+            </div>
+        </ChildContent>
+        <Footer>
+            <Button Variant="ButtonVariant.Destructive" FullWidth disabled="@(_confirm.Trim() != SavedName)" @onclick="Delete">Delete business</Button>
+            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => _deleting = false">Keep business</Button>
+        </Footer>
+    </MobileSheet>
+
+    <MobileSheet Open="@(_next is not null)" Title="Leave without saving?" OnClose="() => _next = null">
+        <ChildContent>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your business profile changes haven’t been saved.</Typography>
+        </ChildContent>
+        <Footer>
+            <Button FullWidth @onclick="() => _next = null">Keep editing</Button>
+            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="Leave">Discard changes</Button>
+        </Footer>
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    private sealed record Choice(string Title, IReadOnlyList<(string Id, string Label)> Options, string? Current, Action<string> Pick);
+
+    private readonly CancellationTokenSource _life = new();
+    private MobileBusiness? _saved, _draft;
+    private string _workspaceId = "business", _confirm = string.Empty;
+    private string? _loadError, _nameError, _emailError, _logoError, _deleteNote, _next;
+    private bool _loading = true, _saving, _logoBusy, _deleting, _leaving;
+    private Choice? _choice;
+    private DayOfWeek? _day;
+    private int? _special;
+    private const int LogoLimit = 2 * 1024 * 1024;
+
+    private string SavedName => _saved?.Name.Trim() ?? string.Empty;
+    private string NameShown => _draft?.Name.Trim() is { Length: > 0 } name ? name : "Your business";
+    // The logo is kept straight away, so it never counts as a change waiting to be saved.
+    private bool Changed => _draft is not null && _saved is not null
+        && (_draft.Name != _saved.Name || _draft.Industry != _saved.Industry || !SameDetails(_draft.Details, _saved.Details));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += SheetBack;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true; _loadError = null;
+        try
+        {
+            if (!Business.Available) return;
+            _workspaceId = (await Shell.ReadAsync(_life.Token)).WorkspaceId;
+            _saved = _draft = await Business.ReadAsync(_life.Token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { _loadError = "We couldn’t load your business profile."; }
+        finally { _loading = false; }
+    }
+
+    private void Edit(MobileBusiness next) { _draft = next; _nameError = null; _deleteNote = null; }
+    private void EditDetails(BusinessDetails details) { if (_draft is not null) Edit(_draft with { Details = details }); }
+
+    // Records with lists compare the lists by reference; compare what they hold.
+    private static bool SameDetails(BusinessDetails a, BusinessDetails b) =>
+        a with { Hours = [], SpecialDays = null } == b with { Hours = [], SpecialDays = null }
+        && a.Hours.Select(HoursKey).SequenceEqual(b.Hours.Select(HoursKey))
+        && (a.SpecialDays ?? []).SequenceEqual(b.SpecialDays ?? []);
+    private static string HoursKey(DayHours day) => $"{day.Day}|{day.Open}|{day.AllDay}|{string.Join(",", day.Ranges)}";
+
+    private static string Clock(TimeOnly time) => (time.Hour % 12 == 0 ? 12 : time.Hour % 12) + (time.Minute == 0 ? "" : $":{time.Minute:00}") + (time.Hour < 12 ? "am" : "pm");
+    private static string TimeText(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
+    // The phone's picker may send seconds too ("10:00:00").
+    private static TimeOnly? ParseTime(string? value) => TimeOnly.TryParseExact(value, ["HH:mm", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? time : null;
+    private static string HoursText(DayHours day) => !day.Open ? "Closed" : day.AllDay ? "Open 24 hours" : $"{Clock(day.Opens)} – {Clock(day.Closes)}";
+    private static string SpecialText(SpecialDay day) => !day.Open ? "Closed" : day.AllDay ? "Open 24 hours" : $"{Clock(day.Opens)} – {Clock(day.Closes)}";
+    private static string DateName(DateOnly date) => date.ToString("ddd d MMM", CultureInfo.InvariantCulture);
+    private static string Handle(string? value) => (value ?? string.Empty).Trim().TrimStart('@');
+
+    private void ChooseKind() => _choice = new("Kind of business", [.. AgentIndustry.All.Select(item => (item.Id, item.Name))], _draft?.Industry,
+        id => Edit(_draft! with { Industry = id }));
+    private void ChooseCurrency() => _choice = new("Currency", BusinessChoices.Currencies, _draft?.Details.Currency,
+        code => EditDetails(_draft!.Details with { Currency = code }));
+    private void ChooseStatus() => _choice = new("Status", [("open", "Open"), ("closed", "Temporarily closed")], _draft!.Details.TemporarilyClosed ? "closed" : "open",
+        id => EditDetails(_draft!.Details with { TemporarilyClosed = id == "closed" }));
+    private void ChooseZone() => _choice = new("Hours are in", BusinessChoices.TimeZones, _draft?.Details.TimeZone,
+        id => EditDetails(_draft!.Details with { TimeZone = id }));
+
+    private void SetDay(DayHours day) => EditDetails(_draft!.Details with { Hours = [.. _draft.Details.Hours.Select(item => item.Day == day.Day ? day : item)] });
+    // From the phone's time picker; read the day afresh, so a change made a moment before isn't lost.
+    private void SetDayTime(DayOfWeek name, string? value, bool opens)
+    {
+        if (ParseTime(value) is not { } time || _draft?.Details.Hours.FirstOrDefault(item => item.Day == name) is not { } day) return;
+        SetDay(opens ? day with { Opens = time } : day with { Closes = time });
+    }
+    private void SetSpecialTime(int index, string? value, bool opens)
+    {
+        if (ParseTime(value) is not { } time || SpecialAt(index) is not { } day) return;
+        SetSpecial(index, opens ? day with { Opens = time } : day with { Closes = time });
+    }
+    private bool OtherDaysDiffer(DayHours day) => _draft!.Details.Hours.Any(item => item.Open && item.Day != day.Day && HoursKey(item with { Day = day.Day }) != HoursKey(day));
+    private void CopyToAll(DayHours source)
+    {
+        EditDetails(_draft!.Details with { Hours = [.. _draft.Details.Hours.Select(day => day.Open ? day with { Opens = source.Opens, Closes = source.Closes, AllDay = source.AllDay, More = source.More } : day)] });
+        Toasts.Show($"{source.Day}’s hours are on every open day");
+    }
+
+    private SpecialDay? SpecialAt(int index) => _draft?.Details.SpecialDays is { } list && index < list.Count ? list[index] : null;
+    // A new special day is a closed holiday on the next date not listed yet, opened straight away to set its date.
+    private void AddSpecial()
+    {
+        var list = _draft!.Details.SpecialDays ?? [];
+        var date = DateOnly.FromDateTime(DateTime.Today);
+        while (list.Any(day => day.Date == date)) date = date.AddDays(1);
+        EditDetails(_draft.Details with { SpecialDays = [.. list, new SpecialDay(date, false, new(9, 0), new(18, 0))] });
+        _special = list.Count;
+    }
+    // Kept in date order, so the list reads as a calendar; the sheet follows its day.
+    private void SetSpecial(int index, SpecialDay day)
+    {
+        var list = (_draft!.Details.SpecialDays ?? []).Select((item, i) => i == index ? day : item).OrderBy(item => item.Date).ToList();
+        EditDetails(_draft.Details with { SpecialDays = list });
+        _special = list.IndexOf(day);
+    }
+    private void SetSpecialDate(int index, SpecialDay special, string? value)
+    {
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) SetSpecial(index, special with { Date = date });
+    }
+    private void RemoveSpecial(int index)
+    {
+        _special = null;
+        EditDetails(_draft!.Details with { SpecialDays = [.. (_draft.Details.SpecialDays ?? []).Where((_, i) => i != index)] });
+    }
+
+    private void DiscardChanges() { if (_saving || _saved is null) return; _draft = _saved with { LogoUrl = _draft?.LogoUrl ?? _saved.LogoUrl }; _nameError = _emailError = null; }
+
+    private async Task SaveAsync()
+    {
+        if (_draft is null || _saving) return;
+        _nameError = _draft.Name.Trim().Length == 0 ? "Enter the business name." : null;
+        _emailError = Business.DetailsAvailable ? _draft.Details.Contact.EmailProblem : null;
+        var problem = Business.DetailsAvailable ? _draft.Details.Problem : null;
+        if (_nameError is not null || _emailError is not null) return;
+        if (problem is not null) { Toasts.Show(problem, ToastStatus.Error); return; }
+        _saving = true;
+        try
+        {
+            _saved = _draft = await Business.SaveAsync(_draft with { Name = _draft.Name.Trim() }, _life.Token);
+            Toasts.Show("Business profile saved");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { Toasts.Show("Your changes weren’t saved. Try again.", ToastStatus.Error); }
+        finally { _saving = false; }
+    }
+
+    // The logo, as Profile's photo: from the phone's photos, or a file in the preview; kept as soon as it's picked.
+    private Task LogoFromPhoneAsync() => ChangeLogoAsync(async token =>
+    {
+        if (await Device.PickAsync(InboxFileSource.Photos, token) is not { } file) return;
+        await StoreLogoAsync(file.Content.ToArray(), token);
+    });
+    private Task LogoFromFileAsync(InputFileChangeEventArgs args) => ChangeLogoAsync(async token =>
+    {
+        if (args.File.Size > LogoLimit) throw new InvalidDataException("Choose an image that’s 2 MB or smaller.");
+        using var stream = args.File.OpenReadStream(LogoLimit, token);
+        using var memory = new MemoryStream();
+        await stream.CopyToAsync(memory, token);
+        await StoreLogoAsync(memory.ToArray(), token);
+    });
+    private async Task StoreLogoAsync(byte[] data, CancellationToken token)
+    {
+        if (data.Length > LogoLimit) throw new InvalidDataException("Choose an image that’s 2 MB or smaller.");
+        string? type = data.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ? "image/png"
+            : data.AsSpan().StartsWith(new byte[] { 255, 216, 255 }) ? "image/jpeg"
+            : data.Length >= 12 && data.AsSpan(0, 4).SequenceEqual("RIFF"u8) && data.AsSpan(8, 4).SequenceEqual("WEBP"u8) ? "image/webp" : null;
+        if (type is null) throw new InvalidDataException("Choose a PNG, JPG or WebP image.");
+        var kept = await Business.SetLogoAsync(data, type, token);
+        KeepLogo(kept.LogoUrl);
+        Toasts.Show("Logo updated");
+    }
+    private Task RemoveLogoAsync() => ChangeLogoAsync(async token =>
+    {
+        var kept = await Business.SetLogoAsync(null, null, token);
+        KeepLogo(kept.LogoUrl);
+        Toasts.Show("Logo removed");
+    });
+    private void KeepLogo(string? url)
+    {
+        if (_saved is not null) _saved = _saved with { LogoUrl = url };
+        if (_draft is not null) _draft = _draft with { LogoUrl = url };
+    }
+    private async Task ChangeLogoAsync(Func<CancellationToken, Task> operation)
+    {
+        if (_logoBusy || _saving) return;
+        _logoBusy = true; _logoError = null;
+        try { await operation(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (InvalidDataException e) { _logoError = e.Message; }
+        catch (Exception) { _logoError = "Your logo wasn’t changed. Try another image."; }
+        finally { _logoBusy = false; }
+    }
+
+    private void OpenDelete() { _deleting = true; _confirm = string.Empty; _deleteNote = null; }
+    // No API deletes a business yet, so nothing is deleted or claimed to be.
+    private void Delete() { _deleting = false; _deleteNote = "Deleting a business isn’t available yet, so nothing was deleted."; }
+
+    private Task GoingAway(LocationChangingContext context)
+    {
+        if (!_leaving && Changed && (!Auth.RequiresSignIn || Auth.SignedIn))
+        {
+            context.PreventNavigation();
+            if (!_saving) { _next = context.TargetLocation; StateHasChanged(); }
+        }
+        return Task.CompletedTask;
+    }
+    private void Leave() { if (_next is not { } url) return; _leaving = true; _next = null; Nav.NavigateTo(url, replace: true); }
+
+    // The phone's back closes an open sheet first.
+    private bool SheetBack()
+    {
+        if (_choice is null && _day is null && _special is null && !_deleting && _next is null) return false;
+        _ = InvokeAsync(() => { _choice = null; _day = null; _special = null; _deleting = false; _next = null; StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose() { Host.BackRequested -= SheetBack; _life.Cancel(); _life.Dispose(); }
+}

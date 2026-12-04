@@ -1,0 +1,6 @@
+.mobile-more { display: grid; gap: var(--spacing-2xl); padding: var(--spacing-xl); }
+.mobile-more ::deep .mobile-more__subtle { color: var(--colors-text-secondary); }
+.mobile-more__group { display: grid; gap: var(--spacing-md); }
+.mobile-more__items { display: grid; gap: var(--spacing-sm); }
+.mobile-more__account { display: grid; gap: var(--spacing-lg); }
+.mobile-more__account > ::deep p { text-align: center; }

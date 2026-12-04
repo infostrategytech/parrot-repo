@@ -1,0 +1,16 @@
+/* The Inbox's own pieces inside the phone's one text box (MobileComposer, which holds the geometry). */
+
+/* Several photos: thumbnails in sending order, scrolling sideways, each with its own remove. */
+.mobile-reply__strip { display: flex; gap: var(--spacing-sm); overflow-x: auto; scrollbar-width: none; padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-none); }
+.mobile-reply__strip::-webkit-scrollbar { display: none; }
+.mobile-reply__thumb {
+  /* Thumbnail size has no Figma token. */
+  --ds-mobile-thumb: 64px;
+  position: relative; flex: 0 0 auto; width: var(--ds-mobile-thumb); height: var(--ds-mobile-thumb);
+  display: grid; place-items: center; border-radius: var(--radius-radius-lg); overflow: hidden; background: var(--colors-surface-muted);
+}
+.mobile-reply__thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mobile-reply__thumb ::deep .mobile-reply__thumb-remove { position: absolute; top: var(--spacing-2xs); right: var(--spacing-2xs); width: var(--spacing-2xl); height: var(--spacing-2xl); min-width: 0; min-height: 0; padding: var(--spacing-none); border-radius: var(--radius-radius-full); background: var(--colors-surface-overlay); color: var(--colors-text-inverse, var(--colors-surface-card)); }
+
+/* A voice message ready to send, in the words' place. */
+.mobile-reply__voice-label { display: flex; align-items: center; min-height: var(--spacing-4xl); padding-inline: var(--spacing-xs); color: var(--colors-text-muted); }

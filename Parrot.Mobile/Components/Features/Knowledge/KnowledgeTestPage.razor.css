@@ -1,0 +1,43 @@
+/* A conversation, as the Inbox's: the page fills the screen and the messages gather at its foot, by the text box. */
+.knowledge-test {
+  /* Phone bubble width, as the Inbox's (no Figma token). */
+  --ds-mobile-bubble-max: 88%;
+  min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--spacing-lg);
+  padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-md);
+}
+::deep .knowledge-test__muted { color: var(--colors-text-muted); }
+.knowledge-test__loading { display: grid; gap: var(--spacing-md); }
+.knowledge-test__thread { display: flex; flex-direction: column; gap: var(--spacing-lg); margin: 0; padding: 0; list-style: none; }
+
+.knowledge-test__message { display: flex; gap: var(--spacing-sm); align-items: flex-start; max-width: var(--ds-mobile-bubble-max); }
+/* What's asked: on the right, in the brand's colour (as what you send in the Inbox). */
+.knowledge-test__message.is-customer { align-self: flex-end; }
+.knowledge-test__message.is-customer .knowledge-test__bubble { border-start-start-radius: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-xs); background: var(--colors-brand-primary); color: var(--colors-brand-primary-foreground); }
+/* The AI's reply: on the left, its mark beside it, in the Inbox's pale AI bubble. */
+.knowledge-test__message.is-ai { align-self: flex-start; }
+.knowledge-test__avatar { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-full); color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+.knowledge-test__reply { display: grid; gap: var(--spacing-xs); justify-items: start; min-width: 0; }
+.knowledge-test__bubble { padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); border-start-start-radius: var(--radius-radius-xs); background: var(--colors-surface-card); color: var(--colors-text-primary); overflow-wrap: anywhere; }
+.knowledge-test__message.is-ai .knowledge-test__bubble { background: var(--colors-accent-brand-subtle); color: var(--colors-text-secondary); }
+/* Doesn't know: a plain card, so it reads as a gap to fill, not an answer. */
+.knowledge-test__message.is-ai .knowledge-test__bubble.is-unknown { background: var(--colors-surface-card); color: var(--colors-text-secondary); }
+.knowledge-test__reply ::deep .knowledge-test__used-toggle { margin-inline-start: calc(var(--spacing-sm) * -1); color: var(--colors-text-secondary); }
+
+/* What it used: a quiet card of the details, each with its section's mark and name. */
+.knowledge-test__used { display: grid; gap: var(--spacing-md); margin: 0; padding: var(--spacing-md); list-style: none; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.knowledge-test__used > li { display: flex; gap: var(--spacing-sm); align-items: flex-start; }
+.knowledge-test__used-copy { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.knowledge-test__topic { flex: none; display: grid; place-items: center; width: var(--spacing-2xl); height: var(--spacing-2xl); border-radius: var(--radius-radius-md); }
+.knowledge-test__topic.is-amber { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-subtle); }
+.knowledge-test__topic.is-teal { color: var(--colors-accent-teal-text); background: var(--colors-accent-teal-subtle); }
+.knowledge-test__topic.is-violet { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.knowledge-test__topic.is-cyan { color: var(--colors-accent-cyan-text); background: var(--colors-accent-cyan-subtle); }
+
+/* Questions to try: one card of rows, by the text box, within the thumb's reach. */
+.knowledge-test__try { display: grid; gap: var(--spacing-xs); }
+.knowledge-test__try ::deep h2 { padding-inline: var(--spacing-xs); }
+.knowledge-test__suggestions { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); overflow: hidden; }
+.knowledge-test__suggestions > li + li { border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+.knowledge-test__suggestions ::deep .knowledge-test__suggestion { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg); color: var(--colors-text-primary); text-align: start; border-radius: 0; }
+.knowledge-test__suggestions ::deep .knowledge-test__ask-icon { flex: none; color: var(--colors-icon-muted); }
+.knowledge-test__end { height: 0; }

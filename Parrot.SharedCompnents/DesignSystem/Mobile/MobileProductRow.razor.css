@@ -1,0 +1,81 @@
+/* A full-width row like Tasks' and the Inbox's: the same side gutter and pressed shade. The row's button covers the
+   photo and words; availability is its own button on the right. */
+.mobile-product-entry {
+  /* Gap in the token set: no thumbnail size. */
+  --ds-mobile-product-photo: 56px;
+  /* Gap in the token set: no status-dot size. */
+  --ds-mobile-product-dot: 8px;
+  /* Gap in the token set: no opacity scale (the web's hidden row, 0.6). */
+  --ds-mobile-product-hidden: 0.6;
+  /* Gap in the token set: no border-width scale (the tick's ring). */
+  --ds-mobile-product-pick-edge: 2px;
+  container-type: inline-size;
+}
+.mobile-product-entry__inner { display: flex; align-items: center; gap: var(--spacing-xs); padding-inline-end: var(--spacing-lg); }
+.mobile-product-entry:has(.mobile-product-row:active),
+.mobile-product-entry.is-held,
+.mobile-product-entry.is-selected { background: var(--colors-interaction-pressed); }
+.mobile-product-entry ::deep .mobile-product-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-none) var(--spacing-md) var(--spacing-xl);
+  color: var(--colors-text-primary);
+  text-align: start;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* The photo lies over the initials with no fill of its own, so one that can't load shows the initials. */
+.mobile-product-row__picture { position: relative; display: grid; flex: none; width: var(--ds-mobile-product-photo); height: var(--ds-mobile-product-photo); }
+.mobile-product-row__picture ::deep .petal-avatar { width: var(--ds-mobile-product-photo); height: var(--ds-mobile-product-photo); border-radius: var(--radius-radius-lg); }
+.mobile-product-row__photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: var(--radius-radius-lg); }
+
+.mobile-product-row__copy { display: grid; gap: var(--spacing-2xs); min-width: 0; flex: 1; }
+.mobile-product-entry ::deep .mobile-product-row__name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mobile-product-row__price { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--spacing-xs); color: var(--colors-text-primary); }
+.mobile-product-row__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); margin-block-start: var(--spacing-2xs); }
+.mobile-product-entry ::deep .mobile-product-row__muted { color: var(--colors-text-muted); }
+.mobile-product-entry ::deep .mobile-product-row__missing { color: var(--colors-text-secondary); }
+/* The agent catching up: quiet, after a dot so it doesn't read as part of the type. */
+.mobile-product-entry ::deep .mobile-product-row__updating { color: var(--colors-text-muted); }
+.mobile-product-entry ::deep .mobile-product-row__updating::before { content: "·"; margin-inline-end: var(--spacing-xs); }
+
+/* Availability, as the web's quiet status: neutral words, a coloured dot, a chevron. */
+.mobile-product-entry ::deep .mobile-product-row__availability { flex: none; gap: var(--spacing-xs); color: var(--colors-text-primary); }
+.mobile-product-row__dot { display: inline-block; width: var(--ds-mobile-product-dot); height: var(--ds-mobile-product-dot); border-radius: var(--radius-radius-full); background: var(--colors-feedback-success-text); }
+.mobile-product-entry ::deep .mobile-product-row__availability.is-out .mobile-product-row__dot { background: var(--colors-feedback-destructive-text); }
+.mobile-product-entry ::deep .mobile-product-row__availability.is-hidden .mobile-product-row__dot { background: var(--colors-text-muted); }
+.mobile-product-row__status { flex: none; padding-inline-end: var(--spacing-xs); }
+
+/* Choosing several: a tick on the photo's corner, filled teal once chosen. */
+.mobile-product-row__pick {
+  position: absolute;
+  inset-block-start: calc(var(--spacing-xs) * -1);
+  inset-inline-start: calc(var(--spacing-xs) * -1);
+  display: grid;
+  place-items: center;
+  width: var(--spacing-2xl);
+  height: var(--spacing-2xl);
+  color: var(--colors-text-on-primary);
+  background: var(--colors-surface-card);
+  border: var(--ds-mobile-product-pick-edge) solid var(--colors-icon-muted);
+  border-radius: var(--radius-radius-full);
+}
+.mobile-product-row__pick.is-on { background: var(--colors-brand-primary); border-color: var(--colors-brand-primary); }
+
+/* A hidden item stays on the list, quieter; its availability keeps full contrast so it can be changed. */
+.mobile-product-entry.is-hidden .mobile-product-row__picture,
+.mobile-product-entry.is-hidden .mobile-product-row__copy { opacity: var(--ds-mobile-product-hidden); }
+
+/* A narrow phone or large text: availability under the details, lined up with them, so the name keeps its width. 24em
+   is about 384px at the default text size (320 and 360px phones stack; 390px and up sit side by side), and less
+   room with large text, so it moves sooner. */
+@container (max-width: 24em) {
+  .mobile-product-entry__inner { flex-wrap: wrap; row-gap: var(--spacing-none); padding-block-end: var(--spacing-sm); }
+  .mobile-product-entry ::deep .mobile-product-row { flex-basis: 100%; padding-block-end: var(--spacing-xs); }
+  .mobile-product-entry ::deep .mobile-product-row__availability,
+  .mobile-product-row__status { margin-inline-start: calc(var(--spacing-xl) + var(--ds-mobile-product-photo) + var(--spacing-md) - var(--spacing-sm)); }
+}

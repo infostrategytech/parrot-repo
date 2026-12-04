@@ -1,0 +1,81 @@
+@attribute [Route(MobileRoutes.Overview)]
+@layout MainLayout
+@implements IDisposable
+
+<PageTitle>@MobileBrand.PageTitle("Overview")</PageTitle>
+
+@* The web's Overview on the phone (designer, 23 November 2026: "the web's way"; a list of chats and tasks repeated the
+   Inbox and Tasks tabs). As the web's: one card says the most important thing in a sentence, with one button, never a
+   list; then what no tab shows: who answers on each channel, and getting paid in the chat. No figures. No shortcuts:
+   More has them. The web's setup steps wait until the phone knows the business's channels and agents. *@
+<section class="mobile-overview" aria-labelledby="overview-title">
+    <div class="mobile-overview__intro">
+        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose Id="overview-title">Good to see you, @_workspaceName</Typography>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="mobile-overview__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_loading" @onclick="ReadAsync">Try again</Button></Action></InlineError></div>
+    }
+    else if (!_loaded)
+    {
+        @* Shaped as what's coming: the card, then the channels. *@
+        <div class="mobile-overview__loading" role="status" aria-label="Getting your overview">
+            <Skeleton Shape="SkeletonShape.Block" Height="168px" Order="0" />
+            <Skeleton Shape="SkeletonShape.Line" Width="112px" Order="1" />
+            @for (var index = 0; index < 3; index++) { <Skeleton Shape="SkeletonShape.Block" Height="56px" Order="index + 2" /> }
+        </div>
+    }
+    else
+    {
+        @* The one thing next, in the web's words. *@
+        <article class="mobile-overview__lead" aria-labelledby="overview-lead">
+            <span class="mobile-overview__lead-mark" aria-hidden="true">
+                @if (Lead == LeadKind.Questions && WaitingAgent is { } asking) { <MobileMessageAuthor Identity="asking" AvatarOnly State="PresenceAvatarState.Waiting" /> }
+                else { <span class="mobile-overview__tile"><Icon Name="IconName.RiInbox2Fill" /></span> }
+            </span>
+            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Prose Id="overview-lead">@LeadTitle</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-overview__lead-text">@LeadText</Typography>
+            <Button Size="ButtonSize.Small" @onclick="LeadAction">@LeadButton</Button>
+        </article>
+
+        @if (Channels.Count > 0)
+        {
+            <section class="mobile-overview__group" aria-labelledby="overview-channels">
+                <Typography TextStyle="TextStyle.BodySmallSemibold" As="h2" Id="overview-channels" Class="mobile-overview__heading">Your channels</Typography>
+                <div class="mobile-overview__card">
+                    @foreach (var channel in Channels)
+                    {
+                        @* A tap opens the Inbox on this channel's conversations. *@
+                        <RowButton @key="channel.Id" Class="mobile-overview__channel" OnClick="@(() => OpenChannel(channel.Id))">
+                            <span class="mobile-overview__channel-mark" aria-hidden="true"><ChannelGlyph Channel="@channel.Id" ShowTitle="false" /></span>
+                            <span class="mobile-overview__channel-copy">
+                                <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@channel.Name</Typography>
+                                <span class="mobile-overview__answers">
+                                    @if (channel.Faces.Count > 0) { <MobileAgentGroup Agents="channel.Faces" Paused="channel.Paused" /> }
+                                    <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-overview__muted">@channel.Line</Typography>
+                                </span>
+                            </span>
+                            <span class="mobile-overview__chevron" aria-hidden="true"><Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" /></span>
+                        </RowButton>
+                    }
+                </div>
+            </section>
+        }
+
+        @* Accelerate, the web's one offer, always there as on the web (designer: no "Not now"). It's set up on the web
+           for now, so the button says so and opens yarahq.com in the browser. *@
+        <article class="mobile-overview__offer" aria-labelledby="overview-accelerate">
+            <span class="mobile-overview__partner" aria-hidden="true"><img src="_content/Parrot.SharedComponents/brands/tools/accelerate.png" alt="" /></span>
+            <div class="mobile-overview__offer-copy">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="p" Class="mobile-overview__brand">Accelerate</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose Id="overview-accelerate">Get paid in the chat</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-overview__muted">No more checking your bank app for “I’ve paid”. Your AI sends a payment link, and Accelerate confirms the moment it’s paid.</Typography>
+                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" aria-label="Set up Accelerate on the web" @onclick="SetUpAccelerateAsync">
+                    <ChildContent>Set it up on the web</ChildContent>
+                    <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
+                </Button>
+            </div>
+        </article>
+    }
+</section>

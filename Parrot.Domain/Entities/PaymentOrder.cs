@@ -68,6 +68,13 @@ public class PaymentOrder
     /// </summary>
     public required string Reference { get; set; }
 
+    /// <summary>
+    /// The short code in the checkout link (/pay/{code}): random, so no one can guess another order's, and unique
+    /// across workspaces, so the link finds its order on its own. Made with the order; null only for an order saved
+    /// before codes existed and missed by the migration, whose link stays the long signed one.
+    /// </summary>
+    public string? LinkCode { get; set; } = CheckoutLinkCodes.New();
+
     /// <summary>The agent's key for this request: the same key returns this order rather than a second one.</summary>
     public required string IdempotencyKey { get; set; }
 

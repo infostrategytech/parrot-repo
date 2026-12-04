@@ -32,6 +32,8 @@ public enum IconName
     RiArrowRightSLine,
     /// <summary>react-icons/ri/RiArrowUpDownFill</summary>
     RiArrowUpDownFill,
+    /// <summary>react-icons/ri/RiArrowUpLine</summary>
+    RiArrowUpLine,
     /// <summary>react-icons/ri/RiAttachment2</summary>
     RiAttachment2,
     /// <summary>react-icons/ri/RiBankCardFill</summary>
@@ -266,6 +268,8 @@ public enum IconName
 
     /// <summary>react-icons/ri/RiCameraFill (added by hand: the generator is not in this repo)</summary>
     RiCameraFill,
+    /// <summary>react-icons/ri/RiFingerprintFill (added by hand: the generator is not in this repo)</summary>
+    RiFingerprintFill,
 }
 
 public static class IconNameExtensions
@@ -283,6 +287,7 @@ public static class IconNameExtensions
         "ri-arrow-right-line",
         "ri-arrow-right-s-line",
         "ri-arrow-up-down-fill",
+        "ri-arrow-up-line",
         "ri-attachment2",
         "ri-bank-card-fill",
         "ri-bar-chart-box-fill",
@@ -398,6 +403,7 @@ public static class IconNameExtensions
         "ri-reply-fill",
         "ri-notification-3-fill",
         "ri-camera-fill",
+        "ri-fingerprint-fill",
     };
 
     /// <summary>The symbol id inside wwwroot/icons/aurora-icons.svg.</summary>

@@ -1,0 +1,4 @@
+.profile-email, .profile-email__form { display: grid; min-width: 0; gap: var(--spacing-lg); overflow-wrap: anywhere; }
+.profile-email { padding: var(--spacing-xl); }
+.profile-email header { display: grid; gap: var(--spacing-sm); }
+.profile-email ::deep .profile-email__secondary { color: var(--colors-text-secondary); }

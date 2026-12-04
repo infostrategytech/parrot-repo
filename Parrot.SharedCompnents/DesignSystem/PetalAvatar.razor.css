@@ -59,6 +59,20 @@
 .petal-8 { color: var(--colors-accent-fuchsia-text); background: var(--colors-accent-fuchsia-muted); }
 .petal-9 { color: var(--colors-accent-pink-text);    background: var(--colors-accent-pink-muted); }
 
+/* Opt-in only: busy phone lists use the existing subtle accent step in dark
+   mode. Text retains its same-family token; web/default avatars are unchanged.
+   The theme is an ancestor; isolation scopes the avatar, not the document. */
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-0 { background: var(--colors-accent-red-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-1 { background: var(--colors-accent-orange-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-2 { background: var(--colors-accent-amber-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-3 { background: var(--colors-accent-green-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-4 { background: var(--colors-accent-teal-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-5 { background: var(--colors-accent-cyan-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-6 { background: var(--colors-accent-sky-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-7 { background: var(--colors-accent-violet-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-8 { background: var(--colors-accent-fuchsia-subtle); }
+[data-theme="aurora-dark"] .petal-avatar--subtle-dark.petal-9 { background: var(--colors-accent-pink-subtle); }
+
 /* An uploaded image fills the tile and takes its corners. */
 .petal-avatar {
   overflow: hidden;

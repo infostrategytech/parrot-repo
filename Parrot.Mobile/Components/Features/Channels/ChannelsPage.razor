@@ -1,0 +1,276 @@
+@attribute [Route(MobileRoutes.Channels)]
+@layout MainLayout
+@implements IDisposable
+@using Parrot.SharedComponents.Features.Channels
+@using Parrot.Web.Features.Dashboard.Channels.Models
+@inject IChannelConnections Connections
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject MobileHostState Host
+
+@* The places customers message the business, on the phone (designer, 24 November 2026: the web's Channels, the Tech
+   Provider path only). One card of rows in the web's order: a channel not connected starts its setup; WhatsApp first
+   asks which number (a new one, or the WhatsApp Business number), with no manual setup and no move from another
+   provider; a setup waiting for its test message picks up there or starts over; a connected one shows its account and
+   Disconnect. *@
+<PageTitle>@MobileBrand.PageTitle("Channels")</PageTitle>
+
+<section class="mobile-channels" aria-label="Channels">
+    <header class="mobile-channels__intro">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Channels</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">Connect and manage the places your customers message you.</Typography>
+    </header>
+
+    @if (!Connections.Available)
+    {
+        @* Real mode until the API can connect a channel from the phone: said plainly, nothing made up. *@
+        <EmptyState Glyph="IconName.RiLinksFill" Title="Channels are on the way" Description="Connecting WhatsApp, Instagram, Facebook and X from your phone is coming. For now, connect them on the web." />
+    }
+    else if (_loading)
+    {
+        <MobileRowSkeleton Label="Checking your channels" Mark="MobileRowSkeletonMark.Tile" Count="4" Lines="2" Class="mobile-channels__bleed" />
+    }
+    else if (_error)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="We couldn't check your channels" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+        </EmptyState>
+    }
+    else
+    {
+        <ul class="mobile-channels__list" aria-label="Your channels">
+            @foreach (var channel in _channels)
+            {
+                var current = channel;
+                <li @key="current.Id">
+                    <RowButton Class="mobile-channels__row" OnClick="() => Open(current)">
+                        @* Connected is said once, by its badge (the tick is for the moment it connects). *@
+                        <ChannelTile Channel="@current.Id.ToString()" />
+                        <span class="mobile-channels__copy">
+                            <span class="mobile-channels__name">
+                                <Typography TextStyle="TextStyle.BodyDefaultSemibold">@current.Name</Typography>
+                                @if (current.Status == ChannelStatus.Connected)
+                                {
+                                    <StatusBadge Tone="StatusTone.Success">Connected</StatusBadge>
+                                }
+                                else if (Waiting(current))
+                                {
+                                    <StatusBadge Tone="StatusTone.Brand">Setup in progress</StatusBadge>
+                                }
+                            </span>
+                            <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-channels__muted">@Line(current)</Typography>
+                            @if (Takes(current) is { } takes)
+                            {
+                                @* How long setup takes, on a line of its own, so it isn't read as "5 minutes ago" (designer, 24 November 2026). *@
+                                <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-channels__muted">@takes</Typography>
+                            }
+                        </span>
+                        <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="mobile-channels__chevron" />
+                    </RowButton>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="_open" View="@_view" Title="@SheetTitle" OnClose="CloseSheet" OnClosed="SheetClosed"
+                 OnBack="@(_view == "disconnect" ? EventCallback.Factory.Create(this, () => _view = "manage") : default)" Footer="@SheetFooter">
+        @if (_sheet is { } chosen)
+        {
+            @switch (_view)
+            {
+                case "choose":
+                    @* WhatsApp's two ways in (designer, 24 November 2026: no manual setup, no move from another provider). *@
+                    <div class="mobile-channels__sheet">
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">Which number will you use? We'll guide you through the rest.</Typography>
+                        <ul class="mobile-channels__routes">
+                            @foreach (var route in ChannelRoutes.For(chosen.Id))
+                            {
+                                var way = route;
+                                <li>
+                                    <RowButton Class="mobile-channels__route" OnClick="() => Start(chosen, way.Id)">
+                                        <span class="@($"mobile-channels__route-icon {(way.Id == ChannelPath.Coexistence ? "is-teal" : "is-brand")}")" aria-hidden="true"><Icon Name="@way.Glyph" Size="IconSize.Md" /></span>
+                                        <span class="mobile-channels__copy">
+                                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" Prose>@way.Label</Typography>
+                                            <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-channels__muted">@way.Explanation</Typography>
+                                        </span>
+                                        <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="mobile-channels__chevron" />
+                                    </RowButton>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                    break;
+
+                case "resume":
+                    <div class="mobile-channels__sheet">
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">
+                            @($"Send Hello to {ChannelRoutes.KeepTogether(chosen.AccountName ?? ChannelRoutes.Test(chosen.Id).Fallback)} to finish, or start over to choose again.")
+                        </Typography>
+                    </div>
+                    break;
+
+                case "manage":
+                    <div class="mobile-channels__sheet">
+                        <div class="mobile-channels__account">
+                            <ChannelTile Channel="@chosen.Id.ToString()" />
+                            <span class="mobile-channels__copy">
+                                <Typography TextStyle="TextStyle.BodyDefaultSemibold" Prose>@ChannelRoutes.KeepTogether(chosen.AccountName ?? chosen.Name)</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-channels__muted">@Since(chosen)</Typography>
+                            </span>
+                        </div>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">New messages sent here come into your inbox, and your agents can reply to them.</Typography>
+                    </div>
+                    break;
+
+                case "disconnect":
+                    <div class="mobile-channels__sheet">
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">New messages stop arriving and your agents stop replying there. You can reconnect anytime.</Typography>
+                    </div>
+                    break;
+            }
+        }
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    private readonly CancellationTokenSource _life = new();
+    private IReadOnlyList<BusinessChannel> _channels = [];
+    private bool _loading = true, _error, _busy, _open;
+    private BusinessChannel? _sheet;
+    private string? _view;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += BackRequested;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Connections.Available) { _loading = false; return; }
+        _error = false;
+        try { _channels = await Connections.ListAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException) { _error = true; }
+        finally { _loading = false; }
+    }
+
+    private static bool Waiting(BusinessChannel channel) =>
+        channel.Status != ChannelStatus.Connected && channel.Setup.Stage == EmbeddedStage.ReadyToTest;
+
+    /// <summary>The one most useful line: which account is live, what's left, or what the channel does.</summary>
+    private static string Line(BusinessChannel channel) =>
+        channel.Status == ChannelStatus.Connected ? ChannelRoutes.KeepTogether(channel.AccountName ?? "Connected")
+        : Waiting(channel) ? "Only the test message is left"
+        // Not connected: what it does, in the web card's words (designer, 24 November 2026). What it needs is said on
+        // Before you continue, once someone has chosen it.
+        : channel.Description;
+
+    /// <summary>Not connected yet: how long setting it up takes.</summary>
+    private static string? Takes(BusinessChannel channel) =>
+        channel.Status == ChannelStatus.Connected || Waiting(channel) || channel.GuidedMinutes <= 0 ? null : $"Takes about {channel.GuidedMinutes} minutes";
+
+    private static string Since(BusinessChannel channel) =>
+        channel.ConnectedAt is not { } at ? "Connected"
+        : at.Date == DateTimeOffset.Now.Date ? "Connected today"
+        : $"Connected on {at:d MMMM}";
+
+    private string SheetTitle => (_sheet, _view) switch
+    {
+        ({ } channel, "choose") => $"Connect {channel.Name}",
+        ({ } channel, "resume") => $"{channel.Name} setup",
+        ({ } channel, "disconnect") => $"Disconnect {channel.Name}?",
+        ({ } channel, _) => channel.Name,
+        _ => "",
+    };
+
+    private RenderFragment? SheetFooter => _view switch
+    {
+        "resume" => @<div class="mobile-channels__footer">
+            <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="StartOverAsync">Start over</Button>
+            <Button @onclick="Resume">Continue setup</Button>
+        </div>,
+        "manage" => @<Button Variant="ButtonVariant.Secondary" FullWidth @onclick="@(() => _view = "disconnect")">Disconnect</Button>,
+        "disconnect" => @<div class="mobile-channels__footer">
+            <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="@(() => _view = "manage")">Cancel</Button>
+            <Button Variant="ButtonVariant.Destructive" Busy="_busy" @onclick="DisconnectAsync">Disconnect</Button>
+        </div>,
+        _ => null,
+    };
+
+    private void Open(BusinessChannel channel)
+    {
+        if (channel.Status == ChannelStatus.Connected) { Show(channel, "manage"); return; }
+        if (Waiting(channel)) { Show(channel, "resume"); return; }
+        var routes = ChannelRoutes.For(channel.Id);
+        if (routes.Count > 1) { Show(channel, "choose"); return; }
+        if (routes.Count == 1) Start(channel, routes[0].Id);
+    }
+
+    private void Show(BusinessChannel channel, string view) { _sheet = channel; _view = view; _open = true; }
+
+    /// <summary>?for=agent: sent here by "Connect a channel first" (creating an agent); the setup keeps it, so its
+    /// connected screen leads back to setting the agent up, as the web's.</summary>
+    [SupplyParameterFromQuery(Name = "for")] public string? For { get; set; }
+
+    private void Start(BusinessChannel channel, ChannelPath route) =>
+        Nav.NavigateTo(MobileRoutes.ConnectChannel(channel.Id.ToString().ToLowerInvariant(), route.ToString().ToLowerInvariant()) + (For == "agent" ? "&for=agent" : ""));
+
+    private void Resume()
+    {
+        if (_sheet is not { } channel) return;
+        Start(channel, channel.Setup.Path ?? ChannelRoutes.For(channel.Id)[0].Id);
+    }
+
+    private async Task StartOverAsync()
+    {
+        if (_sheet is not { } channel) return;
+        _busy = true;
+        try
+        {
+            await Connections.ForgetSetupAsync(channel.Id, _life.Token);
+            await LoadAsync();
+            // Straight back to choosing, for WhatsApp; a channel with one way in starts it again.
+            var fresh = _channels.FirstOrDefault(item => item.Id == channel.Id) ?? channel;
+            if (ChannelRoutes.For(fresh.Id).Count > 1) Show(fresh, "choose"); else { CloseSheet(); Start(fresh, ChannelRoutes.For(fresh.Id)[0].Id); }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { Toasts.ShowError("We couldn't start over. Check your connection and try again."); }
+        finally { _busy = false; }
+    }
+
+    private async Task DisconnectAsync()
+    {
+        if (_sheet is not { } channel || _busy) return;
+        _busy = true;
+        try
+        {
+            await Connections.DisconnectAsync(channel.Id, _life.Token);
+            CloseSheet();
+            await LoadAsync();
+            Toasts.Show($"{channel.Name} is disconnected.");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { Toasts.ShowError($"We couldn't disconnect {channel.Name}. Try again."); }
+        finally { _busy = false; }
+    }
+
+    // The sheet keeps what it showed while it slides away; it's forgotten once it has gone.
+    private void CloseSheet() => _open = false;
+    private void SheetClosed() { if (!_open) { _sheet = null; _view = null; } }
+
+    private bool BackRequested()
+    {
+        if (!_open) return false;
+        _ = InvokeAsync(() => { if (_view == "disconnect" && !_busy) _view = "manage"; else CloseSheet(); StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose()
+    {
+        Host.BackRequested -= BackRequested;
+        _life.Cancel(); _life.Dispose();
+    }
+}

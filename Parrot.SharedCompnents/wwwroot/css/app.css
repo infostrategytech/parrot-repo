@@ -70,10 +70,10 @@ body {
    any page while "Tell us about your business" is open: on a tablet or a
    phone the floor shrank the page, and the dialog with it, to a third of
    its size; it lays itself out at the screen's width. Nor Settings, its own
-   space, which shows its list or one section on a phone. Nor a customer's checkout and the payment pages
-   after it: opened from a chat, on a phone, by people who never see the dashboard. */
-html:has(.account-access-page, .account-panel-page, .legal-page, .landing-page, .agent-create, .inbox-workspace, .settings-shell, .checkout, .payment-return, .payment-complete, .business-intro-host .dialog-backdrop),
-html:has(.account-access-page, .account-panel-page, .legal-page, .landing-page, .agent-create, .inbox-workspace, .settings-shell, .checkout, .payment-return, .payment-complete, .business-intro-host .dialog-backdrop) body {
+   space, which shows its list or one section on a phone. Nor the public reading
+   pages (About, Contact, the policies), read on phones by customers and reviewers. */
+html:has(.account-access-page, .account-panel-page, .landing-page, .agent-create, .inbox-workspace, .settings-shell, .business-intro-host .dialog-backdrop),
+html:has(.account-access-page, .account-panel-page, .landing-page, .agent-create, .inbox-workspace, .settings-shell, .business-intro-host .dialog-backdrop) body {
   min-width: 0;
 }
 

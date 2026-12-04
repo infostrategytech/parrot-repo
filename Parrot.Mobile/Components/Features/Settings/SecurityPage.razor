@@ -1,0 +1,25 @@
+@attribute [Route(MobileRoutes.Security)]
+@layout MainLayout
+@inject IMobilePasswordChange Passwords
+@inject IServiceProvider Services
+
+<PageTitle>@MobileBrand.PageTitle("Sign-in & security")</PageTitle>
+<section class="security-page">
+    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Sign-in &amp; security</Typography>
+    <div class="security-page__options">
+    @if (Passwords.CanChange)
+    {
+        <MobileMenuRow Label="Change password" Glyph="IconName.RiLock2Fill" Href="@MobileRoutes.ChangePassword" />
+    }
+    else
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Password changes aren’t available for this account on mobile yet." />
+    }
+    @if (Services.GetService(typeof(IMobileEmailFactor)) is IMobileEmailFactor { CanManage: true } factor)
+    {
+        <MobileMenuRow Label="Two-factor authentication" Description="@(factor.AppEnabled ? (factor.Enabled ? "On · App and email" : "On · Authenticator app") : factor.Enabled ? "On · Email codes" : "Off · Add a second step at sign-in")" Glyph="IconName.RiShieldCheckFill" Href="@MobileRoutes.TwoFactor" />
+    }
+    <MobileMenuRow Label="Where you're signed in" Description="Review devices with access to your account" Glyph="IconName.RiComputerFill" Href="@MobileRoutes.Sessions" />
+    </div>
+    <FingerprintSetting />
+</section>

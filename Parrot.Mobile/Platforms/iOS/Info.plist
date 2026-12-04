@@ -4,10 +4,17 @@
 <dict>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Choose a photo to send in a customer conversation.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Take a photo to attach to a customer conversation.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Record a voice message for a customer conversation when you tap the microphone.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Choose people from your contacts to add as customers. Only the ones you choose are added.</string>
     <key>UIDeviceFamily</key>
     <array>
         <integer>1</integer>
-        <integer>2</integer>
     </array>
     <key>UIRequiredDeviceCapabilities</key>
     <array>
@@ -16,15 +23,6 @@
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationLandscapeLeft</string>
-        <string>UIInterfaceOrientationLandscapeRight</string>
-    </array>
-    <key>UISupportedInterfaceOrientations~ipad</key>
-    <array>
-        <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationPortraitUpsideDown</string>
-        <string>UIInterfaceOrientationLandscapeLeft</string>
-        <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>XSAppIconAssets</key>
     <string>Assets.xcassets/appicon.appiconset</string>

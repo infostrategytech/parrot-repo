@@ -1,0 +1,49 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Inbox
+@implements IDisposable
+
+@if (!CountdownOnly || Until <= _now || InboxTakeoverClock.IsCountingDown(Until, _now))
+{
+    @* Do not announce every second to a screen reader. The end time remains available. *@
+    <Typography TextStyle="TextStyle.Small12Medium" As="time" Prose datetime="@Until.ToString("O")" aria-live="off" Class="mobile-takeover-countdown">@Label</Typography>
+}
+
+@code {
+    [Parameter, EditorRequired] public DateTimeOffset Until { get; set; }
+    [Parameter, EditorRequired] public string AgentName { get; set; } = "";
+    [Parameter] public bool CountdownOnly { get; set; }
+    /// <summary>AgentName names several agents ("Nia and 2 others"): "until … resume".</summary>
+    [Parameter] public bool Several { get; set; }
+    [Parameter] public EventCallback OnElapsed { get; set; }
+    private CancellationTokenSource? _clock;
+    private DateTimeOffset _watched, _now = DateTimeOffset.UtcNow;
+    private bool _disposed;
+    private string Label => CountdownOnly && Until > _now ? $"· {InboxTakeoverClock.Remaining(Until, _now)}" : InboxTakeoverClock.Label(Until, _now, AgentName, Several);
+    protected override void OnParametersSet()
+    {
+        if (_clock is not null && _watched == Until) return;
+        _clock?.Cancel(); _clock?.Dispose();
+        _clock = new(); _watched = Until; _now = DateTimeOffset.UtcNow;
+        _ = TickAsync(_clock.Token);
+    }
+    private async Task TickAsync(CancellationToken token)
+    {
+        try
+        {
+            // An already-elapsed cached row must not mutate its parent's list mid-render.
+            await Task.Yield();
+            while (!_disposed)
+            {
+                if (Until <= DateTimeOffset.UtcNow)
+                {
+                    await InvokeAsync(async () => { if (_disposed || token.IsCancellationRequested) return; _now = DateTimeOffset.UtcNow; StateHasChanged(); await OnElapsed.InvokeAsync(); });
+                    return;
+                }
+                await Task.Delay(InboxTakeoverClock.NextTick(Until, DateTimeOffset.UtcNow), token);
+                await InvokeAsync(() => { if (!_disposed && !token.IsCancellationRequested) { _now = DateTimeOffset.UtcNow; StateHasChanged(); } });
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+    public void Dispose() { _disposed = true; _clock?.Cancel(); _clock?.Dispose(); }
+}

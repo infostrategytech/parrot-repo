@@ -1,0 +1,90 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* One item in the phone's Products list (designer, 23 November 2026: the web's list on a phone). The photo, or the
+   item's initials when there's none or it can't load; the name; the price as the web says it (the amount, then what
+   it depends on); the type, with the agent's mark only when it matters. Availability sits on the right as the web's
+   quiet status (a dot and its words) and opens its own sheet, so stock and sold out change without opening the item.
+   The rest of the row opens the item. A hidden item stays on the list, quieter. While choosing several (step 2), a tap
+   chooses the row instead, a tick shows on its photo, and availability steps aside so it can't be changed by mistake. *@
+<div class="@EntryClass" data-queue-key="@Item.Id">
+<div class="mobile-product-entry__inner">
+    <RowButton Class="mobile-product-row" aria-label="@(Selecting ? $"{OpenLabel}. {(Selected ? "Chosen" : "Not chosen")}" : OpenLabel)" aria-pressed="@(Selecting ? (Selected ? "true" : "false") : null)" OnClick="OnOpen">
+        <span class="mobile-product-row__picture" aria-hidden="true">
+            <PetalAvatar Seed="@Item.Id" Initials="@Initials.From(Item.Name)" Size="AvatarSize.Lg" />
+            @if (Item.Photos.Count > 0 && Item.Photos[0] != _broken)
+            {
+                var photo = Item.Photos[0];
+                <img class="mobile-product-row__photo" src="@photo" alt="" loading="lazy" @onerror="() => _broken = photo" />
+            }
+            @if (Selecting)
+            {
+                <span class="@(Selected ? "mobile-product-row__pick is-on" : "mobile-product-row__pick")">@if (Selected) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> }</span>
+            }
+        </span>
+        <span class="mobile-product-row__copy" id="@AnchorId">
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="mobile-product-row__name">@Item.Name</Typography>
+            <span class="mobile-product-row__price">
+                <Typography TextStyle="TextStyle.BodySmallSemibold" Class="@(Price.Missing ? "mobile-product-row__missing" : null)">@(Draft && Price.Missing ? "Not set" : Price.Main)</Typography>
+                @if (Price.Detail is { } detail) { <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-product-row__muted">@detail</Typography> }
+            </span>
+            <span class="mobile-product-row__meta">
+                <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-product-row__muted">@ItemGuide.TypeName(Item.Kind)</Typography>
+                @if (!Draft && Mark is { } mark)
+                {
+                    @if (mark.Badge) { <StatusBadge Tone="mark.Tone">@mark.Label</StatusBadge> }
+                    else { <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-product-row__updating">@mark.Label</Typography> }
+                }
+            </span>
+        </span>
+    </RowButton>
+    @if (Selecting) { }
+    else if (Draft)
+    {
+        <span class="mobile-product-row__status"><StatusBadge Tone="StatusTone.Neutral">Draft</StatusBadge></span>
+    }
+    else
+    {
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="@AvailabilityClass" Busy="Busy"
+                aria-label="@($"{Item.Name}: {ItemGuide.ListAvailability(Item)}. Change availability")" @onclick="OnAvailability">
+            <IconLeft><span class="mobile-product-row__dot" aria-hidden="true"></span></IconLeft>
+            <ChildContent>@ItemGuide.ListAvailability(Item)</ChildContent>
+            <IconRight><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconRight>
+        </Button>
+    }
+</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CatalogEntry Item { get; set; } = default!;
+    /// <summary>Its long-press menu or availability sheet is open: the row keeps the pressed shade.</summary>
+    [Parameter] public bool Held { get; set; }
+    /// <summary>An availability change is saving.</summary>
+    [Parameter] public bool Busy { get; set; }
+    /// <summary>Where the long-press menu opens from.</summary>
+    [Parameter] public string? AnchorId { get; set; }
+    /// <summary>Choosing several: a tap chooses (OnOpen), and the row shows whether it's chosen.</summary>
+    [Parameter] public bool Selecting { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+    [Parameter] public EventCallback OnAvailability { get; set; }
+
+    // The cover photo that couldn't load; a different photo gets its own try.
+    private string? _broken;
+    private bool Draft => CatalogReadiness.IsDraft(Item);
+    private PriceWords.Lines Price => PriceWords.For(Item);
+    private (string Label, StatusTone Tone, bool Badge, string Why)? Mark => AgentKnowledge.Mark(Item);
+    private string EntryClass => "mobile-product-entry"
+        // is-selected, not is-held: the long-press script sets and clears is-held itself (as Tasks).
+        + (Held || Selected && Selecting ? " is-selected" : null)
+        + (!Draft && Item.IsHidden ? " is-hidden" : null);
+    private string AvailabilityClass => "mobile-product-row__availability" + (ItemGuide.Availability(Item) switch
+    {
+        ItemAvailability.Hidden => " is-hidden",
+        ItemAvailability.SoldOut => " is-out",
+        _ => null,
+    });
+    // The agent's reason is read with the name, since a badge can't be hovered on a phone.
+    private string OpenLabel => $"{Item.Name}, {(Draft && Price.Missing ? "price not set" : Price.Main)}, {ItemGuide.TypeName(Item.Kind)}"
+        + (Draft ? ", draft" : $", {ItemGuide.ListAvailability(Item)}")
+        + (!Draft && Mark is { Badge: true } mark ? $". {mark.Label}: {mark.Why}" : null);
+}

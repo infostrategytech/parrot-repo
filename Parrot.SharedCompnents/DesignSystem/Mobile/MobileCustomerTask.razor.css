@@ -1,0 +1,6 @@
+.mobile-customer-task-wrap ::deep .mobile-customer-task { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-sm); min-height: var(--spacing-4xl); color: var(--colors-text-primary); border-radius: var(--radius-radius-lg); text-align: start; }
+.mobile-customer-task__copy { display: grid; gap: var(--spacing-xs); min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.mobile-customer-task__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); color: var(--colors-text-muted); }
+.mobile-customer-task__meta ::deep .presence-avatar, .mobile-customer-task__meta ::deep .petal-avatar { width: var(--icon-size-icon-sm); height: var(--icon-size-icon-sm); }
+.mobile-customer-task__meta ::deep .mobile-message-author { width: var(--icon-size-icon-sm); height: var(--icon-size-icon-sm); gap: var(--spacing-none); }
+.mobile-customer-task__meta ::deep .mobile-message-author.is-avatar-only .mobile-message-author__avatar { width: var(--icon-size-icon-sm); height: var(--icon-size-icon-sm); align-items: center; }

@@ -1,0 +1,68 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* One task in the phone's Tasks list (designer, 19 November 2026: the web's Tasks on the phone). The type's tinted mark,
+   then the title, which says the action. Under it, who it's for, who's on it and when it's due, said as the web says
+   them; only Urgent and a late date are red, and due today is amber. A teammate's question that's your move is its
+   own line. Long-press for the quick changes the web makes from its columns. *@
+<div class="mobile-task-entry @(Held ? "is-selected" : null)" data-queue-key="@Item.Id">
+<RowButton Class="@($"mobile-task-row {(Closed ? "is-closed" : null)}")" aria-label="@AccessibleLabel" OnClick="OnOpen">
+    <MobileTaskKindMark Kind="@Item.Kind" />
+    <span class="mobile-task-row__copy" id="@AnchorId">
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="mobile-task-row__title">@Item.Title</Typography>
+        <span class="mobile-task-row__meta">
+            @if (Item.Urgent && !Closed) { <Typography TextStyle="TextStyle.Small12Semibold" Class="mobile-task-row__urgent">Urgent</Typography><span aria-hidden="true">·</span> }
+            <Typography TextStyle="TextStyle.Small12Medium" Class="@(Expired ? "mobile-task-row__today" : null)">@StateLabel</Typography><span aria-hidden="true">·</span>
+            @* Payment, apart from the status (designer, 2 December 2026, as the web). *@
+            @if (PaymentWord is { } paid) { <Typography TextStyle="TextStyle.Small12Medium" Class="@paid.Class">@paid.Text</Typography><span aria-hidden="true">·</span> }
+            @if (Customer is { } customer)
+            {
+                <span class="mobile-task-row__customer">
+                    @if (customer.Conversation is not null) { <ChannelGlyph Channel="@customer.Channel" Compact ShowTitle="false" /> }
+                    <Typography TextStyle="TextStyle.Small12Medium">@customer.Name</Typography>
+                </span>
+            }
+            else { <Typography TextStyle="TextStyle.Small12Medium">No customer</Typography> }
+            @if (ShowAssignee && !Closed) { <span aria-hidden="true">·</span><Typography TextStyle="TextStyle.Small12Medium">@Owner</Typography> }
+            @if (!Closed && Item.DueDate is not null)
+            {
+                <span aria-hidden="true">·</span>
+                <Typography TextStyle="TextStyle.Small12Medium" Class="@DueClass">@Due.Text</Typography>
+            }
+        </span>
+        @if (Note is not null) { <Typography TextStyle="TextStyle.Small12Semibold" Prose Class="mobile-task-row__note">@Note</Typography> }
+    </span>
+</RowButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public InboxCustomerTask Item { get; set; } = default!;
+    /// <summary>Who it's for: a customer from the Inbox, someone the Inbox doesn't know, or nobody.</summary>
+    [Parameter] public TaskCustomerRef? Customer { get; set; }
+    /// <summary>The signed-in person, so their own tasks say "You".</summary>
+    [Parameter] public string? Viewer { get; set; }
+    /// <summary>Off without a team, and in Mine, where every task is yours.</summary>
+    [Parameter] public bool ShowAssignee { get; set; } = true;
+    /// <summary>"Question for you" or "Answer is back".</summary>
+    [Parameter] public string? Note { get; set; }
+    /// <summary>Its long-press menu is open: the row keeps the pressed shade.</summary>
+    [Parameter] public bool Held { get; set; }
+    /// <summary>Where the long-press menu opens from.</summary>
+    [Parameter] public string? AnchorId { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+    private bool Closed => TaskBoardWords.IsClosed(Item.Status);
+    private bool Expired => TaskBoardWords.IsExpired(Item, DateOnly.FromDateTime(DateTime.Now));
+    private string StateLabel => TaskBoardWords.State(Item, DateOnly.FromDateTime(DateTime.Now));
+    private (string Text, string Class)? PaymentWord => Item.Payment?.State switch
+    {
+        InboxTaskPayment.Paid or InboxTaskPayment.Collected => ("Paid", "mobile-task-row__paid"),
+        InboxTaskPayment.ToCheck => ("Check payment", "mobile-task-row__today"),
+        InboxTaskPayment.PayOnDelivery => ("Pay on delivery", "mobile-task-row__owed"),
+        _ => null,
+    };
+    private string Owner => Item.AssigneeId is null ? "Unassigned" : Item.AssigneeId == Viewer ? "You" : Item.AssignedTo ?? "Someone";
+    private (string Text, StatusTone? Tone) Due => TaskBoardWords.Due(Item.DueDate, Item.DueTime, DateTime.Now);
+    private string? DueClass => Due.Tone switch { StatusTone.Danger => "mobile-task-row__late", StatusTone.Warning => "mobile-task-row__today", _ => null };
+    private string AccessibleLabel => $"{Item.Title}, {TaskBoardWords.Kind(Item.Kind)}, {StateLabel}, {Customer?.Name ?? "no customer"}"
+        + (ShowAssignee && !Closed ? $", {Owner}" : "") + (Item.Urgent && !Closed ? ", urgent" : "")
+        + (!Closed && Item.DueDate is not null ? $", due {Due.Text}" : "") + (Note is null ? "" : $", {Note}");
+}

@@ -1,0 +1,12 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* Something done to the chat's tasks, said in the chat as the web Inbox does ("Adaeze answered Kora."): a quiet,
+   centred line between messages, never a bubble. One text style for the words and the time. *@
+<div class="mobile-chat-event" data-chat-event>
+    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@Text <span class="mobile-chat-event__time"><time datetime="@At.ToString("O")">@At.ToLocalTime().ToString("h:mm tt")</time></span></Typography>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public DateTimeOffset At { get; set; }
+}

@@ -1,0 +1,4 @@
+/* Missing from Figma: compact phone context-menu width, while preserving 48px touch rows. */
+.mobile-message-actions { --ds-mobile-message-menu-width: 224px; }
+.mobile-message-actions ::deep .ds-popover__panel { width: min(var(--ds-mobile-message-menu-width), calc(100vw - var(--spacing-lg))); padding: var(--spacing-xs); border-radius: var(--radius-radius-xl); }
+.mobile-message-actions ::deep .ds-action-menu-item { min-height: var(--spacing-4xl); padding: var(--spacing-sm) var(--spacing-md); gap: var(--spacing-sm); }

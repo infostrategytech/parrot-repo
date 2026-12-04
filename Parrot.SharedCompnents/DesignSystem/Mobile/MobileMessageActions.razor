@@ -1,0 +1,22 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-message-actions"><Popover Title="Message actions" Role="menu" Open="Open" OpenChanged="@(_ => OnClose.InvokeAsync())" AnchorId="@($"mobile-message-{MessageId}")" FocusMenu>
+    <Anchor><span aria-hidden="true"></span></Anchor>
+    <ChildContent>
+        @if (CanReply) { <ActionMenuItem Label="Reply" Glyph="IconName.RiReplyFill" OnClick="OnReply" /> }
+        @if (CanCopy) { <ActionMenuItem Label="Copy text" Glyph="IconName.RiFileCopyFill" OnClick="OnCopy" /> }
+        @* The agent's own replies (designer, 16 November 2026, as the web): a better answer it uses next time. *@
+        @if (CanCorrect) { <ActionMenuItem Label="Correct for next time" Glyph="IconName.RiFeedbackFill" OnClick="OnCorrect" /> }
+    </ChildContent>
+</Popover></div>
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string? MessageId { get; set; }
+    [Parameter] public bool CanReply { get; set; }
+    [Parameter] public bool CanCopy { get; set; }
+    [Parameter] public bool CanCorrect { get; set; }
+    [Parameter] public EventCallback OnCorrect { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnReply { get; set; }
+    [Parameter] public EventCallback OnCopy { get; set; }
+}

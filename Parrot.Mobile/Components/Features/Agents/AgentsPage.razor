@@ -1,0 +1,234 @@
+@attribute [Route(MobileRoutes.Agents)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject MobileAgents Agents
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject MobileHostState Host
+@inject IJSRuntime JS
+@inject IAgentCapabilities Capabilities
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+
+@* The Agents list on the phone (designer, 29–30 November 2026; Cards, chosen over Stage and Team): each agent a card
+   with its switch, its job, where it answers and today in a few words. What needs you comes first. Faces are awake
+   while they answer and asleep while off; turning one on wakes it (eyes open, its happy turn, its channels lighting one
+   after another, a felt tick), and opening one flies its face into its page. Agents come through the same store and
+   activity feed as the web's (MobileAgents). *@
+<PageTitle>@MobileBrand.PageTitle("Agents")</PageTitle>
+
+<section class="agents" aria-label="Agents">
+    <header class="agents__intro">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Agents</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agents__muted">Your agents and what they need from you.</Typography>
+    </header>
+
+    @if (!Agents.Available)
+    {
+        @* Real mode until the phone is connected to the agents API: said plainly, nothing made up. *@
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agents are on the way" Description="Your agents, what they handle and how they're doing will show here. For now, manage them on the web." />
+    }
+    else if (!Agents.Loaded && !Agents.Failed)
+    {
+        <MobileRowSkeleton Label="Getting your agents" Mark="MobileRowSkeletonMark.Tile" Count="3" Lines="3" />
+    }
+    else if (Agents.Failed)
+    {
+        <EmptyState Glyph="IconName.RiErrorWarningFill" Title="We couldn't load your agents" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="() => Agents.LoadAsync(again: true)">Try again</Button></Action>
+        </EmptyState>
+    }
+    else if (Agents.All.Count == 0)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="No agents yet" Description="Create an agent to answer your customers and handle routine requests for you.">
+            <Action><Button Size="ButtonSize.Small" @onclick="() => CreateAgent()">Create agent</Button></Action>
+        </EmptyState>
+    }
+    else
+    {
+        @* Today across every agent that's on (as the web's): is the AI doing the work? Shown once one is on. *@
+        @if (Agents.Activity.Available && Live.Count > 0)
+        {
+            <MobileGroup Title="Today" Padded>
+                <AgentTodayTiles Today="Totals" Label="Today across your agents" ConversationsLabel="Conversations" AnsweredLabel="Answered by your agents"
+                                 OnConversations="@(() => Agents.OpenInboxAsync())" OnPassed="@(() => Agents.OpenInboxAsync())" OnTasks="@(() => Nav.NavigateTo(MobileRoutes.Tasks))" />
+            </MobileGroup>
+        }
+
+        @* What needs you, under today's figures (designer, 1 December 2026: as the web's order). *@
+        @if (Asking is { } asking && Agents.Find(asking.AgentId) is { } asker)
+        {
+            <RowButton Class="agents__needs" OnClick="OpenQuestions" aria-label="@($"{asker.Name} has a question for you. Open it in Inbox.")">
+                <AgentLiveFace Agent="asker" Size="s" State="PresenceAvatarState.Waiting" Travels="false" />
+                <span class="agents__needs-copy">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@(QuestionCount == 1 ? $"{asker.Name} has a question for you" : $"{QuestionCount} questions need your answer")</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose Class="agents__muted">@asking.Question</Typography>
+                </span>
+                <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="agents__chevron" />
+            </RowButton>
+        }
+
+        <ul class="agents-cards">
+            @foreach (var agent in Agents.All)
+            {
+                var current = agent;
+                var state = AgentStates.Of(current);
+                <li @key="current.Id" class="@($"agents-card is-{state.ToString().ToLowerInvariant()}")">
+                    <RowButton Class="agents-card__open" OnClick="() => OpenAsync(current)" aria-label="@($"Open {current.Name}, {AgentStates.JobName(current)}")">
+                        <AgentLiveFace Agent="current" Size="m" Reactive="false" />
+                        <span class="agents-card__copy">
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@current.Name</Typography>
+                            @* Its job has the whole line, so ordinary names always fit; a long one (one of the owner's own)
+                               shortens with "…" and is in full on its page. Where it answers sits with how it's doing,
+                               the marks first so they line up from card to card. *@
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agents__muted agents-card__role">@AgentStates.JobName(current)</Typography>
+                            <span class="agents-card__job">
+                                <AgentChannelMarks Channels="AgentStates.Channels(current)" Lit="@(state == AgentState.Live)" />
+                                @* Off and Draft as the web's badges (designer, 1 December 2026): Off amber, Draft grey. *@
+                                @if (state == AgentState.Live)
+                                {
+                                    <Typography @key="@($"{current.Id}-{state}")" TextStyle="TextStyle.Small12Medium" As="span"
+                                                Class="@($"agents-card__status{(_changed == current.Id ? " is-fresh" : null)}")">@StatusLine(current, state)</Typography>
+                                }
+                                else
+                                {
+                                    <span @key="@($"{current.Id}-{state}")" class="@($"agents-card__badge{(_changed == current.Id ? " is-fresh" : null)}")">
+                                        <StatusBadge Tone="@(state == AgentState.Off ? StatusTone.Warning : StatusTone.Neutral)">@StatusLine(current, state)</StatusBadge>
+                                    </span>
+                                }
+                            </span>
+                        </span>
+                    </RowButton>
+                    @if (state == AgentState.Draft)
+                    {
+                        @if (AgentStates.Told(current) && Capabilities.CanReply)
+                        {
+                            @* Knows its job (as the web's card): turned on from here, without opening it. Nowhere to answer
+                               yet: it says so, with the way to choose. *@
+                            <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agents-card__action" Busy="@_switching.Contains(current.Id)" @onclick="() => SetLiveAsync(current, true)">Turn on</Button>
+                        }
+                        else if (Agents.Drafts.ProgressOf(current.Id) is not null)
+                        {
+                            @* Started telling it its job and left: straight back to where it was. *@
+                            <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agents-card__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, current.Id)))">Continue</Button>
+                        }
+                        else
+                        {
+                            <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agents-card__action" @onclick="() => OpenAsync(current)">Get ready</Button>
+                        }
+                    }
+                    else
+                    {
+                        @* Never disabled: a switch that can't move yet says why when tapped (a greyed one says nothing). *@
+                        <Toggle Checked="@(state == AgentState.Live)" CheckedChanged="on => SetLiveAsync(current, on)" AriaLabel="@($"{current.Name} answers customers")"
+                                Class="agents-card__action" />
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private string? _changed;
+    private IJSObjectReference? _motion;
+    private bool _landed;
+
+    private IReadOnlyList<WaitingQuestion> Waiting => Agents.Activity.Waiting(Agents.All);
+    private IReadOnlyList<AiAgent> Live => Agents.All.Where(agent => AgentStates.Of(agent) == AgentState.Live).ToList();
+    private AgentToday Totals => Agents.Activity.WorkspaceToday();
+    private WaitingQuestion? Asking => Waiting.FirstOrDefault();
+    private int QuestionCount => Waiting.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Agents.Changed += Redraw;
+        Host.ScreenActionRequested += CreateAgent;
+        await Agents.LoadAsync();
+    }
+
+    private string StatusLine(AiAgent agent, AgentState state) => state switch
+    {
+        AgentState.Live => Agents.Activity.Today(agent) is { Conversations: > 0 } today ? $"{today.Conversations} chats today" : "Answering now",
+        AgentState.Off => "Off",
+        _ => "Draft",
+    };
+
+    /// <summary>
+    /// The switch: felt on the same tap. Turning off happens at once (it's undoable, so no question first): the toast
+    /// says what it means for customers, with Undo. On says itself (the face wakes, the channels light, the line changes).
+    /// </summary>
+    private async Task SetLiveAsync(AiAgent agent, bool on)
+    {
+        // One change at a time per agent: a second tap while the first is on its way does nothing.
+        if (!_switching.Add(agent.Id)) return;
+        try
+        {
+            if (on && (!Capabilities.CanReply ? "You'll be able to turn agents on once they can reply to customers." : AgentStates.WhyNotOn(agent)) is { } why)
+            {
+                // It stays off and says why, with the way to fix it.
+                Haptics.Play(MobileHaptic.Off);
+                StateHasChanged();
+                Toasts.Show(new ToastMessage(why, null, ToastStatus.Info, $"Open {agent.Name}", () => _ = InvokeAsync(() => OpenAsync(agent))));
+                return;
+            }
+            Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+            _changed = agent.Id;
+            await Agents.SetLiveAsync(agent, on);
+            if (!on) Toasts.Show(new ToastMessage($"{agent.Name} is off.", "Customers won't get replies from it.", ToastStatus.Info, "Undo",
+                () => _ = InvokeAsync(() => SetLiveAsync(agent, true))));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            Toasts.ShowError(on ? $"We couldn't turn {agent.Name} on. Try again." : $"We couldn't turn {agent.Name} off. Try again.");
+        }
+        finally { _switching.Remove(agent.Id); }
+    }
+
+    private readonly HashSet<string> _switching = [];
+
+    private async Task OpenAsync(AiAgent agent)
+    {
+        try { _motion ??= await Import(); await _motion.InvokeVoidAsync("lift", agent.Id); }
+        catch (Exception) { }
+        Nav.NavigateTo(MobileRoutes.AgentPage(agent.Id));
+    }
+
+    // Straight to what's waiting for you: one question opens on its conversation; several, on one agent's questions
+    // when only one is asking, otherwise all of them.
+    private Task OpenQuestions()
+    {
+        var askers = Waiting.Select(question => question.AgentName).Distinct().ToList();
+        return Agents.OpenInboxAsync(agentName: askers.Count == 1 ? askers[0] : null, needsYou: true,
+            customer: Waiting.Count == 1 ? Waiting[0].Customer : null);
+    }
+
+    private bool CreateAgent()
+    {
+        if (!Agents.Available) return false;
+        _ = InvokeAsync(() => Nav.NavigateTo(MobileRoutes.AgentCreate));
+        return true;
+    }
+
+    private ValueTask<IJSObjectReference> Import() => JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-agent-motion.js");
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Back from an agent: its face flies home, once the cards are there.
+        if (_landed || !Agents.Loaded) return;
+        _landed = true;
+        try { _motion ??= await Import(); await _motion.InvokeVoidAsync("land"); }
+        catch (Exception) { }
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        Agents.Changed -= Redraw;
+        Host.ScreenActionRequested -= CreateAgent;
+        try { if (_motion is not null) await _motion.DisposeAsync(); }
+        catch (Exception) { }
+    }
+}

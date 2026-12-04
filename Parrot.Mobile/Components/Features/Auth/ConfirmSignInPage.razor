@@ -1,0 +1,138 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@attribute [Route(MobileRoutes.ConfirmSignIn)]
+@layout BareLayout
+@implements IDisposable
+@inject NavigationManager Nav
+@inject MobileAuthSession Session
+@inject MobileSignInDraft Draft
+@inject IServiceProvider Services
+
+@* Two-factor at sign-in (the web's "Confirm it's you", designer 9 November 2026): the password was right, and the
+   code from the authenticator app finishes it, checked on the sixth digit. An app makes its own codes, so there is
+   no resend. *@
+<PageTitle>@MobileBrand.PageTitle("Confirm it’s you")</PageTitle>
+
+<AuthScreen OnBack="Back" BackLabel="Back to log in">
+    <Title>Confirm it’s you</Title>
+    <Description>
+        @if (_usingRecovery)
+        {
+            <text>Enter one of the recovery codes you saved. Each works once.</text>
+        }
+        else if (_emailMode)
+        {
+            <text>Enter the 6-digit code sent to <strong>@_email</strong>.</text>
+        }
+        else if (_email is not null)
+        {
+            <text>Enter the 6-digit code from your authenticator app to log in as <strong>@_email</strong>.</text>
+        }
+        else
+        {
+            <text>Enter the 6-digit code from your authenticator app.</text>
+        }
+    </Description>
+    <ChildContent>
+        @if (TwoFactor is not { Available: true })
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="Two-step sign-in isn’t available in this build." />
+        }
+        else
+        {
+            @if (_usingRecovery)
+            {
+                <form class="auth-form" novalidate @onsubmit="UseRecoveryAsync" @onsubmit:preventDefault>
+                    <Input Id="mobile-recovery-code" FloatingLabel="Recovery code" Value="@_backup" ValueChanged="v => { _backup = v; _problem = null; }"
+                           Disabled="@(_busy || _locked)" Error="@(_problem is not null)" HelperText="@_problem" maxlength="32" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" />
+                    <Button Type="ButtonType.Submit" FullWidth disabled="@(_busy || _locked)" Busy="_busy">Log in</Button>
+                </form>
+            }
+            else
+            {
+                <CodeEntry @key="_emailMode" Verify="ConfirmAsync" SubmitLabel="Log in" InputId="mobile-confirm-code"
+                           ShowDemoHint="@(Hints?.LoginHint is not null || !_ownerChallenge && Services.GetService(typeof(IMobileDemoSignIn)) is not null)"
+                           DemoCode="@(_emailMode ? Hints?.LoginHint ?? "" : "123456")" DemoExpiredCode="@(_emailMode ? null : "000000")"
+                           Resend="@(_emailMode ? ResendAsync : null)" />
+            }
+            @if (EmailChallenge?.CanSwitchMethod == true && !_locked)
+            {
+                <Button Variant="ButtonVariant.Ghost" disabled="@_busy" @onclick="SwitchFactorAsync">@(_emailMode ? "Use authenticator app" : "Use an email code")</Button>
+            }
+            @if (_ownerChallenge && !_locked)
+            {
+                <Button Variant="ButtonVariant.Ghost" disabled="@_busy" @onclick="SwitchMethod">@(_usingRecovery ? "Back to verification code" : "Use a recovery code")</Button>
+            }
+            @if (_problem is not null && !_usingRecovery) { <InlineError Message="@_problem" /> }
+        }
+    </ChildContent>
+</AuthScreen>
+
+@code {
+    private string? _email;
+    private string? _backup, _problem;
+    private bool _emailMode, _usingRecovery, _busy, _locked, _ownerChallenge;
+    private readonly CancellationTokenSource _life = new();
+    private IMobileEmailChallenge? EmailChallenge => Services.GetService(typeof(IMobileEmailChallenge)) as IMobileEmailChallenge;
+    private IMobilePreviewFactorHints? Hints => Services.GetService(typeof(IMobilePreviewFactorHints)) as IMobilePreviewFactorHints;
+    private IMobileTwoFactorSignIn? TwoFactor => Services.GetService(typeof(IMobileTwoFactorSignIn)) as IMobileTwoFactorSignIn;
+
+    protected override void OnInitialized() { _email = Draft.Email; _emailMode = EmailChallenge?.IsEmailChallenge == true; _ownerChallenge = EmailChallenge?.HasOwnerChallenge == true; }
+    private async Task SwitchFactorAsync()
+    {
+        if (_busy || EmailChallenge is not { CanSwitchMethod: true } challenge) return;
+        _busy = true;
+        try
+        {
+            _problem = await challenge.SwitchMethodAsync(_life.Token);
+            if (_problem is null) { _emailMode = challenge.IsEmailChallenge; _usingRecovery = false; _backup = null; }
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { _problem = "Couldn’t change method. Try again."; }
+        finally { _busy = false; }
+    }
+
+    private void SwitchMethod() { _usingRecovery = !_usingRecovery; _backup = _problem = null; }
+    private async Task<string?> ResendAsync(CancellationToken token)
+    {
+        if (EmailChallenge is not { } challenge) return "Log in again to get a new code.";
+        try { var error = await challenge.ResendLoginAsync(token); await InvokeAsync(StateHasChanged); return error; }
+        catch (HttpRequestException) { return "Couldn’t resend the code. Try again."; }
+    }
+    private async Task UseRecoveryAsync()
+    {
+        if (_busy || _locked) return;
+        if (string.IsNullOrWhiteSpace(_backup)) { _problem = "Enter a saved recovery code."; return; }
+        _busy = true;
+        try { var outcome = await ConfirmAsync(_backup.Trim(), _life.Token); _problem = outcome.Error; _locked = outcome.Locked; }
+        catch (OperationCanceledException) { }
+        finally { _busy = false; }
+    }
+
+    private void Back() => Nav.NavigateTo(MobileRoutes.SignIn, replace: true);
+
+    private async Task<CodeEntry.Outcome> ConfirmAsync(string code, CancellationToken token)
+    {
+        if (TwoFactor is not { } twoFactor) return new("Two-step sign-in isn’t available in this build.", Locked: true);
+        try
+        {
+            var result = await twoFactor.ConfirmAsync(code, token);
+            if (Session.Start(result))
+            {
+                Draft.Email = null;
+                Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+                return CodeEntry.Outcome.Ok;
+            }
+            _locked = result.Problem is MobileSignInProblem.ExpiredCode or MobileSignInProblem.TooManyAttempts;
+            return result.Problem switch
+            {
+                MobileSignInProblem.InvalidCode => new(_usingRecovery ? "That recovery code is incorrect or already used." : _emailMode ? "That code isn’t right. Use the latest email code." : "That code isn’t right. Use the newest code in your app."),
+                MobileSignInProblem.ExpiredCode => new("This log in has expired. Go back and log in again.", Locked: true),
+                MobileSignInProblem.TooManyAttempts => new("Too many attempts. Go back and log in again.", Locked: true),
+                _ => new(SignInPage.ProblemText(result.Problem)),
+            };
+        }
+        catch (HttpRequestException) { return new(SignInPage.ProblemText(MobileSignInProblem.Offline)); }
+    }
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); _backup = null; }
+}

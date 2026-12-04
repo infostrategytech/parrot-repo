@@ -1,0 +1,13 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@inject NavigationManager Nav
+@inject MobileReturningSignIn Returning
+
+@* Signed out: someone who has logged in on this phone before goes straight to "Welcome back, …" (fingerprint or
+   password); anyone else to the welcome. *@
+@code {
+    [Parameter] public string? Destination { get; set; }
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) Nav.NavigateTo(Destination ?? Returning.EntryRoute, replace: true);
+    }
+}

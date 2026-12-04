@@ -3,10 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:Parrot.Mobile"
              xmlns:components="clr-namespace:Parrot.Mobile.Components"
-             x:Class="Parrot.Mobile.MainPage">
+             x:Class="Parrot.Mobile.MainPage"
+             SafeAreaEdges="Container,None,Container,SoftInput">
 
     <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
         <BlazorWebView.RootComponents>
+            <RootComponent Selector="head::after" ComponentType="{x:Type components:MobileHeadOutlet}" />
             <RootComponent Selector="#app" ComponentType="{x:Type components:Routes}" />
         </BlazorWebView.RootComponents>
     </BlazorWebView>

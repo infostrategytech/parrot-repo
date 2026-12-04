@@ -1,0 +1,59 @@
+/* The sign-in screens: the phone's own 16px gutter (as the rest of the app), one column, the action at the foot. */
+.auth-screen {
+  /* Gap in the token set: the round back button, and how far the heading sits down a screen with no Back. */
+  --ds-auth-back: 44px;
+  --ds-auth-top: clamp(var(--spacing-3xl), 9dvh, var(--spacing-5xl));
+  --ds-auth-field-height: 56px;
+}
+.auth-screen__page {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-none) var(--spacing-lg) var(--spacing-xl);
+}
+.auth-screen__bar { display: flex; align-items: center; min-height: var(--spacing-5xl); margin-inline-start: calc(var(--spacing-xs) * -1); }
+.auth-screen__bar ::deep .auth-screen__back { width: var(--ds-auth-back); height: var(--ds-auth-back); border-radius: var(--radius-radius-full); color: var(--colors-text-primary); }
+.auth-screen__head { display: grid; gap: var(--spacing-sm); padding-block-start: var(--spacing-md); }
+/* The returning person's picture: a little more room under it than between the title and its line. */
+.auth-screen__lead { display: flex; padding-block-end: var(--spacing-sm); }
+.auth-screen:not(.has-hero) .auth-screen__page > .auth-screen__head:first-child { padding-block-start: var(--ds-auth-top); }
+.auth-screen__head ::deep .auth-screen__title { letter-spacing: -0.025em; text-wrap: balance; }
+.auth-screen__head ::deep .auth-screen__lede { color: var(--colors-text-secondary); text-wrap: pretty; }
+.auth-screen__head ::deep .auth-screen__lede strong { color: var(--colors-text-primary); font-weight: inherit; overflow-wrap: anywhere; }
+.auth-screen__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); margin-block-start: var(--spacing-2xl); }
+
+/* Fields run the full width, plain: no icon inside, the words starting where the box does. */
+.auth-screen__body ::deep .field { width: 100%; }
+.auth-screen__body ::deep .field__box { height: var(--ds-auth-field-height); padding-inline: var(--spacing-lg) var(--spacing-xs); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.auth-screen__body ::deep .field__box:not(:has(.password-input__visibility)) { padding-inline-end: var(--spacing-lg); }
+/* The eye: a full touch target, inside the box's right edge. */
+.auth-screen__body ::deep .field__icon:has(.password-input__visibility),
+.auth-screen__body ::deep .password-input__toggle { width: var(--ds-auth-back); height: var(--ds-auth-back); }
+/* Small print and quiet links in the body: secondary, never a second heading. */
+.auth-screen__body ::deep .auth-screen__note { color: var(--colors-text-muted); text-wrap: pretty; }
+.auth-screen__body ::deep .auth-screen__note a { color: var(--colors-text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.auth-screen__body ::deep .auth-screen__link { justify-self: start; margin-inline-start: calc(var(--spacing-md) * -1); color: var(--colors-text-primary); }
+
+/* The action, pinned at the foot under the thumb; with the keyboard open it sits right on top of it. */
+.auth-screen__actions { display: grid; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-lg) var(--spacing-lg); }
+.auth-screen__actions ::deep .ds-button { width: 100%; }
+.auth-screen__actions ::deep .auth-screen__note { color: var(--colors-text-muted); text-align: center; text-wrap: pretty; }
+
+/* The welcome screen: the picture and the words in the middle, the ways in below. */
+.auth-screen.has-hero .auth-screen__page { justify-content: center; text-align: center; }
+.auth-screen.has-hero .auth-screen__head { justify-items: center; padding-block-start: var(--spacing-xl); }
+.auth-screen__hero { display: grid; place-items: center; }
+/* The welcome screen's teammate, a size up from the website's phone orbit: it is the whole picture here. */
+.auth-screen__hero ::deep .auth-welcome__orbit { --ds-orbit-face: 112px; --ds-orbit-radius: 124px; --ds-orbit-app: 46px; --ds-orbit-stage-height: 212px; --ds-orbit-centre: 108px; }
+.auth-screen.has-hero .auth-screen__actions { padding-block-start: var(--spacing-lg); }
+.auth-screen__actions ::deep .auth-welcome__sample { justify-self: center; width: auto; color: var(--colors-text-muted); }
+/* The ways in: one column of equal buttons (the social pair brings its own spacing). */
+.auth-screen__actions ::deep .mobile-social { gap: var(--spacing-sm); }
+.auth-screen__actions ::deep .facebook-signin { margin-top: 0; }
+/* A step's form: one column, the fields 12 apart. A field kept for the password manager, out of sight. */
+.auth-screen__body ::deep .auth-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); }
+.auth-screen__body ::deep .auth-form__kept { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The code step: the six boxes and their own button the full width, then Open email app under them. */
+.auth-screen__body ::deep .account-panel__primary,
+.auth-screen__body ::deep .auth-enroll__mail { width: 100%; }
+.auth-screen__body ::deep .code-entry__actions { justify-items: center; text-align: center; }

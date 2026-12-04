@@ -1,0 +1,104 @@
+.mobile-sheet-backdrop {
+  /* Missing from Figma: phone sheet layer, handle and height geometry. */
+  --ds-mobile-sheet-layer: 100;
+  --ds-mobile-sheet-max-height: 88dvh;
+  --ds-mobile-sheet-handle-width: 32px;
+  --ds-mobile-sheet-handle-height: 4px;
+  --ds-mobile-sheet-max-width: 540px;
+  --ds-mobile-touch-target: 48px;
+  --ds-mobile-sheet-origin: 0px;
+  /* Missing from Figma: the floating card (Sheet Lab, Glass). Lifted off the screen's edges by the small spacing step,
+     its corners follow the phone's own rounded screen less that gap. */
+  --ds-mobile-sheet-gap: var(--spacing-sm);
+  --ds-mobile-sheet-radius: 32px;
+  /* Missing from Figma: a floating card's lift, deeper than the header pill's since it covers more. */
+  --ds-mobile-sheet-lift: 0 24px 60px;
+  --ds-mobile-sheet-lift-near: 0 4px 14px;
+  --ds-mobile-sheet-safe-bottom: var(--ds-mobile-safe-bottom, env(safe-area-inset-bottom, 0px));
+  /* How far below its place it starts and ends: its own height plus the gap and the system bar under it. */
+  --ds-mobile-sheet-travel: calc(var(--ds-mobile-sheet-gap) + var(--ds-mobile-sheet-safe-bottom));
+  /* Missing from Figma: sheet motion. The iOS drawer curve (Emil Kowalski / Vaul), steep at the start so the sheet
+     answers at once; it opens over 450ms from the bottom edge, and the dimming fades with it. Closing is faster, and
+     a change of height or content eases on the same curve (mobile-navigation.js). */
+  --ds-mobile-sheet-curve: cubic-bezier(0.32, 0.72, 0, 1);
+  --ds-mobile-sheet-open: 450ms;
+  --ds-mobile-sheet-fade: 150ms;
+  position: fixed;
+  z-index: var(--ds-mobile-sheet-layer);
+  inset: var(--ds-mobile-viewport-top, var(--ds-mobile-sheet-origin)) 0 auto;
+  /* A native keyboard can shrink only visualViewport, not the layout viewport.
+     Anchor the sheet to the same visible-height bridge as MobileFrame. */
+  height: var(--ds-mobile-viewport-height, 100dvh);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--spacing-none) var(--ds-mobile-sheet-gap) var(--ds-mobile-sheet-travel);
+}
+.mobile-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--colors-surface-overlay);
+  transition: opacity var(--ds-mobile-sheet-open) var(--ds-mobile-sheet-curve);
+}
+.mobile-sheet {
+  /* The tallest it grows: the visible screen, less the status bar, the gap and the system bar. */
+  --ds-mobile-sheet-cap: min(var(--ds-mobile-sheet-max-height), calc(var(--ds-mobile-viewport-height, 100dvh) - var(--ds-mobile-safe-top, env(safe-area-inset-top, 0px)) - var(--ds-mobile-sheet-gap) - var(--ds-mobile-sheet-travel)));
+  /* The glass layer takes these corners (MobileGlass). */
+  --ds-mobile-glass-radius: var(--ds-mobile-sheet-radius);
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  max-width: var(--ds-mobile-sheet-max-width);
+  max-height: var(--ds-mobile-sheet-cap);
+  border-radius: var(--ds-mobile-sheet-radius);
+  color: var(--colors-text-primary);
+  /* Clips the content while the card eases to a new height. The lift is its own, since the glass inside is clipped. */
+  overflow: hidden;
+  box-shadow: var(--ds-mobile-sheet-lift) var(--colors-surface-shadow), var(--ds-mobile-sheet-lift-near) var(--colors-surface-shadow);
+  transition: transform var(--ds-mobile-sheet-open) var(--ds-mobile-sheet-curve);
+}
+.mobile-sheet:focus { outline: none; }
+/* Entrance with no script: the first frame already starts below the screen, so the sheet never flashes open first.
+   Transitions (not keyframes) so a drag or a quick re-open can take over mid-way. */
+@starting-style {
+  .mobile-sheet-scrim { opacity: 0; }
+  .mobile-sheet { transform: translateY(calc(100% + var(--ds-mobile-sheet-travel))); }
+}
+/* Reduce motion: gentler, not none; a short fade, no travel. */
+@media (prefers-reduced-motion: reduce) {
+  .mobile-sheet { transition: opacity var(--ds-mobile-sheet-fade) ease; }
+  .mobile-sheet-scrim { transition-duration: var(--ds-mobile-sheet-fade); }
+  @starting-style { .mobile-sheet { transform: none; opacity: 0; } }
+}
+/* The phone's own reduce-motion setting is bridged in Parrot.Mobile/wwwroot/app.css. */
+/* Its natural height, up to the cap; the card's height follows it (mobile-navigation.js), and the body scrolls past the cap. */
+.mobile-sheet__content { display: flex; flex-direction: column; max-height: var(--ds-mobile-sheet-cap); }
+/* The previous sheet's content, fading out on top while the card reshapes (mobile-navigation.js). */
+.mobile-sheet ::deep .mobile-sheet__leaving { position: absolute; inset: 0 0 auto; pointer-events: none; }
+.mobile-sheet__header { padding: var(--spacing-md) var(--spacing-xl) var(--spacing-sm); flex: 0 0 auto; touch-action: none; }
+.mobile-sheet__handle { display: block; margin-inline: auto; width: var(--ds-mobile-sheet-handle-width); height: var(--ds-mobile-sheet-handle-height); border-radius: var(--radius-radius-full); background: var(--colors-icon-muted); }
+.mobile-sheet__heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); padding-top: var(--spacing-sm); }
+.mobile-sheet__heading.has-back { justify-content: flex-start; gap: var(--spacing-xs); margin-left: calc(var(--spacing-md) * -1); }
+.mobile-sheet__heading.has-back ::deep h2 { flex: 1; min-width: 0; }
+.mobile-sheet__body { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: var(--spacing-sm) var(--spacing-xl) var(--spacing-2xl); overflow-wrap: anywhere; }
+/* On glass the footer sits on the same material, so no dividing line; spacing separates it. */
+.mobile-sheet__footer { flex: 0 0 auto; padding: var(--spacing-sm) var(--spacing-xl) var(--spacing-lg); }
+.mobile-sheet ::deep :is(.ds-button, .toggle) { min-width: var(--ds-mobile-touch-target); min-height: var(--ds-mobile-touch-target); height: auto; }
+/* Small buttons look small here too, with the same unseen 48px touch area as the page (MobileFrame). */
+.mobile-sheet ::deep .ds-button--small { position: relative; min-height: var(--ds-button-height-sm, var(--spacing-3xl)); }
+.mobile-sheet ::deep .ds-button--small::before { content: ""; position: absolute; inset: calc((var(--ds-button-height-sm, var(--spacing-3xl)) - var(--ds-mobile-touch-target)) / 2) 0; }
+/* On the glass, what sits inside is glass too (designer, 15 November 2026, from the Sheet Lab): rows, search and fields
+   are a see-through white, so the frost shows through and the sheet feels light instead of a white panel of white
+   boxes. Their edges soften to match. Pressed and selected rows keep their own colours, and a focused field turns solid
+   so typing stays crisp. Notes keep their amber, on the same see-through base. With reduce transparency the glass is
+   solid card, so these read as plain white again. Missing from Figma: a translucent surface on glass. */
+.mobile-sheet {
+  --ds-mobile-sheet-fill: color-mix(in srgb, var(--colors-surface-card) 55%, transparent);
+  --ds-mobile-sheet-edge: color-mix(in srgb, var(--colors-surface-border) 60%, transparent);
+}
+.mobile-sheet ::deep .mobile-menu-row:not(.is-selected) .mobile-menu-row__control:not([data-mobile-pressed="true"]) { background: var(--ds-mobile-sheet-fill); }
+.mobile-sheet ::deep .ds-search-field:not(:focus-within) { background: var(--ds-mobile-sheet-fill); border-color: var(--ds-mobile-sheet-edge); }
+.mobile-sheet ::deep .ds-text-area:not(.ds-text-area--plain):not(:focus) { background: var(--ds-mobile-sheet-fill); border-color: var(--ds-mobile-sheet-edge); }
+.mobile-sheet ::deep .mobile-note { background: color-mix(in srgb, var(--colors-accent-amber-subtle) 50%, transparent); border-color: color-mix(in srgb, var(--colors-accent-amber-border) 50%, transparent); }
+.mobile-sheet ::deep .ds-button--secondary:not(:disabled):not(:active) { background: var(--ds-mobile-sheet-fill); box-shadow: inset 0 0 0 var(--ds-hairline) var(--ds-mobile-sheet-edge); }

@@ -1,0 +1,36 @@
+/* The one place a colour is not ours: the providers' own brand colours (recorded in brand-literals.json). They do not
+   shift in dark mode; X and TikTok follow the text colour so their tile shows in both. */
+.channel-tile {
+  /* Gap in the token set: the web channel card's 48px mark and the setup screens' 64px one. */
+  --ds-channel-tile: 44px;
+  --ds-channel-tile-large: 64px;
+  --ds-channel-tile-badge: 22px;
+  --ds-channel-tile-badge-ring: 2px;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ds-channel-tile);
+  height: var(--ds-channel-tile);
+  border-radius: var(--radius-radius-lg);
+  color: var(--colors-surface-card);
+}
+.channel-tile.is-large { width: var(--ds-channel-tile-large); height: var(--ds-channel-tile-large); border-radius: var(--radius-radius-2xl); }
+.channel-tile--whatsapp { background: #22a968; }
+.channel-tile--instagram { background: #c63886; }
+.channel-tile--facebook { background: #1877f2; }
+.channel-tile--x, .channel-tile--tiktok { background: var(--colors-text-primary); color: var(--colors-surface-card); }
+/* Connected: the success tick, ringed in the page's colour so it reads against any brand. */
+.channel-tile__badge {
+  position: absolute;
+  inset-inline-end: calc(var(--ds-channel-tile-badge) / -4);
+  inset-block-end: calc(var(--ds-channel-tile-badge) / -4);
+  display: grid;
+  place-items: center;
+  width: var(--ds-channel-tile-badge);
+  height: var(--ds-channel-tile-badge);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-feedback-success);
+  background: var(--colors-surface-card);
+  box-shadow: 0 0 0 var(--ds-channel-tile-badge-ring) var(--colors-surface-card);
+}

@@ -1,0 +1,19 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-quote @(Composer ? "mobile-quote--draft" : null)">
+    <Button Variant="ButtonVariant.Ghost" Class="mobile-quote__target" disabled="@(Quote.Id is null || !OnJump.HasDelegate)" aria-label="@($"Show original message: {Author}")" @onclick="@(() => OnJump.InvokeAsync(Quote.Id!))">
+        <ChildContent><span class="mobile-quote__copy"><Typography TextStyle="TextStyle.Small12Semibold">@Author</Typography><Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-quote__preview">@Quote.Preview</Typography></span></ChildContent>
+    </Button>
+    @if (Composer)
+    { <Button Variant="ButtonVariant.Ghost" Class="mobile-quote__remove" disabled="Busy" aria-label="Cancel reply to message" @onclick="OnRemove"><IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft></Button> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public InboxMessageQuote Quote { get; set; } = default!;
+    [Parameter] public string CustomerName { get; set; } = "Customer";
+    [Parameter] public bool Composer { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback OnRemove { get; set; }
+    [Parameter] public EventCallback<string> OnJump { get; set; }
+    private string Author => Quote.Author ?? (Quote.Outgoing ? "Your team" : CustomerName);
+}

@@ -1,0 +1,169 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Parrot.Mobile.AppHost;
+
+/// <summary>A signed-in session, as POST /api/auth/login and a workspace switch return it (the web's AuthResponse).</summary>
+public sealed class MobileApiSessionData
+{
+    public string Token { get; set; } = "";
+    public DateTime ExpiresAt { get; set; }
+    public string UserId { get; set; } = "";
+    public string Email { get; set; } = "";
+    /// <summary>The workspace the session works in; switching workspaces issues a new session.</summary>
+    public string WorkspaceId { get; set; } = "";
+    public string? BusinessName { get; set; }
+    public string? LogoUrl { get; set; }
+    public string Role { get; set; } = "Owner";
+    public List<string> Permissions { get; set; } = [];
+    /// <summary>Sent instead of a session when the account has two-factor on (the API doesn't send it yet).</summary>
+    public JsonElement? TwoFactor { get; set; }
+
+    /// <summary>A session from before workspaces has none: the user's own id is their first workspace (as the web reads it).</summary>
+    [JsonIgnore] public string CurrentWorkspaceId => string.IsNullOrEmpty(WorkspaceId) ? UserId : WorkspaceId;
+    [JsonIgnore] public bool NeedsWorkspaceSetup => !string.IsNullOrWhiteSpace(WorkspaceId) &&
+        string.IsNullOrWhiteSpace(BusinessName) && string.Equals(Role, "Owner", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The API's time is UTC, with or without a zone.</summary>
+    [JsonIgnore] public DateTimeOffset Expiry => new(ExpiresAt.Kind == DateTimeKind.Unspecified
+        ? DateTime.SpecifyKind(ExpiresAt, DateTimeKind.Utc) : ExpiresAt.ToUniversalTime());
+
+    public MobileSignInResult ToSignInResult() => new(Expiry, Email: Email, NeedsWorkspaceSetup: NeedsWorkspaceSetup);
+}
+
+/// <summary>
+/// The real app's line to the backend (1 December 2026): the signed-in session, kept in the phone's secure storage so
+/// the app opens signed in until it expires (as the web keeps its own in the browser), and the requests that carry it.
+/// </summary>
+public sealed class MobileApiSession
+{
+    private const string StorageKey = "yara.session";
+    private readonly object _gate = new();
+    private MobileApiSessionData? _current;
+
+    public MobileApiSession() : this(new HttpClient { BaseAddress = MobileBackend.Address, Timeout = TimeSpan.FromSeconds(30) }, load: true) { }
+
+    public MobileApiSession(HttpClient http, bool load = false)
+    {
+        Http = http;
+        if (load) _current = Load();
+    }
+
+    public HttpClient Http { get; }
+    public MobileApiSessionData? Current { get { lock (_gate) return _current; } }
+
+    /// <summary>The API refused the session (401): it has ended, and the person logs in again.</summary>
+    public event Action? Refused;
+    public event Action? Changed;
+
+    internal async Task<MobileSignInResult> AcceptSignInAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var session = await response.Content.ReadFromJsonAsync<MobileApiSessionData>(cancellationToken);
+        if (session?.TwoFactor is { ValueKind: not JsonValueKind.Null })
+            return new(null, MobileSignInProblem.TwoFactorRequired);
+        if (session is not { Token.Length: > 0, UserId.Length: > 0, Email.Length: > 0 } || session.Expiry <= DateTimeOffset.UtcNow)
+            return new(null, MobileSignInProblem.Unexpected);
+        cancellationToken.ThrowIfCancellationRequested();
+        await KeepAsync(session);
+        return session.ToSignInResult();
+    }
+
+    public async Task KeepAsync(MobileApiSessionData session)
+    {
+        session.TwoFactor = null;
+        lock (_gate) _current = session;
+        Changed?.Invoke();
+        // If the phone can't keep it, the session still works until the app is closed.
+        try { await SecureStorage.Default.SetAsync(StorageKey, JsonSerializer.Serialize(session)); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+    }
+
+    public void Clear()
+    {
+        bool hadSession;
+        lock (_gate) { hadSession = _current is not null; _current = null; }
+        if (hadSession) Changed?.Invoke();
+        try { SecureStorage.Default.Remove(StorageKey); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+    }
+
+    public HttpRequestMessage Authorized(HttpMethod method, string path)
+    {
+        var token = Current?.Token ?? throw new UnauthorizedAccessException("Log in first.");
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return request;
+    }
+
+    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var response = await Http.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Unauthorized) Refused?.Invoke();
+        return response;
+    }
+
+    private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>A signed-in request whose answer is read as T. A failure throws an HttpRequestException carrying the API's message and status.</summary>
+    public async Task<T> RequestAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var response = await SendCheckedAsync(method, path, body is null ? null : System.Net.Http.Json.JsonContent.Create(body, options: WriteOptions), cancellationToken);
+        return await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<T>(response.Content, cancellationToken)
+            ?? throw new HttpRequestException("The server returned an empty response.");
+    }
+
+    /// <summary>A signed-in request with nothing to read back.</summary>
+    public async Task SendOkAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var response = await SendCheckedAsync(method, path, body is null ? null : System.Net.Http.Json.JsonContent.Create(body, options: WriteOptions), cancellationToken);
+    }
+
+    public async Task<HttpResponseMessage> SendCheckedAsync(HttpMethod method, string path, HttpContent? content, CancellationToken cancellationToken)
+    {
+        using var request = Authorized(method, path);
+        request.Content = content;
+        var response = await SendAsync(request, cancellationToken);
+        if (response.IsSuccessStatusCode) return response;
+        using (response) throw new HttpRequestException(await ProblemAsync(response, cancellationToken), null, response.StatusCode);
+    }
+
+    /// <summary>What the API said went wrong (its { message } or { errors }), or a plain fallback.</summary>
+    public static async Task<string> ProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var text = "Something went wrong. Check your connection and try again.";
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return text;
+            if (root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Array && errors.GetArrayLength() > 0 && errors[0].ValueKind == JsonValueKind.String)
+                return errors[0].GetString() ?? text;
+            if (root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String) return message.GetString() ?? text;
+        }
+        catch (JsonException) { }
+        return text;
+    }
+
+    /// <summary>A file address the API gave relative to itself, made whole so the phone can load it.</summary>
+    public string? Absolute(string? url) =>
+        url is null || Uri.IsWellFormedUriString(url, UriKind.Absolute) ? url : new Uri(Http.BaseAddress ?? MobileBackend.Address, url).ToString();
+
+    // Read once as the app starts, before the first page decides whether to ask for a log-in. Off the main thread, so
+    // waiting for the phone's keystore can't lock it.
+    private static MobileApiSessionData? Load()
+    {
+        try
+        {
+            var json = Task.Run(() => SecureStorage.Default.GetAsync(StorageKey)).GetAwaiter().GetResult();
+            var saved = json is null ? null : JsonSerializer.Deserialize<MobileApiSessionData>(json);
+            return saved is { Token.Length: > 0 } && saved.Expiry > DateTimeOffset.UtcNow ? saved : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+}

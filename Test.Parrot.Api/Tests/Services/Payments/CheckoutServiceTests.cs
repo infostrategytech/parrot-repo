@@ -50,11 +50,16 @@ public sealed class CheckoutServiceTests
         _workspaces.Seed(Ws, "owner", name: "Ada's Bags");
         _workspaces.Seed("ws-2", "owner");
         _whatsApp = _connections.Add(Ws, MessagingPlatform.WhatsApp);
-        _links = Links(_settings, "a-secret-long-enough-for-hmac-sha256-signing!!");
+        _links = Links(_settings, Secret);
         WorkspacePaymentSettingsService rules = new (_rules, Options.Create(_settings), _clock);
         _service = new CheckoutService(_orders, _provider, _catalog, _stock, _connections, _workspaces, _flags,
             rules, _links, Options.Create(_settings), _clock, NullLogger<CheckoutService>.Instance);
     }
+
+    private const string Secret = "a-secret-long-enough-for-hmac-sha256-signing!!";
+
+    private static CheckoutTokens Tokens(string secret) =>
+        new(Options.Create(new JwtSettings { Secret = secret, Issuer = "parrot", Audience = "parrot-api" }));
 
     public static CheckoutLinks Links(PaymentSettings settings, string secret) => new (
         new CheckoutTokens(Options.Create(new JwtSettings { Secret = secret, Issuer = "parrot", Audience = "parrot-api" })),
@@ -80,7 +85,7 @@ public sealed class CheckoutServiceTests
 
         Assert.Equal(CheckoutService.CartReady, checkout.Status);
         Assert.Equal(23000m, checkout.Total);
-        Assert.StartsWith("https://app.example/checkout/", checkout.CheckoutUrl);
+        Assert.Matches("^https://app.example/pay/[A-Za-z0-9]{10}$", checkout.CheckoutUrl);
         Assert.Collection(checkout.Lines,
             line => Assert.Equal(("Quilted bag", (string?)null, 2, 4000m, 8000m), (line.Name, line.VariantName, line.Quantity, line.UnitPrice, line.LineTotal)),
             line => Assert.Equal(("Woven basket", (string?)"Large", 1, 15000m, 15000m), (line.Name, line.VariantName, line.Quantity, line.UnitPrice, line.LineTotal)));
@@ -95,8 +100,9 @@ public sealed class CheckoutServiceTests
         Assert.Equal(CheckoutHoldMode.AtPay, order.HoldMode);
         Assert.Equal((_whatsApp, Sender, "Kemi", "Deliver to Lekki"), (order.ConnectionId, order.CustomerSender, order.CustomerName, order.Note));
 
-        // The link names this order in this workspace, and nothing else.
-        Assert.Equal((order.Id, Ws), _links.Read(TokenOf(checkout)));
+        // The link is the order's short code, and opens this order.
+        Assert.Equal(order.LinkCode, TokenOf(checkout));
+        Assert.Equal(order.Id, (await _links.FindAsync(TokenOf(checkout), _orders, default))?.Id);
     }
 
     [Fact]
@@ -127,7 +133,7 @@ public sealed class CheckoutServiceTests
 
         Assert.Equal(CheckoutService.CartUpdated, changed.Status);
         Assert.Equal(first.OrderId, changed.OrderId);
-        Assert.Equal(_links.Read(TokenOf(first)), _links.Read(TokenOf(changed)));
+        Assert.Equal(first.CheckoutUrl, changed.CheckoutUrl);
         Assert.Equal(12000m, changed.Total);
         CheckoutLine line = Assert.Single(changed.Lines);
         Assert.Equal(("Quilted bag", 3), (line.Name, line.Quantity));
@@ -255,7 +261,7 @@ public sealed class CheckoutServiceTests
 
         Assert.Equal(CheckoutService.CartUpdated, added.Status);
         Assert.Equal(first.OrderId, added.OrderId);
-        Assert.Equal(_links.Read(TokenOf(first)), _links.Read(TokenOf(added)));
+        Assert.Equal(first.CheckoutUrl, added.CheckoutUrl);
         Assert.Equal(13000m, added.Total);
         Assert.Equal([("Quilted bag", 2), ("Beaded purse", 2)], added.Lines.Select(l => (l.Name, l.Quantity)));
         PaymentOrder order = Assert.Single(_orders.Orders);
@@ -456,7 +462,7 @@ public sealed class CheckoutServiceTests
             line => Assert.Equal((bag, (Guid?)null, "Quilted bag", 2, 4000m), (line.ProductId, line.VariantId, line.Name, line.Quantity, line.UnitPrice!.Value)),
             line => Assert.Equal((basket, (Guid?)sizes[1], "Large", 1, 15000m), (line.ProductId, line.VariantId, line.VariantName!, line.Quantity, line.UnitPrice!.Value)));
         string url = Assert.IsType<string>(cart.CheckoutUrl);
-        Assert.Equal(_links.Read(TokenOf(made)), _links.Read(url[(url.LastIndexOf('/') + 1)..]));
+        Assert.Equal(made.CheckoutUrl, url);
         Assert.Contains("create_cart with the complete new list", cart.Guidance);
     }
 
@@ -1047,14 +1053,82 @@ public sealed class CheckoutServiceTests
         CheckoutResult checkout = await _service.CreateAsync(Ws, Request("k", Item(bag)), default);
         PaymentOrder order = _orders.Get(checkout.OrderId);
 
-        // Signed with another key, or naming this order under another workspace.
-        CheckoutLinks forged = Links(_settings, "another-secret-that-is-long-enough-for-hmac!!");
-        string foreign = new CheckoutTokens(Options.Create(new JwtSettings { Secret = "a-secret-long-enough-for-hmac-sha256-signing!!", Issuer = "parrot", Audience = "parrot-api" }))
-            .Issue(order.Id, "ws-2", order.CheckoutExpiresAt!.Value);
+        // A long link signed with another key, or naming this order under another workspace; a code no order has.
+        string forged = Tokens("another-secret-that-is-long-enough-for-hmac!!").Issue(order.Id, Ws, order.CheckoutExpiresAt!.Value);
+        string foreign = Tokens(Secret).Issue(order.Id, "ws-2", order.CheckoutExpiresAt!.Value);
 
-        await Assert.ThrowsAsync<CheckoutNotFoundException>(() => _service.GetAsync(forged.For(order)[(forged.For(order).LastIndexOf('/') + 1)..], default));
+        await Assert.ThrowsAsync<CheckoutNotFoundException>(() => _service.GetAsync(forged, default));
         await Assert.ThrowsAsync<CheckoutNotFoundException>(() => _service.GetAsync(foreign, default));
+        await Assert.ThrowsAsync<CheckoutNotFoundException>(() => _service.GetAsync("Zz9Zz9Zz9Z", default));
         await Assert.ThrowsAsync<CheckoutNotFoundException>(() => _service.PayAsync("not-a-token", new PayCheckoutRequest(4000m), default));
+    }
+
+    [Fact]
+    public async Task The_link_is_short_and_the_long_link_sent_before_codes_still_opens_the_same_checkout()
+    {
+        Guid bag = _catalog.Product("Quilted bag", 4000m);
+        CheckoutResult checkout = await _service.CreateAsync(Ws, Request("k", Item(bag)), default);
+        PaymentOrder order = _orders.Get(checkout.OrderId);
+
+        Assert.Equal($"https://app.example/pay/{order.LinkCode}", checkout.CheckoutUrl);
+        Assert.True(checkout.CheckoutUrl.Length < 40);
+
+        // A link sent before codes: the signed token, at /checkout/{token}. It opens and pays the same order.
+        string signed = Tokens(Secret).Issue(order.Id, Ws, order.CheckoutExpiresAt!.Value);
+        CheckoutView byCode = await _service.GetAsync(order.LinkCode!, default);
+        CheckoutView bySigned = await _service.GetAsync(signed, default);
+        Assert.Equal((CheckoutState.Open, 4000m), (byCode.State, byCode.Total));
+        Assert.Equal((byCode.State, byCode.Total), (bySigned.State, bySigned.Total));
+        await _service.PayAsync(signed, new PayCheckoutRequest(4000m), default);
+        Assert.Equal(PaymentOrderStatus.Pending, _orders.Get(order.Id).Status);
+    }
+
+    [Fact]
+    public async Task An_order_saved_without_a_code_keeps_its_long_signed_link()
+    {
+        Guid bag = _catalog.Product("Quilted bag", 4000m);
+        CheckoutResult checkout = await _service.CreateAsync(Ws, Request("k", Item(bag)), default);
+        PaymentOrder order = _orders.Get(checkout.OrderId);
+        order.LinkCode = null;
+
+        string link = _links.For(order);
+
+        Assert.StartsWith("https://app.example/checkout/", link);
+        Assert.Equal((order.Id, Ws), _links.Read(link[(link.LastIndexOf('/') + 1)..]));
+    }
+
+    [Fact]
+    public async Task A_code_only_reads_as_long_as_its_order_is_open_and_expiry_is_the_orders()
+    {
+        Guid bag = _catalog.Product("Quilted bag", 4000m);
+        CheckoutResult checkout = await _service.CreateAsync(Ws, Request("k", Item(bag)), default);
+        string code = TokenOf(checkout);
+
+        _clock.Advance(TimeSpan.FromMinutes(31));
+
+        // The code still finds the order, so the page can say it expired; it can't be paid.
+        Assert.Equal(CheckoutState.Expired, (await _service.GetAsync(code, default)).State);
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.PayAsync(code, new PayCheckoutRequest(4000m), default));
+        Assert.Equal(PaymentOrderStatus.AwaitingCheckout, _orders.Get(checkout.OrderId).Status);
+    }
+
+    [Theory]
+    [InlineData("Xk7pQ2mZ9a", true)]
+    [InlineData("0123456789ab", true)]
+    [InlineData("short", false)]
+    [InlineData("eyJhbGciOiJIUzI1NiJ9.eyJvcmQiOiJ4In0.sig", false)]
+    [InlineData("has-dash-in", false)]
+    [InlineData(null, false)]
+    public void A_code_is_letters_and_digits_and_never_a_signed_token(string? value, bool isCode) =>
+        Assert.Equal(isCode, CheckoutLinkCodes.IsCode(value));
+
+    [Fact]
+    public void New_codes_are_ten_letters_and_digits_and_differ()
+    {
+        HashSet<string> codes = [.. Enumerable.Range(0, 1000).Select(_ => CheckoutLinkCodes.New())];
+
+        Assert.Equal(1000, codes.Count);
+        Assert.All(codes, c => Assert.Matches("^[A-Za-z0-9]{10}$", c));
     }
 }
 

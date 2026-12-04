@@ -1,0 +1,3 @@
+.mobile-choice-group { display: grid; gap: var(--spacing-sm); }
+.mobile-choice-group ::deep .mobile-choice-group__label { color: var(--colors-text-muted); }
+.mobile-choice-group__chips { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }

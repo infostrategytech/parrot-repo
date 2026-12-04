@@ -1,0 +1,120 @@
+/* Each screen of the setup. "Before you continue" reads from the top, in Knowledge's gutters; the others sit in the
+   middle of the screen, as the web's cards do (the end of a flow in the middle, as Check them's end). */
+.channel-setup {
+  /* Gap in the token set: the web's waiting dot, its ring and pulse timings (MessageTest, ConnectingProgress). */
+  --ds-channel-dot: 10px;
+  --ds-channel-dot-ring: 6px;
+  --ds-channel-listen: 1800ms;
+  --ds-channel-ring: 2px;
+  --ds-channel-pulse: 2400ms;
+  --ds-channel-pulse-2: 800ms;
+  --ds-channel-pulse-3: 1600ms;
+  --ds-channel-pending: .35;
+  min-height: 100%;
+  padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-3xl);
+  animation: channel-setup-in var(--ds-motion-base) var(--ds-motion-ease) both;
+}
+.channel-setup.is-reading { display: grid; gap: var(--spacing-xl); align-content: start; }
+.channel-setup.is-centred { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--spacing-sm); text-align: center; }
+/* A new screen fades in where it stands: nothing jumps. */
+@keyframes channel-setup-in { from { opacity: 0; } to { opacity: 1; } }
+.channel-setup ::deep .channel-setup__muted { color: var(--colors-text-muted); }
+.channel-setup ::deep .channel-setup__secondary { color: var(--colors-text-secondary); }
+.channel-setup__copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); text-align: start; }
+
+/* Before you continue. */
+.channel-setup__intro { display: grid; gap: var(--spacing-sm); justify-items: start; padding-block-start: var(--spacing-sm); }
+.channel-setup__intro ::deep .channel-tile { margin-block-end: var(--spacing-xs); }
+.channel-setup__priority { display: flex; align-items: flex-start; gap: var(--spacing-md); padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.channel-setup__priority-icon { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg); color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+.channel-setup__expect { display: grid; gap: var(--spacing-md); }
+.channel-setup__list { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); overflow: hidden; }
+.channel-setup__item { display: flex; align-items: flex-start; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg); }
+.channel-setup__item + .channel-setup__item { border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+.channel-setup__item-icon { flex: none; display: grid; place-items: center; width: var(--spacing-2xl); height: var(--spacing-2xl); border-radius: var(--radius-radius-md); color: var(--colors-icon-muted); background: var(--colors-surface-muted); }
+.channel-setup__details { margin-block-start: var(--spacing-xs); }
+.channel-setup__details > summary { width: fit-content; color: var(--colors-accent-brand-text); cursor: pointer; list-style: none; }
+.channel-setup__details > summary::-webkit-details-marker { display: none; }
+.channel-setup__details[open] > summary { margin-block-end: var(--spacing-xs); }
+.channel-setup__assurance { display: flex; align-items: flex-start; gap: var(--spacing-sm); margin: 0; color: var(--colors-text-muted); }
+.channel-setup__assurance ::deep .ds-icon { flex: none; color: var(--colors-feedback-success); }
+
+/* Connecting: the channel's tile, ringed by the web's pulse, then the three steps ticking off. */
+.channel-setup__pulse { position: relative; display: grid; place-items: center; margin-block-end: var(--spacing-md); }
+.channel-setup__pulse i { position: absolute; inset: 0; border: var(--ds-channel-ring) solid var(--colors-accent-brand-border); border-radius: var(--radius-radius-2xl); opacity: 0; animation: channel-setup-pulse var(--ds-channel-pulse) ease-out infinite; }
+.channel-setup__pulse i:nth-of-type(2) { animation-delay: var(--ds-channel-pulse-2); }
+.channel-setup__pulse i:nth-of-type(3) { animation-delay: var(--ds-channel-pulse-3); }
+@keyframes channel-setup-pulse { 0% { opacity: .6; transform: scale(1); } 100% { opacity: 0; transform: scale(1.9); } }
+.channel-setup ::deep .channel-setup__eyebrow { color: var(--colors-text-muted); margin-block-start: var(--spacing-sm); }
+.channel-setup__steps { display: grid; gap: var(--spacing-md); margin: var(--spacing-lg) 0 0; padding: 0; list-style: none; text-align: start; }
+.channel-setup__step { display: flex; align-items: center; gap: var(--spacing-sm); color: var(--colors-text-muted); transition: color var(--ds-motion-fast) ease; }
+.channel-setup__step.is-active { color: var(--colors-text-primary); }
+.channel-setup__step.is-done { color: var(--colors-feedback-success-text); }
+.channel-setup__tick { flex: none; display: grid; place-items: center; width: var(--spacing-xl); height: var(--spacing-xl); border: var(--ds-channel-ring) solid currentColor; border-radius: var(--radius-radius-full); opacity: var(--ds-channel-pending); }
+.channel-setup__step.is-active .channel-setup__tick, .channel-setup__step.is-done .channel-setup__tick { opacity: 1; }
+
+/* The test: where it stands, said as it changes (amber while waiting; the warning colours once it was missed). */
+.channel-setup.is-centred ::deep .channel-tile { margin-block-end: var(--spacing-md); }
+.channel-setup__status { display: flex; align-items: flex-start; gap: var(--spacing-md); width: 100%; margin-block-start: var(--spacing-lg); padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.channel-setup__status > i { flex: none; width: var(--ds-channel-dot); height: var(--ds-channel-dot); margin-block-start: var(--spacing-xs); border-radius: var(--radius-radius-full); background: var(--colors-accent-amber-solid); animation: channel-setup-waiting var(--ds-channel-listen) ease-in-out infinite; }
+.channel-setup__status > i.is-checking { background: var(--colors-accent-brand-solid); animation-duration: calc(var(--ds-channel-listen) / 2); }
+.channel-setup__status.is-missed { background: var(--colors-feedback-warning-subtle); }
+.channel-setup__status > i.is-missed { background: var(--colors-feedback-warning); animation: none; }
+@keyframes channel-setup-waiting { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--colors-accent-amber-solid) 30%, transparent); } 50% { box-shadow: 0 0 0 var(--ds-channel-dot-ring) transparent; } }
+
+/* Didn't finish: the warning mark (red is rare), what to check as a quiet card. */
+.channel-setup__failed-icon { display: grid; place-items: center; width: var(--spacing-4xl); height: var(--spacing-4xl); margin-block-end: var(--spacing-md); border-radius: var(--radius-radius-2xl); color: var(--colors-feedback-warning-text); background: var(--colors-feedback-warning-subtle); }
+.channel-setup__recovery { display: grid; gap: var(--spacing-sm); width: 100%; margin: var(--spacing-lg) 0 0; padding: var(--spacing-md) var(--spacing-lg); list-style: none; text-align: start; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.channel-setup__recovery > li { display: flex; align-items: flex-start; gap: var(--spacing-sm); color: var(--colors-text-secondary); }
+.channel-setup__recovery ::deep .ds-icon { flex: none; color: var(--colors-feedback-success); }
+
+/* The tick and the button, together at the foot (in the layout's footer, so plain selectors): on the page's own colour
+   fading in above, so the words read over whatever scrolls beneath. */
+.channel-setup__bar {
+  display: grid;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl) var(--spacing-lg) max(var(--spacing-none), calc(var(--spacing-lg) - var(--ds-mobile-safe-bottom, var(--spacing-none))));
+  background: linear-gradient(to bottom, transparent, var(--ds-mobile-page-background, var(--colors-surface-background)) var(--spacing-xl));
+  /* The dock ignores touches around its own controls; this bar is all control. */
+  pointer-events: auto;
+  position: relative;
+}
+/* The gesture bar's strip below it, in the same colour (as the composer), so nothing peeks out beneath. */
+.channel-setup__bar::after { content: ""; position: absolute; inset-inline: 0; top: 100%; height: var(--ds-mobile-safe-bottom, var(--spacing-none)); background: var(--ds-mobile-page-background, var(--colors-surface-background)); }
+.channel-setup__bar ::deep .channel-setup__agree { padding: var(--spacing-md); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+
+/* The provider's window, as a phone opens it: the browser rising over the app, its bar on top, the provider's page
+   inside. In the layout's overlay, so plain selectors. */
+.channel-window {
+  /* Gap in the token set: the overlay's layer above the sheets, and the browser sheet's rise. */
+  --ds-channel-window-layer: 120;
+  --ds-channel-window-rise: 320ms;
+  position: fixed;
+  inset: 0;
+  z-index: var(--ds-channel-window-layer);
+  display: flex;
+  flex-direction: column;
+  padding-block-start: var(--ds-mobile-safe-top, var(--spacing-none));
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-card);
+  animation: channel-window-rise var(--ds-channel-window-rise) var(--ds-motion-ease) both;
+}
+@keyframes channel-window-rise { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.channel-window__chrome { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); border-bottom: var(--ds-hairline) solid var(--colors-surface-border); background: var(--colors-surface-muted); }
+.channel-window__address { display: grid; gap: var(--spacing-none); min-width: 0; }
+.channel-window__url { display: flex; align-items: center; gap: var(--spacing-2xs); color: var(--colors-text-muted); }
+.channel-window__page { flex: 1; display: grid; align-content: start; justify-items: start; gap: var(--spacing-md); padding: var(--spacing-3xl) var(--spacing-xl); overflow-y: auto; }
+.channel-window__page ::deep .channel-window__body { color: var(--colors-text-secondary); }
+.channel-window__page.is-whatsapp ::deep .channel-window__mark, .channel-window__page.is-facebook ::deep .channel-window__mark { color: #1877f2; }
+.channel-window__page.is-instagram ::deep .channel-window__mark { color: #c63886; }
+.channel-window__consent { display: flex; align-items: flex-start; gap: var(--spacing-sm); margin: 0; padding: var(--spacing-md); border-radius: var(--radius-radius-lg); color: var(--colors-text-secondary); background: var(--colors-surface-muted); }
+.channel-window__consent ::deep .ds-icon { flex: none; color: var(--colors-accent-amber-text); }
+.channel-window__footer { padding: var(--spacing-md) var(--spacing-xl) calc(var(--spacing-lg) + var(--ds-mobile-safe-bottom, var(--spacing-none))); }
+/* The provider's own button colour: it's their page (brand-literals.json). */
+.channel-window__footer.is-whatsapp ::deep .channel-window__cta, .channel-window__footer.is-facebook ::deep .channel-window__cta { background: #1877f2; }
+.channel-window__footer.is-instagram ::deep .channel-window__cta { background: #c63886; }
+.channel-window__footer.is-x ::deep .channel-window__cta { color: var(--colors-surface-card); background: var(--colors-text-primary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .channel-setup, .channel-window, .channel-setup__pulse i, .channel-setup__status > i { animation: none; }
+}

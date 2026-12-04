@@ -1,0 +1,320 @@
+@attribute [Route(MobileRoutes.ProductDetail)]
+@layout MainLayout
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.Components.Forms
+
+@* One item on the phone (designer, 23 November 2026: a form, as the web's, since vendors open an item to change it).
+   What the agent knows comes first when there's something to say; then the web's three parts as one scrolling page:
+   About it (photos, name, type, category, description), Price (one price, variants, or on request: the one picked
+   decides what shows) and Availability. Photos upload the moment they're picked; one that can't be added says why.
+   Save floats on its own where the tab bar was, and leaving with changes asks first. *@
+<PageTitle>@MobileBrand.PageTitle(_editor is null ? "Item" : _editor.IsNew ? "Add an item" : _item?.Name ?? "Item")</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="CheckLeaveAsync" />
+
+<section class="product-page" aria-label="Item">
+    @if (!Connected || _missing)
+    {
+        <EmptyState Glyph="IconName.RiShoppingBag3Fill" Title="@(Connected ? "This item isn't here any more" : "Products are on the way")"
+                    Description="@(Connected ? "It may have been removed." : "What you sell will show here once your phone is connected to it.")">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Products))">Go to Products</Button></Action>
+        </EmptyState>
+    }
+    else if (_editor is null)
+    {
+        <div class="product-page__loading" role="status" aria-label="Getting the item"><Skeleton Width="50%" /><Skeleton Shape="SkeletonShape.Block" Width="var(--ds-product-page-tile)" Height="var(--ds-product-page-tile)" Order="1" /><Skeleton Shape="SkeletonShape.Block" Height="var(--ds-product-page-field)" Order="2" /><Skeleton Shape="SkeletonShape.Block" Height="var(--ds-product-page-field)" Order="3" /><Skeleton Shape="SkeletonShape.Block" Height="var(--ds-product-page-field)" Order="4" /></div>
+    }
+    else
+    {
+        var editor = _editor;
+        <header class="product-page__head">
+            <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>@(Reviewing ? "Check this item" : editor.IsNew ? "Add an item" : _item!.Name)</Typography>
+            @if (Reviewing && !Import.Single && _review is { } numbered)
+            {
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="product-page__muted">@($"Item {Import.Number(numbered.Key)} of {Import.Drafts.Count}")</Typography>
+            }
+            else if (!Reviewing && !editor.IsNew && CatalogReadiness.IsDraft(_item!))
+            {
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-page__muted">A draft: your agent doesn't use it until you choose Add item.</Typography>
+            }
+        </header>
+
+        @if (_review is { } draft)
+        {
+            @* Where it came from, small, above what was filled in from it (as the web's review). *@
+            @if (draft.Post is { } post)
+            {
+                <section class="product-page__source" aria-label="Your post">
+                    @if (post.ImageUrl.Length > 0) { <img src="@post.ImageUrl" alt="" /> }
+                    <span class="product-page__source-words">
+                        <span class="product-page__source-from"><ChannelIcon Channel="@post.Channel" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Medium" Class="product-page__muted">@($"{PostChannels.Name(post.Channel)} · {PostDraft.Ago(post.DaysAgo).ToLowerInvariant()}")</Typography></span>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="product-page__source-caption">@post.Caption</Typography>
+                    </span>
+                </section>
+            }
+            else
+            {
+                <InlineError Tone="InlineErrorTone.Info" Message="@(draft.HardToRead ? "From your price list. This line was hard to read: check it." : "From your price list. Check it.")" />
+            }
+            @foreach (var check in draft.Checks) { <InlineError Tone="InlineErrorTone.Warning" Message="@check" /> }
+            @if (draft.Match is { } match)
+            {
+                @* Already on the list: update it, or add this as a new item (as the web). *@
+                <section class="product-page__match" aria-label="Already in your list">
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>You already have <strong>@match.Name</strong>.</Typography>
+                    <div class="product-page__match-choices" role="group" aria-label="What to do with it">
+                        <ChoiceChip Selected="draft.Update" OnClick="() => ChooseUpdate(true)">Update it</ChoiceChip>
+                        <ChoiceChip Selected="!draft.Update" OnClick="() => ChooseUpdate(false)">Add as new</ChoiceChip>
+                    </div>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="product-page__muted">@(draft.Update ? "Your existing details are filled in. Only the changes you confirm are saved." : "It's added as a separate item.")</Typography>
+                </section>
+            }
+        }
+
+        @* What the agent knows, from its latest report on the latest save (the web's box, the same words). *@
+        @if (!Reviewing && !editor.IsNew && _item!.Ai is { } state && state != AiProgress.NotListed)
+        {
+            <section class="product-page__agent" aria-labelledby="product-agent-title">
+                <div class="product-page__agent-head">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="product-agent-title">What your agent knows</Typography>
+                    <StatusBadge Tone="@AgentKnowledge.BoxTone(state)">@AgentKnowledge.BoxLabel(state)</StatusBadge>
+                </div>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="product-page__secondary">@AgentKnowledge.BoxSummary(_item, DateTimeOffset.UtcNow)</Typography>
+                @if (_item.AiPhotos.Count > 0 && state != AiProgress.Ready)
+                {
+                    <ul class="product-page__agent-photos" aria-label="Photos">
+                        @foreach (var photo in _item.AiPhotos)
+                        {
+                            <li class="product-page__agent-photo">
+                                @if (photo.PhotoUrl is { Length: > 0 } url) { <img src="@url" alt="" /> } else { <span class="product-page__agent-none" aria-hidden="true"></span> }
+                                <span class="product-page__agent-words">
+                                    <StatusBadge Tone="@AgentKnowledge.PhotoTone(photo)">@AgentKnowledge.PhotoLabel(photo)</StatusBadge>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="product-page__secondary">@AgentKnowledge.PhotoDetail(photo)</Typography>
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+
+        <section class="product-page__part" aria-labelledby="product-about">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="product-about">About it</Typography>
+            <MobilePhotoStrip Tiles="Tiles" Max="ItemEditor.MaxPhotos" OnAdd="OpenAddPhoto" OnTile="OpenTile" />
+            <Input @ref="_nameField" FloatingLabel="Name" maxlength="80" autocomplete="off" Value="@editor.Name"
+                   ValueChanged="value => { editor.Name = value ?? string.Empty; _error = null; }"
+                   Error="@(_tried && editor.Name.Trim().Length == 0)" HelperText="@(_tried && editor.Name.Trim().Length == 0 ? "Give it a name." : null)" />
+            @* Field-shaped, as Name beside them and the web form (designer, 23 November 2026: the label-and-value rows looked
+               like settings in the middle of a form). Each opens its sheet, not a menu. *@
+            <SelectField FloatingLabel="Item type" Value="@ItemGuide.TypeName(editor.Kind)" Open="false" OpenChanged="open => { if (open) _sheet = PageSheet.Type; }"><ChildContent></ChildContent></SelectField>
+            <SelectField FloatingLabel="Category (optional)" Value="@(editor.Category.Length > 0 ? editor.Category : null)" Open="false" OpenChanged="open => { if (open) OpenCategory(); }"><ChildContent></ChildContent></SelectField>
+            <TextArea Value="@editor.Description" ValueChanged="value => editor.Description = value ?? string.Empty" Rows="3" AutoGrow MaxLength="2000" StableInitialValue
+                      TextStyle="TextStyle.BodyDefaultMedium" AriaLabel="Description" Placeholder="Description (optional)" />
+        </section>
+
+        @* The price (designer, 27 October 2026): three choices, and the one picked decides what shows. *@
+        <section class="product-page__part" aria-labelledby="product-price">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="product-price">Price</Typography>
+            <SegmentedControl TValue="string" Label="How it's priced" Options="ItemEditor.PricingChoices" Value="@editor.Pricing" ValueChanged="value => { editor.SetPricing(value); _error = null; }" />
+            @if (editor.Pricing == ItemEditor.PriceSingle)
+            {
+                <Input @ref="_priceField" FloatingLabel="@editor.PriceLabel" PrefixText="@editor.Symbol" Numeric="NumericInputKind.Decimal" maxlength="16" Value="@editor.Price"
+                       ValueChanged="value => { editor.Price = value; _error = null; }" @onfocusout="() => editor.Price = ItemEditor.Grouped(editor.Price)"
+                       Error="@(_tried && (editor.PriceInvalid || editor.PriceMissing))"
+                       HelperText="@(_tried && editor.PriceInvalid ? "Enter a positive amount with up to 2 decimal places." : _tried && editor.PriceMissing ? "Add a price, or choose Price on request." : null)" />
+                <Input FloatingLabel="Price per (optional)" maxlength="24" HelperText="For example, yard or person" Value="@editor.Unit" ValueChanged="value => editor.Unit = value ?? string.Empty" />
+            }
+            else if (editor.Pricing == ItemEditor.PriceVariants)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="product-page__muted">Add each variant the way you'd write it, such as UK 6 blue, with its price.</Typography>
+                <ul class="product-page__variants" aria-label="Variants">
+                    @for (var index = 0; index < editor.Versions.Count; index++)
+                    {
+                        var current = editor.Versions[index];
+                        var number = index + 1;
+                        <li @key="current.Id" class="product-page__variant">
+                            @* Named, not behind ⋮ or a long press (designer, 20 November 2026: hidden options go unseen). *@
+                            <div class="product-page__variant-head">
+                                <Typography TextStyle="TextStyle.Small12Semibold" Class="product-page__muted">@($"Variant {number}")</Typography>
+                                @if (current.SoldOut) { <StatusBadge Tone="StatusTone.Danger">Sold out</StatusBadge> }
+                                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="product-page__variant-options" aria-label="@($"Options for variant {number}")" @onclick="@(() => { _held = current; _sheet = PageSheet.Variant; })">Options</Button>
+                            </div>
+                            <Input FloatingLabel="Variant" maxlength="60" autocomplete="off" Value="@current.Name" ValueChanged="value => { current.Name = value ?? string.Empty; _error = null; }"
+                                   Error="@(_tried && ItemEditor.RowStarted(current) && (ItemEditor.NameOf(current).Length == 0 || editor.Twice(current)))"
+                                   HelperText="@(_tried && ItemEditor.RowStarted(current) && ItemEditor.NameOf(current).Length == 0 ? "Give this variant a name." : _tried && editor.Twice(current) ? "This name is already used." : null)" />
+                            <Input FloatingLabel="Price" PrefixText="@editor.Symbol" Numeric="NumericInputKind.Decimal" maxlength="16" Value="@current.Price"
+                                   ValueChanged="value => { current.Price = value; _error = null; }" @onfocusout="() => current.Price = ItemEditor.Grouped(current.Price)"
+                                   Error="@(_tried && ItemEditor.RowStarted(current) && ItemEditor.RowPriceWrong(current))"
+                                   HelperText="@(_tried && ItemEditor.RowStarted(current) && ItemEditor.RowPriceWrong(current) ? "Enter a positive price, up to 2 decimals." : null)" />
+                        </li>
+                    }
+                </ul>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="product-page__add-variant" disabled="@(editor.Versions.Count >= ItemEditor.MaxVersions)" @onclick="() => editor.AddVersion()">
+                    <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add a variant</ChildContent>
+                </Button>
+            }
+            else
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="product-page__muted">When a customer asks for the price, your agent hands the conversation to you.</Typography>
+            }
+        </section>
+
+        <section class="product-page__part" aria-labelledby="product-now">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="product-now">Availability</Typography>
+            <SegmentedControl TValue="string" Label="Is it available now?" Options="editor.NowOptions" Value="@editor.Now" ValueChanged="value => { editor.Now = value; _error = null; }" />
+            @if (_tried && string.IsNullOrEmpty(editor.Now)) { <InlineError Message="Choose whether customers can have it now." /> }
+            @if (editor.Kind == CatalogKind.Service)
+            {
+                <Input FloatingLabel="Service duration (optional)" maxlength="40" HelperText="For example, 3 hours" Value="@editor.Time" ValueChanged="value => editor.Time = value ?? string.Empty" />
+            }
+            else if (editor.Now == "order")
+            {
+                <Input FloatingLabel="Preparation time (optional)" maxlength="40" HelperText="For example, 5 days" Value="@editor.Time" ValueChanged="value => editor.Time = value ?? string.Empty" />
+            }
+            else if (editor.Now == "now" && editor.CountsStock)
+            {
+                <Input @ref="_stockField" FloatingLabel="Quantity in stock (optional)" Numeric="NumericInputKind.Integer" maxlength="6" Value="@editor.Stock"
+                       ValueChanged="value => { editor.Stock = value; _error = null; }" Error="@(_tried && editor.StockInvalid)"
+                       HelperText="@(_tried && editor.StockInvalid ? "Enter a whole number, such as 12." : "Update this when your stock changes.")" />
+            }
+        </section>
+
+        <div class="product-page__end" @ref="_end">
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            @if (!editor.IsNew && !Reviewing)
+            {
+                <Button Variant="ButtonVariant.Ghost" Class="product-page__delete" disabled="@Busy" @onclick="() => _sheet = PageSheet.Delete">
+                    <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft><ChildContent>Delete item</ChildContent>
+                </Button>
+            }
+        </div>
+
+        @if (!Device.UsesNativePicker)
+        {
+            @* In the browser preview, the browser's own picker (it has no design-system equivalent); the phone uses its camera and gallery. *@
+            <div class="product-page__input"><InputFile @key="_fileKey" @ref="_input" accept="image/jpeg,image/png,image/webp" multiple="@(_source == InboxFileSource.Photos)"
+                                                       capture="@(_source == InboxFileSource.Camera ? "environment" : null)" OnChange="BrowserPickedAsync" /></div>
+        }
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+@if (_editor is { } shown)
+{
+    @if (Reviewing)
+    {
+        <MobileActionBar Label="Check this item">
+            @if (!Import.Single && _review is { } current && Import.Previous(current.Key) is not null)
+            {
+                <Button Variant="ButtonVariant.Secondary" disabled="_saving" @onclick="PreviousItem">Previous</Button>
+            }
+            <Button Busy="_saving" @onclick="ConfirmAsync">@ReviewPrimary</Button>
+        </MobileActionBar>
+    }
+    else
+    {
+        <MobileActionBar Label="Item actions">
+            @if (shown.CanSaveDraft)
+            {
+                <Button Variant="ButtonVariant.Secondary" Busy="_savingDraft" disabled="@(_saving && !_savingDraft)" @onclick="SaveDraftAsync">Save draft</Button>
+            }
+            <Button Busy="@(_saving && !_savingDraft)" disabled="_savingDraft" @onclick="SaveAsync">@shown.PrimaryLabel</Button>
+        </MobileActionBar>
+    }
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(_sheet != PageSheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="CloseSheet" Footer="@SheetFooter"
+             OnBack="@(_sheet == PageSheet.NewCategory ? EventCallback.Factory.Create(this, () => _sheet = PageSheet.Category) : default)">
+    @if (_editor is { } open)
+    {
+        @switch (_sheet)
+        {
+            case PageSheet.Type:
+                <div class="product-page__choices" role="radiogroup" aria-label="Item type">
+                    @foreach (var kind in ItemEditor.Kinds)
+                    {
+                        var current = kind;
+                        <ChoiceCard Label="@ItemGuide.TypeName(current)" Description="@KindText(current)" Picked="@(open.Kind == current)" OnSelect="@(() => { open.ChooseKind(current); _sheet = PageSheet.None; })" />
+                    }
+                </div>
+                break;
+            case PageSheet.Category:
+                <div class="product-page__choices" role="radiogroup" aria-label="Category">
+                    <ChoiceCard Label="No category" Picked="@(open.Category.Length == 0)" OnSelect="@(() => PickCategory(string.Empty))" />
+                    @foreach (var category in Categories)
+                    {
+                        var current = category;
+                        <ChoiceCard Label="@current" Picked="@string.Equals(open.Category, current, StringComparison.CurrentCultureIgnoreCase)" OnSelect="@(() => PickCategory(current))" />
+                    }
+                    <Button Variant="ButtonVariant.Ghost" Class="product-page__new-category" @onclick="StartCategory">
+                        <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>New category</ChildContent>
+                    </Button>
+                </div>
+                break;
+            case PageSheet.NewCategory:
+                <div class="product-page__compose">
+                    <Input FloatingLabel="Category name" maxlength="40" autocomplete="off" Value="@_categoryName" ValueChanged="value => { _categoryName = value ?? string.Empty; _categoryError = null; }"
+                           Error="@(_categoryError is not null)" HelperText="@(_categoryError ?? "For example, Bags or Gift sets")" />
+                </div>
+                break;
+            case PageSheet.AddPhoto:
+                <div class="product-page__ways">
+                    <MobileMenuRow Label="Take a photo" Glyph="IconName.RiCameraFill" OnClick="@(() => PickAsync(InboxFileSource.Camera))" />
+                    <MobileMenuRow Label="Choose from gallery" Description="@($"Up to {Room} more")" Glyph="IconName.RiImageFill" OnClick="@(() => PickAsync(InboxFileSource.Photos))" />
+                </div>
+                break;
+            case PageSheet.Photo when SelectedTile is { } tile:
+                <div class="product-page__photo-sheet">
+                    <img class="product-page__photo-large" src="@tile.Src" alt="@($"Photo {TileNumber(tile)}")" />
+                    @if (tile.Problem is { } problem) { <InlineError Tone="InlineErrorTone.Warning" Message="@($"It couldn't be added. {problem}")" /> }
+                    else if (tile.Flagged) { <InlineError Tone="InlineErrorTone.Warning" Message="@($"Your agent didn't use it. {RejectedReason(tile.Src)}")" /> }
+                    <div class="product-page__ways">
+                        @if (tile.Problem is not null)
+                        {
+                            <MobileMenuRow Label="Try again" Glyph="IconName.RiRefreshLine" OnClick="@(() => RetryAsync(tile.Key))" />
+                        }
+                        else if (TileNumber(tile) > 1)
+                        {
+                            <MobileMenuRow Label="Make it the cover" Description="Customers see it first" Glyph="IconName.RiImageFill" OnClick="@(() => MakeCover(tile.Key))" />
+                        }
+                        <MobileMenuRow Label="Remove photo" Glyph="IconName.RiDeleteBin6Fill" OnClick="@(() => RemovePhoto(tile.Key))" />
+                    </div>
+                </div>
+                break;
+            case PageSheet.Variant when _held is { } row:
+                <div class="product-page__ways">
+                    <MobileMenuRow Label="Duplicate" Description="A copy just under it, to change" Glyph="IconName.RiFileCopyFill" OnClick="@(() => { open.Duplicate(row); CloseSheet(); })" />
+                    <MobileMenuRow Label="@(row.SoldOut ? "Mark available" : "Mark sold out")" Glyph="@(row.SoldOut ? IconName.RiCheckFill : IconName.RiCloseFill)" OnClick="@(() => { row.SoldOut = !row.SoldOut; CloseSheet(); })" />
+                    @if (open.Versions.Count > 1)
+                    {
+                        <MobileMenuRow Label="Remove" Glyph="IconName.RiDeleteBin6Fill" OnClick="@(() => { open.Remove(row); CloseSheet(); })" />
+                    }
+                </div>
+                break;
+            case PageSheet.Delete:
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="product-page__secondary">It's removed from your list, and your agents stop offering it. To stop offering it for a while, hide it instead.</Typography>
+                break;
+            case PageSheet.Discard:
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="product-page__secondary">@(open.IsNew ? "What you've entered won't be kept." : "Your changes to this item won't be kept.")</Typography>
+                break;
+        }
+    }
+</MobileSheet>
+</SectionContent>
+
+@code {
+    private RenderFragment? SheetFooter => _sheet switch
+    {
+        PageSheet.NewCategory => @<MobileKeepKeyboard><Button FullWidth disabled="@string.IsNullOrWhiteSpace(_categoryName)" @onclick="AddCategory">Add category</Button></MobileKeepKeyboard>,
+        PageSheet.Delete => @<div class="product-page__sheet-actions">
+            <Button Variant="ButtonVariant.Secondary" disabled="_deleting" @onclick="CloseSheet">Keep it</Button>
+            <Button Variant="ButtonVariant.Destructive" Busy="_deleting" @onclick="DeleteAsync">Delete</Button>
+        </div>,
+        PageSheet.Discard => @<div class="product-page__sheet-actions">
+            <Button Variant="ButtonVariant.Secondary" @onclick="CloseSheet">Keep editing</Button>
+            <Button Variant="ButtonVariant.Destructive" @onclick="DiscardAsync">Discard</Button>
+        </div>,
+        _ => null,
+    };
+}

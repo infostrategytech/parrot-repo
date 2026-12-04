@@ -1,0 +1,25 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<section class="mobile-task-question">
+    <Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-task-question__muted">@(Question.Answer is not null ? $"{Question.AskedOf.Name} answered" : Question.AskedOf.Id == Viewer ? $"{Question.AskedBy.Name} asked you" : $"Waiting for {Question.AskedOf.Name}")</Typography>
+    <div class="mobile-task-question__context"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@Question.Text</Typography></div>
+    @if (Question.Answer is not null)
+    {
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@Question.Answer</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-task-question__muted">Use it in your reply, or finish the question. Nothing is sent to the customer here.</Typography>
+    }
+    else if (Question.Waits(Viewer))
+    {
+        <TextArea Value="@Answer" ValueChanged="AnswerChanged" AriaLabel="Answer for your teammate" Placeholder="Your answer…" Rows="3" AutoGrow StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" MaxLength="InboxQuestionCommand.MaxLength" Disabled="Busy" />
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-task-question__muted">Only your teammate sees this answer. The task stays with them.</Typography>
+    }
+    @if (Error is not null) { <InlineError Message="@Error" /> }
+</section>
+@code {
+    [Parameter, EditorRequired] public InboxTaskQuestion Question { get; set; } = default!;
+    [Parameter] public string Viewer { get; set; } = "";
+    [Parameter] public string? Answer { get; set; }
+    [Parameter] public EventCallback<string?> AnswerChanged { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

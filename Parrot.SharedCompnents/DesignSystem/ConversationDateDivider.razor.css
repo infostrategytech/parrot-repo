@@ -1,0 +1,8 @@
+.conversation-date-divider {
+  /* No fractional rule-width token yet: designer-approved quiet date separator. */
+  --ds-conversation-date-rule: 0.5px;
+  display: flex; align-items: center; gap: var(--spacing-md); align-self: stretch; color: var(--colors-text-subtle);
+}
+.conversation-date-divider::before,
+.conversation-date-divider::after { content: ""; flex: 1; min-width: var(--spacing-sm); height: var(--ds-conversation-date-rule); background: var(--colors-surface-border); }
+.conversation-date-divider ::deep time { text-align: center; }

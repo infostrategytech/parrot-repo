@@ -1,0 +1,121 @@
+/* Laid out as Tasks and the Inbox: the same gutters, heading row and full-width rows. */
+.mobile-products {
+  /* Gap in the token set: no status-dot size (the availability sheet's larger dot). */
+  --ds-mobile-products-dot: 12px;
+  /* Gap in the token set: no border-width scale (the card's hairline). */
+  --ds-mobile-products-hairline: 1px;
+  min-height: 100%;
+}
+.mobile-products__intro { padding: var(--spacing-xs) var(--spacing-xl); display: grid; gap: var(--spacing-md); }
+.mobile-products__title { display: flex; align-items: center; min-height: var(--spacing-4xl); }
+/* Five views: the row runs to the screen's edges and scrolls there, instead of stopping at the margin. */
+.mobile-products__intro ::deep .mobile-scope { margin-inline: calc(var(--spacing-xl) * -1); padding-inline: var(--spacing-xl); scroll-padding-inline: var(--spacing-xl); }
+.mobile-products__list { display: grid; padding-block-end: var(--spacing-3xl); }
+.mobile-products__notice { padding: var(--spacing-lg) var(--spacing-xl); }
+.mobile-products__loading {
+  /* Gap in the token set: no thumbnail size (the row's 56px photo). */
+  --ds-mobile-products-thumb: 56px;
+  /* Gap in the token set: no width for the availability's placeholder (about "Available"). */
+  --ds-mobile-products-status: 72px;
+  display: grid;
+}
+.mobile-products__ghost { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg) var(--spacing-md) var(--spacing-xl); }
+.mobile-products__ghost ::deep .skeleton--block { flex: none; border-radius: var(--radius-radius-lg); }
+.mobile-products__ghost-copy { display: grid; gap: var(--spacing-xs); flex: 1; min-width: 0; }
+::deep .mobile-products__note { padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-sm); color: var(--colors-text-muted); }
+
+/* Items the agent couldn't fully use: the web's quiet card, with an amber mark (a look, not an error). */
+.mobile-products__look {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin: var(--spacing-sm) var(--spacing-xl) var(--spacing-md);
+  padding: var(--spacing-md);
+  background: var(--colors-surface-card);
+  border: var(--ds-mobile-products-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-xl);
+}
+.mobile-products__look ::deep p { margin: var(--spacing-none); color: var(--colors-text-primary); }
+.mobile-products__look-mark {
+  display: grid;
+  place-items: center;
+  width: var(--icon-size-icon-lg);
+  height: var(--icon-size-icon-lg);
+  color: var(--colors-feedback-warning-text);
+  background: var(--colors-feedback-warning-subtle);
+  border-radius: var(--radius-radius-full);
+}
+
+/* Sheets. */
+.mobile-products__sheet,
+.mobile-products__choices,
+.mobile-products__ways { display: grid; gap: var(--spacing-sm); }
+.mobile-products__sheet { gap: var(--spacing-lg); }
+.mobile-products__dot { display: inline-block; flex: none; width: var(--ds-mobile-products-dot); height: var(--ds-mobile-products-dot); border-radius: var(--radius-radius-full); background: var(--colors-feedback-success-text); }
+.mobile-products__dot.is-out { background: var(--colors-feedback-destructive-text); }
+.mobile-products__dot.is-hidden { background: var(--colors-text-muted); }
+
+/* The title row: Select by the title (named, not only a long-press); while choosing, how many and Done. */
+.mobile-products__title { justify-content: space-between; gap: var(--spacing-md); }
+.mobile-products__title ::deep .mobile-products__select { margin-inline-end: calc(var(--spacing-sm) * -1); }
+.mobile-products__title-actions { display: flex; flex: none; align-items: center; gap: var(--spacing-xs); }
+/* On the narrowest phones the count wraps under itself; the buttons never break mid-word. */
+.mobile-products__title ::deep h1 { min-width: 0; }
+.mobile-products__title-actions ::deep .ds-button__label { white-space: nowrap; }
+::deep .mobile-products__muted { color: var(--colors-text-muted); }
+::deep .mobile-products__secondary { color: var(--colors-text-secondary); }
+
+/* By category: each section opens with its name and count, in the web's order. */
+.mobile-products__section { display: grid; }
+.mobile-products__section + .mobile-products__section { margin-block-start: var(--spacing-md); }
+.mobile-products__section:last-child { padding-block-end: var(--spacing-3xl); }
+.mobile-products__section-head { display: flex; align-items: baseline; justify-content: space-between; padding: var(--spacing-sm) var(--spacing-xl); color: var(--colors-text-primary); }
+
+/* The filter sheet's tools: group by category, and manage them. */
+.mobile-products__category-tools { display: grid; gap: var(--spacing-md); padding-block-start: var(--spacing-sm); }
+
+/* Change prices: the amount beside its unit, and every new price listed before it's saved. */
+.mobile-products__by { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--spacing-sm); }
+.mobile-products__preview { display: grid; gap: var(--spacing-sm); margin: var(--spacing-none); padding: var(--spacing-md); list-style: none; border-radius: var(--radius-radius-lg); background: var(--colors-surface-muted); }
+.mobile-products__preview li { display: grid; gap: var(--spacing-2xs); }
+
+/* Managing categories: each one a quiet card with its name, order arrows, count and Delete. */
+.mobile-products__categories { display: grid; gap: var(--spacing-sm); margin: var(--spacing-none); padding: var(--spacing-none); list-style: none; }
+.mobile-products__category { display: grid; gap: var(--spacing-xs); padding: var(--spacing-sm) var(--spacing-md); border: var(--ds-mobile-products-hairline) solid var(--colors-surface-border); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.mobile-products__category.is-deleting { background: var(--colors-surface-muted); }
+.mobile-products__category-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--spacing-xs); }
+.mobile-products__category-move { display: flex; }
+/* The icon set has no up arrow: the down chevron, turned (as the web's manager). */
+.mobile-products__category-move ::deep .mobile-products__up svg { transform: rotate(180deg); }
+.mobile-products__category-foot { display: flex; align-items: center; justify-content: space-between; }
+.mobile-products__category-foot ::deep .mobile-products__category-delete { color: var(--colors-text-destructive); }
+.mobile-products__sheet ::deep .mobile-products__add-category { justify-self: start; }
+.mobile-products__sheet-actions { display: flex; gap: var(--spacing-sm); }
+.mobile-products__sheet-actions ::deep .ds-button { flex: 1; }
+/* An arrow that can't move further stays in place, quietly, rather than looking pressed. */
+.mobile-products__category-move ::deep .ds-button:disabled { background: transparent; color: var(--colors-interaction-disabled-foreground); }
+
+/* New posts to review: the web's quiet card, above the list. Where it was posted and the line on one row, then the two
+   choices as an even pair across the card, so both edges line up with the words above (designer, 23 November 2026). */
+.mobile-products__new {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-md);
+  margin: var(--spacing-sm) var(--spacing-xl) var(--spacing-md);
+  padding: var(--spacing-md);
+  background: var(--colors-surface-card);
+  border: var(--ds-mobile-products-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-xl);
+}
+.mobile-products__new ::deep p { margin: var(--spacing-none); color: var(--colors-text-primary); }
+/* Sits on the line's first row of text (its line height less the icon), however many rows the line takes. */
+.mobile-products__new-channels { display: inline-flex; gap: var(--spacing-2xs); min-height: var(--spacing-xl); align-items: center; }
+.mobile-products__new-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); }
+.mobile-products__new + .mobile-products__look { margin-block-start: var(--spacing-none); }
+
+/* The Add sheet: the web's ways in, each with its own quiet tint so they're easy to tell apart. */
+.mobile-products__ways ::deep .mobile-products__ways-head { margin: var(--spacing-sm) var(--spacing-none) var(--spacing-none); padding-inline: var(--spacing-xs); color: var(--colors-text-muted); }
+.mobile-products__ways ::deep .mobile-products__way.is-link .mobile-menu-row__icon { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.mobile-products__ways ::deep .mobile-products__way.is-list .mobile-menu-row__icon { color: var(--colors-accent-teal-text); background: var(--colors-accent-teal-subtle); }

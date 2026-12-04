@@ -32,6 +32,12 @@ public sealed class EfPaymentOrderRepository(IDbContextFactory<ApplicationDbCont
         return await db.PaymentOrders.AsNoTracking().FirstOrDefaultAsync(o => o.Reference == reference, ct);
     }
 
+    public async Task<PaymentOrder?> FindByLinkCodeAsync(string code, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.PaymentOrders.AsNoTracking().FirstOrDefaultAsync(o => o.LinkCode == code, ct);
+    }
+
     public async Task<bool> TryAddAsync(PaymentOrder order, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

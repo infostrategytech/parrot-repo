@@ -14,7 +14,12 @@
         @attributes="AdditionalAttributes">
 
     @* Stretch puts the words first, so they also come first when read aloud. *@
-    @if (Stretch) { @Text }
+    @if (Stretch)
+    {
+        @* A settings row can lead with what it's about (a channel's logo); it's part of the row, not read out. *@
+        @if (Leading is not null) { <span class="toggle__leading" aria-hidden="true">@Leading</span> }
+        @Text
+    }
 
     <span class="toggle__track">
         <span class="toggle__thumb"></span>
@@ -49,6 +54,9 @@
     /// the far left and the switch on the far right.
     /// </summary>
     [Parameter] public bool Stretch { get; set; }
+
+    /// <summary>A stretched row's mark before its words, such as a channel's logo. Decorative: the label names it.</summary>
+    [Parameter] public RenderFragment? Leading { get; set; }
 
     private RenderFragment Text => __builder =>
     {
@@ -91,6 +99,7 @@
             if (Size == ToggleSize.Sm) name += " toggle--sm";
             if (Checked) name += " is-on";
             if (Stretch) name += " is-stretch";
+            if (Stretch && Leading is not null) name += " has-leading";
             return string.IsNullOrWhiteSpace(Class) ? name : name + " " + Class;
         }
     }

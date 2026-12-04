@@ -1,0 +1,61 @@
+/* As Customers' gutters and heading; the sections as one card of rows on the muted page (as Customer details' lists). */
+.mobile-knowledge { display: grid; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-3xl); align-content: start; }
+.mobile-knowledge__intro { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
+/* The floating Test as a customer: at the right, just above the text box (in the footer, so it never covers it). */
+.mobile-knowledge__float { display: flex; justify-content: flex-end; padding: 0 var(--spacing-lg) var(--spacing-sm); pointer-events: none; }
+/* The customer's question above the text box, as a quiet card (as the web's), with × to clear it. */
+.mobile-knowledge__asked { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-md); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); color: var(--colors-text-secondary); }
+.mobile-knowledge__asked ::deep p { flex: 1; min-width: 0; }
+.mobile-knowledge__asked ::deep .mobile-knowledge__asked-icon { flex: none; color: var(--colors-accent-violet-text); }
+.mobile-knowledge__asked ::deep .mobile-knowledge__asked-clear { flex: none; color: var(--colors-icon-muted); }
+::deep .mobile-knowledge__muted { color: var(--colors-text-muted); }
+.mobile-knowledge ::deep .mobile-knowledge__bleed { margin-inline: calc(var(--spacing-xl) * -1); }
+
+/* The things to check: a quiet card, the brand's tint on its mark (red is rare). */
+.mobile-knowledge__check { display: flex; align-items: flex-start; gap: var(--spacing-md); padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+/* Tappable as a whole: it shades while pressed, as a row does. */
+.mobile-knowledge__check.is-tappable { cursor: pointer; transition: background-color var(--ds-motion-fast) ease; -webkit-tap-highlight-color: transparent; }
+.mobile-knowledge__check.is-tappable:active { background: var(--colors-interaction-hover); }
+.mobile-knowledge__check-icon { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg); color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+.mobile-knowledge__check-copy { display: grid; gap: var(--spacing-2xs); min-width: 0; justify-items: start; }
+.mobile-knowledge__check-copy ::deep .mobile-knowledge__check-button { margin-block-start: var(--spacing-sm); }
+
+.mobile-knowledge__known { display: grid; gap: var(--spacing-md); }
+.mobile-knowledge ::deep .mobile-knowledge__search { border-radius: var(--radius-radius-full); }
+.mobile-knowledge__sections { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); overflow: hidden; }
+.mobile-knowledge__sections > li + li { border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+/* Just told or saved: its section lights for a moment (as the web). */
+.mobile-knowledge__item.is-fresh { animation: mobile-knowledge-fresh 1.6s var(--ds-motion-ease) 1; }
+@keyframes mobile-knowledge-fresh { 0%, 40% { background: var(--colors-accent-brand-subtle); } 100% { background: transparent; } }
+/* Being edited, the other sections stay where they are, quieter, until Save or Cancel. */
+.mobile-knowledge__sections:has(.is-editing) > .mobile-knowledge__item:not(.is-editing) { opacity: .5; }
+
+/* Pressing shows on the whole row, only while pressed: a phone keeps hover after a tap, which split the row in two. */
+.mobile-knowledge__sections ::deep .mobile-knowledge__section:hover, .mobile-knowledge__body ::deep .mobile-knowledge__summary-button:hover { background: transparent; }
+.mobile-knowledge__item { transition: background-color var(--ds-motion-fast) ease; }
+.mobile-knowledge__item:not(.is-editing):has(.mobile-knowledge__section:active, .mobile-knowledge__summary-button:active) { background: var(--colors-interaction-hover); }
+@media (hover: hover) { .mobile-knowledge__item:not(.is-editing):hover { background: var(--colors-interaction-hover); } }
+/* The heading: mark, name and when it changed, and the chevron that turns as it opens. */
+.mobile-knowledge__sections ::deep .mobile-knowledge__section { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg) var(--spacing-xs); color: var(--colors-text-primary); text-align: start; border-radius: 0; }
+.mobile-knowledge__section-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.mobile-knowledge__sections ::deep .mobile-knowledge__chevron { flex: none; color: var(--colors-icon-muted); transition: transform var(--ds-motion-base) var(--ds-motion-ease); }
+.mobile-knowledge__item.is-open ::deep .mobile-knowledge__chevron { transform: rotate(180deg); }
+
+/* The summary, in line with the name: two lines closed, in full open, and the same words in one box while editing. */
+.mobile-knowledge__body { display: grid; gap: var(--spacing-md); padding: 0 var(--spacing-lg) var(--spacing-md) calc(var(--spacing-lg) + var(--spacing-3xl) + var(--spacing-md)); }
+.mobile-knowledge__body ::deep .mobile-knowledge__summary-button { display: block; width: 100%; padding: 0; color: var(--colors-text-secondary); text-align: start; border-radius: 0; }
+.mobile-knowledge__body ::deep .mobile-knowledge__summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mobile-knowledge__item.is-open .mobile-knowledge__body ::deep .mobile-knowledge__summary-button { color: var(--colors-text-primary); }
+.mobile-knowledge__item.is-open .mobile-knowledge__body ::deep .mobile-knowledge__summary { -webkit-line-clamp: unset; }
+.mobile-knowledge__body ::deep .mobile-knowledge__box { overflow-wrap: anywhere; }
+/* The box keeps the paragraph's line spacing, so the words don't move when it opens. */
+.mobile-knowledge__body ::deep textarea.mobile-knowledge__box, .mobile-knowledge__body ::deep .mobile-knowledge__box textarea { line-height: var(--typography-leading-leading-sm); }
+.mobile-knowledge__actions { display: flex; }
+
+/* The topic's mark, in the web's tints. */
+.mobile-knowledge__topic { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg); }
+.mobile-knowledge__topic.is-amber { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-subtle); }
+.mobile-knowledge__topic.is-teal { color: var(--colors-accent-teal-text); background: var(--colors-accent-teal-subtle); }
+.mobile-knowledge__topic.is-violet { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.mobile-knowledge__topic.is-cyan { color: var(--colors-accent-cyan-text); background: var(--colors-accent-cyan-subtle); }
+@media (prefers-reduced-motion: reduce) { .mobile-knowledge__item.is-fresh { animation: none; } .mobile-knowledge__sections ::deep .mobile-knowledge__chevron { transition: none; } }

@@ -1,0 +1,57 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@attribute [Route(MobileRoutes.AllowNotifications)]
+@layout BareLayout
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IMobilePush Push
+@inject MobileHostState Host
+
+@* After naming the business, before Overview (designer, 25 November 2026): why yára would notify, then Android's own
+   prompt only if the person wants it. Asking here, with the reasons, rather than on first launch, keeps people from
+   refusing out of habit (as WhatsApp and Duolingo ask). Laid out as the business step before it: the app's mark, the
+   title, then the three moments it's for; reworked after review, when a large centred title over a mock notification
+   felt like a marketing page. Not now goes straight in; Settings can turn it on later. *@
+<PageTitle>@MobileBrand.PageTitle("Turn on push notifications")</PageTitle>
+
+<AuthScreen Busy="_asking">
+    <Title>Turn on push notifications</Title>
+    <Description>So you know the moment your AI needs you.</Description>
+    <ChildContent>
+        @* Each one says who and what, so you know whether to open it now; your phone's lock-screen setting decides
+           whether that shows while it's locked (designer, 25 November 2026). *@
+        <AuthReasons Items="Reasons" Label="You'll hear from yára when" Note="Each one says who it's about. Your phone's lock-screen settings decide what shows while it's locked." />
+    </ChildContent>
+    <Footer>
+        <Button Size="ButtonSize.Large" Busy="_asking" disabled="@_asking" @onclick="TurnOnAsync">Turn on notifications</Button>
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_asking" @onclick="Continue">Not now</Button>
+    </Footer>
+</AuthScreen>
+
+@code {
+    private static readonly (IconName Glyph, string Words)[] Reasons =
+    [
+        (IconName.RiQuestionAnswerFill, "Your agent has a question"),
+        (IconName.RiUserSharedFill, "A customer is handed to you"),
+        (IconName.RiAlarmWarningFill, "A task is urgent"),
+    ];
+
+    private bool _asking;
+
+    protected override void OnInitialized() => Host.BackRequested += BackRequested;
+
+    private async Task TurnOnAsync()
+    {
+        _asking = true;
+        Push.SetEnabled(true);
+        try { await Push.RequestAsync(); }
+        finally { _asking = false; }
+        Continue();
+    }
+
+    private void Continue() => Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+
+    // The account is made: Back has nowhere to go but in.
+    private bool BackRequested() => true;
+
+    public void Dispose() => Host.BackRequested -= BackRequested;
+}

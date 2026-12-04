@@ -1,0 +1,64 @@
+using System.Runtime.CompilerServices;
+
+namespace Parrot.SharedComponents.Features.Inbox;
+
+public enum InboxAuthorKind { Unknown, Human, Agent }
+
+/// <summary>Message-time authorship. Never infer old authors from today's reply owner.</summary>
+public sealed record InboxAuthorIdentity(string Id, string Name, InboxAuthorKind Kind,
+    string? AvatarStyle = null, string? AvatarTone = null);
+
+/// <summary>A short, server-confirmed preparing lease, not inferred from assignment.</summary>
+public sealed record InboxAgentActivity(string RunId, InboxAuthorIdentity Agent, string ControlRevision,
+    DateTimeOffset ExpiresAt)
+{
+    public bool VisibleFor(InboxAgentControl? control, DateTimeOffset now) =>
+        !string.IsNullOrWhiteSpace(RunId) && Agent.Kind == InboxAuthorKind.Agent &&
+        !string.IsNullOrWhiteSpace(Agent.Id) && !string.IsNullOrWhiteSpace(Agent.Name) &&
+        control is { Owner: InboxReplyOwner.Agent, Question: null, Approval: null } &&
+        control.AgentName == Agent.Name && ControlRevision == control.Revision && ExpiresAt > now;
+}
+
+/// <summary>Ordered per subscription. Activity is a snapshot: null clears it. Messages deduplicate by ID.</summary>
+public sealed record InboxLiveUpdate(long Sequence, InboxChatMessage? Message = null, InboxAgentActivity? Activity = null,
+    bool RequiresControlRefresh = false)
+{
+    public InboxThreadPage? FreshThread { get; init; }
+    public bool NewIncoming { get; init; }
+}
+
+/// <summary>Workspace-scoped Inbox invalidations; the authenticated API remains the source of truth.</summary>
+public interface IInboxLiveData
+{
+    bool ResumesAutomatically => false;
+    event Action<string>? QueueChanged { add { } remove { } }
+    IAsyncEnumerable<InboxLiveUpdate> WatchAsync(string workspace, InboxConversationKey key, CancellationToken token);
+}
+
+public sealed class UnavailableInboxLiveData : IInboxLiveData
+{
+    public async IAsyncEnumerable<InboxLiveUpdate> WatchAsync(string workspace, InboxConversationKey key,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        await Task.CompletedTask;
+        yield break; // No invented activity, replies or successful connection in Release.
+    }
+}
+
+public static class InboxMessageAuthors
+{
+    public static bool IsCurrentUser(InboxChatMessage message, string? userId) => message.Outgoing &&
+        (message.Identity is { Kind: InboxAuthorKind.Human } person && !string.IsNullOrWhiteSpace(userId) &&
+         string.Equals(person.Id, userId, StringComparison.Ordinal) ||
+         message.Identity is null && string.Equals(message.Author, "You", StringComparison.Ordinal));
+
+    public static string Name(InboxChatMessage message) =>
+        message.Identity?.Name ?? (string.IsNullOrWhiteSpace(message.Author) ? "Business" : message.Author);
+
+    public static bool StartsGroup(InboxChatMessage? previous, InboxChatMessage current) => current.Outgoing &&
+        (previous is null || !previous.Outgoing || previous.Identity?.Id != current.Identity?.Id ||
+         previous.Identity?.Kind != current.Identity?.Kind || Name(previous) != Name(current) ||
+         !previous.AgentsInvolved.Select(agent => agent.Id).SequenceEqual(current.AgentsInvolved.Select(agent => agent.Id)) ||
+         current.ReceivedAt - previous.ReceivedAt > TimeSpan.FromMinutes(5));
+}

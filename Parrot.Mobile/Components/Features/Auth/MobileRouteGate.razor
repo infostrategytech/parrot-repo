@@ -1,0 +1,27 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@inject MobileAuthSession Session
+@implements IDisposable
+
+@if (Session.RequiresSignIn && !Session.SignedIn && !IsPublic)
+{
+    <RedirectToSignIn />
+}
+else if (Session.NeedsWorkspaceSetup && !IsPublic && Route.PageType != typeof(BusinessSetupPage))
+{
+    <RedirectToSignIn Destination="@MobileRoutes.SetUpBusiness" />
+}
+else
+{
+    <RouteView RouteData="Route" DefaultLayout="typeof(MainLayout)" />
+    <FocusOnNavigate RouteData="Route" Selector="h1" />
+}
+
+@code {
+    [Parameter, EditorRequired] public RouteData Route { get; set; } = default!;
+    private bool IsPublic => Route.PageType == typeof(WelcomePage) || Route.PageType == typeof(ConfirmSignInPage) || Route.PageType == typeof(SignInPage) || Route.PageType == typeof(RegisterPage) ||
+        Route.PageType == typeof(VerifyEmailPage) || Route.PageType == typeof(ForgotPasswordPage) ||
+        Route.PageType == typeof(ResetPasswordPage) || Route.PageType == typeof(PasswordUpdatedPage);
+    protected override void OnInitialized() => Session.Changed += SessionChanged;
+    private void SessionChanged() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Session.Changed -= SessionChanged;
+}

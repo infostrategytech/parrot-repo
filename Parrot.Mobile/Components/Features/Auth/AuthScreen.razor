@@ -1,0 +1,95 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@implements IAsyncDisposable
+@inject MobileHostState Host
+@inject IJSRuntime JS
+
+@* One frame for every step of signing in and creating an account (designer, 24 November 2026: premium, the way
+   ChatGPT, Grok and Claude do it). One thing per screen: a large heading set on the left, a quiet line under it,
+   the fields running the full width of the screen with no icons in them, and the one action pinned at the foot,
+   where the thumb is and where it rides above the keyboard. Back is a round button at the top, nothing else up
+   there. The welcome screen uses it with a picture above the words instead. *@
+<div class="mobile-shell auth-screen @(Hero is not null ? "has-hero" : null) @Class">
+    <MobileFrame Footer="@Actions">
+        <div class="auth-screen__page">
+            @if (OnBack.HasDelegate)
+            {
+                <div class="auth-screen__bar">
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="auth-screen__back" aria-label="@BackLabel" disabled="@Busy" @onclick="OnBack">
+                        <IconLeft><Icon Name="IconName.RiArrowLeftLine" Size="IconSize.Md" /></IconLeft>
+                    </Button>
+                </div>
+            }
+            @if (Hero is not null)
+            {
+                <div class="auth-screen__hero" aria-hidden="true">@Hero</div>
+            }
+            @if (Title is not null)
+            {
+                <header class="auth-screen__head" aria-live="polite">
+                    @if (Lead is not null)
+                    {
+                        <div class="auth-screen__lead">@Lead</div>
+                    }
+                    <Typography TextStyle="@(Hero is not null ? TextStyle.DisplayBold : TextStyle.HeadingH1Semibold)" As="h1" Prose Class="auth-screen__title">@Title</Typography>
+                    @if (Description is not null)
+                    {
+                        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="auth-screen__lede">@Description</Typography>
+                    }
+                </header>
+            }
+            @if (ChildContent is not null)
+            {
+                <div class="auth-screen__body">@ChildContent</div>
+            }
+        </div>
+    </MobileFrame>
+</div>
+
+@code {
+    [Parameter] public RenderFragment? Title { get; set; }
+    [Parameter] public RenderFragment? Description { get; set; }
+    /// <summary>Something small just above the title, set on the left with it: the returning person's picture.</summary>
+    [Parameter] public RenderFragment? Lead { get; set; }
+    /// <summary>A picture above the words (the welcome screen).</summary>
+    [Parameter] public RenderFragment? Hero { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>The step's action, pinned at the foot of the screen.</summary>
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public EventCallback OnBack { get; set; }
+    [Parameter] public string BackLabel { get; set; } = "Back";
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private RenderFragment? Actions => Footer is null ? null : @<div class="auth-screen__actions">@Footer</div>;
+
+    private IJSObjectReference? _module, _binding;
+    private DotNetObjectReference<AuthScreen>? _reference;
+
+    // Outside the app's layout, the screen follows the phone's dark appearance itself.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./mobile-host.js");
+            _reference = DotNetObjectReference.Create(this);
+            _binding = await _module.InvokeAsync<IJSObjectReference>("bindMobileHost", _reference);
+        }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+    }
+
+    [JSInvokable] public void SetDarkMode(bool dark) => Host.SetDarkMode(dark);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_binding is not null) { await _binding.InvokeVoidAsync("dispose"); await _binding.DisposeAsync(); }
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        catch (OperationCanceledException) { }
+        finally { _reference?.Dispose(); }
+    }
+}

@@ -1,0 +1,11 @@
+/* A long job description shows its first lines until Show all. */
+::deep .agent-job__summary.is-clipped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.agent-job__about { display: grid; gap: var(--spacing-md); }
+.agent-job__actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
+/* A tool that needs reconnecting: its mark and words, no switch (it's fixed on the web). */
+.agent-job__tool { display: flex; align-items: center; gap: var(--spacing-md); }
+.agent-job__tool-words { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+/* A setting the account can't change yet: its words, and Unavailable beside them. */
+.agent-job__fixed { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
+/* Ask first or straight ahead, under its tool's switch: the question, the two answers, what the chosen one means. */
+.agent-job__mode { display: grid; gap: var(--spacing-xs); padding-inline-start: calc(var(--spacing-3xl) + var(--spacing-sm) + var(--spacing-md)); }

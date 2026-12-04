@@ -1,0 +1,100 @@
+.mobile-chat-header {
+  /* Missing from Figma: the scroll edge's blur and dim, and the header avatar size (between Md 32px and Lg 48px). */
+  --ds-mobile-chat-edge-blur: 6px;
+  --ds-mobile-chat-edge-top: 78%;
+  --ds-mobile-chat-edge-mid: 40%;
+  --ds-mobile-chat-edge-reach: var(--spacing-2xl);
+  --ds-mobile-chat-avatar: 40px;
+  /* Back's glass sits in the Button's icon slot, so it is given the pill radius rather than inheriting a square. */
+  --ds-mobile-glass-radius: var(--radius-radius-full);
+  display: flex;
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  padding: calc(var(--spacing-sm) + var(--ds-mobile-safe-top, env(safe-area-inset-top, var(--spacing-none)))) var(--spacing-md) var(--spacing-sm);
+  border: 0;
+  background: transparent;
+  /* Gaps and the edge are not a touch-blocking toolbar over the timeline. */
+  pointer-events: none;
+}
+/* The scroll edge (designer, 13 November 2026): messages pass under the header, blurred and dimmed more the higher
+   they go, so they fade out at the top instead of being cut off by a solid band (iOS's scroll edge, the ChatGPT app).
+   A mask (only its opacity counts, so any solid colour) makes the blur progressive. It is stationary: no scroll handler, per-message opacity or moving blur. */
+.mobile-chat-header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 calc(var(--ds-mobile-chat-edge-reach) * -1);
+  pointer-events: none;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--ds-mobile-page-background, var(--colors-surface-background)) var(--ds-mobile-chat-edge-top), transparent),
+    color-mix(in srgb, var(--ds-mobile-page-background, var(--colors-surface-background)) var(--ds-mobile-chat-edge-mid), transparent) 55%,
+    transparent);
+  -webkit-backdrop-filter: blur(var(--ds-mobile-chat-edge-blur));
+  backdrop-filter: blur(var(--ds-mobile-chat-edge-blur));
+  -webkit-mask-image: linear-gradient(to bottom, currentColor 45%, transparent);
+  mask-image: linear-gradient(to bottom, currentColor 45%, transparent);
+}
+/* Floating glass controls: MobileGlass is the material; these only shape them. */
+.mobile-chat-header__profile,
+.mobile-chat-header ::deep .mobile-chat-header__back {
+  position: relative;
+  isolation: isolate;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: var(--spacing-4xl);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-text-primary);
+  background: none;
+  pointer-events: auto;
+}
+.mobile-chat-header__profile {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xs) var(--spacing-md) var(--spacing-xs) var(--spacing-xs);
+}
+.mobile-chat-header__profile--loading { pointer-events: none; }
+.mobile-chat-header ::deep .mobile-chat-header__back {
+  width: var(--spacing-4xl);
+  height: var(--spacing-4xl);
+  min-width: var(--spacing-4xl);
+  padding: var(--spacing-none);
+  flex: 0 0 auto;
+  color: var(--colors-icon-primary);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter);
+}
+/* The glass hides a ghost button's pressed shade, so Back answers with the shared press scale instead. */
+.mobile-chat-header ::deep .mobile-chat-header__back:active { background: none; transform: scale(var(--ds-mobile-press-scale, .97)); }
+.mobile-chat-header__avatar { flex: 0 0 auto; }
+.mobile-chat-header__avatar ::deep .petal-avatar { width: var(--ds-mobile-chat-avatar); height: var(--ds-mobile-chat-avatar); border-radius: var(--radius-radius-full); }
+.mobile-chat-header__identity { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.mobile-chat-header__identity--loading { flex: 1; }
+.mobile-chat-header ::deep .mobile-chat-header__name { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mobile-chat-header__channel { display: flex; gap: var(--spacing-xs); align-items: center; color: var(--colors-text-secondary); }
+.mobile-chat-header__channel ::deep .channel-glyph { width: var(--icon-size-icon-sm); height: var(--icon-size-icon-sm); }
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-chat-header::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(to bottom, var(--ds-mobile-page-background, var(--colors-surface-background)) 60%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-chat-header ::deep .mobile-chat-header__back { transition: none; }
+  .mobile-chat-header ::deep .mobile-chat-header__back:active { transform: none; }
+}
+/* The name pill opens customer details: a stretched button over it, with the shared press scale on the whole pill. */
+.mobile-chat-header__profile { transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter); }
+.mobile-chat-header__profile:has(.mobile-chat-header__details:active) { transform: scale(var(--ds-mobile-press-scale, .97)); }
+/* This label-free action stretches over a pill; it is not a square icon-only button. Let inset stretch BOTH axes.
+   Otherwise Button's aspect-ratio makes a tall circle whose clipped corner misses the customer's avatar. */
+.mobile-chat-header ::deep .mobile-chat-header__details { position: absolute; z-index: 1; inset: 0; width: auto; height: auto; aspect-ratio: auto; min-height: 0; padding: var(--spacing-none); border-radius: inherit; background: none; -webkit-tap-highlight-color: transparent; }
+.mobile-chat-header ::deep .mobile-chat-header__details:active { background: none; }
+/* The note count reads as the note colour, not the channel's. */
+.mobile-chat-header__notes { display: inline-flex; align-items: center; gap: var(--spacing-2xs); color: var(--colors-accent-amber-text); }
+.mobile-chat-header__notes ::deep .icon { width: var(--icon-size-icon-sm); height: var(--icon-size-icon-sm); }

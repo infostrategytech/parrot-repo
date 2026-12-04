@@ -1,0 +1,48 @@
+@attribute [Route(MobileRoutes.More)]
+@layout MainLayout
+@inject MobileAuthSession Auth
+@inject MobileReturningSignIn Returning
+@inject MobileLastPlace LastPlace
+@inject NavigationManager Nav
+@inject MobileAppVersion AppVersion
+
+<PageTitle>@MobileBrand.PageTitle("More")</PageTitle>
+<div class="mobile-more">
+    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>More</Typography>
+    @foreach (var group in MobileNavigationMap.More)
+    {
+        <section class="mobile-more__group" aria-label="@group.Title">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-more__subtle">@group.Title</Typography>
+            <div class="mobile-more__items">
+                @foreach (var entry in group.Entries)
+                {
+                    <MobileMenuRow Label="@entry.Label" Href="@entry.Path" Glyph="entry.Glyph" />
+                }
+            </div>
+        </section>
+    }
+    @* Your account under its own heading: Settings is a place, so it's a row; Sign out is an action, so it's a button,
+       never a row with an arrow (designer review, 27 November 2026). *@
+    <section class="mobile-more__group" aria-label="Account">
+        <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-more__subtle">Account</Typography>
+        <div class="mobile-more__items">
+            <MobileMenuRow Label="Settings" Description="Profile, notifications, security and your business" Href="@MobileRoutes.Settings" Glyph="IconName.RiSettings4Fill" />
+        </div>
+    </section>
+    <footer class="mobile-more__account">
+        @if (Auth.SignedIn)
+        {
+            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="SignOut">Sign out</Button>
+        }
+        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-more__subtle">Version @AppVersion.Version (@AppVersion.Build)</Typography>
+    </footer>
+</div>
+
+@code {
+    private void SignOut()
+    {
+        Auth.End();
+        LastPlace.Forget();
+        Nav.NavigateTo(Returning.EntryRoute, replace: true);
+    }
+}

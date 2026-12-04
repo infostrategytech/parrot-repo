@@ -1,0 +1,90 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@attribute [Route(MobileRoutes.AllowFingerprint)]
+@layout BareLayout
+@implements IDisposable
+@inject NavigationManager Nav
+@inject MobileReturningSignIn Returning
+@inject IMobileBiometrics Biometrics
+@inject IMobileDeviceSignIn DeviceSignIn
+@inject MobileHostState Host
+
+@* Right after a log-in with the password, once per person on this phone (designer, 25 November 2026, as PayPal asks):
+   next time, their fingerprint instead of typing it. Turn on asks for the fingerprint there and then, so it's known to
+   work before it's needed. Not now goes straight in; Sign-in & security can turn it on later. *@
+<PageTitle>@MobileBrand.PageTitle("Log in with your fingerprint")</PageTitle>
+
+<AuthScreen Busy="_busy">
+    <Title>Log in with your fingerprint</Title>
+    <Description>Next time, skip typing your password.</Description>
+    <ChildContent>
+        <AuthReasons Items="Reasons" Label="With fingerprint log-in" Note="Your fingerprint stays on this phone. yára never sees it." />
+        @if (_message is not null) { <InlineError Message="@_message" /> }
+    </ChildContent>
+    <Footer>
+        <Button Size="ButtonSize.Large" Busy="_busy" disabled="@_busy" @onclick="TurnOnAsync">Turn on</Button>
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="NotNow">Not now</Button>
+    </Footer>
+</AuthScreen>
+
+@code {
+    private static readonly (IconName Glyph, string Words)[] Reasons =
+    [
+        (IconName.RiFingerprintFill, "Touch the sensor to log in"),
+        (IconName.RiLock2Fill, "Your password still works too"),
+        (IconName.RiShieldCheckFill, "Turn it off in Sign-in & security"),
+    ];
+
+    private readonly CancellationTokenSource _life = new();
+    private bool _busy;
+    private string? _message;
+
+    protected override void OnInitialized()
+    {
+        if (Returning.Account is null) { Continue(); return; }
+        Host.BackRequested += BackRequested;
+    }
+
+    private async Task TurnOnAsync()
+    {
+        if (Returning.Account is not { } account) { Continue(); return; }
+        _busy = true;
+        _message = null;
+        try
+        {
+            var result = await Biometrics.AuthenticateAsync("Turn on fingerprint log-in", "Touch the sensor to confirm it’s you", _life.Token);
+            if (result is MobileBiometricResult.Cancelled or MobileBiometricResult.UsePassword) return;
+            if (result != MobileBiometricResult.Passed)
+            {
+                _message = result == MobileBiometricResult.Locked ? "Too many tries. Try again later from Sign-in & security." : "Your fingerprint couldn’t be checked. Try again.";
+                return;
+            }
+            if (!await DeviceSignIn.RegisterAsync(account.Email, _life.Token))
+            {
+                _message = "We couldn’t turn it on. Check your connection and try again.";
+                return;
+            }
+            Returning.SetFingerprint(true);
+            Continue();
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { _message = "We couldn’t turn it on. Check your connection and try again."; }
+        finally { _busy = false; }
+    }
+
+    private void NotNow()
+    {
+        Returning.MarkFingerprintOffered();
+        Continue();
+    }
+
+    private void Continue() => Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+    // Already logged in: there's nothing to go back to, so the phone's back stays here, as on the notifications step.
+    private bool BackRequested() => true;
+
+    public void Dispose()
+    {
+        Host.BackRequested -= BackRequested;
+        _life.Cancel();
+        _life.Dispose();
+    }
+}

@@ -1,0 +1,197 @@
+@attribute [Route(MobileRoutes.Billing)]
+@layout MainLayout
+@implements IDisposable
+@using System.Globalization
+@using Parrot.SharedComponents.Features.Billing
+@inject IWorkspaceBilling Billing
+@inject IMobileShellData Shell
+@inject MobileAuthSession Auth
+@inject NavigationManager Nav
+
+<PageTitle>@MobileBrand.PageTitle("Plans & billing")</PageTitle>
+<section class="mobile-billing" aria-busy="@(_loading ? "true" : "false")">
+    <header class="mobile-billing__heading">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Plans &amp; billing</Typography>
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-billing__muted">Your plan, usage and payments for @_workspaceName.</Typography>
+    </header>
+    @if (_loading)
+    {
+        <LoadingState Title="Checking your plan" />
+    }
+    else if (_error is not null)
+    {
+        <InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action></InlineError>
+    }
+    else if (_overview?.Access == BillingAccess.Forbidden)
+    {
+        <EmptyState Glyph="IconName.RiLock2Fill" Title="Billing is managed by your workspace owner" Description="Only the owner or a billing manager can view these details." />
+    }
+    else if (_overview?.Access != BillingAccess.Available)
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Billing details aren’t connected on mobile yet. No plan or payment has been changed." />
+    }
+    else
+    {
+        @if (_overview.IsPreview)
+        {
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-billing__muted">Local preview · Plan details and prices are examples.</Typography>
+        }
+        @if (_overview.Subscription is { } plan)
+        {
+            <section class="mobile-billing__card" aria-labelledby="billing-plan">
+                <div class="mobile-billing__row">
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="h2" Prose Class="mobile-billing__muted" id="billing-plan">Your plan</Typography>
+                    <StatusBadge Tone="StatusTone.Neutral">@plan.Status</StatusBadge>
+                </div>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="p" Prose>@plan.Name</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">@plan.Description</Typography>
+                <div class="mobile-billing__renewal">
+                    <Icon Name="IconName.RiCalendarCheckFill" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@plan.Cycle billing@((plan.RenewsOn is { } renewal) ? $" · Renews {Date(renewal)}" : "")</Typography>
+                </div>
+                @if (_overview.Plans is { Count: > 0 })
+                {
+                    <Button FullWidth Variant="ButtonVariant.Secondary" @onclick="OpenPlans">View plans</Button>
+                }
+            </section>
+            <section class="mobile-billing__card" aria-labelledby="billing-usage">
+                <div class="mobile-billing__heading">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose id="billing-usage">Usage this period</Typography>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-billing__muted">@Date(plan.PeriodStart) – @Date(plan.PeriodEnd)</Typography>
+                </div>
+                @if (plan.ConversationsUsed is { } used)
+                {
+                    <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@Number(used)<Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-billing__muted"> conversations</Typography></Typography>
+                    @if (plan.ConversationLimit is > 0)
+                    {
+                        var limit = plan.ConversationLimit.Value;
+                        <ProgressBar Value="@Math.Min(used, limit)" Max="@limit" Label="@($"{Number(used)} of {Number(limit)} conversations")" />
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">@Number(Math.Max(0, limit - used)) left this period</Typography>
+                        @if (used >= limit) { <InlineError Tone="InlineErrorTone.Info" Message="You’ve reached this period’s conversation allowance." /> }
+                    }
+                    else
+                    {
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">@(plan.ConversationLimit == 0 ? "No conversations included in this plan." : "No conversation limit provided.")</Typography>
+                    }
+                }
+                else { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">Conversation usage isn’t available yet.</Typography> }
+                @if (plan.ActiveAgents is { } agents)
+                {
+                    <div class="mobile-billing__row mobile-billing__separated">
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">Active AI agents</Typography>
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold">@Number(agents)</Typography>
+                    </div>
+                }
+            </section>
+        }
+        else
+        {
+            <EmptyState Glyph="IconName.RiBankCardFill" Title="No plan details yet" Description="Your subscription will appear here when billing is connected to this workspace." />
+        }
+        <section class="mobile-billing__history" aria-labelledby="billing-history">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose id="billing-history">Recent invoices</Typography>
+            @if (_overview.RecentInvoices is not { Count: > 0 })
+            {
+                <EmptyState Size="EmptyStateSize.Panel" Title="No invoices yet" Description="Invoices will appear here when they’re issued." />
+            }
+            else
+            {
+                <div class="mobile-billing__invoices">
+                    @foreach (var invoice in _overview.RecentInvoices.OrderByDescending(i => i.IssuedOn).Take(5))
+                    {
+                        <article class="mobile-billing__invoice" @key="invoice.Id">
+                            <div class="mobile-billing__row">
+                                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="p" Prose>@Money(invoice.Total)</Typography>
+                                <StatusBadge Tone="@Tone(invoice.Status)">@invoice.Status</StatusBadge>
+                            </div>
+                            <MobileMenuRow Label="@invoice.Id" Description="@Date(invoice.IssuedOn)" ShowIcon="false" OnClick="() => OpenInvoice(invoice)" />
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-billing__muted">Plan changes, payment methods and invoice downloads aren’t available in the app yet.</Typography>
+    }
+</section>
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="_showPlans" Title="Plans" View="plans" OnClose="ClosePlans">
+        <div class="mobile-billing__sheet">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">Compare what’s included. Viewing plans won’t change your subscription.</Typography>
+            @foreach (var option in _overview?.Plans ?? [])
+            {
+                <article class="mobile-billing__card">
+                    <div class="mobile-billing__row">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h3" Prose>@option.Name</Typography>
+                        @if (option.Id == _overview?.Subscription?.PlanId) { <StatusBadge Tone="StatusTone.Brand">Current plan</StatusBadge> }
+                    </div>
+                    @if (option.MonthlyPrice is { } amount)
+                    {
+                        <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@Money(amount)<Typography TextStyle="TextStyle.Small12Medium" Class="mobile-billing__muted"> /month</Typography></Typography>
+                    }
+                    <ul class="mobile-billing__features">
+                        @foreach (var feature in option.Features)
+                        {
+                            <li><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.BodySmallMedium" Prose>@feature</Typography></li>
+                        }
+                    </ul>
+                </article>
+            }
+        </div>
+    </MobileSheet>
+    <MobileSheet Open="@(_invoice is not null)" Title="Invoice details" View="invoice" OnClose="CloseInvoice">
+        @if (_invoice is { } item)
+        {
+            <div class="mobile-billing__sheet">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="p" Prose>@Money(item.Total)</Typography>
+                <div class="mobile-billing__row"><Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-billing__muted">Status</Typography><StatusBadge Tone="@Tone(item.Status)">@item.Status</StatusBadge></div>
+                <div class="mobile-billing__row"><Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-billing__muted">Invoice</Typography><Typography TextStyle="TextStyle.BodySmallMedium">@item.Id</Typography></div>
+                <div class="mobile-billing__row"><Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-billing__muted">Issued</Typography><Typography TextStyle="TextStyle.BodySmallMedium">@Date(item.IssuedOn)</Typography></div>
+                <div class="mobile-billing__row"><Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-billing__muted">Currency</Typography><Typography TextStyle="TextStyle.BodySmallMedium">@item.Total.Currency</Typography></div>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">Invoice downloads aren’t available on mobile yet.</Typography>
+            </div>
+        }
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    private readonly CancellationTokenSource _life = new();
+    private WorkspaceBillingOverview? _overview;
+    private BillingInvoice? _invoice;
+    private string _workspaceName = "this workspace";
+    private string? _error;
+    private bool _loading, _showPlans;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        if (_loading) return;
+        _loading = true; _error = null;
+        try
+        {
+            var workspace = await Shell.ReadAsync(_life.Token);
+            _workspaceName = workspace.WorkspaceName;
+            var overview = await Billing.ReadAsync(workspace.WorkspaceId, _life.Token);
+            if (overview.WorkspaceId != workspace.WorkspaceId) { _overview = null; _error = "We couldn’t confirm billing for this workspace. Try again."; return; }
+            _overview = overview;
+        }
+        catch (OperationCanceledException) when (_life.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { Auth.End(); Nav.NavigateTo(MobileRoutes.SignIn, replace: true); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { _error = "Couldn’t load billing. Check your connection and try again."; }
+        finally { _loading = false; }
+    }
+    private void OpenPlans() => _showPlans = true;
+    private void ClosePlans() => _showPlans = false;
+    private void OpenInvoice(BillingInvoice invoice) => _invoice = invoice;
+    private void CloseInvoice() => _invoice = null;
+    private void BeforeNavigation(LocationChangingContext context)
+    {
+        if (!_showPlans && _invoice is null) return;
+        if (Auth.RequiresSignIn && !Auth.SignedIn) return;
+        context.PreventNavigation(); _showPlans = false; _invoice = null; StateHasChanged();
+    }
+    private static string Number(int value) => value.ToString("N0", CultureInfo.CurrentCulture);
+    private static string Date(DateOnly date) => date.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
+    private static string Money(BillingAmount amount) => CurrencyAmount.Format(amount.Amount, amount.Currency);
+    private static StatusTone Tone(BillingInvoiceStatus status) => status switch { BillingInvoiceStatus.Paid => StatusTone.Success, BillingInvoiceStatus.Pending => StatusTone.Warning, _ => StatusTone.Danger };
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

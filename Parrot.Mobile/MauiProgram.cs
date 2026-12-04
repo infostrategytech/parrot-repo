@@ -1,5 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
-using Parrot.SharedComponents.Services;
+using Parrot.Mobile.AppHost;
 
 namespace Parrot.Mobile
 {
@@ -8,19 +8,12 @@ namespace Parrot.Mobile
         public static MauiApp CreateMauiApp()
         {
             var builder = MauiApp.CreateBuilder();
-            builder
-                .UseMauiApp<App>()
-                .ConfigureFonts(fonts =>
-                {
-                    fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
-                });
+            // Razor uses the shared Geist assets, not template OpenSans.
+            builder.UseMauiApp<App>();
 
-            builder.Services.AddMauiBlazorWebView();
-
-            // The Aurora shell: rail state, the typed face of aurora-interop.js, and the single toast slot.
-            builder.Services.AddScoped<AppShellState>();
-            builder.Services.AddScoped<AuroraInterop>();
-            builder.Services.AddScoped<ToastService>();
+            // The real app, on the web's backend.
+            builder.Services.AddMobileFrontend();
+            builder.Services.AddMobileLiveBackend();
 
 #if DEBUG
     		builder.Services.AddBlazorWebViewDeveloperTools();

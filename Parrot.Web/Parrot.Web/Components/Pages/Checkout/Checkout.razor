@@ -1,3 +1,4 @@
+@page "/pay/{Token}"
 @page "/checkout/{Token}"
 @layout BareLayout
 @using System.Globalization
@@ -9,14 +10,11 @@
 
 <PageTitle>@(_view is null ? "Checkout" : $"{(Ended(_view.State) ? "Your order" : "Your cart")} · {_view.Business}")</PageTitle>
 
-@* The link an agent sends a customer in WhatsApp or Instagram, opened on a phone, signed out (Routes lets
-   /checkout/ through). A shop's cart and checkout, as shoppers know them from Amazon and eBay (designer, 3 December
-   2026): the business at the top, the items with their photos, an order summary, and Pay always in reach at the foot
-   of the screen; on a wider screen the summary sits beside the items, level with them. It is "Your cart" while it can
-   still change, and "Your order" once paid. For products and services alike: nothing assumes a delivery.
-   The prices come from the API as they are now; when they differ from what the business sent, the old price is
-   struck through beside the new, and one note says so. The link's time left counts down.
-   After paying, Accelerate sends the customer to /checkout/{token}/paid (PaymentReturn), which confirms the
+@* The link an agent sends a customer in WhatsApp or Instagram: what they're buying from whom, what it costs now,
+   and one button to pay. Opened on a phone, signed out (Routes lets /pay/ and /checkout/ through), so it is the business's
+   page, not yára's: no app chrome. The prices come from the API as they are now; when they differ from what the
+   business sent, the old one is struck through beside the new.
+   After paying, Accelerate sends the customer to /pay/{code}/paid (PaymentReturn; /checkout/{token}/paid for a link sent before short codes), which confirms the
    payment; links made before that came back here with ?paid=1, and are sent on there. *@
 <main class="@($"checkout{(_view is { } shown && !Ended(shown.State) ? " has-paybar" : null)}")">
     <CheckoutBar Business="@_view?.Business" LogoUrl="@_view?.LogoUrl" Loading="@(_view is null && !_invalid && _loadError is null)" />
@@ -291,7 +289,7 @@
 
     protected override void OnInitialized()
     {
-        if (Paid == "1") Navigation.NavigateTo($"checkout/{Uri.EscapeDataString(Token)}/paid", replace: true);
+        if (Paid == "1") Navigation.NavigateTo($"{CheckoutPaths.Of(Navigation.Uri)}/{Uri.EscapeDataString(Token)}/paid", replace: true);
     }
 
     // Read after the first render, as the invite page does: the browser's time zone is known only then.

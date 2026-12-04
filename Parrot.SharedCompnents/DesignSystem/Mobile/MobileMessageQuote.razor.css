@@ -1,0 +1,18 @@
+/* The quoted message as a quiet rounded card (designer, 15 November 2026): a soft fill of the surrounding text colour,
+   so it reads on a customer bubble, on the brand bubble and in the field. No coloured edge down one side. */
+.mobile-quote { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-radius-lg); background: color-mix(in srgb, currentColor 12%, transparent); }
+.mobile-quote ::deep .mobile-quote__target { flex: 1; min-width: 0; min-height: var(--spacing-4xl); padding: var(--spacing-sm) var(--spacing-md); color: inherit; text-align: start; justify-content: flex-start; white-space: normal; background: transparent; }
+.mobile-quote ::deep .mobile-quote__target:disabled { opacity: 1; color: inherit; background: transparent; }
+.mobile-quote ::deep .ds-button__label { min-width: 0; width: 100%; padding-inline: var(--spacing-none); }
+.mobile-quote__copy { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.mobile-quote ::deep .mobile-quote__preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; opacity: .85; }
+/* In a sent or received bubble: it sits above the words with the bubble's own rhythm. */
+.mobile-quote:not(.mobile-quote--draft) { margin: calc(var(--spacing-xs) * -1) calc(var(--spacing-sm) * -1) var(--spacing-xs); }
+/* In the field: one line of preview, inset to the field's rounded corners, with its own close. */
+.mobile-quote--draft { margin: var(--spacing-2xs) var(--spacing-2xs) var(--spacing-none); border-radius: var(--radius-radius-2xl); color: var(--colors-text-secondary); }
+.mobile-quote--draft ::deep .mobile-quote__preview { -webkit-line-clamp: 1; }
+.mobile-quote ::deep .mobile-quote__remove { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); color: var(--colors-icon-secondary); padding: var(--spacing-sm); background: transparent; }
+/* Tapping the quote: the card dims a touch while pressed, never a grey box over it (designer, 15 November 2026). */
+.mobile-quote { transition: opacity var(--ds-mobile-motion-fast, var(--ds-motion-fast)) ease; -webkit-tap-highlight-color: transparent; }
+.mobile-quote:has(.mobile-quote__target:active:not(:disabled)) { opacity: .7; }
+.mobile-quote ::deep .mobile-quote__target:active:not(:disabled), .mobile-quote ::deep .mobile-quote__target:hover:not(:disabled) { background: transparent; box-shadow: none; }

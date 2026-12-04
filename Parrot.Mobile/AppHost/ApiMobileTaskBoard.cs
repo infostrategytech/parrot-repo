@@ -1,0 +1,343 @@
+using System.Globalization;
+using System.Text.Json;
+using Parrot.SharedComponents.DesignSystem;
+using Parrot.SharedComponents.Features.Inbox;
+using Parrot.SharedComponents.Features.Tasks;
+
+namespace Parrot.Mobile.AppHost;
+
+/// <summary>The authenticated task list and mutations used by the web. The Inbox and Tasks tab read the same records.</summary>
+public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInboxCustomerTasks
+{
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
+    private readonly SemaphoreSlim _nonRepeatable = new(1, 1);
+    private readonly Dictionary<(string User, string Workspace, string Operation, Guid Request), TaskBoardItem?> _writes = [];
+    private MobileApiSessionData? _stageSession;
+    public event Action<string>? Changed;
+    public bool Available => CanCreate || Allows("analytics.tasks");
+    public bool CanCreate => Allows("conversations.view") || Allows("conversations.take-over");
+    public bool CanOpenConversation => Allows("conversations.view");
+    public bool HasNewStates => _stageSession is not null && ReferenceEquals(api.Current, _stageSession);
+
+    public async Task<IReadOnlyList<TaskBoardItem>> ListAsync(string workspace, CancellationToken token)
+    {
+        var session = Scope(workspace);
+        var tasks = await ReadWithDeadlineAsync(readToken => RequestAsync<List<TaskDto>>(session, HttpMethod.Get, "api/tasks", null, readToken), token);
+        // Older deployments return only the broad state. Don't expose extended status edits on those servers.
+        if (tasks.Any(task => !string.IsNullOrWhiteSpace(task.Stage))) _stageSession = session;
+        return tasks.Select(Map).ToArray();
+    }
+
+    public async Task<bool?> ChatPaymentsAsync(string workspace, CancellationToken token)
+    {
+        var session = Scope(workspace);
+        var setup = await ReadWithDeadlineAsync(readToken => RequestAsync<TaskSetupDto>(session, HttpMethod.Get, "api/tasks/setup", null, readToken), token);
+        return setup.ChatPayments;
+    }
+
+    public async Task<IReadOnlyList<InboxTaskPerson>> TeamAsync(string workspace, CancellationToken token)
+    {
+        var session = Scope(workspace);
+        var team = await ReadWithDeadlineAsync(readToken => RequestAsync<TeamDto>(session, HttpMethod.Get, "api/tasks/team", null, readToken), token);
+        return team.People ?? [];
+    }
+
+    public async Task<IReadOnlyList<TaskCustomerRef>> CustomersAsync(string workspace, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        if (!CanOpenConversation) return [];
+        // Use the channel-scoped conversation list. Do not expose customer identities outside the user's Inbox.
+        var rows = await RequestAsync<List<ConversationDto>>(session, HttpMethod.Get, "api/conversations?skip=0&take=100", null, token);
+        return rows.Where(row => row.ConnectionId != Guid.Empty && !string.IsNullOrWhiteSpace(row.Sender))
+            .Select(row => new TaskCustomerRef(row.Name, row.Channel ?? "", Conversation: new(row.ConnectionId, row.Sender))).ToArray();
+    }
+
+    public Task<IReadOnlyList<TaskCatalogItem>> ItemsAsync(string workspace, CancellationToken token)
+    {
+        Scope(workspace);
+        return Task.FromResult<IReadOnlyList<TaskCatalogItem>>([]);
+    }
+
+    public Task<TaskBoardItem> CreateAsync(string workspace, Guid requestId, TaskDraft draft, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        var payload = Payload(draft);
+        return OnceAsync(session, "create", requestId, HttpMethod.Post, "api/tasks", payload,
+            "Couldn't confirm the task was added. Check Tasks before adding it again.", token);
+    }
+
+    public async Task<TaskBoardItem> EditAsync(string workspace, string taskId, int revision, TaskDraft draft, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        var path = Path(taskId);
+        var payload = Payload(draft);
+        var current = await FindAsync(workspace, taskId, token);
+        if (current.Task.Revision != revision) throw Conflict();
+        return await WriteAsync(session, HttpMethod.Put, path, payload, token);
+    }
+
+    public async Task<TaskBoardItem> ChangeAsync(string workspace, string taskId, TaskChange change, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        var path = Path(taskId);
+        var current = await FindAsync(workspace, taskId, token);
+        var original = change.Original ?? TaskChange.From(current.Task);
+        var task = current.Task;
+        var state = change.Status != original.Status;
+        var urgent = change.Urgent != original.Urgent;
+        var due = change.DueDate != original.DueDate || change.DueTime != original.DueTime;
+        var assignee = change.AssigneeId != original.AssigneeId;
+        // Send only fields the person intended to change. If another teammate has already changed that same field, stop.
+        if ((state && task.Status != original.Status && task.Status != change.Status)
+            || (urgent && task.Urgent != original.Urgent && task.Urgent != change.Urgent)
+            || (due && (task.DueDate, task.DueTime) != (original.DueDate, original.DueTime)
+                && (task.DueDate, task.DueTime) != (change.DueDate, change.DueTime))
+            || (assignee && task.AssigneeId != original.AssigneeId && task.AssigneeId != change.AssigneeId))
+            throw Conflict();
+        if (state && task.Status != change.Status)
+            current = await WriteAsync(session, HttpMethod.Put, path + "/state", new { State = ApiState(task.Kind, change.Status) }, token);
+        if (urgent && task.Urgent != change.Urgent)
+            current = await WriteAsync(session, HttpMethod.Put, path + "/urgent", new { change.Urgent }, token);
+        if (due && (task.DueDate, task.DueTime) != (change.DueDate, change.DueTime))
+            current = await WriteAsync(session, HttpMethod.Put, path + "/due",
+                new Dictionary<string, object?> { ["dueAt"] = DueMoment(change.DueDate, change.DueTime), ["hasTime"] = change.DueDate is not null && change.DueTime is not null }, token);
+        if (assignee && task.AssigneeId != change.AssigneeId)
+            current = await WriteAsync(session, HttpMethod.Put, path + "/assignee", new Dictionary<string, object?> { ["assigneeId"] = change.AssigneeId }, token);
+        return current;
+    }
+
+    public async Task<TaskBoardItem> SetPaymentAsync(string workspace, string taskId, InboxTaskPayment? payment, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        var desired = payment?.State;
+        if (desired is not (null or InboxTaskPayment.PayOnDelivery or InboxTaskPayment.Collected))
+            throw new InvalidOperationException("Payments confirmed by your wallet can't be changed here.");
+
+        var current = await FindAsync(workspace, taskId, token);
+        if (current.Task.Kind != "Order") throw new InvalidOperationException("Only orders can be paid on delivery.");
+        var previous = current.Task.Payment?.State;
+        if (previous == desired) return current;
+        if (previous is not (null or InboxTaskPayment.PayOnDelivery) ||
+            (desired == InboxTaskPayment.Collected && previous != InboxTaskPayment.PayOnDelivery))
+            throw Conflict();
+
+        // The server owns the amount, currency, collection time and collector; only send the requested state.
+        return await WriteAsync(session, HttpMethod.Put, Path(taskId) + "/payment",
+            new Dictionary<string, object?> { ["state"] = desired }, token);
+    }
+
+    public async Task<TaskBoardItem> SetValidUntilAsync(string workspace, string taskId, DateOnly? validUntil, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        var current = await FindAsync(workspace, taskId, token);
+        if (current.Task.Kind != "Quote") throw new InvalidOperationException("Only quotes have an expiry date.");
+        var end = validUntil?.ToDateTime(new TimeOnly(23, 59), DateTimeKind.Local).ToUniversalTime();
+        return await WriteAsync(session, HttpMethod.Put, Path(taskId) + "/valid-until",
+            new Dictionary<string, object?> { ["validUntil"] = end }, token);
+    }
+
+    public Task<TaskBoardItem> AddNoteAsync(string workspace, string taskId, Guid requestId, string text, CancellationToken token)
+    {
+        var session = Scope(workspace, write: true);
+        text = text.Trim();
+        if (text.Length is 0 or > 1000) throw new InvalidOperationException("Write a note of up to 1,000 characters.");
+        var path = Path(taskId) + "/notes";
+        return OnceAsync(session, path, requestId, HttpMethod.Post, path, new { Text = text },
+            "Couldn't confirm the note was saved. Check Updates before adding it again.", token);
+    }
+
+    async Task<InboxCustomerTask> IInboxCustomerTasks.CreateAsync(string workspace, InboxConversationKey customer, InboxCreateTask request, CancellationToken token)
+    {
+        if (request.Validate() is { } error) throw new InvalidOperationException(error);
+        var person = (await CustomersAsync(workspace, token)).FirstOrDefault(row => row.Conversation == customer)
+            ?? throw new InvalidOperationException("Open the conversation again before adding a task.");
+        return (await CreateAsync(workspace, request.RequestId,
+            new TaskDraft(request.Kind, request.Title, request.Description, person, request.Address, Urgent: request.Urgent,
+                DueDate: request.DueDate, AssigneeId: request.AssigneeId), token)).Task;
+    }
+
+    async Task<InboxCustomerTask> IInboxCustomerTasks.UpdateAsync(string workspace, InboxConversationKey customer, string taskId, InboxTaskProperties properties, CancellationToken token)
+    {
+        var item = await FindAsync(workspace, taskId, token, customer);
+        return (await ChangeAsync(workspace, taskId, TaskChange.From(item.Task) with
+        {
+            Status = properties.Status, AssigneeId = properties.AssigneeId, Urgent = properties.Urgent,
+            DueDate = properties.DueDate, DueTime = properties.DueDate is null ? null : item.Task.DueTime,
+        }, token)).Task;
+    }
+
+    async Task<InboxCustomerTask> IInboxCustomerTasks.AddUpdateAsync(string workspace, InboxConversationKey customer, string taskId, Guid requestId, string text, CancellationToken token)
+    {
+        await FindAsync(workspace, taskId, token, customer);
+        return (await AddNoteAsync(workspace, taskId, requestId, text, token)).Task;
+    }
+
+    private async Task<TaskBoardItem> FindAsync(string workspace, string taskId, CancellationToken token, InboxConversationKey? customer = null) =>
+        (await ListAsync(workspace, token)).FirstOrDefault(item => item.Task.Id == taskId &&
+            (customer is null || item.Customer?.Conversation == customer))
+            ?? throw new InvalidOperationException("This task isn't available in your workspace.");
+
+    private bool Allows(string permission) => api.Current is { } current &&
+        (string.Equals(current.Role, "Owner", StringComparison.OrdinalIgnoreCase) || current.Permissions.Contains(permission, StringComparer.Ordinal));
+
+    private MobileApiSessionData Scope(string workspace, bool write = false)
+    {
+        if (api.Current is not { } session || !string.Equals(session.CurrentWorkspaceId, workspace, StringComparison.Ordinal))
+            throw new InvalidOperationException("Refresh to load the current workspace.");
+        if (write ? !CanCreate : !Available) throw new InvalidOperationException(write ? "Your role can’t change tasks." : "Your role can’t view tasks.");
+        return session;
+    }
+
+    private async Task<T> RequestAsync<T>(MobileApiSessionData session, HttpMethod method, string path, object? body, CancellationToken token)
+    {
+        CheckSession(session);
+        try
+        {
+            var result = await api.RequestAsync<T>(method, path, body, token);
+            CheckSession(session);
+            return result;
+        }
+        catch (Exception error) when (error is JsonException or UnauthorizedAccessException)
+        { throw new HttpRequestException("The server couldn't confirm this task operation.", error); }
+    }
+
+    private void CheckSession(MobileApiSessionData session)
+    {
+        if (!ReferenceEquals(api.Current, session)) throw new InvalidOperationException("Refresh to load the current workspace.");
+    }
+
+    private static async Task<T> ReadWithDeadlineAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(ReadTimeout);
+        try { return await read(deadline.Token); }
+        catch (OperationCanceledException error) when (!token.IsCancellationRequested && deadline.IsCancellationRequested)
+        { throw new HttpRequestException("The service took too long to load your tasks.", error); }
+    }
+
+    private async Task<TaskBoardItem> WriteAsync(MobileApiSessionData session, HttpMethod method, string path, object payload, CancellationToken token)
+    {
+        var saved = Map(await RequestAsync<TaskDto>(session, method, path, payload, token));
+        Changed?.Invoke(session.CurrentWorkspaceId);
+        return saved;
+    }
+
+    // The server does not accept request IDs for these POSTs. Coalesce matching retries in this app session
+    // and never re-submit after an ambiguous result; the person checks the task list/history first.
+    private async Task<TaskBoardItem> OnceAsync(MobileApiSessionData session, string operation, Guid requestId, HttpMethod method,
+        string path, object payload, string unconfirmed, CancellationToken token)
+    {
+        if (requestId == Guid.Empty) throw new InvalidOperationException("Open the form again before saving.");
+        var key = (session.UserId, session.CurrentWorkspaceId, operation, requestId);
+        await _nonRepeatable.WaitAsync(token);
+        try
+        {
+            CheckSession(session);
+            if (_writes.TryGetValue(key, out var known)) return known ?? throw new TaskWriteUnconfirmedException(unconfirmed);
+            try
+            {
+                var saved = await WriteAsync(session, method, path, payload, token);
+                _writes[key] = saved;
+                return saved;
+            }
+            catch (Exception error) when (error is OperationCanceledException ||
+                error is HttpRequestException http && (http.StatusCode is null || (int)http.StatusCode.Value >= 500))
+            {
+                _writes[key] = null;
+                if (token.IsCancellationRequested) throw;
+                throw new TaskWriteUnconfirmedException(unconfirmed);
+            }
+        }
+        finally { _nonRepeatable.Release(); }
+    }
+
+    private static InvalidOperationException Conflict() => new("Someone changed this task. Refresh it and try again.");
+    private static string Path(string id) => id.StartsWith("T-", StringComparison.Ordinal) &&
+        int.TryParse(id.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0
+        ? $"api/tasks/{number.ToString(CultureInfo.InvariantCulture)}" : throw new InvalidOperationException("This task number isn’t valid.");
+    private string ApiState(string kind, string state) => state switch
+    {
+        "In progress" => "InProgress", "Open" or "Waiting" or "Done" or "Cancelled" => state,
+        _ when HasNewStates && TaskBoardWords.OffersState(kind, state, extended: true) && TaskBoardWords.NewStates.Contains(state) => state,
+        _ => throw new InvalidOperationException("Choose a task status."),
+    };
+    private static string State(string state) => state == "InProgress" ? "In progress" : state;
+    private static DateTimeOffset Utc(DateTime time) => new(time.Kind == DateTimeKind.Unspecified
+        ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime());
+    private static DateTime? DueMoment(DateOnly? day, TimeOnly? time) => day?.ToDateTime(time ?? new TimeOnly(18, 0), DateTimeKind.Local).ToUniversalTime();
+    private static object Payload(TaskDraft draft)
+    {
+        if (draft.Validate() is { } error) throw new InvalidOperationException(error);
+        if ((draft.Total is not null || draft.Lines?.Any(line => line.Price is not null) == true)
+            && CurrencyAmount.Code(draft.CurrencyCode) != CurrencyAmount.LegacyCode)
+            throw new InvalidOperationException("Saving this currency isn’t supported yet. Your task hasn’t been saved.");
+        var customer = draft.Customer;
+        return new
+        {
+            draft.Kind, Title = draft.Title.Trim(), draft.Summary, draft.Address, draft.Lines, draft.Total, draft.Urgent,
+            DueAt = DueMoment(draft.DueDate, draft.DueTime), DueHasTime = draft.DueDate is not null && draft.DueTime is not null, draft.AssigneeId,
+            Customer = customer is null ? null : new CustomerDto(customer.Name, customer.Channel, customer.Contact,
+                customer.Conversation?.ConnectionId, customer.Conversation?.Sender)
+        };
+    }
+
+    private TaskBoardItem Map(TaskDto task)
+    {
+        var id = $"T-{task.Number.ToString(CultureInfo.InvariantCulture)}";
+        var due = task.DueAt is { } at ? Utc(at).LocalDateTime : (DateTime?)null;
+        var customer = task.Customer is { } person ? new TaskCustomerRef(person.Name, person.Channel ?? "", person.Contact,
+            person.ConnectionId is { } connection && connection != Guid.Empty && !string.IsNullOrWhiteSpace(person.Sender)
+                ? new InboxConversationKey(connection, person.Sender) : null) : null;
+        var stage = task.Stage is { Length: > 0 } code && (TaskBoardWords.States.Contains(State(code)) || TaskBoardWords.NewStates.Contains(code))
+            ? code : task.State;
+        var validUntil = task.ValidUntil is { } valid ? Utc(valid) : (DateTimeOffset?)null;
+        var work = new InboxCustomerTask(id, task.Title, task.Summary, State(stage), task.Assignee?.Name)
+        {
+            Kind = task.Kind, Address = task.Address, Lines = task.Lines ?? [], Total = task.Total,
+            CurrencyCode = task.Total is not null || task.Lines?.Any(line => line.Price is not null) == true ? CurrencyAmount.LegacyCode : null,
+            AssigneeId = task.Assignee?.Id, RaisedAt = Utc(task.RaisedAt), Urgent = task.Urgent,
+            RaisedBy = string.IsNullOrWhiteSpace(task.RaisedBy) ? null :
+                new(task.RaisedById ?? "", task.RaisedBy, task.RaisedByAgent ? InboxAuthorKind.Agent : InboxAuthorKind.Human),
+            DueDate = due is { } d ? DateOnly.FromDateTime(d) : null, DueTime = due is { } t && task.DueHasTime ? TimeOnly.FromDateTime(t) : null,
+            Updates = (task.History ?? []).Select((entry, index) => new InboxTaskUpdate($"{id}:{entry.At.Ticks}:{index}",
+                History(task.Kind, entry), entry.Who, Utc(entry.At), entry.Action == "note")).ToArray(),
+            CanManage = CanCreate, Revision = Utc(task.LastActivityAt).UtcTicks.GetHashCode() & int.MaxValue,
+            Payment = task.Payment is { } p ? new(p.State, p.Amount, p.PaidAt is { } paidAt ? Utc(paidAt) : null,
+                p.Reference, p.TransactionId, p.Problem, CollectedBy: p.CollectedBy, CurrencyCode: p.Currency, OrderId: p.OrderId) : null,
+            ValidUntilAt = validUntil,
+            ValidUntil = validUntil is { } atExpiry ? DateOnly.FromDateTime(atExpiry.LocalDateTime) : null,
+        };
+        return new(work, customer);
+    }
+
+    private static string History(string kind, TaskEventDto entry) => entry.Action switch
+    {
+        "added" => "Added this task.", "raised" => "Raised this task from the conversation.", "edited" => "Edited the details.",
+        "booked" => "Added it to Google Calendar and confirmed it.",
+        "state" => TaskBoardWords.HistoryMoved(kind, State(entry.Value ?? "")),
+        "assigned" => entry.Value is { Length: > 0 } name ? $"Assigned the task to {name}." : "Assigned the task.",
+        "unassigned" => "Unassigned the task.", "due" => entry.Value == "cleared" ? "Cleared the due date." : "Changed the due date.",
+        "urgent" => entry.Value == "off" ? "Removed the urgent flag." : "Marked the task urgent.",
+        "payment" => entry.Value switch
+        {
+            InboxTaskPayment.PayOnDelivery => "Set it to pay on delivery.",
+            InboxTaskPayment.Collected => "Marked it paid on delivery.",
+            "cleared" => "Removed pay on delivery.",
+            _ => "Updated the payment.",
+        },
+        "valid" => entry.Value == "cleared" ? "Removed the quote's expiry date." : "Changed the quote's expiry date.",
+        "note" => entry.Note ?? "", _ => "Updated the task.",
+    };
+
+    private sealed record TeamDto(List<InboxTaskPerson>? People);
+    private sealed record TaskSetupDto(bool? ChatPayments);
+    private sealed record ConversationDto(Guid ConnectionId, string Sender, string Name, string? Channel);
+    private sealed record CustomerDto(string Name, string? Channel, string? Contact, Guid? ConnectionId, string? Sender);
+    private sealed record TaskEventDto(DateTime At, string Action, string Who, string? Value, string? Note);
+    private sealed record PaymentDto(string State, decimal Amount, string? Currency, DateTime? PaidAt, string? Reference,
+        string? TransactionId, Guid? OrderId, string? Problem, string? CollectedBy);
+    private sealed record TaskDto(int Number, string Kind, string Title, string? Summary, CustomerDto? Customer, string? Address,
+        string? RaisedBy, string? RaisedById, bool RaisedByAgent, DateTime RaisedAt, InboxTaskPerson? Assignee, string State,
+        bool Urgent, DateTime? DueAt, bool DueHasTime, List<InboxTaskLine>? Lines, decimal? Total, List<TaskEventDto>? History, DateTime LastActivityAt,
+        string? Stage, PaymentDto? Payment, DateTime? ValidUntil);
+}

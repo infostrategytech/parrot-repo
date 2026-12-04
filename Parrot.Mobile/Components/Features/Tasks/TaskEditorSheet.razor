@@ -1,0 +1,285 @@
+@implements IDisposable
+
+@* Adding or editing a task on the phone (designer, 19 November 2026: the web's New task, for a phone; 20 November
+   2026: as the web, closely). Adding a task is one sentence: the type is guessed from the words and changed with one
+   tap. Everything else is optional: "+ Customer", "+ Due date", "+ Items", "+ Assign" and an Urgent tick. What's
+   added becomes its own labelled part of the form, with × to take it off; picking a customer, a date or a person
+   opens its own view in this same sheet, which reshapes to it and back. Editing uses the same form, without what's changed on the task page itself (due, who's on
+   it, urgent). Leaving with changes asks first. *@
+@* Placed by the page inside its own mobile-overlay section: a section shows only its latest content, so a second
+   SectionContent here would hide the page's own sheets. *@
+<MobileSheet Open="Open" Title="@SheetTitle" View="@_view.ToString()" OnClose="CloseAsync" Footer="@Footer"
+             OnBack="@(_view is EditorView.Form or EditorView.Discard ? default : EventCallback.Factory.Create(this, Back))">
+    @switch (_view)
+    {
+        case EditorView.Form:
+            <div class="task-editor">
+                @if (_loadProblem) { <InlineError Tone="InlineErrorTone.Info" Message="Your team and customers couldn't be loaded. You can still add the task." /> }
+                @if (Customer is { } fixedFor)
+                {
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="task-editor__muted">For @fixedFor.Name, from their conversation.</Typography>
+                }
+                <div class="task-editor__what">
+                    <TextArea @ref="_sentence" Id="task-editor-what" Value="@_text" ValueChanged="OnText" Rows="3" AutoGrow MaxLength="600" StableInitialValue TextStyle="TextStyle.BodyLargeMedium"
+                              AriaLabel="What needs doing?" Placeholder="What needs doing? For example: Send Kemi a quote for 80 guests" Disabled="_saving" />
+                    @if (_tried && !HasText) { <InlineError Message="Say what needs doing." /> }
+                    <div class="task-editor__type">
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="task-editor__type-button" disabled="@_saving" aria-label="@($"Type: {TaskBoardWords.Kind(_kind)}. Change")" @onclick="() => Go(EditorView.Kind)">
+                            @* The mark rides with the words: the button's icon slot is sized for a 14px icon. *@
+                            <ChildContent><span class="task-editor__type-label"><MobileTaskKindMark Kind="@_kind" Small />@TaskBoardWords.Kind(_kind)</span></ChildContent>
+                            <IconRight><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconRight>
+                        </Button>
+                        @if (!_kindPicked && HasText) { <Typography TextStyle="TextStyle.Small12Medium" Class="task-editor__muted">Guessed from your words</Typography> }
+                    </div>
+                </div>
+                @if (Duplicate is { } open)
+                {
+                    <InlineError Tone="InlineErrorTone.Info" Message="@($"{open.Customer!.Name} already has an open task: “{open.Task.Title}”. You can still add this one.")" />
+                }
+
+                @* What's been added, each as its own labelled part of the form with × to take it off (as the web's New task,
+                   designer, 20 November 2026: a chosen value needs its label, never a chip). *@
+                @if (_showCustomer)
+                {
+                    <section class="task-editor__add" aria-labelledby="task-editor-customer">
+                        @Heading("task-editor-customer", Customer is null ? "Customer" : "Where", Customer is null ? "Remove the customer" : "Remove the address", RemoveCustomerSection)
+                        @if (Customer is null)
+                        {
+                            <SelectField FloatingLabel="Who it's for" Value="@CustomerValue" Open="false" OpenChanged="@(open => { if (open) Go(EditorView.Customer); })" Disabled="_saving" MenuRole="dialog">
+                                <IconLeft><Icon Name="IconName.RiUser3Fill" Size="IconSize.Sm" /></IconLeft>
+                                <ChildContent></ChildContent>
+                            </SelectField>
+                        }
+                        <Input Id="task-editor-address" FloatingLabel="Address (optional)" Value="@_address" ValueChanged="@(value => _address = value ?? "")" maxlength="160"
+                               HelperText="Where to deliver, or where it happens." Disabled="_saving" />
+                    </section>
+                }
+                @if (Editing is null && _dueDay is not null)
+                {
+                    <section class="task-editor__add" aria-labelledby="task-editor-due">
+                        @Heading("task-editor-due", "Due", "Remove the due date", () => PickDueDay(null))
+                        <SelectField FloatingLabel="When" Value="@DueValue" Open="false" OpenChanged="@(open => { if (open) Go(EditorView.Due); })" Disabled="_saving" MenuRole="dialog">
+                            <IconLeft><Icon Name="IconName.RiCalendarCheckFill" Size="IconSize.Sm" /></IconLeft>
+                            <ChildContent></ChildContent>
+                        </SelectField>
+                    </section>
+                }
+                @if (_showItems)
+                {
+                    <section class="task-editor__add" aria-labelledby="task-editor-items">
+                        @Heading("task-editor-items", "Items", "Remove the items", RemoveItems)
+                        @ItemsEditor
+                    </section>
+                }
+                @if (Editing is null && Assignee is { } assignee)
+                {
+                    <section class="task-editor__add" aria-labelledby="task-editor-assign">
+                        @Heading("task-editor-assign", "Who's on it", "Remove who's on it", () => _assigneeId = null)
+                        <SelectField FloatingLabel="Assigned to" Value="@TaskBoardWords.Person(assignee.Name, assignee.Id == _viewer)" Open="false" OpenChanged="@(open => { if (open) Go(EditorView.Assign); })" Disabled="_saving" MenuRole="dialog">
+                            <IconLeft><PetalAvatar Seed="@assignee.Id" Initials="@Initials.From(assignee.Name)" Size="AvatarSize.Sm" /></IconLeft>
+                            <ChildContent></ChildContent>
+                        </SelectField>
+                    </section>
+                }
+
+                @* What isn't added yet, one tap each; urgent is a tick (as the web). *@
+                <div class="task-editor__adds">
+                    @if (!_showCustomer) { @AddButton(Customer is null ? "Customer" : "Address", AddCustomer) }
+                    @if (Editing is null && _dueDay is null) { @AddButton("Due date", () => Go(EditorView.Due)) }
+                    @if (!_showItems) { @AddButton("Items", ShowItems) }
+                    @if (Editing is null && _team.Count > 1 && Assignee is null) { @AddButton("Assign", () => Go(EditorView.Assign)) }
+                </div>
+                @if (Editing is null)
+                {
+                    <Checkbox State="@(_urgent ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="@(state => _urgent = state == CheckboxState.Checked)" Label="Urgent" Disabled="_saving" Class="task-editor__urgent" />
+                }
+                @if (_error is not null) { <InlineError Message="@_error" /> }
+            </div>
+            break;
+
+        case EditorView.Kind:
+            <div class="task-editor__choices" role="radiogroup" aria-label="Type">
+                @foreach (var kind in TaskBoardWords.Kinds)
+                {
+                    var current = kind;
+                    <ChoiceCard Label="@TaskBoardWords.Kind(current)" Description="@TaskBoardWords.DescribeKind(current)" Picked="@(_kind == current)" OnSelect="() => PickKind(current)">
+                        <Leading><MobileTaskKindMark Kind="@current" /></Leading>
+                    </ChoiceCard>
+                }
+            </div>
+            break;
+
+        case EditorView.Customer:
+            <div class="task-editor__pick">
+                <SearchField Value="@_customerSearch" ValueChanged="@((string? text) => _customerSearch = text ?? "")" Placeholder="Search your customers" AriaLabel="Search your customers" Class="task-editor__search" />
+                <div class="task-editor__options">
+                    @if (_customer is not null || _walkIn)
+                    {
+                        <RowButton Class="task-editor__option" OnClick="RemoveCustomer">
+                            <span class="task-editor__option-mark" aria-hidden="true"><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></span>
+                            <Typography TextStyle="TextStyle.BodyDefaultMedium">No customer</Typography>
+                        </RowButton>
+                    }
+                    <RowButton Class="@($"task-editor__option {(_walkIn ? "is-selected" : null)}")" OnClick="PickWalkIn">
+                        <span class="task-editor__option-mark" aria-hidden="true"><Icon Name="IconName.RiUserAddFill" Size="IconSize.Sm" /></span>
+                        <span class="task-editor__option-copy">
+                            <Typography TextStyle="TextStyle.BodyDefaultMedium">Someone not in your Inbox</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" Class="task-editor__muted">A walk-in or a phone call</Typography>
+                        </span>
+                        @if (_walkIn) { <span class="task-editor__tick" aria-hidden="true"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span> }
+                    </RowButton>
+                    @if (_walkIn)
+                    {
+                        <div class="task-editor__walk-in">
+                            <Input Id="task-editor-walk-name" FloatingLabel="Their name" Value="@_walkName" ValueChanged="@(value => _walkName = value ?? "")" maxlength="80"
+                                   Error="@(_tried && _walkName.Trim().Length == 0)" HelperText="@(_tried && _walkName.Trim().Length == 0 ? "Add their name." : null)" />
+                            <Input Id="task-editor-walk-phone" FloatingLabel="Phone (optional)" Numeric="NumericInputKind.Phone" Value="@_walkPhone" ValueChanged="@(value => _walkPhone = value ?? "")" maxlength="20"
+                                   Error="@(WalkPhoneAdvice is not null)" HelperText="@WalkPhoneAdvice" />
+                        </div>
+                    }
+                    @if (_customersLoading) { <Skeleton Height="56px" /><Skeleton Height="56px" Order="1" /> }
+                    else if (!MatchingCustomers.Any()) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="task-editor__muted task-editor__empty">@(_customers.Count == 0 ? "No conversations yet." : "No customers match. Try another name.")</Typography> }
+                    @foreach (var person in MatchingCustomers)
+                    {
+                        var current = person;
+                        var picked = _customer?.Conversation == current.Conversation;
+                        <RowButton Class="@($"task-editor__option {(picked ? "is-selected" : null)}")" OnClick="() => PickCustomer(current)">
+                            <span class="task-editor__avatar">
+                                <PetalAvatar Seed="@(current.Conversation is { } key ? $"{key.ConnectionId}:{key.Sender}" : current.Name)" Initials="@Initials.From(current.Name)" Size="AvatarSize.Md" SubtleInDarkMode />
+                                <span class="task-editor__channel"><ChannelGlyph Channel="@current.Channel" Compact ShowTitle="false" /></span>
+                            </span>
+                            <span class="task-editor__option-copy">
+                                <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@current.Name</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" Class="task-editor__muted">@TaskBoardWords.Channel(current.Channel)</Typography>
+                            </span>
+                            @if (picked) { <span class="task-editor__tick" aria-hidden="true"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span> }
+                        </RowButton>
+                    }
+                </div>
+            </div>
+            break;
+
+        case EditorView.Due:
+            <div class="task-editor__due">
+                <CalendarPicker Today="Today" Date="_dueDay" DateChanged="PickDueDay" Time="_dueTime" TimeChanged="@(time => _dueTime = time)" AllowTime AllowNone />
+            </div>
+            break;
+
+        case EditorView.Catalog:
+            <div class="task-editor__pick">
+                <SearchField Value="@_catalogSearch" ValueChanged="@((string? text) => _catalogSearch = text ?? "")" Placeholder="Search Products" AriaLabel="Search Products" Class="task-editor__search" />
+                <div class="task-editor__options">
+                    @if (!MatchingCatalog.Any()) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="task-editor__muted task-editor__empty">No items match. Go back and add one by hand.</Typography> }
+                    @foreach (var entry in MatchingCatalog)
+                    {
+                        var current = entry;
+                        <RowButton Class="task-editor__option" OnClick="() => AddFromCatalog(current)">
+                            <span class="task-editor__option-mark" aria-hidden="true"><Icon Name="IconName.RiShoppingBag3Fill" Size="IconSize.Sm" /></span>
+                            <span class="task-editor__option-copy"><Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@current.Name</Typography></span>
+                            @if (current.Price is { } price) { <Typography TextStyle="TextStyle.BodySmallMedium" Class="task-editor__muted">@CurrencyAmount.Format(price, current.CurrencyCode)</Typography> }
+                        </RowButton>
+                    }
+                </div>
+            </div>
+            break;
+
+        case EditorView.Assign:
+            <MobileTaskPeople Team="_team" Viewer="@_viewer" Selected="@_assigneeId" AllowNone OnPick="@(person => { _assigneeId = person?.Id; _view = EditorView.Form; })" />
+            break;
+
+        case EditorView.Discard:
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="task-editor__muted">The details you've entered won't be saved.</Typography>
+            break;
+    }
+</MobileSheet>
+
+@code {
+    // An added part's heading, with × to take it off again (as the web).
+    private RenderFragment Heading(string id, string label, string remove, Action onRemove) => @<header class="task-editor__add-head">
+        <Typography TextStyle="TextStyle.Small12Semibold" As="h3" Id="@id">@label</Typography>
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@remove" disabled="@_saving" @onclick="onRemove">
+            <IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft>
+        </Button>
+    </header>;
+
+    // What can still be added: "+ Customer".
+    private RenderFragment AddButton(string label, Action onAdd) => @<Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@_saving" @onclick="onAdd">
+        <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>@label</ChildContent>
+    </Button>;
+
+    private RenderFragment ItemsEditor => @<text>
+        <div class="task-editor__items">
+            @foreach (var row in _items.Where(row => !row.Charge))
+            {
+                var current = row;
+                <div class="task-editor__item">
+                    <div class="task-editor__item-head">
+                        <Input FloatingLabel="Item" Value="@current.Name" ValueChanged="@(value => current.Name = value ?? "")" maxlength="80" />
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@($"Remove {NameOr(current, "this item")}")" @onclick="() => _items.Remove(current)">
+                            <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft>
+                        </Button>
+                    </div>
+                    <div class="task-editor__item-pair">
+                        <Input FloatingLabel="Qty" Value="@current.Quantity" ValueChanged="@(value => current.Quantity = value ?? "")" Numeric="NumericInputKind.Integer" maxlength="4" />
+                        <Input Id="@($"{current.UiId}-price")" FloatingLabel="Price (optional)" PrefixText="@Symbol" Value="@current.Price" ValueChanged="@(value => current.Price = value ?? "")"
+                               Numeric="NumericInputKind.Decimal" maxlength="12" Error="@(current.Price.Length > 0 && Money(current.Price) is null)" />
+                    </div>
+                </div>
+            }
+            @* Charges: amounts on top of the items, such as a delivery fee or packaging (as the web). *@
+            @foreach (var row in _items.Where(row => row.Charge))
+            {
+                var current = row;
+                <div class="task-editor__item is-charge">
+                    <div class="task-editor__item-head">
+                        <Input FloatingLabel="Charge, such as Delivery fee" Value="@current.Name" ValueChanged="@(value => current.Name = value ?? "")" maxlength="60" />
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@($"Remove {NameOr(current, "this charge")}")" @onclick="() => _items.Remove(current)">
+                            <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft>
+                        </Button>
+                    </div>
+                    <Input Id="@($"{current.UiId}-price")" FloatingLabel="Amount" PrefixText="@Symbol" Value="@current.Price" ValueChanged="@(value => current.Price = value ?? "")"
+                           Numeric="NumericInputKind.Decimal" maxlength="12" Error="@(current.Price.Length > 0 && Money(current.Price) is null)" />
+                </div>
+            }
+            <div class="task-editor__item-actions">
+                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => _items.Add(new ItemRow())">
+                    <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add item</ChildContent>
+                </Button>
+                @if (_catalog.Count > 0)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => Go(EditorView.Catalog)">
+                        <IconLeft><Icon Name="IconName.RiShoppingBag3Fill" Size="IconSize.Sm" /></IconLeft><ChildContent>From Products</ChildContent>
+                    </Button>
+                }
+                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => _items.Add(new ItemRow { Charge = true })">
+                    <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add a charge</ChildContent>
+                </Button>
+            </div>
+            @if (LinesTotal is { } total)
+            {
+                <div class="task-editor__total">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold">@(_kind == "Quote" ? "Estimate" : "Total")</Typography>
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold">@CurrencyAmount.Format(total, Currency)</Typography>
+                </div>
+            }
+            else
+            {
+                <Input Id="task-editor-amount" FloatingLabel="Amount (optional)" PrefixText="@Symbol" Value="@_amount" ValueChanged="@(value => _amount = value ?? "")" Numeric="NumericInputKind.Decimal" maxlength="12"
+                       HelperText="@(_amount.Length > 0 && Money(_amount) is null ? "Use numbers only, such as 17500." : "When there are no prices: the whole amount, if you know it.")"
+                       Error="@(_amount.Length > 0 && Money(_amount) is null)" />
+            }
+        </div>
+    </text>;
+
+    private RenderFragment? Footer => _view switch
+    {
+        EditorView.Form => @<Button FullWidth Busy="_saving" @onclick="SaveAsync">@(_saving ? "Saving…" : Editing is null ? "Add task" : "Save changes")</Button>,
+        EditorView.Discard => @<div class="task-editor__footer">
+            <Button Variant="ButtonVariant.Secondary" @onclick="() => _view = EditorView.Form">Keep editing</Button>
+            <Button Variant="ButtonVariant.Destructive" @onclick="DiscardAsync">Discard</Button>
+        </div>,
+        EditorView.Kind or EditorView.Assign or EditorView.Catalog => null,
+        _ => @<Button FullWidth @onclick="Back">Done</Button>,
+    };
+
+}

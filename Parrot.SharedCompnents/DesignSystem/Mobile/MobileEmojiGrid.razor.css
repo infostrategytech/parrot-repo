@@ -1,0 +1,5 @@
+.mobile-emoji { display: grid; gap: var(--spacing-xl); }
+.mobile-emoji__group { display: grid; gap: var(--spacing-sm); }
+.mobile-emoji ::deep .mobile-emoji__title { color: var(--colors-text-subtle); }
+.mobile-emoji__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--spacing-4xl), 1fr)); gap: var(--spacing-xs); }
+.mobile-emoji ::deep .mobile-emoji__item { padding: var(--spacing-none); min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); border-radius: var(--radius-radius-lg); }

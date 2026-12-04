@@ -130,7 +130,7 @@ public sealed class PaymentToolsMcpTests : IAsyncLifetime
         Assert.Equal("cart_ready", link.GetProperty("status").GetString());
         Assert.Equal(8000m, link.GetProperty("total").GetDecimal());
         Assert.Equal("NGN", link.GetProperty("currency").GetString());
-        Assert.StartsWith("https://app.example/checkout/", link.GetProperty("checkout_url").GetString());
+        Assert.Matches("^https://app.example/pay/[A-Za-z0-9]{10}$", link.GetProperty("checkout_url").GetString());
         Assert.Equal("Quilted bag", link.GetProperty("lines")[0].GetProperty("name").GetString());
         Assert.Contains("Don't tell the customer the order is paid", link.GetProperty("for_the_agent").GetString());
         Assert.Equal((Workspace, "get_prices"), Assert.Single(_catalog.Calls));
@@ -151,7 +151,7 @@ public sealed class PaymentToolsMcpTests : IAsyncLifetime
         Assert.NotEqual(true, status.IsError);
         JsonElement answer = JsonDocument.Parse(Text(status)).RootElement;
         Assert.Equal("awaiting_payment", answer.GetProperty("status").GetString());
-        Assert.StartsWith("https://app.example/checkout/", answer.GetProperty("checkout_url").GetString());
+        Assert.Matches("^https://app.example/pay/[A-Za-z0-9]{10}$", answer.GetProperty("checkout_url").GetString());
         Assert.Contains("Don't say it's paid", answer.GetProperty("for_the_agent").GetString());
 
         CallToolResult unknown = await client.CallToolAsync("get_payment_status", new Dictionary<string, object?> { ["order_id"] = Guid.NewGuid() });
@@ -187,7 +187,7 @@ public sealed class PaymentToolsMcpTests : IAsyncLifetime
             cart.GetProperty("can_pay").GetBoolean(), cart.GetProperty("total").GetDecimal()));
         JsonElement item = cart.GetProperty("items")[0];
         Assert.Equal((bag.ToString(), 3), (item.GetProperty("product_id").GetString(), item.GetProperty("quantity").GetInt32()));
-        Assert.StartsWith("https://app.example/checkout/", cart.GetProperty("checkout_url").GetString());
+        Assert.Matches("^https://app.example/pay/[A-Za-z0-9]{10}$", cart.GetProperty("checkout_url").GetString());
         Assert.Single(_orders.Orders);
 
         CallToolResult unknown = await client.CallToolAsync("get_cart", new Dictionary<string, object?> { ["order_id"] = Guid.NewGuid().ToString() });

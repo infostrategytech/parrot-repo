@@ -256,8 +256,7 @@ public sealed partial class PaymentConfirmationService(
     /// <exception cref="CheckoutUnavailableException">Accelerate couldn't be asked, or the stock couldn't be updated.</exception>
     public async Task<PaymentConfirmation> CheckFromCheckoutAsync(string token, CancellationToken ct)
     {
-        (Guid orderId, string workspaceId) = links.Read(token) ?? throw new CheckoutNotFoundException();
-        PaymentOrder order = await orders.FindAsync(workspaceId, orderId, ct) ?? throw new CheckoutNotFoundException();
+        PaymentOrder order = await links.FindAsync(token, orders, ct) ?? throw new CheckoutNotFoundException();
         return order.IsPaid || CanConfirm(order) ? await CheckAsync(order, PaymentConfirmedVia.Checkout, ct) : new PaymentConfirmation(false, NotPaidYet);
     }
 

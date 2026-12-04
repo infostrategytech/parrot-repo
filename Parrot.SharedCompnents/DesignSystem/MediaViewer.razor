@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject Parrot.SharedComponents.Services.AuroraInterop Interop
 @inject Parrot.SharedComponents.Services.ToastService Toasts
+@inject IJSRuntime JS
 
 @* An image viewed the way WhatsApp Web shows one: the whole screen, who sent
    it and when along the top with Download and Close, and the image as large
@@ -9,11 +10,17 @@
    a click on the space around it closes.
 
    Host it outside anything that scrolls, is masked or is transformed (a chat
-   thread, say), or it is confined to that area instead of covering the screen. *@
-@if (Item is { } item)
+   thread, say), or it is confined to that area instead of covering the screen.
+
+   On a phone (Mobile) two fingers pinch to zoom, or a double-tap does (a single tap doesn't); one finger moves a zoomed photo; at its normal
+   size the photo can be swiped up or down to close; closing fades it out (mobile-navigation.js), and the viewer stays
+   drawn while it leaves. The web viewer is unchanged: a click zooms. *@
+@if (Visible is { } item)
 {
-    <div class="ds-media-viewer" role="dialog" aria-modal="true" aria-label="@($"{item.Name}, sent by {item.Sender}")"
+    <div class="ds-media-viewer @(Mobile ? "ds-media-viewer--mobile" : null)" role="dialog" aria-modal="true" aria-label="@($"{item.Name}, sent by {item.Sender}")"
          tabindex="-1" @ref="_root">
+        @* Phone only: the solid background is its own layer, so it can fade as the photo is swiped away. *@
+        @if (Mobile) { <span class="ds-media-viewer__backdrop" aria-hidden="true"></span> }
         <header class="ds-media-viewer__bar">
             <div class="ds-media-viewer__who">
                 <PetalAvatar Seed="@item.SenderSeed" Initials="@item.SenderInitials" Size="AvatarSize.Md" />
@@ -23,7 +30,7 @@
                 </div>
             </div>
             <div class="ds-media-viewer__actions">
-                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Download" title="Download"
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@(Mobile ? "Save or share" : "Download")" title="Download"
                         Busy="@_downloading" @onclick="DownloadAsync">
                     <IconLeft><Icon Name="IconName.RiDownload2Fill" /></IconLeft>
                 </Button>
@@ -37,8 +44,12 @@
         @* A click on the empty space around the image closes it, as a click
            away from any overlay does; the image itself zooms instead. *@
         <div class="ds-media-viewer__stage @(_zoomed ? "is-zoomed" : null)" @onclick="CloseAsync">
+            @if (Mobile && _failed) { <InlineError Message="This photo couldn’t be loaded. Close it and refresh the conversation." /> }
+            else
+            {
             <img class="ds-media-viewer__image" src="@item.Url" alt="@item.Name"
-                 title="@(_zoomed ? "Zoom out" : "Zoom in")" @onclick="ToggleZoom" @onclick:stopPropagation />
+                 title="@(Mobile ? null : _zoomed ? "Zoom out" : "Zoom in")" @onclick="ToggleZoom" @onclick:stopPropagation @onerror="@(() => _failed = Mobile)" />
+            }
         </div>
     </div>
 }
@@ -47,16 +58,41 @@
     /// <summary>The image to show; null keeps the viewer closed.</summary>
     [Parameter] public MediaViewerItem? Item { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public bool Mobile { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
 
     private ElementReference _root;
     private MediaViewerItem? _shown;
     private bool _zoomed;
     private bool _downloading;
     private bool _focusPending;
+    private bool _failed;
     private IAsyncDisposable? _trap;
+    private IAsyncDisposable? _environment;
     private DotNetObjectReference<MediaViewer>? _self;
+    private IJSObjectReference? _motion, _gesture;
+    private bool _closing;
+    // What is drawn: the open image, or (phone) the one fading out after it was closed.
+    private MediaViewerItem? Visible => Item ?? (_closing ? _shown : null);
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
+    {
+        // Phone: let the viewer leave before it is removed. A new image opened meanwhile simply replaces it.
+        if (Mobile && Item is null && _shown is not null && _motion is not null && !_closing)
+        {
+            _closing = true;
+            try { await _motion.InvokeVoidAsync("closeViewer", _root); }
+            catch (JSException) { }
+            catch (JSDisconnectedException) { }
+            _closing = false;
+            if (Item is null) { await ReleaseGestureAsync(); _shown = null; return; }
+            // Another photo was opened while this one was leaving: the same viewer comes back.
+            try { await _motion.InvokeVoidAsync("resetViewer", _root); } catch (JSException) { } catch (JSDisconnectedException) { }
+        }
+        OnParametersSetCore();
+    }
+
+    private void OnParametersSetCore()
     {
         // A newly opened image takes the keyboard focus, so Escape works at once,
         // and always opens fitted to the screen.
@@ -64,6 +100,7 @@
         {
             _focusPending = true;
             _zoomed = false;
+            _failed = false;
         }
         _shown = Item;
     }
@@ -79,16 +116,34 @@
         _focusPending = false;
         _self ??= DotNetObjectReference.Create(this);
         _trap ??= await Interop.TrapFocusAsync(_root, _self, nameof(OnEscapeAsync));
+        if (Mobile) _environment ??= await Interop.HoldModalEnvironmentAsync(_root);
         await _root.FocusAsync();
+        if (Mobile && _gesture is null && Item is not null)
+        {
+            _motion ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-navigation.js");
+            _gesture = await _motion.InvokeAsync<IJSObjectReference>("bindViewer", _root, _self);
+        }
     }
 
     private Task CloseAsync() => OnClose.InvokeAsync();
-    private void ToggleZoom() => _zoomed = !_zoomed;
+    // Web: a click zooms. Phone: pinching does (mobile-navigation.js); a tap on the photo does nothing.
+    private void ToggleZoom() { if (!Mobile) _zoomed = !_zoomed; }
 
     [JSInvokable] public Task OnEscapeAsync() => CloseAsync();
+    // A swipe has already carried the photo out; the page closing it then waits for that same exit.
+    [JSInvokable] public Task OnSwipeCloseAsync() => CloseAsync();
+
+    private async Task ReleaseGestureAsync()
+    {
+        if (_gesture is null) return;
+        var gesture = _gesture; _gesture = null;
+        try { await gesture.InvokeVoidAsync("dispose"); await gesture.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
 
     private async Task ReleaseFocusAsync()
     {
+        if (_environment is not null) { await _environment.DisposeAsync(); _environment = null; }
         if (_trap is null) return;
         var trap = _trap; _trap = null;
         await trap.DisposeAsync();
@@ -96,6 +151,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        await ReleaseGestureAsync();
+        try { if (_motion is not null) await _motion.DisposeAsync(); } catch (JSDisconnectedException) { }
         await ReleaseFocusAsync();
         _self?.Dispose();
     }
@@ -106,6 +163,7 @@
         _downloading = true;
         try
         {
+            if (OnSave.HasDelegate) { await OnSave.InvokeAsync(); return; }
             if (!await Interop.DownloadAsync(item.Url, item.Name))
                 Toasts.ShowError("The image could not be downloaded. Please try again.");
         }

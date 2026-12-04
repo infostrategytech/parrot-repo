@@ -1,0 +1,8 @@
+.factor-page, .factor-page__form, .factor-page header { display: grid; min-width: 0; gap: var(--spacing-lg); }
+.factor-page { padding: var(--spacing-xl); gap: var(--spacing-2xl); overflow-wrap: anywhere; }
+.factor-page header { gap: var(--spacing-sm); }
+.factor-page__methods { display: grid; min-width: 0; gap: var(--spacing-sm); }
+.factor-page ::deep .factor-page__muted { color: var(--colors-text-secondary); }
+.factor-page__codes { display: grid; gap: var(--spacing-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); padding: var(--spacing-lg); background: var(--colors-surface-card); border-radius: var(--radius-radius-xl); user-select: text; }
+.factor-page__provision { display: grid; min-width: 0; gap: var(--spacing-md); padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.factor-page__provision ::deep .factor-page__key { overflow-wrap: anywhere; user-select: all; }
