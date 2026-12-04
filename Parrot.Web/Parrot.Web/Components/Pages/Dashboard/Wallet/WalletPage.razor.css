@@ -1,0 +1,189 @@
+/* A fintech wallet, after Revolut, Wise and PayPal (designer, 3 December 2026): the balance on a bold brand card beside
+   the week's bars on a white one, then one clean list of transactions (the links waiting to be paid a filter of it). */
+.wallet {
+  /* Gaps in the token set: no page-gutter, page-width or readable-measure scale (the other pages' values), the
+     week chart's height and the card's decorative rings. */
+  --ds-wallet-gutter: clamp(28px, 4vw, 66px);
+  --ds-wallet-max: 1200px;
+  --ds-wallet-measure: 680px;
+  --ds-wallet-chart: 148px;
+  --ds-wallet-ring: 300px;
+
+  display: grid;
+  gap: var(--spacing-xl);
+  padding: var(--spacing-4xl) var(--ds-wallet-gutter) var(--spacing-6xl);
+  color: var(--colors-text-secondary);
+}
+.wallet > * { width: min(var(--ds-wallet-max), 100%); min-width: 0; margin-inline: auto; }
+.wallet ::deep h1, .wallet ::deep h2, .wallet ::deep h3, .wallet ::deep p, .wallet ::deep dd { margin: var(--spacing-none); }
+.wallet ::deep h1, .wallet__panel ::deep h2 { color: var(--colors-text-primary); }
+.wallet ::deep .wallet__muted { color: var(--colors-text-muted); }
+.wallet ::deep .wallet__in { color: var(--colors-feedback-success-text); }
+.wallet ::deep .wallet__void { color: var(--colors-text-muted); text-decoration: line-through; }
+.wallet ::deep .wallet__waiting { color: var(--colors-feedback-warning-text); }
+.wallet__loading { display: grid; gap: var(--spacing-xl); }
+.wallet__top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--spacing-xl); }
+
+.wallet__header { display: flex; gap: var(--spacing-3xl); align-items: flex-end; justify-content: space-between; margin-bottom: var(--spacing-lg); }
+.wallet__heading { display: grid; gap: var(--spacing-sm); }
+.wallet__heading ::deep .wallet__lede { max-width: var(--ds-wallet-measure); }
+
+/* The card: the brand colour, the balance large, two soft rings for depth. */
+.wallet__card {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  padding: var(--spacing-2xl);
+  /* The solid brand pair: white words stay readable on it in light and dark. */
+  color: var(--colors-accent-brand-on-solid);
+  background: var(--colors-accent-brand-solid);
+  border-radius: var(--radius-radius-2xl);
+}
+.wallet__card::before,
+.wallet__card::after {
+  content: "";
+  position: absolute;
+  width: var(--ds-wallet-ring);
+  height: var(--ds-wallet-ring);
+  border: var(--spacing-3xl) solid color-mix(in srgb, var(--colors-accent-brand-on-solid) 8%, transparent);
+  border-radius: var(--radius-radius-full);
+  pointer-events: none;
+}
+.wallet__card::before { top: calc(var(--ds-wallet-ring) / -2); right: calc(var(--ds-wallet-ring) / -3); }
+.wallet__card::after { bottom: calc(var(--ds-wallet-ring) / -1.6); right: calc(var(--ds-wallet-ring) / 3); opacity: 0.6; }
+.wallet__card > * { position: relative; z-index: 1; }
+.wallet__card ::deep .wallet__card-muted { color: var(--colors-brand-primary-foreground-mute); }
+.wallet__card-main { display: grid; align-content: start; gap: var(--spacing-xs); }
+
+/* The amount, with the eye right beside it. */
+.wallet__balance-row { display: flex; align-items: center; gap: var(--spacing-xs); margin-block: var(--spacing-xs); }
+.wallet__balance-row ::deep .wallet__balance { color: var(--colors-brand-primary-foreground); font-variant-numeric: tabular-nums; }
+.wallet__card ::deep .ds-button.wallet__eye { color: var(--colors-brand-primary-foreground-mute); }
+@media (hover: hover) {
+  .wallet__card ::deep .ds-button.wallet__eye:hover:not(:disabled) { color: var(--colors-brand-primary-foreground); background: color-mix(in srgb, var(--colors-accent-brand-on-solid) 16%, transparent); }
+}
+.wallet__card ::deep .ds-button.wallet__eye:active:not(:disabled) { background: color-mix(in srgb, var(--colors-accent-brand-on-solid) 24%, transparent); }
+
+.wallet__card-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-lg);
+  margin: var(--spacing-lg) var(--spacing-none) var(--spacing-none);
+  padding-top: var(--spacing-lg);
+  border-top: var(--ds-hairline) solid var(--colors-brand-primary-foreground-subtle);
+}
+.wallet__card-stats > div { display: grid; gap: var(--spacing-2xs); }
+.wallet__card-stats ::deep dd { color: var(--colors-brand-primary-foreground); font-variant-numeric: tabular-nums; }
+.wallet__card ::deep .wallet__card-note { display: inline-flex; align-items: center; gap: var(--spacing-xs); margin-top: var(--spacing-lg); color: var(--colors-brand-primary-foreground-mute); }
+
+/* The week: its own white card, seven bars, today's in the brand colour. */
+.wallet__panel.wallet__week { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.wallet__week-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacing-md); }
+.wallet__week-head ::deep .wallet__week-total { color: var(--colors-text-primary); font-variant-numeric: tabular-nums; }
+.wallet__bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--spacing-sm);
+  align-items: end;
+  height: var(--ds-wallet-chart);
+  margin: auto var(--spacing-none) var(--spacing-none);
+  padding: var(--spacing-none);
+  list-style: none;
+}
+.wallet__bar { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--spacing-xs); justify-items: center; height: 100%; }
+.wallet__bar-fill {
+  /* Gap in the token set: each bar's share of the week's best day, set on the bar. */
+  --ds-wallet-bar: 0;
+
+  align-self: end;
+  width: 100%;
+  height: calc(var(--ds-wallet-bar) * 100%);
+  background: var(--colors-accent-brand-muted);
+  border-radius: var(--radius-radius-md);
+}
+.wallet__bar.is-today .wallet__bar-fill { background: var(--colors-brand-primary); }
+
+/* The transactions: a white panel, its filter beside the title. */
+.wallet__panel {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-lg);
+  min-width: 0;
+  padding: var(--spacing-xl) var(--spacing-xl) var(--spacing-lg);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-2xl);
+}
+.wallet__panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); flex-wrap: wrap; }
+
+/* As Wise and Revolut: each day's name in small plain words, its movements under it, space between, no lines. */
+.wallet__list { display: grid; }
+.wallet__list.is-busy { opacity: 0.6; }
+.wallet__list ::deep .wallet__day { padding-top: var(--spacing-lg); padding-bottom: var(--spacing-xs); color: var(--colors-text-muted); }
+.wallet__list ::deep .wallet__day:first-child { padding-top: var(--spacing-none); }
+.wallet__rows { display: grid; margin: var(--spacing-none); padding: var(--spacing-none); list-style: none; }
+
+/* A row opens its details: the mark, who and what, the amount and when. */
+.wallet__rows ::deep .wallet__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-md);
+  width: calc(100% + 2 * var(--spacing-sm));
+  margin-inline: calc(-1 * var(--spacing-sm));
+  padding: var(--spacing-md) var(--spacing-sm);
+  text-align: start;
+  border-radius: var(--radius-radius-lg);
+}
+@media (hover: hover) {
+  .wallet__rows ::deep .wallet__row:hover { background: var(--colors-interaction-hover); }
+}
+.wallet__row-words { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.wallet__row-words ::deep span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wallet__row-end { display: grid; gap: var(--spacing-2xs); justify-items: end; text-align: end; font-variant-numeric: tabular-nums; }
+
+/* The mark: money in points down into the wallet; money out points up and away (the right arrow, turned); a waiting link is a clock. */
+.wallet__mark {
+  display: grid;
+  place-items: center;
+  width: var(--spacing-3xl);
+  height: var(--spacing-3xl);
+  border-radius: var(--radius-radius-full);
+}
+.wallet__mark.is-large { width: var(--spacing-4xl); height: var(--spacing-4xl); }
+.wallet__mark.is-in { color: var(--colors-accent-green-text); background: var(--colors-accent-green-muted); }
+.wallet__mark.is-in ::deep svg, .wallet__mark.is-failed ::deep svg { transform: rotate(135deg); }
+.wallet__mark.is-out { color: var(--colors-text-secondary); background: var(--colors-surface-muted); }
+.wallet__mark.is-out ::deep svg { transform: rotate(-45deg); }
+.wallet__mark.is-failed { color: var(--colors-text-muted); background: var(--colors-surface-muted); }
+.wallet__mark.is-waiting { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-muted); }
+
+/* A transaction's details: the amount large with its status, then its facts, label above value. */
+.wallet-detail { display: grid; gap: var(--spacing-xl); color: var(--colors-text-secondary); }
+.wallet-detail ::deep p, .wallet-detail ::deep dd { margin: var(--spacing-none); }
+.wallet-detail ::deep .wallet__muted { color: var(--colors-text-muted); }
+.wallet-detail ::deep .wallet__in { color: var(--colors-feedback-success-text); }
+.wallet-detail ::deep .wallet__void { color: var(--colors-text-muted); text-decoration: line-through; }
+.wallet-detail__hero {
+  display: grid;
+  gap: var(--spacing-sm);
+  justify-items: center;
+  padding: var(--spacing-xl);
+  text-align: center;
+  background: var(--colors-surface-muted);
+  border-radius: var(--radius-radius-xl);
+}
+.wallet-detail__hero ::deep p { font-variant-numeric: tabular-nums; }
+.wallet-detail__facts { display: grid; margin: var(--spacing-none); }
+.wallet-detail__fact { display: grid; gap: var(--spacing-2xs); padding-block: var(--spacing-md); border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+.wallet-detail__fact:first-child { border-top: none; }
+.wallet-detail__fact ::deep dd { color: var(--colors-text-primary); }
+.wallet-detail__fact ::deep .wallet-detail__ref { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1023.98px) {
+  .wallet__top { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 759.98px) {
+  .wallet__header { flex-direction: column; align-items: stretch; gap: var(--spacing-lg); }
+  .wallet__card-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

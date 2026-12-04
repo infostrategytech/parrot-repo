@@ -1,0 +1,74 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.Dashboard
+@using System.Globalization
+@using Parrot.Web.Features.Settings
+@inject WalletClient Wallets
+@inject NavigationManager Nav
+@inject UserClock Clock
+
+@* The business's money on the Overview (designer, 3 December 2026): once customers have paid through checkout
+   links, the balance takes the place of the "Get paid in the chat" offer. A row in the Overview's own style (the
+   designer chose it of three: simple, not cluttered; the rest is on the Wallet page), the amount in bold. Payments
+   through the wallet confirm themselves, so nothing here asks the owner to confirm. Until money has come in, or when
+   the wallet can't be read (a team member), the offer shows as before (Fallback). *@
+@if (_wallet is not { TotalIn: > 0 } wallet)
+{
+    @if (_loaded) { @Fallback }
+}
+else
+{
+    <article class="overview-money" aria-labelledby="overview-money-title">
+        <span class="overview-money__icon" aria-hidden="true"><Icon Name="IconName.RiBankCardFill" Size="IconSize.Lg" /></span>
+        <div class="overview-money__content">
+            <Typography TextStyle="TextStyle.Small12Semibold" As="p" Class="overview-money__label">Wallet</Typography>
+            <h2 id="overview-money-title" class="overview-money__title">
+                <Typography TextStyle="TextStyle.HeadingH3Bold" As="span" Class="overview-money__amount">@Money(wallet.Balance)</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="span" Class="overview-money__muted">available</Typography>
+            </h2>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@Line()</Typography>
+        </div>
+        <Button Variant="ButtonVariant.Secondary" @onclick='() => Nav.NavigateTo("/dashboard/wallet")'>
+            <ChildContent>Open Wallet</ChildContent>
+            <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+        </Button>
+    </article>
+}
+
+@code {
+    /// <summary>What shows until money has come in: the Overview's "Get paid in the chat" offer.</summary>
+    [Parameter] public RenderFragment? Fallback { get; set; }
+
+    private Wallet? _wallet;
+    private IReadOnlyList<WalletEntry> _recent = [];
+    private bool _loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Clock.ReadAsync();
+        try
+        {
+            _wallet = await Wallets.ReadAsync();
+            if (_wallet is { TotalIn: > 0 }) _recent = (await Wallets.EntriesAsync(1, "Credit", "Success")).Items;
+        }
+        // Not the owner, or the wallet can't be read: the Overview stays as it was.
+        catch (HttpRequestException) { _wallet = null; }
+        catch (InvalidOperationException) { _wallet = null; }
+        _loaded = true;
+    }
+
+    private string Money(decimal amount) => CurrencyAmount.Format(amount, _wallet?.Currency);
+
+    // "₦74,000 came in today from 3 payments." or, on a quiet day, when the last one came.
+    private string Line()
+    {
+        var today = _recent.Where(entry => DateOnly.FromDateTime(Clock.ToLocal(entry.CreatedAt)) == Clock.Today).ToList();
+        if (today.Count > 0)
+            return $"{Money(today.Sum(entry => entry.Amount))} came in today from {(today.Count == 1 ? "1 payment" : $"{today.Count} payments")}.";
+        return _recent.FirstOrDefault() is { } last ? $"Last payment {Ago(last.CreatedAt)}." : "No payments yet.";
+    }
+
+    private string Ago(DateTime utc)
+    {
+        var day = DateOnly.FromDateTime(Clock.ToLocal(utc));
+        return day == Clock.Today.AddDays(-1) ? "yesterday" : $"on {Clock.ToLocal(utc).ToString("d MMM", CultureInfo.InvariantCulture)}";
+    }
+}

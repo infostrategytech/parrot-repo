@@ -5,201 +5,273 @@
 @inject CheckoutClient Checkouts
 @inject NavigationManager Navigation
 @inject UserClock Clock
+@implements IDisposable
 
-<PageTitle>@(_view is null ? "Checkout" : $"Checkout · {_view.Business}")</PageTitle>
+<PageTitle>@(_view is null ? "Checkout" : $"{(Ended(_view.State) ? "Your order" : "Your cart")} · {_view.Business}")</PageTitle>
 
-@* The link an agent sends a customer in WhatsApp or Instagram: what they're buying from whom, what it costs now,
-   and one button to pay. Opened on a phone, signed out (Routes lets /checkout/ through), so it is the business's
-   page, not yára's: no app chrome. The prices come from the API as they are now; when they differ from what the
-   business sent, the old one is struck through beside the new.
+@* The link an agent sends a customer in WhatsApp or Instagram, opened on a phone, signed out (Routes lets
+   /checkout/ through). A shop's cart and checkout, as shoppers know them from Amazon and eBay (designer, 3 December
+   2026): the business at the top, the items with their photos, an order summary, and Pay always in reach at the foot
+   of the screen; on a wider screen the summary sits beside the items, level with them. It is "Your cart" while it can
+   still change, and "Your order" once paid. For products and services alike: nothing assumes a delivery.
+   The prices come from the API as they are now; when they differ from what the business sent, the old price is
+   struck through beside the new, and one note says so. The link's time left counts down.
    After paying, Accelerate sends the customer to /checkout/{token}/paid (PaymentReturn), which confirms the
    payment; links made before that came back here with ?paid=1, and are sent on there. *@
-<main class="checkout">
-    <div class="checkout__panel">
+<main class="@($"checkout{(_view is { } shown && !Ended(shown.State) ? " has-paybar" : null)}")">
+    <CheckoutBar Business="@_view?.Business" LogoUrl="@_view?.LogoUrl" Loading="@(_view is null && !_invalid && _loadError is null)" />
+
+    <div class="checkout__body">
         @if (_invalid)
         {
-            <EmptyState Title="This checkout link isn't valid" Glyph="IconName.RiLinksFill"
-                        Description="Check you opened the whole link, or ask the business to send you a new one." />
+            <div class="checkout__alone">
+                <EmptyState Title="This link is no longer valid" Glyph="IconName.RiLinksFill"
+                            Description="Check you opened the whole link, or ask the business to send you a new one." />
+            </div>
         }
         else if (_view is null && _loadError is not null)
         {
-            <EmptyState Title="We couldn't open this checkout" Glyph="IconName.RiErrorWarningFill" Description="@_loadError">
-                <Action><Button Variant="ButtonVariant.Secondary" Busy="_loading" @onclick="LoadAsync">Try again</Button></Action>
-            </EmptyState>
+            <div class="checkout__alone">
+                <EmptyState Title="We couldn't open this link" Glyph="IconName.RiErrorWarningFill" Description="@_loadError">
+                    <Action><Button Variant="ButtonVariant.Secondary" Busy="_loading" @onclick="LoadAsync">Try again</Button></Action>
+                </EmptyState>
+            </div>
         }
         else if (_view is null)
         {
-            <div class="checkout__loading" aria-busy="true" aria-label="Loading your checkout">
-                <Skeleton Shape="SkeletonShape.Circle" Width="var(--spacing-4xl)" Height="var(--spacing-4xl)" />
-                <Skeleton Shape="SkeletonShape.Line" Width="60%" Order="1" />
-                <Skeleton Shape="SkeletonShape.Block" Order="2" />
-                <Skeleton Shape="SkeletonShape.Line" Order="3" />
+            @* Shaped as what's coming: the heading, three items, the summary. *@
+            <div class="checkout__head" aria-hidden="true"><Skeleton Shape="SkeletonShape.Line" Width="30%" /></div>
+            <div class="checkout__layout" aria-busy="true" aria-label="Loading your cart">
+                <div class="checkout__items">
+                    @for (var index = 0; index < 3; index++)
+                    {
+                        <div class="checkout__skeleton-item">
+                            <Skeleton Shape="SkeletonShape.Block" Width="var(--ds-checkout-thumb)" Height="var(--ds-checkout-thumb)" Order="index + 1" />
+                            <Skeleton Shape="SkeletonShape.Line" Order="index + 1" />
+                        </div>
+                    }
+                </div>
+                <div class="checkout__side"><Skeleton Shape="SkeletonShape.Block" Height="200px" Order="4" /></div>
+            </div>
+        }
+        else if (Ended(_view.State))
+        {
+            var view = _view;
+            @* Paid, expired, replaced or no longer valid: one column, as a receipt is. What happened leads, the order
+               under it in one card with its total. *@
+            <div class="checkout__receipt">
+                <section class="@($"checkout__outcome is-{view.State}")" role="status">
+                    <div class="checkout__outcome-top">
+                        <span class="checkout__outcome-mark" aria-hidden="true"><Icon Name="@StateGlyph(view.State)" Size="IconSize.Lg" /></span>
+                    </div>
+                    <div class="checkout__outcome-words">
+                        <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1" Prose>@StateTitle(view.State)</Typography>
+                        @if (view.State == "paid")
+                        {
+                            <Typography TextStyle="TextStyle.HeadingH1Bold" As="p" Class="checkout__outcome-amount">@Money(view.Total)</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="checkout__muted">@($"Paid to {view.Business}")</Typography>
+                        }
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="checkout__muted">@(view.Message ?? StateFallback(view))</Typography>
+                    </div>
+                    @if (view.State == "paid" && (view.Reference is { Length: > 0 } || view.PaidAt is not null))
+                    {
+                        <dl class="checkout__facts">
+                            @if (view.Reference is { Length: > 0 } reference)
+                            {
+                                <div class="checkout__fact">
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="checkout__muted">Reference</Typography>
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="dd" Class="checkout__reference">@reference</Typography>
+                                </div>
+                            }
+                            @if (view.PaidAt is { } paidAt)
+                            {
+                                <div class="checkout__fact">
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="checkout__muted">Paid on</Typography>
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="dd">@When(paidAt)</Typography>
+                                </div>
+                            }
+                        </dl>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(view.ChatUrl))
+                    {
+                        <div class="checkout__outcome-action">
+                            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => Go(view.ChatUrl)">
+                                <IconLeft>@ChatMark(view.ChatUrl)</IconLeft>
+                                <ChildContent>@(view.State == "paid" ? CheckoutChat.Label(view.Business, view.ChatUrl) : AskForNewLink(view))</ChildContent>
+                            </Button>
+                        </div>
+                    }
+                </section>
+
+                <section class="checkout__receipt-card" aria-labelledby="checkout-receipt">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="checkout-receipt">@(view.State == "paid" ? "Order summary" : "What was in your cart")</Typography>
+                    <ul class="checkout__receipt-lines">
+                        @foreach (var line in view.Lines)
+                        {
+                            <li @key="LineKey(line)" class="checkout__receipt-line">
+                                @Thumb(line, small: true)
+                                <div class="checkout__item-words">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose Class="checkout__item-name">@line.Name</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__muted">@ReceiptDetail(line)</Typography>
+                                </div>
+                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="checkout__line-total">@Money(line.LineTotal ?? line.QuotedUnitPrice * line.Quantity)</Typography>
+                            </li>
+                        }
+                    </ul>
+                    <dl class="checkout__sums">
+                        <div class="checkout__sum">
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">@($"Subtotal ({ItemsWord(view)})")</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(view.Total)</Typography>
+                        </div>
+                        <div class="checkout__sum is-total">
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dt">@(view.State == "paid" ? "Total paid" : "Total")</Typography>
+                            <Typography TextStyle="TextStyle.HeadingH4Semibold" As="dd">@Money(view.Total)</Typography>
+                        </div>
+                    </dl>
+                </section>
             </div>
         }
         else
         {
             var view = _view;
-            <header class="checkout__head">
-                @if (!string.IsNullOrWhiteSpace(view.LogoUrl))
-                {
-                    <img class="checkout__logo" src="@view.LogoUrl" alt="" />
-                }
-                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1" Prose>@view.Business</Typography>
-                @if (!string.IsNullOrWhiteSpace(view.CustomerName))
-                {
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p">Hi @view.CustomerName</Typography>
-                }
-            </header>
+            var blocked = view.Lines.Any(line => line.Problem is { Length: > 0 });
 
-            @if (Ended(view.State))
-            {
-                @* Paid, expired, replaced or no longer available: what happened is the page. A paid one keeps its
-                   items, as a receipt. *@
-                <section class="@($"checkout__status checkout__status--{view.State}")" role="status">
-                    <span class="checkout__status-icon"><Icon Name="@StateGlyph(view.State)" Size="IconSize.Lg" /></span>
-                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">@StateTitle(view.State)</Typography>
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@(view.Message ?? StateFallback(view.State))</Typography>
-                </section>
-            }
+            <div class="checkout__head">
+                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1" Id="checkout-items">Your cart</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="checkout__muted">@Greeting(view)</Typography>
+                @if (view.PriceChanged && view.CanPay)
+                {
+                    <InlineError Tone="InlineErrorTone.Info" Message="@($"Some prices changed since {view.Business} sent this. You'll pay today's prices.")" />
+                }
+            </div>
 
-            @if (!Ended(view.State) || view.State == "paid")
-            {
-                <section class="checkout__card" aria-label="Your order">
-                    <ul class="checkout__lines">
-                        @foreach (var line in view.Lines)
-                        {
-                            <li class="checkout__line">
-                                <div class="checkout__item">
-                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose>@line.Name</Typography>
-                                    @if (Detail(view, line) is { } detail)
-                                    {
-                                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__muted">@detail</Typography>
-                                    }
-                                </div>
-                                <div class="checkout__price">
-                                    @if (line.UnitPrice is not { } price)
-                                    {
-                                        <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="checkout__muted">@Money(line.QuotedUnitPrice)</Typography>
-                                    }
-                                    else
-                                    {
+            <div class="checkout__layout">
+                <ul class="checkout__items" aria-labelledby="checkout-items">
+                    @foreach (var line in view.Lines)
+                    {
+                        var editable = Editable(view, line);
+                        var key = LineKey(line);
+                        var problem = line.Problem is { Length: > 0 } said ? said : null;
+                        <li @key="key" class="@($"checkout__item{(problem is null ? null : " is-problem")}")">
+                            @Thumb(line)
+
+                            <div class="checkout__item-words">
+                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose Class="checkout__item-name">@line.Name</Typography>
+                                @if (ItemDetail(view, line) is { } detail)
+                                {
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__muted">@detail</Typography>
+                                }
+                                @if (problem is not null)
+                                {
+                                    <span class="checkout__item-problem">
+                                        <Icon Name="IconName.RiErrorWarningFill" Size="IconSize.Sm" />
+                                        <Typography TextStyle="TextStyle.Small12Semibold" As="span" Prose>@problem</Typography>
+                                    </span>
+                                }
+                                else if (line.UnitPrice is { } each && (line.Quantity > 1 || line.PriceChanged))
+                                {
+                                    <span class="checkout__each">
                                         @if (line.PriceChanged)
                                         {
                                             <Typography TextStyle="TextStyle.Small12Medium" As="del" Class="checkout__was" aria-label="@($"Was {Money(line.QuotedUnitPrice)}")">@Money(line.QuotedUnitPrice)</Typography>
                                         }
-                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@Money(price)</Typography>
-                                        @if (line.Quantity > 1 && line.LineTotal is { } lineTotal)
-                                        {
-                                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="checkout__muted">@($"{Money(lineTotal)} for {line.Quantity}")</Typography>
-                                        }
-                                    }
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(line.Problem))
-                                {
-                                    <div class="checkout__problem"><InlineError Message="@line.Problem" /></div>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="checkout__muted">@($"{Money(each)} each")</Typography>
+                                    </span>
                                 }
-                                @if (Editable(view, line))
-                                {
-                                    @* How many: down to one, up to what's left; out takes the item off. While a change is
-                                       saving, every control waits for it, Pay included. *@
-                                    <div class="checkout__qty" role="group" aria-label="@($"How many {line.Name}")">
-                                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" aria-label="@($"One fewer {line.Name}")"
-                                                disabled="@(_changing || line.Quantity <= 1)" @onclick="() => SetQuantityAsync(line, line.Quantity - 1)">
-                                            <IconLeft><Icon Name="IconName.RiSubtractFill" Size="IconSize.Sm" /></IconLeft>
-                                        </Button>
-                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="checkout__qty-count" aria-live="polite">@line.Quantity</Typography>
-                                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" aria-label="@($"One more {line.Name}")"
-                                                title="@(line.Quantity >= line.MaxQuantity ? "No more available" : null)"
-                                                disabled="@(_changing || line.Quantity >= line.MaxQuantity)" @onclick="() => SetQuantityAsync(line, line.Quantity + 1)">
-                                            <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft>
-                                        </Button>
-                                        @if (view.Lines.Count > 1)
-                                        {
-                                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="checkout__remove" aria-label="@($"Remove {line.Name}")"
-                                                    disabled="@_changing" @onclick="() => SetQuantityAsync(line, 0)">
-                                                <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft>
-                                                <ChildContent>Remove</ChildContent>
-                                            </Button>
-                                        }
-                                    </div>
-                                }
-                            </li>
-                        }
-                    </ul>
+                            </div>
 
-                    <div class="checkout__total">
-                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="span">@(view.State == "paid" ? "Paid" : "Total")</Typography>
-                        <div class="checkout__price">
-                            @if (view.PriceChanged)
+                            <div class="checkout__item-end">
+                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="@(line.LineTotal is null ? "checkout__line-total is-gone" : "checkout__line-total")">
+                                    @Money(line.LineTotal ?? line.QuotedUnitPrice * line.Quantity)
+                                </Typography>
+                                @if (editable && view.Lines.Count > 1)
+                                {
+                                    @* Taking an item out is its own control, under its price, as Amazon's Delete and eBay's Remove. *@
+                                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="checkout__remove" Busy="@(_busy == $"{key}:remove")"
+                                            aria-label="@($"Remove {line.Name}")" @onclick="() => RemoveAsync(line)">Remove</Button>
+                                }
+                            </div>
+
+                            @if (editable && problem is null)
                             {
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="del" Class="checkout__was" aria-label="@($"Was {Money(view.QuotedTotal)}")">@Money(view.QuotedTotal)</Typography>
+                                @* How many: one fewer (down to one), the count, one more. *@
+                                <div class="checkout__stepper" role="group" aria-label="@($"How many {line.Name}")">
+                                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="checkout__step"
+                                            Busy="@(_busy == $"{key}:less")" disabled="@(line.Quantity <= 1 || _changing)" aria-label="@($"One fewer {line.Name}")"
+                                            @onclick='() => SetQuantityAsync(line, line.Quantity - 1, "less")'>
+                                        <IconLeft><Icon Name="IconName.RiSubtractFill" Size="IconSize.Sm" /></IconLeft>
+                                    </Button>
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="checkout__qty" aria-live="polite">@line.Quantity</Typography>
+                                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="checkout__step"
+                                            Busy="@(_busy == $"{key}:more")" disabled="@_changing" aria-label="@($"One more {line.Name}")"
+                                            @onclick="() => MoreAsync(line)">
+                                        <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft>
+                                    </Button>
+                                </div>
                             }
-                            <Typography TextStyle="TextStyle.HeadingH4Semibold" As="span">@Money(view.Total)</Typography>
+                        </li>
+                    }
+                </ul>
+
+                <aside class="checkout__side" aria-labelledby="checkout-summary">
+                    <div class="checkout__summary">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="checkout-summary">Order summary</Typography>
+                        <dl class="checkout__sums">
+                            <div class="checkout__sum">
+                                <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">@($"Subtotal ({ItemsWord(view)})")</Typography>
+                                <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(view.Total)</Typography>
+                            </div>
+                            <div class="checkout__sum is-total">
+                                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dt">Total</Typography>
+                                <Typography TextStyle="TextStyle.HeadingH4Semibold" As="dd">@Money(view.Total)</Typography>
+                            </div>
+                        </dl>
+                        @* Beside the items on a wide screen; on a phone the bar at the foot of the screen holds Pay. *@
+                        <div class="checkout__side-pay">
+                            @PayAction(view, blocked)
+                            @Expiry(view)
                         </div>
+                        @if (blocked)
+                        {
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="checkout__muted checkout__blocked">Remove the sold-out item to pay for the rest.</Typography>
+                        }
                     </div>
-                </section>
-            }
 
-            @if (!Ended(view.State))
-            {
-                <div class="checkout__actions">
-                    @* Why the last Pay didn't go through (the total changed, say): above everything else it bears on. *@
-                    @if (_notice is not null)
-                    {
-                        <InlineError Tone="InlineErrorTone.Warning" Message="@_notice" />
-                    }
-                    @if (!string.IsNullOrWhiteSpace(view.Message) && view.Message != _notice)
-                    {
-                        <InlineError Tone="@(view.CanPay ? InlineErrorTone.Info : InlineErrorTone.Error)" Message="@view.Message" />
-                    }
-                    @if (_payError is not null)
-                    {
-                        <InlineError Message="@_payError" />
-                    }
+                    <div class="checkout__notices">@Notices(view, blocked)</div>
 
-                    @if (view.State == "paying")
+                    <div class="checkout__trust">
+                        <span class="checkout__trust-mark" aria-hidden="true"><Icon Name="IconName.RiShieldCheckFill" Size="IconSize.Sm" /></span>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="checkout__muted">@($"Your payment is processed securely, and {view.Business} is told the moment you pay.")</Typography>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(view.ChatUrl))
                     {
-                        @if (!string.IsNullOrWhiteSpace(view.PaymentUrl))
-                        {
-                            <Button Size="ButtonSize.Large" FullWidth @onclick="() => Go(view.PaymentUrl)">
-                                <IconLeft><Icon Name="IconName.RiLock2Fill" /></IconLeft>
-                                <ChildContent>Continue to payment</ChildContent>
+                        @* Back to the chat the link came in, in that app's own colours: to add something, or ask. The
+                           agent changes this same cart, so the link stays the one to pay. *@
+                        <div class="checkout__ask">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__muted">Want to add something or have a question?</Typography>
+                            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => Go(view.ChatUrl)">
+                                <IconLeft>@ChatMark(view.ChatUrl)</IconLeft>
+                                <ChildContent>@CheckoutChat.Label(view.Business, view.ChatUrl)</ChildContent>
                             </Button>
-                        }
-                        else
-                        {
-                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="checkout__note">Your payment is being prepared.</Typography>
-                            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth Busy="_loading" @onclick="LoadAsync">
-                                <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
-                                <ChildContent>Refresh</ChildContent>
-                            </Button>
-                        }
+                        </div>
                     }
-                    else
-                    {
-                        <Button Size="ButtonSize.Large" FullWidth Busy="_paying" disabled="@(!view.CanPay || _paying || _changing)" @onclick="PayAsync">
-                            <IconLeft><Icon Name="IconName.RiLock2Fill" /></IconLeft>
-                            <ChildContent>@($"Pay {Money(view.Total)}")</ChildContent>
-                        </Button>
-                        @if (view.ExpiresAt is { } expires)
-                        {
-                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="checkout__note">@OpenUntil(expires)</Typography>
-                        }
-                    }
-                </div>
-            }
+                </aside>
+            </div>
 
-            @* Back to the chat the link came in: to add something while it's open, or to ask for help or a new
-               link once it isn't. The agent changes this same checkout, so the link stays the one to pay. *@
-            @if (!string.IsNullOrWhiteSpace(view.ChatUrl))
-            {
-                <div class="checkout__actions">
-                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth @onclick="() => Go(view.ChatUrl)">
-                        <IconLeft><Icon Name="@ChatGlyph(view.ChatUrl)" /></IconLeft>
-                        <ChildContent>@(view.State == "open" ? "Back to chat to add more" : $"Message {view.Business}")</ChildContent>
-                    </Button>
+            @* A phone's Pay: always in reach at the foot of the screen, the total beside it, the time left above. *@
+            <div class="checkout__paybar">
+                <div class="checkout__paybar-inner">
+                    @Expiry(view)
+                    <div class="checkout__paybar-row">
+                        <div class="checkout__paybar-total">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="checkout__muted">Total</Typography>
+                            <Typography TextStyle="TextStyle.HeadingH4Semibold" As="strong">@Money(view.Total)</Typography>
+                        </div>
+                        <div class="checkout__paybar-action">@PayAction(view, blocked, compact: true)</div>
+                    </div>
                 </div>
-            }
+            </div>
         }
     </div>
 </main>
@@ -212,7 +284,10 @@
 
     private CheckoutView? _view;
     private bool _invalid, _loading, _paying, _changing;
-    private string? _loadError, _payError, _notice;
+    private string? _loadError, _payError, _notice, _busy;
+    private readonly HashSet<string> _brokenImages = [];
+    private readonly CancellationTokenSource _life = new();
+    private bool _ticking;
 
     protected override void OnInitialized()
     {
@@ -226,7 +301,119 @@
         await Clock.ReadAsync();
         await LoadAsync();
         StateHasChanged();
+        _ = TickAsync();
     }
+
+    // The time left on the link, every second while the cart is open. When it runs out, the checkout is read again,
+    // and says it has expired.
+    private async Task TickAsync()
+    {
+        if (_ticking) return;
+        _ticking = true;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_life.Token))
+            {
+                if (_view is not { State: "open", ExpiresAt: { } expires }) continue;
+                if (Left(expires) <= TimeSpan.Zero && !_loading) await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public void Dispose()
+    {
+        _life.Cancel();
+        _life.Dispose();
+    }
+
+    // An item's picture: its photo over its initials, as in Products, so a photo that can't load leaves the
+    // initials, never an empty grey square.
+    private RenderFragment Thumb(CheckoutLine line, bool small = false) => __builder =>
+    {
+        <span class="@($"checkout__thumb{(small ? " is-small" : null)}")">
+            <PetalAvatar Seed="@(line.ProductId?.ToString() ?? line.Name)" Initials="@Initials.From(line.Name)" Size="AvatarSize.Lg" />
+            @if (!string.IsNullOrWhiteSpace(line.ImageUrl) && !_brokenImages.Contains(line.ImageUrl))
+            {
+                var image = line.ImageUrl;
+                <img src="@image" alt="" loading="lazy" @onerror="() => _brokenImages.Add(image)" />
+            }
+        </span>
+    };
+
+    // The app the chat is in, in its own colour; a plain chat mark when the link's app isn't known.
+    private static RenderFragment ChatMark(string? url) => __builder =>
+    {
+        if (CheckoutChat.Channel(url) is { } channel)
+        {
+            <ChannelIcon Channel="@channel" Size="IconSize.Sm" />
+        }
+        else
+        {
+            <Icon Name="IconName.RiChat3Fill" Size="IconSize.Sm" />
+        }
+    };
+
+    // Pay, or carry on paying once started. Waits while something in the cart needs sorting (a sold-out item).
+    private RenderFragment PayAction(CheckoutView view, bool blocked, bool compact = false) => __builder =>
+    {
+        if (view.State == "paying" && !string.IsNullOrWhiteSpace(view.PaymentUrl))
+        {
+            <Button Size="ButtonSize.Large" FullWidth @onclick="() => Go(view.PaymentUrl)">
+                <IconLeft><Icon Name="IconName.RiLock2Fill" /></IconLeft>
+                <ChildContent>@(compact ? "Continue" : "Continue to payment")</ChildContent>
+            </Button>
+        }
+        else if (view.State == "paying")
+        {
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth Busy="_loading" @onclick="LoadAsync">
+                <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
+                <ChildContent>Refresh</ChildContent>
+            </Button>
+        }
+        else
+        {
+            <Button Size="ButtonSize.Large" FullWidth Busy="_paying" disabled="@(blocked || !view.CanPay || _changing)" @onclick="PayAsync">
+                <IconLeft><Icon Name="IconName.RiLock2Fill" /></IconLeft>
+                <ChildContent>@(compact ? "Pay now" : $"Pay {Money(view.Total)}")</ChildContent>
+            </Button>
+        }
+    };
+
+    // "Link expires in 44:12": amber in its last ten minutes, so there's a reason to pay now.
+    private RenderFragment Expiry(CheckoutView view) => __builder =>
+    {
+        if (view.State != "open" || view.ExpiresAt is not { } expires) return;
+        var left = Left(expires);
+        <span class="@($"checkout__expiry{(left <= TimeSpan.FromMinutes(10) ? " is-soon" : null)}")" role="timer" aria-live="off">
+            <Icon Name="IconName.RiTimerFill" Size="IconSize.Sm" />
+            <Typography TextStyle="TextStyle.Small12Semibold" As="span">@(left <= TimeSpan.Zero ? "This link has expired" : $"Link expires in {Countdown(left)}")</Typography>
+        </span>
+    };
+
+    // What bears on paying, once each: why the last change didn't go through, the API's word on the cart (unless an
+    // item already says it), a connection problem, or the payment being prepared.
+    private RenderFragment Notices(CheckoutView view, bool blocked) => __builder =>
+    {
+        if (view.State == "paying")
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="@(string.IsNullOrWhiteSpace(view.PaymentUrl) ? "Your payment is being prepared. Refresh in a moment." : "You've started paying. Continue where you left off.")" />
+        }
+        if (_notice is not null)
+        {
+            <InlineError Tone="InlineErrorTone.Warning" Message="@_notice" />
+        }
+        if (!blocked && !string.IsNullOrWhiteSpace(view.Message) && view.Message != _notice)
+        {
+            <InlineError Tone="@(view.CanPay ? InlineErrorTone.Info : InlineErrorTone.Warning)" Message="@view.Message" />
+        }
+        if (_payError is not null)
+        {
+            <InlineError Message="@_payError" />
+        }
+    };
 
     private async Task LoadAsync()
     {
@@ -242,7 +429,7 @@
         finally { _loading = false; }
     }
 
-    // On a refresh the checkout already shown stays, with the problem under it.
+    // On a refresh the cart already shown stays, with the problem under it.
     private void Failed(string message)
     {
         if (_view is null) _loadError = message; else _payError = message;
@@ -251,7 +438,7 @@
     // The total the customer is looking at goes with the request, so they never pay a total they weren't shown.
     private async Task PayAsync()
     {
-        if (_view is not { CanPay: true } view || _paying) return;
+        if (_view is not { CanPay: true } view || _paying || _changing) return;
         _paying = true; _payError = null; _notice = null;
         try
         {
@@ -280,12 +467,26 @@
         _paying = false;
     }
 
-    // One item's new quantity (0 takes it out), sent with every other item as it is. The answer is the checkout as
-    // it is now, priced again; when the change can't be made (not enough left), the checkout stays as it was and says why.
-    private async Task SetQuantityAsync(CheckoutLine changed, int quantity)
+    // One more, up to what's left; past that it says how many there are.
+    private Task MoreAsync(CheckoutLine line)
+    {
+        if (line.MaxQuantity is { } max && line.Quantity >= max)
+        {
+            _notice = max == 1 ? $"Only 1 {line.Name} is left." : $"Only {max} {line.Name} are left.";
+            return Task.CompletedTask;
+        }
+        return SetQuantityAsync(line, line.Quantity + 1, "more");
+    }
+
+    private Task RemoveAsync(CheckoutLine line) => SetQuantityAsync(line, 0, "remove");
+
+    // One item's new quantity (0 takes it out), sent with every other item as it is. The answer is the cart as it is
+    // now, priced again; when the change can't be made (not enough left), the cart stays as it was and says why.
+    // Only the pressed control shows the wait.
+    private async Task SetQuantityAsync(CheckoutLine changed, int quantity, string control)
     {
         if (_view is not { } view || _changing || _paying) return;
-        _changing = true; _payError = null; _notice = null;
+        _changing = true; _busy = $"{LineKey(changed)}:{control}"; _payError = null; _notice = null;
         try
         {
             var items = view.Lines.Where(l => l.ProductId is not null)
@@ -300,65 +501,97 @@
         catch (ApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable) { _payError = exception.UserMessage; }
         catch (HttpRequestException exception) when (exception.StatusCode is null) { _payError = "We couldn't reach the checkout. Check your internet connection and try again."; }
         catch (HttpRequestException) { _payError = "Something went wrong on our side. Try again in a moment."; }
-        _changing = false;
+        _changing = false; _busy = null;
     }
 
     // Open and not on its way to being paid: the customer can still change how many they want.
-    private bool Editable(CheckoutView view, CheckoutLine line) =>
+    private static bool Editable(CheckoutView view, CheckoutLine line) =>
         view.State == "open" && line.ProductId is not null && line.MaxQuantity is not null;
 
-    // A whole page load: the payment page is another site.
+    private static string LineKey(CheckoutLine line) => $"{line.ProductId}:{line.VariantId}:{line.Name}";
+
+    // A whole page load: the payment page and the chat are other sites.
     private void Go(string? url)
     {
         if (!string.IsNullOrWhiteSpace(url)) Navigation.NavigateTo(url, forceLoad: true);
     }
 
-    private string Money(decimal amount) => CheckoutMoney.Format(amount, _view?.Currency);
+    // As shoppers read money: ₦28,000, with kobo only when there are some.
+    private string Money(decimal amount) => CurrencyAmount.Format(amount, _view?.Currency);
 
-    // The quantity is in the stepper while it can be changed; otherwise it's written here.
-    private string? Detail(CheckoutView view, CheckoutLine line) =>
-        Editable(view, line) ? (string.IsNullOrWhiteSpace(line.VariantName) ? null : line.VariantName)
-        : string.IsNullOrWhiteSpace(line.VariantName) ? $"Qty {line.Quantity}" : $"{line.VariantName} · Qty {line.Quantity}";
+    // What's being paid for: an item that can't be priced now (sold out, say) isn't counted.
+    private static string ItemsWord(CheckoutView view)
+    {
+        var count = view.Lines.Where(line => line.LineTotal is not null).Sum(line => line.Quantity);
+        return count == 1 ? "1 item" : $"{count} items";
+    }
 
-    private static IconName ChatGlyph(string url) =>
-        url.StartsWith("https://wa.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiWhatsappFill
-        : url.StartsWith("https://ig.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiInstagramFill
-        : url.StartsWith("https://m.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiFacebookCircleFill
-        : IconName.RiChat3Fill;
+    private static string Greeting(CheckoutView view)
+    {
+        var what = view.Lines.Count == 1 && view.Lines[0].Quantity == 1 ? "here's your item. Check it, then pay." : "here are your items. Check them, then pay.";
+        return string.IsNullOrWhiteSpace(view.CustomerName) ? char.ToUpperInvariant(what[0]) + what[1..] : $"Hi {view.CustomerName}, {what}";
+    }
+
+    // The option, if there is one; the stepper says how many.
+    private static string? ItemDetail(CheckoutView view, CheckoutLine line) =>
+        string.IsNullOrWhiteSpace(line.VariantName) ? null : line.VariantName;
+
+    private string ReceiptDetail(CheckoutLine line)
+    {
+        var quantity = line.UnitPrice is { } each && line.Quantity > 1 ? $"{line.Quantity} × {Money(each)}" : $"Qty {line.Quantity}";
+        return string.IsNullOrWhiteSpace(line.VariantName) ? quantity : $"{line.VariantName} · {quantity}";
+    }
 
     private static bool Ended(string state) => state is "paid" or "expired" or "replaced" or "unavailable";
 
     private static IconName StateGlyph(string state) => state switch
     {
-        "paid" => IconName.RiCheckboxCircleFill,
+        "paid" => IconName.RiCheckFill,
         "expired" => IconName.RiTimerFill,
         "replaced" => IconName.RiExchangeBoxFill,
-        _ => IconName.RiErrorWarningFill,
+        _ => IconName.RiLinksFill,
     };
 
     private static string StateTitle(string state) => state switch
     {
-        "paid" => "Paid, thank you",
-        "expired" => "This checkout has expired",
-        "replaced" => "There's a newer checkout",
-        _ => "This checkout can't be paid",
+        "paid" => "Payment successful",
+        "expired" => "This link has expired",
+        "replaced" => "This link has been replaced",
+        _ => "This link is no longer valid",
     };
 
-    // Only when the API sends no message of its own.
-    private static string StateFallback(string state) => state switch
+    // Only when the API sends no message of its own. Nothing about delivery: a checkout can be for a service.
+    private static string StateFallback(CheckoutView view) => view.State switch
     {
-        "paid" => "The business has your payment.",
-        "expired" => "Ask the business to send you a new one.",
-        "replaced" => "The business sent you a newer checkout. Open that one instead.",
-        _ => "Ask the business for help with your order.",
+        "paid" => "They've been told, and will message you about what happens next.",
+        "expired" => $"Links stay open for a limited time. Ask {view.Business} to send you a new one.",
+        "replaced" => $"{view.Business} sent you a newer link. Open that one instead.",
+        _ => $"Ask {view.Business} for help with your order.",
     };
 
-    // In the customer's own time: "Open until 3:30 pm today", or the day when it isn't today.
-    private string OpenUntil(DateTime expiresAt)
+    private static string AskForNewLink(CheckoutView view) => CheckoutChat.Channel(view.ChatUrl) switch
     {
-        var local = Clock.ToLocal(expiresAt.Kind == DateTimeKind.Local ? expiresAt.ToUniversalTime() : expiresAt);
-        var time = local.ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
-        var day = DateOnly.FromDateTime(local) == Clock.Today ? "today" : "on " + local.ToString("ddd d MMM", CultureInfo.InvariantCulture);
-        return $"Open until {time} {day}";
+        "whatsapp" => "Ask for a new link on WhatsApp",
+        "instagram" => "Ask for a new link on Instagram",
+        "facebook" => "Ask for a new link on Messenger",
+        _ => $"Ask {view.Business} for a new link",
+    };
+
+    private static TimeSpan Left(DateTime expiresAt)
+    {
+        var utc = expiresAt.Kind == DateTimeKind.Local ? expiresAt.ToUniversalTime() : DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc);
+        return utc - DateTime.UtcNow;
+    }
+
+    // 44:12 under an hour; 2 h 05 min over it.
+    private static string Countdown(TimeSpan left) => left.TotalHours >= 1
+        ? $"{(int)left.TotalHours} h {left.Minutes:00} min"
+        : $"{(int)left.TotalMinutes}:{left.Seconds:00}";
+
+    // "3 Dec 2026, 1:42 pm", in the customer's own time.
+    private string When(DateTime at)
+    {
+        var local = Clock.ToLocal(at.Kind == DateTimeKind.Local ? at.ToUniversalTime() : DateTime.SpecifyKind(at, DateTimeKind.Utc));
+        return local.ToString("d MMM yyyy, h:mm tt", CultureInfo.InvariantCulture).Replace("AM", "am").Replace("PM", "pm");
     }
 }

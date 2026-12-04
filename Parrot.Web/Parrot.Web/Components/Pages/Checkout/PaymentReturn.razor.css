@@ -1,37 +1,20 @@
-/* The checkout's column: the business at the top, what became of the payment in a card, the receipt under it. */
+/* After paying: the checkout's bar, then one card saying where the payment is, in the checkout's style. Once paid,
+   the checkout's receipt takes over. */
 .payment-return {
-  /* Gaps in the token set: a column a phone's width, and the logo's size, as the checkout's. */
+  /* Gap in the token set: a card a phone's width. */
   --ds-payment-return-width: 480px;
-  --ds-payment-return-logo: 56px;
 
   min-height: 100dvh;
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  padding: var(--spacing-2xl) var(--spacing-lg);
   color: var(--colors-text-primary);
   background: var(--colors-surface-background);
 }
+.payment-return ::deep p,
+.payment-return ::deep h1 { margin: var(--spacing-none); }
+.payment-return ::deep .payment-return__muted { color: var(--colors-text-muted); }
 
-.payment-return__panel { display: grid; gap: var(--spacing-xl); width: 100%; max-width: var(--ds-payment-return-width); }
-.payment-return__panel ::deep p,
-.payment-return__panel ::deep h1,
-.payment-return__panel ::deep h2 { margin: var(--spacing-none); }
+.payment-return__body { max-width: var(--ds-payment-return-width); margin-inline: auto; padding: var(--spacing-2xl) var(--spacing-lg); }
 
-.payment-return__loading { display: grid; gap: var(--spacing-lg); justify-items: center; }
-
-.payment-return__head { display: grid; gap: var(--spacing-xs); justify-items: center; text-align: center; }
-.payment-return__head ::deep h1 { text-wrap: balance; }
-.payment-return__logo {
-  width: var(--ds-payment-return-logo);
-  height: var(--ds-payment-return-logo);
-  margin-bottom: var(--spacing-xs);
-  object-fit: cover;
-  border-radius: var(--radius-radius-full);
-  border: var(--ds-hairline) solid var(--colors-surface-border);
-}
-
-.payment-return__status {
+.payment-return__card {
   display: grid;
   gap: var(--spacing-sm);
   justify-items: center;
@@ -41,39 +24,26 @@
   border: var(--ds-hairline) solid var(--colors-surface-border);
   border-radius: var(--radius-radius-2xl);
 }
-.payment-return__status ::deep p { color: var(--colors-text-muted); }
-.payment-return__icon { display: inline-flex; color: var(--colors-text-muted); }
-.payment-return__status--paid .payment-return__icon { color: var(--colors-feedback-success-text); }
-.payment-return__status--unconfirmed .payment-return__icon,
-.payment-return__status--replaced .payment-return__icon { color: var(--colors-feedback-warning-text); }
-.payment-return__status--unavailable .payment-return__icon { color: var(--colors-feedback-destructive-text); }
-
-.payment-return__actions { display: grid; gap: var(--spacing-md); }
-.payment-return__panel ::deep .payment-return__note { color: var(--colors-text-muted); text-align: center; }
-
-/* The receipt: an item a row, the total paid below a rule. */
-.payment-return__card {
+.payment-return__card ::deep h1 { text-wrap: balance; }
+.payment-return__mark {
   display: grid;
-  background: var(--colors-surface-card);
-  border: var(--ds-hairline) solid var(--colors-surface-border);
-  border-radius: var(--radius-radius-2xl);
+  place-items: center;
+  width: var(--spacing-4xl);
+  height: var(--spacing-4xl);
+  margin-bottom: var(--spacing-xs);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-text-muted);
+  background: var(--colors-surface-muted);
 }
-.payment-return__lines { display: grid; margin: var(--spacing-none); padding: var(--spacing-none) var(--spacing-xl); list-style: none; }
-.payment-return__line {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--spacing-lg);
-  padding-block: var(--spacing-md);
-  border-top: var(--ds-hairline) solid var(--colors-surface-border);
-  overflow-wrap: anywhere;
+.payment-return__card.is-waiting .payment-return__mark,
+.payment-return__card.is-unconfirmed .payment-return__mark { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-muted); }
+.payment-return__card.is-waiting .payment-return__mark { animation: payment-return-breathe var(--ds-payment-return-breathe) ease-in-out infinite; }
+.payment-return__card {
+  /* Gap in the token set: a slow breathing loop while waiting. */
+  --ds-payment-return-breathe: 1600ms;
 }
-.payment-return__line:first-child { border-top: none; }
-.payment-return__panel ::deep .payment-return__muted { color: var(--colors-text-muted); white-space: nowrap; }
-.payment-return__total {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-lg);
-  padding: var(--spacing-lg) var(--spacing-xl);
-  border-top: var(--ds-hairline) solid var(--colors-surface-border);
-}
+@keyframes payment-return-breathe { 50% { transform: scale(0.92); opacity: 0.7; } }
+@media (prefers-reduced-motion: reduce) { .payment-return__card.is-waiting .payment-return__mark { animation: none; } }
+
+.payment-return__actions { display: grid; gap: var(--spacing-sm); justify-items: center; width: 100%; margin-top: var(--spacing-md); }
+.payment-return__actions:empty { display: none; }

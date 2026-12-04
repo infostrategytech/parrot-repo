@@ -12,13 +12,16 @@
 @* Where Accelerate sends the customer after paying (CheckoutLinks.ReturnFor). It doesn't take the customer's word
    or the redirect's: it asks Accelerate straight away (api/checkout/{token}/check, which records the payment if it
    was made, as the webhook would), then watches the checkout for the webhook. Still nothing after that, and the
-   customer can ask again with "I've paid, check again". The cart itself is /checkout/{token}; this page never
-   offers to pay, so a customer who has paid isn't led to pay twice. *@
+   customer can ask again with "I've paid, check again". Once paid, the checkout's own receipt takes over, with the
+   items' photos (designer, 3 December 2026). This page never offers to pay, so a customer who has paid isn't led to
+   pay twice. *@
 <main class="payment-return">
-    <div class="payment-return__panel">
+    <CheckoutBar Business="@_view?.Business" LogoUrl="@_view?.LogoUrl" Loading="@(_view is null && !_invalid && _loadError is null)" />
+
+    <div class="payment-return__body">
         @if (_invalid)
         {
-            <EmptyState Title="This payment link isn't valid" Glyph="IconName.RiLinksFill"
+            <EmptyState Title="This link is no longer valid" Glyph="IconName.RiLinksFill"
                         Description="Check you opened the whole link, or ask the business for help." />
         }
         else if (_view is null && _loadError is not null)
@@ -27,86 +30,61 @@
                 <Action><Button Variant="ButtonVariant.Secondary" Busy="_loading" @onclick="StartAsync">Try again</Button></Action>
             </EmptyState>
         }
-        else if (_view is null)
+        else if (_view is null || _view.State == "paid")
         {
-            <div class="payment-return__loading" aria-busy="true" aria-label="Loading your payment">
+            @* Loading, or paid and on the way to the receipt. *@
+            <div class="payment-return__card" aria-busy="true" aria-label="Loading your payment">
                 <Skeleton Shape="SkeletonShape.Circle" Width="var(--spacing-4xl)" Height="var(--spacing-4xl)" />
                 <Skeleton Shape="SkeletonShape.Line" Width="60%" Order="1" />
-                <Skeleton Shape="SkeletonShape.Block" Order="2" />
+                <Skeleton Shape="SkeletonShape.Line" Order="2" />
             </div>
         }
         else
         {
             var view = _view;
-            <header class="payment-return__head">
-                @if (!string.IsNullOrWhiteSpace(view.LogoUrl))
-                {
-                    <img class="payment-return__logo" src="@view.LogoUrl" alt="" />
-                }
-                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1" Prose>@view.Business</Typography>
-            </header>
+            <section class="@($"payment-return__card is-{Tone(view)}")" role="status" aria-busy="@(_waiting ? "true" : "false")">
+                <span class="payment-return__mark" aria-hidden="true"><Icon Name="@Glyph(view)" Size="IconSize.Lg" /></span>
+                <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h1" Prose>@Title(view)</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="payment-return__muted">@Description(view)</Typography>
 
-            <section class="@($"payment-return__status payment-return__status--{Tone(view)}")" role="status" aria-busy="@(_waiting ? "true" : "false")">
-                <span class="payment-return__icon"><Icon Name="@Glyph(view)" Size="IconSize.Lg" /></span>
-                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">@Title(view)</Typography>
-                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@Description(view)</Typography>
-            </section>
-
-            @if (Unconfirmed(view))
-            {
                 <div class="payment-return__actions">
-                    <Button Size="ButtonSize.Large" FullWidth Busy="_checking" disabled="@_checking" @onclick="CheckAgainAsync">
-                        <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
-                        <ChildContent>I've paid, check again</ChildContent>
-                    </Button>
-                    @if (_checkedAt is { } checkedAt)
+                    @if (Unconfirmed(view))
                     {
-                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="payment-return__note" aria-live="polite">@($"Still no confirmation at {checkedAt}. It can take a few minutes.")</Typography>
+                        <Button Size="ButtonSize.Large" FullWidth Busy="_checking" @onclick="CheckAgainAsync">
+                            <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
+                            <ChildContent>I've paid, check again</ChildContent>
+                        </Button>
+                        @if (_checkedAt is { } checkedAt)
+                        {
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="payment-return__muted" aria-live="polite">@($"Still no confirmation at {checkedAt}. It can take a few minutes.")</Typography>
+                        }
+                    }
+                    else if (view.State == "open")
+                    {
+                        @* Came back without paying (closed the payment page, say): the cart is where to pay. *@
+                        <Button Size="ButtonSize.Large" FullWidth @onclick="ToCheckout">
+                            <IconLeft><Icon Name="IconName.RiShoppingBag3Fill" /></IconLeft>
+                            <ChildContent>Back to your order</ChildContent>
+                        </Button>
+                    }
+                    @if (!_waiting && !string.IsNullOrWhiteSpace(view.ChatUrl))
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="() => Go(view.ChatUrl)">
+                            <IconLeft>
+                                @if (CheckoutChat.Channel(view.ChatUrl) is { } channel)
+                                {
+                                    <ChannelIcon Channel="@channel" Size="IconSize.Sm" />
+                                }
+                                else
+                                {
+                                    <Icon Name="IconName.RiChat3Fill" Size="IconSize.Sm" />
+                                }
+                            </IconLeft>
+                            <ChildContent>@CheckoutChat.Label(view.Business, view.ChatUrl)</ChildContent>
+                        </Button>
                     }
                 </div>
-            }
-            else if (view.State == "open")
-            {
-                @* Came back without paying (closed the payment page, say): the cart is where to pay. *@
-                <div class="payment-return__actions">
-                    <Button Size="ButtonSize.Large" FullWidth @onclick="ToCheckout">
-                        <IconLeft><Icon Name="IconName.RiShoppingBag3Fill" /></IconLeft>
-                        <ChildContent>Back to checkout</ChildContent>
-                    </Button>
-                </div>
-            }
-
-            @if (view.State == "paid")
-            {
-                <section class="payment-return__card" aria-label="Your order">
-                    <ul class="payment-return__lines">
-                        @foreach (var line in view.Lines)
-                        {
-                            <li class="payment-return__line">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose>@LineName(line)</Typography>
-                                @if (line.LineTotal is { } lineTotal)
-                                {
-                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="payment-return__muted">@Money(lineTotal)</Typography>
-                                }
-                            </li>
-                        }
-                    </ul>
-                    <div class="payment-return__total">
-                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="span">Paid</Typography>
-                        <Typography TextStyle="TextStyle.HeadingH4Semibold" As="span">@Money(view.Total)</Typography>
-                    </div>
-                </section>
-            }
-
-            @if (!_waiting && !string.IsNullOrWhiteSpace(view.ChatUrl))
-            {
-                <div class="payment-return__actions">
-                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" FullWidth @onclick="() => Go(view.ChatUrl)">
-                        <IconLeft><Icon Name="@ChatGlyph(view.ChatUrl)" /></IconLeft>
-                        <ChildContent>Back to chat</ChildContent>
-                    </Button>
-                </div>
-            }
+            </section>
         }
     </div>
 </main>
@@ -137,7 +115,6 @@
         await LoadAsync();
         StateHasChanged();
         if (_view?.State is not ("paying" or "expired")) return;
-
         _waiting = true;
         StateHasChanged();
         try
@@ -149,14 +126,12 @@
                 await LoadAsync();
                 StateHasChanged();
             }
-
             if (_view?.State != "paid") await AskAccelerateAsync();
         }
         catch (TaskCanceledException)
         {
             return;
         }
-
         _waiting = false;
         StateHasChanged();
     }
@@ -190,6 +165,8 @@
         try
         {
             _view = await Checkouts.GetAsync(Token);
+            // Paid: the checkout's receipt says so, with what was bought.
+            if (_view.State == "paid") ToCheckout();
         }
         catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound) { _invalid = true; }
         catch (HttpRequestException exception) when (exception.StatusCode is null) { if (_view is null) _loadError = "We couldn't reach the server. Check your internet connection and try again."; }
@@ -207,11 +184,10 @@
     private bool Unconfirmed(CheckoutView view) => !_waiting && view.State is "paying" or "expired";
 
     private string Tone(CheckoutView view) =>
-        view.State == "paid" ? "paid" : _waiting ? "waiting" : view.State is "paying" or "expired" ? "unconfirmed" : view.State;
+        _waiting ? "waiting" : view.State is "paying" or "expired" ? "unconfirmed" : view.State;
 
     private IconName Glyph(CheckoutView view) => Tone(view) switch
     {
-        "paid" => IconName.RiCheckboxCircleFill,
         "waiting" or "unconfirmed" => IconName.RiTimerFill,
         "open" => IconName.RiShoppingBag3Fill,
         "replaced" => IconName.RiExchangeBoxFill,
@@ -220,7 +196,6 @@
 
     private string Title(CheckoutView view) => Tone(view) switch
     {
-        "paid" => "Payment confirmed",
         "waiting" => "Confirming your payment…",
         "unconfirmed" => "We haven't had confirmation yet",
         "open" => "No payment yet",
@@ -230,30 +205,18 @@
 
     private string Description(CheckoutView view) => Tone(view) switch
     {
-        "paid" => $"{view.Business} has your payment. You can close this page.",
         "waiting" => "We're checking with the payment provider. This usually takes a few seconds.",
-        "unconfirmed" => "If you've paid, don't pay again. Press the button below to check again, or message the business: they can confirm it too.",
-        "open" => "This order hasn't been paid. Go back to the checkout to pay.",
-        "replaced" => "The business sent you a newer checkout. Open that one instead.",
-        _ => view.Message ?? "Ask the business for help with your order.",
+        "unconfirmed" => $"If you've paid, don't pay again. Check again, or message {view.Business}: they can confirm it too.",
+        "open" => "This order hasn't been paid yet. Go back to your order to pay.",
+        "replaced" => $"{view.Business} sent you a newer checkout. Open that one instead.",
+        _ => view.Message ?? $"Ask {view.Business} for help with your order.",
     };
 
-    private void ToCheckout() => Navigation.NavigateTo($"checkout/{Uri.EscapeDataString(Token)}");
+    private void ToCheckout() => Navigation.NavigateTo($"checkout/{Uri.EscapeDataString(Token)}", replace: true);
 
     // A whole page load: the chat is another site.
     private void Go(string? url)
     {
         if (!string.IsNullOrWhiteSpace(url)) Navigation.NavigateTo(url, forceLoad: true);
     }
-
-    private string Money(decimal amount) => CheckoutMoney.Format(amount, _view?.Currency);
-
-    private static string LineName(CheckoutLine line) =>
-        $"{line.Quantity} × {line.Name}{(string.IsNullOrWhiteSpace(line.VariantName) ? "" : $" ({line.VariantName})")}";
-
-    private static IconName ChatGlyph(string url) =>
-        url.StartsWith("https://wa.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiWhatsappFill
-        : url.StartsWith("https://ig.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiInstagramFill
-        : url.StartsWith("https://m.me/", StringComparison.OrdinalIgnoreCase) ? IconName.RiFacebookCircleFill
-        : IconName.RiChat3Fill;
 }

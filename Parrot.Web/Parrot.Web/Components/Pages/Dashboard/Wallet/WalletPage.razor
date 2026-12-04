@@ -1,0 +1,443 @@
+@page "/dashboard/wallet"
+@attribute [RequiresAccess(AccessRules.Business)]
+@layout DashboardLayout
+@namespace Parrot.Web.Components.Pages.Dashboard.Wallet
+@using System.Globalization
+@using Parrot.Web.Features.Settings
+@inject WalletClient Wallets
+@inject NavigationManager Nav
+@inject UserClock Clock
+
+<PageTitle>Wallet · yára</PageTitle>
+
+@* The business's money, its own page in the menu (designer, 3 December 2026), in the style of a fintech wallet. One
+   bold card: the balance (hidden at a tap of the eye beside it), today, this month, and the last seven days as bars.
+   Under it, one list: every movement by day, filtered to money in, money out, or the checkout links still waiting to
+   be paid (expired ones mean nothing to the owner, so they aren't shown). A row opens its details. Payments through
+   the wallet confirm themselves, which is why businesses use it, so "Check payment" is a quiet way out on a waiting
+   link for the rare customer who says they paid. How checkout links behave stays in Settings > Payments. *@
+<main class="wallet">
+    <header class="wallet__header">
+        <div class="wallet__heading">
+            <Typography TextStyle="TextStyle.HeadingH1Bold" As="h1">Wallet</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="wallet__lede">Money your customers paid through checkout links, confirmed automatically.</Typography>
+        </div>
+        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick='() => Nav.NavigateTo("/dashboard/settings/payments")'>
+            <IconLeft><Icon Name="IconName.RiSettings4Fill" Size="IconSize.Sm" /></IconLeft>
+            <ChildContent>Checkout settings</ChildContent>
+        </Button>
+    </header>
+
+    @if (_forbidden)
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Only the business owner can see the wallet." />
+    }
+    else if (_wallet is null && _loadError is not null)
+    {
+        <InlineError Message="@_loadError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="LoadAsync">Try again</Button></Action></InlineError>
+    }
+    else if (_wallet is null)
+    {
+        <div aria-busy="true" aria-label="Loading your wallet" class="wallet__loading">
+            <Skeleton Shape="SkeletonShape.Block" Height="240px" />
+            <Skeleton Shape="SkeletonShape.Block" Height="360px" Order="1" />
+        </div>
+    }
+    else
+    {
+        var wallet = _wallet;
+        var today = Sum(day => day == Clock.Today);
+        var month = Sum(day => day.Year == Clock.Today.Year && day.Month == Clock.Today.Month);
+        var days = LastSevenDays();
+        var most = Math.Max(1m, days.Max(day => day.Sum));
+
+        @* The balance on a bold card, and the week beside it on its own. *@
+        <div class="wallet__top">
+        <section class="wallet__card" aria-labelledby="wallet-balance">
+            <div class="wallet__card-main">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="p" Id="wallet-balance" Class="wallet__card-muted">Available balance</Typography>
+                <div class="wallet__balance-row">
+                    <Typography TextStyle="TextStyle.HeadingH1Bold" As="p" Class="wallet__balance">@Shown(wallet.Balance)</Typography>
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="wallet__eye" aria-label="@(_hidden ? "Show balance" : "Hide balance")" aria-pressed="@(_hidden ? "true" : "false")" @onclick="() => _hidden = !_hidden">
+                        <IconLeft><Icon Name="@(_hidden ? IconName.RiEyeOffFill : IconName.RiEyeFill)" Size="IconSize.Sm" /></IconLeft>
+                    </Button>
+                </div>
+                @if (wallet.UpdatedAt is { } moved)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="wallet__card-muted">@($"Last payment {Ago(moved).ToLowerInvariant()}")</Typography>
+                }
+                <dl class="wallet__card-stats">
+                    <div>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__card-muted">Today</Typography>
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dd">@($"+{Shown(today.Sum)}")</Typography>
+                    </div>
+                    <div>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__card-muted">@($"This month ({Clock.Today.ToString("MMMM", CultureInfo.InvariantCulture)})")</Typography>
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dd">@($"+{Shown(month.Sum)}")</Typography>
+                    </div>
+                    <div>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__card-muted">Payments this month</Typography>
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dd">@month.Count</Typography>
+                    </div>
+                </dl>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="wallet__card-note">
+                    <Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /> Withdrawals to your bank are coming soon.
+                </Typography>
+            </div>
+        </section>
+
+            @* The last seven days, a bar a day, today's in the brand colour. *@
+            <section class="wallet__panel wallet__week" aria-labelledby="wallet-week">
+                <div class="wallet__week-head">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="wallet-week">Money in, last 7 days</Typography>
+                    <Typography TextStyle="TextStyle.HeadingH4Semibold" As="p" Class="wallet__week-total">@Shown(days.Sum(day => day.Sum))</Typography>
+                </div>
+                <ol class="wallet__bars" aria-label="Money in each day">
+                    @foreach (var day in days)
+                    {
+                        <li class="@($"wallet__bar{(day.Day == Clock.Today ? " is-today" : null)}")" title="@($"{day.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture)}: {Money(day.Sum)}")">
+                            <span class="wallet__bar-fill" style="@($"--ds-wallet-bar: {(day.Sum == 0 ? 0.04m : day.Sum / most).ToString("0.###", CultureInfo.InvariantCulture)}")"></span>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="wallet__muted">@(day.Day == Clock.Today ? "Today" : day.Day.ToString("ddd", CultureInfo.InvariantCulture))</Typography>
+                            <span class="sr-only">@Money(day.Sum)</span>
+                        </li>
+                    }
+                </ol>
+            </section>
+        </div>
+
+        @* Every movement, and the links waiting to be paid, in one list. *@
+        <section class="wallet__panel" aria-labelledby="wallet-activity">
+            <div class="wallet__panel-head">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="wallet-activity">Transactions</Typography>
+                <SegmentedControl TValue="string" Label="Show" Options="Filters" Value="_filter" ValueChanged="ShowAsync" Disabled="_refreshing" />
+            </div>
+
+            @if (_markResult is not null)
+            {
+                <InlineError Tone="InlineErrorTone.Info" Message="@_markResult" />
+            }
+
+            @if (_filter == Waiting)
+            {
+                @if (WaitingLinks() is { Count: > 0 } links)
+                {
+                    <ul class="wallet__rows" aria-label="Checkout links waiting to be paid">
+                        @foreach (var link in links)
+                        {
+                            var who = string.IsNullOrWhiteSpace(link.CustomerName) ? "A customer" : link.CustomerName;
+                            <li @key="link.OrderId">
+                                <RowButton Class="wallet__row" OnClick="() => _openLink = link" aria-label="@($"{who}, {Money(link.Total)}, waiting to be paid. Open details")">
+                                    <span class="wallet__mark is-waiting" aria-hidden="true"><Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /></span>
+                                    <span class="wallet__row-words">
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Prose>@who</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="wallet__muted">@link.Items</Typography>
+                                    </span>
+                                    <span class="wallet__row-end">
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@Money(link.Total)</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="wallet__waiting">@($"Sent {Ago(link.PaymentStartedAt ?? link.CreatedAt).ToLowerInvariant()}")</Typography>
+                                    </span>
+                                </RowButton>
+                            </li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiTimeFill" Title="No links waiting to be paid"
+                                Description="Checkout links your agents send show here until the customer pays." />
+                }
+            }
+            else if (_entriesError is not null)
+            {
+                <InlineError Message="@_entriesError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="LoadEntriesAsync">Try again</Button></Action></InlineError>
+            }
+            else if (_entries is { Total: 0 })
+            {
+                <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiBankCardFill" Title="@(_filter == "Debit" ? "No money out yet" : "No money has come in yet")"
+                            Description="When a customer pays through a checkout link your agent sent, it shows here." />
+            }
+            else
+            {
+                @* A day's heading on a quiet band across the card, as a bank statement, then its movements. *@
+                <div class="@($"wallet__list{(_refreshing ? " is-busy" : null)}")">
+                    @foreach (var group in (_entries?.Items ?? []).GroupBy(entry => DateOnly.FromDateTime(Clock.ToLocal(entry.CreatedAt))))
+                    {
+                        <Typography TextStyle="TextStyle.Small12Semibold" As="h3" Class="wallet__day">@DayWords(group.Key)</Typography>
+                        <ul class="wallet__rows">
+                            @foreach (var entry in group)
+                            {
+                                var (who, what) = Split(entry.Description);
+                                <li @key="entry.Id">
+                                    <RowButton Class="@($"wallet__row{(entry.Failed ? " is-failed" : null)}")" OnClick="() => _open = entry" aria-label="@($"{who}, {Signed(entry)}{(entry.Failed ? ", failed" : null)}. Open details")">
+                                        <span class="@($"wallet__mark {(entry.Failed ? "is-failed" : entry.IsCredit ? "is-in" : "is-out")}")" aria-hidden="true"><Icon Name="IconName.RiArrowRightLine" Size="IconSize.Sm" /></span>
+                                        <span class="wallet__row-words">
+                                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Prose>@who</Typography>
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="wallet__muted">@what</Typography>
+                                        </span>
+                                        <span class="wallet__row-end">
+                                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="@(entry.Failed ? "wallet__void" : entry.IsCredit ? "wallet__in" : null)">@Signed(entry)</Typography>
+                                            @if (entry.Failed)
+                                            {
+                                                <StatusBadge Tone="StatusTone.Danger">Failed</StatusBadge>
+                                            }
+                                            else
+                                            {
+                                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="wallet__muted">@Time(entry.CreatedAt)</Typography>
+                                            }
+                                        </span>
+                                    </RowButton>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+                @if (_entries is { } page && page.Total > WalletClient.PageSize)
+                {
+                    <Pagination Page="_page" PageChanged="GoToPageAsync" Total="page.Total" PageSize="WalletClient.PageSize" AriaLabel="Pages of transactions" />
+                }
+            }
+        </section>
+    }
+</main>
+
+@* A movement's details, as a receipt. *@
+<SidePanel Open="@(_open is not null)" Title="Transaction details" OnClose="() => _open = null" CloseLabel="Close transaction details">
+    @if (_open is { } entry)
+    {
+        var (who, what) = Split(entry.Description);
+        <div class="wallet-detail">
+            <div class="wallet-detail__hero">
+                <span class="@($"wallet__mark is-large {(entry.Failed ? "is-failed" : entry.IsCredit ? "is-in" : "is-out")}")" aria-hidden="true"><Icon Name="IconName.RiArrowRightLine" Size="IconSize.Md" /></span>
+                <Typography TextStyle="TextStyle.HeadingH2Bold" As="p" Class="@(entry.Failed ? "wallet__void" : entry.IsCredit ? "wallet__in" : null)">@Signed(entry)</Typography>
+                <StatusBadge Tone="@(entry.Failed ? StatusTone.Danger : StatusTone.Success)">@(entry.Failed ? "Failed" : "Successful")</StatusBadge>
+                @if (entry.Failed)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="wallet__muted">This payment didn't go through, so your balance didn't change.</Typography>
+                }
+            </div>
+            <dl class="wallet-detail__facts">
+                @Fact(entry.IsCredit ? "From" : "To", who)
+                @Fact("For", what)
+                @Fact("Type", WalletText.KindLabel(entry.Kind))
+                @Fact("Date", When(entry.CreatedAt))
+                @Fact("Reference", entry.Reference, mono: true)
+                @if (!string.IsNullOrWhiteSpace(entry.ProviderTransactionId))
+                {
+                    @Fact("Accelerate reference", entry.ProviderTransactionId, mono: true)
+                }
+                @Fact("Confirmed by", entry.ByName)
+                @if (!entry.Failed)
+                {
+                    @Fact("Balance after", Money(entry.BalanceAfter))
+                }
+            </dl>
+        </div>
+    }
+</SidePanel>
+
+@* A link waiting to be paid: what it's for, when it was sent, and the quiet way to check a payment. *@
+<SidePanel Open="@(_openLink is not null)" Title="Waiting to be paid" OnClose="() => _openLink = null" CloseLabel="Close link details" Busy="_markBusy">
+    <ChildContent>
+        @if (_openLink is { } link)
+        {
+            var who = string.IsNullOrWhiteSpace(link.CustomerName) ? "A customer" : link.CustomerName;
+            <div class="wallet-detail">
+                <div class="wallet-detail__hero">
+                    <span class="wallet__mark is-large is-waiting" aria-hidden="true"><Icon Name="IconName.RiTimeFill" Size="IconSize.Md" /></span>
+                    <Typography TextStyle="TextStyle.HeadingH2Bold" As="p">@Money(link.Total)</Typography>
+                    <StatusBadge Tone="StatusTone.Warning">Waiting to be paid</StatusBadge>
+                </div>
+                <dl class="wallet-detail__facts">
+                    @Fact("Customer", who)
+                    @Fact("For", link.Items)
+                    @Fact("Link sent", When(link.CreatedAt))
+                    @if (link.PaymentStartedAt is { } started)
+                    {
+                        @Fact("Started paying", When(started))
+                    }
+                    @Fact("Reference", link.Reference, mono: true)
+                </dl>
+                @if (_markError is not null)
+                {
+                    <InlineError Message="@_markError" />
+                }
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="wallet__muted">
+                    Payments are confirmed automatically. If @who says they've paid and it isn't here, check with Accelerate.
+                </Typography>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <Button Variant="ButtonVariant.Secondary" Busy="_markBusy" @onclick="MarkAsync">Check payment</Button>
+    </Footer>
+</SidePanel>
+
+@code {
+    private const string Waiting = "waiting";
+
+    private IReadOnlyList<SegmentedOption<string>> Filters =>
+    [
+        new("", "All"),
+        new("Credit", "Money in"),
+        new("Debit", "Money out"),
+        new(Waiting, WaitingLinks().Count == 0 ? "Waiting to be paid" : $"Waiting to be paid ({WaitingLinks().Count})"),
+    ];
+
+    private Wallet? _wallet;
+    private WalletEntries? _entries;
+    private IReadOnlyList<WalletEntry> _credits = [];
+    private IReadOnlyList<UnconfirmedPayment> _links = [];
+    private WalletEntry? _open;
+    private UnconfirmedPayment? _openLink;
+    private string _filter = "";
+    private int _page = 1;
+    private bool _forbidden, _refreshing, _hidden, _markBusy;
+    private string? _loadError, _entriesError, _markError, _markResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Clock.ReadAsync();
+        await LoadAsync();
+    }
+
+    // Opened from a task's "View transaction" (?tx=its reference): that movement's details, once the list is in, when
+    // it's among the latest.
+    private string? _askedTx;
+
+    protected override void OnInitialized() =>
+        _askedTx = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query)["tx"];
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (string.IsNullOrWhiteSpace(_askedTx) || _entries is null) return;
+        var asked = _askedTx;
+        _askedTx = null;
+        _open = _entries.Items.Concat(_credits)
+            .FirstOrDefault(entry => string.Equals(entry.Reference, asked, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(entry.ProviderTransactionId, asked, StringComparison.OrdinalIgnoreCase));
+        if (_open is not null) StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loadError = null;
+        try
+        {
+            _wallet = await Wallets.ReadAsync();
+            _credits = (await Wallets.EntriesAsync(1, "Credit", "Success")).Items;
+            await LoadEntriesAsync();
+            await LoadLinksAsync();
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.Forbidden) { _forbidden = true; }
+        catch (HttpRequestException) { _loadError = "Your wallet couldn't be loaded. Try again."; }
+    }
+
+    private async Task LoadEntriesAsync()
+    {
+        if (_filter == Waiting) return;
+        _refreshing = true; _entriesError = null;
+        try { _entries = await Wallets.EntriesAsync(_page, _filter.Length == 0 ? null : _filter); }
+        catch (HttpRequestException) { _entriesError = "Your transactions couldn't be loaded."; }
+        finally { _refreshing = false; }
+    }
+
+    // A list that won't load is left out rather than blocking the wallet.
+    private async Task LoadLinksAsync()
+    {
+        try { _links = await Wallets.UnconfirmedAsync(); }
+        catch (HttpRequestException) { _links = []; }
+    }
+
+    // Only the ones still open: an expired link means nothing to the owner.
+    private IReadOnlyList<UnconfirmedPayment> WaitingLinks() => _links.Where(link => link.State == "waiting").ToList();
+
+    private async Task MarkAsync()
+    {
+        if (_openLink is not { } link || _markBusy) return;
+        _markBusy = true; _markError = null;
+        try
+        {
+            PaymentConfirmation answer = await Wallets.ConfirmAsync(link.OrderId);
+            _openLink = null;
+            _markResult = answer.Message;
+            if (answer.Paid)
+            {
+                // Paid: it leaves the waiting links and joins the balance and the list.
+                await LoadLinksAsync();
+                _wallet = await Wallets.ReadAsync();
+                _credits = (await Wallets.EntriesAsync(1, "Credit", "Success")).Items;
+                if (WaitingLinks().Count == 0) _filter = "";
+                await LoadEntriesAsync();
+            }
+        }
+        catch (ApiException exception) { _markError = exception.UserMessage; }
+        catch (HttpRequestException) { _markError = "The payment couldn't be checked. Try again."; }
+        finally { _markBusy = false; }
+    }
+
+    private async Task ShowAsync(string filter)
+    {
+        _filter = filter ?? "";
+        _page = 1;
+        _markResult = null;
+        await LoadEntriesAsync();
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _page = page;
+        await LoadEntriesAsync();
+    }
+
+    private RenderFragment Fact(string label, string? value, bool mono = false) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        <div class="wallet-detail__fact">
+            <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="wallet__muted">@label</Typography>
+            <Typography TextStyle="TextStyle.BodySmallSemibold" As="dd" Class="@(mono ? "wallet-detail__ref" : null)">@value</Typography>
+        </div>
+    };
+
+    private string Money(decimal amount) => CurrencyAmount.Format(amount, _wallet?.Currency);
+
+    // Hidden at a tap, as banking apps do: for owners who check it with someone beside them.
+    private string Shown(decimal amount) => _hidden ? "₦ •••••" : Money(amount);
+
+    private string Signed(WalletEntry entry) => (entry.IsCredit ? "+" : "−") + Money(entry.Amount);
+
+    private (decimal Sum, int Count) Sum(Func<DateOnly, bool> on)
+    {
+        var picked = _credits.Where(entry => on(DateOnly.FromDateTime(Clock.ToLocal(entry.CreatedAt)))).ToList();
+        return (picked.Sum(entry => entry.Amount), picked.Count);
+    }
+
+    private IReadOnlyList<(DateOnly Day, decimal Sum)> LastSevenDays() =>
+        Enumerable.Range(0, 7).Select(back => Clock.Today.AddDays(back - 6))
+            .Select(day => (day, Sum(on => on == day).Sum)).ToList();
+
+    // "Amaka Obi: 3 × cushion cover" → who paid, and for what.
+    private static (string Who, string What) Split(string description)
+    {
+        var at = description.IndexOf(": ", StringComparison.Ordinal);
+        return at > 0 ? (description[..at], description[(at + 2)..]) : (description, "Customer payment");
+    }
+
+    private string DayWords(DateOnly day) =>
+        day == Clock.Today ? "Today" : day == Clock.Today.AddDays(-1) ? "Yesterday" : day.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
+
+    private string Time(DateTime utc) => Clock.ToLocal(utc).ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
+
+    private string When(DateTime utc) => Clock.ToLocal(utc).ToString("d MMM yyyy, h:mm tt", CultureInfo.InvariantCulture).Replace("AM", "am").Replace("PM", "pm");
+
+    // "38 min ago", "2 h ago", "Yesterday", "28 Nov".
+    private string Ago(DateTime utc)
+    {
+        var age = DateTime.UtcNow - DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        if (age.TotalMinutes < 1) return "Just now";
+        if (age.TotalHours < 1) return $"{(int)age.TotalMinutes} min ago";
+        var day = DateOnly.FromDateTime(Clock.ToLocal(utc));
+        if (day == Clock.Today) return $"{(int)age.TotalHours} h ago";
+        if (day == Clock.Today.AddDays(-1)) return "Yesterday";
+        return Clock.ToLocal(utc).ToString("d MMM", CultureInfo.InvariantCulture);
+    }
+}

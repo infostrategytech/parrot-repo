@@ -17,7 +17,7 @@ public sealed class Typography : ComponentBase
     // Typography becoming a way to render arbitrary markup.
     private static readonly HashSet<string> AllowedElements = new(StringComparer.Ordinal)
     {
-        "aside", "b", "code", "dd", "div", "dt", "em", "h1", "h2", "h3", "h4",
+        "aside", "b", "code", "dd", "del", "div", "dt", "em", "h1", "h2", "h3", "h4",
         "li", "p", "small", "span", "strong", "summary", "time"
     };
 

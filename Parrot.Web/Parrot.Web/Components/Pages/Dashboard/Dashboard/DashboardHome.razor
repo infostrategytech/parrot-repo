@@ -69,7 +69,7 @@
                     break;
                 case Step.AgentWithoutChannel:
                     @ChannelsCard
-                    @AccelerateRow
+                    <OverviewMoney Fallback="AccelerateRow" />
                     @Shortcuts
                     break;
                 case Step.Channel:
@@ -80,13 +80,13 @@
                     break;
                 case Step.Draft:
                     @DraftLead
-                    @AccelerateRow
+                    <OverviewMoney Fallback="AccelerateRow" />
                     @ChannelsRow
                     @Shortcuts
                     break;
                 case Step.Live:
                     @LiveLead
-                    @AccelerateRow
+                    <OverviewMoney Fallback="AccelerateRow" />
                     @ChannelsRow
                     @Shortcuts
                     break;
