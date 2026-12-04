@@ -1,0 +1,19 @@
+.mobile-attention { /* Missing from Figma: the shared minimum phone touch target. */ --ds-mobile-touch-target: 48px; margin: var(--spacing-xs) var(--spacing-md); border-radius: var(--radius-radius-xl); padding: var(--spacing-xs) var(--spacing-md); background: var(--colors-accent-brand-subtle); color: var(--colors-text-primary); }
+.mobile-attention__body { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.mobile-attention__mark { display: grid; place-items: center; flex: 0 0 auto; color: var(--colors-icon-brand); }
+.mobile-attention__copy { min-width: 0; flex: 1; display: grid; gap: var(--spacing-2xs); padding-block: var(--spacing-sm); }
+.mobile-attention ::deep .mobile-attention__label { color: var(--colors-text-subtle); }
+.mobile-attention ::deep .mobile-attention__text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mobile-attention ::deep .mobile-attention__action { min-height: var(--ds-mobile-touch-target); padding-inline: var(--spacing-sm); white-space: normal; max-width: 38%; text-align: center; }
+.mobile-attention__pager { display: flex; justify-content: center; align-items: center; color: var(--colors-text-subtle); }
+.mobile-attention ::deep .mobile-attention__step { min-width: var(--ds-mobile-touch-target); min-height: var(--ds-mobile-touch-target); padding: var(--spacing-sm); border-radius: var(--radius-radius-full); }
+.mobile-attention__actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-sm); padding-block: var(--spacing-xs) var(--spacing-sm); }
+.mobile-attention ::deep .mobile-attention__actions .ds-button { min-height: var(--ds-mobile-touch-target); }
+.mobile-attention.has-actions ::deep .mobile-attention__text { -webkit-line-clamp: 3; }
+/* The pager's arrows stay plain at the ends: a disabled step is faded, not filled. */
+.mobile-attention ::deep .mobile-attention__step:disabled { background: transparent; opacity: .4; }
+/* The agent waiting on an answer: amber like the web Inbox's card, with a hairline edge all round. */
+.mobile-attention.is-warning { background: var(--colors-feedback-warning-subtle); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-feedback-warning-border); }
+.mobile-attention.is-warning .mobile-attention__mark,
+.mobile-attention.is-warning ::deep .mobile-attention__label { color: var(--colors-feedback-warning-text); }
+.mobile-attention__mark.is-avatar { width: var(--spacing-3xl); height: var(--spacing-3xl); }

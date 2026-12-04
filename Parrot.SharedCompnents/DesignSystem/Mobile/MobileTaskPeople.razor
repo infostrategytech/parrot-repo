@@ -1,0 +1,31 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* Who to give a task to (designer, 19 November 2026): the team as a list of people, you first, the one on it ticked.
+   One tap picks; Unassigned leaves it for anyone. *@
+<div class="mobile-task-people" role="listbox" aria-label="Team">
+    @if (AllowNone)
+    {
+        <RowButton Class="@($"mobile-task-people__row {(Selected is null ? "is-selected" : null)}")" role="option" aria-selected="@((Selected is null).ToString().ToLowerInvariant())" OnClick="@(() => OnPick.InvokeAsync(null))">
+            <span class="mobile-task-people__none" aria-hidden="true"><Icon Name="IconName.RiUserUnfollowFill" Size="IconSize.Sm" /></span>
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>Unassigned</Typography>
+            @if (Selected is null) { <span class="mobile-task-people__tick" aria-hidden="true"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span> }
+        </RowButton>
+    }
+    @foreach (var person in Team.OrderBy(person => person.Id == Viewer ? 0 : 1))
+    {
+        var current = person;
+        var picked = Selected == current.Id;
+        <RowButton Class="@($"mobile-task-people__row {(picked ? "is-selected" : null)}")" role="option" aria-selected="@picked.ToString().ToLowerInvariant()" OnClick="@(() => OnPick.InvokeAsync(current))">
+            <PetalAvatar Seed="@current.Id" Initials="@Initials.From(current.Name)" Size="AvatarSize.Md" />
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@TaskBoardWords.Person(current.Name, current.Id == Viewer)</Typography>
+            @if (picked) { <span class="mobile-task-people__tick" aria-hidden="true"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span> }
+        </RowButton>
+    }
+</div>
+@code {
+    [Parameter] public IReadOnlyList<InboxTaskPerson> Team { get; set; } = [];
+    [Parameter] public string? Viewer { get; set; }
+    [Parameter] public string? Selected { get; set; }
+    [Parameter] public bool AllowNone { get; set; }
+    [Parameter] public EventCallback<InboxTaskPerson?> OnPick { get; set; }
+}

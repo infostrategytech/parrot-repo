@@ -1,0 +1,12 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A task's type as a tinted tile, the web's TaskKindMark on the phone (designer, 19 November 2026): each type keeps its
+   own colour, so a list is easy to scan. *@
+<span class="mobile-task-kind @TaskBoardWords.Tint(Kind) @(Small ? "is-small" : null)" aria-hidden="true">
+    <Icon Name="@TaskBoardWords.Icon(Kind)" Size="IconSize.Sm" />
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "Other";
+    [Parameter] public bool Small { get; set; }
+}

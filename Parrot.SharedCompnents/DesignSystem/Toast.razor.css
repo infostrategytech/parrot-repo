@@ -39,6 +39,10 @@
   --ds-toast-enter: 180ms;
 }
 
+/* One line (no description): icon, words and close share one centre line (designer, 15 November 2026). With a
+   description they stay top-aligned to the title, as in Figma. */
+.toast:not(:has(small)) { align-items: center; }
+
 .toast__icon {
   display: grid;
   flex: 0 0 auto;

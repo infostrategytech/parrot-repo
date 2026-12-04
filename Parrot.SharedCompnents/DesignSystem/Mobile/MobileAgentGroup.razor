@@ -1,0 +1,39 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Inbox
+
+@* Several agents' faces, as the web shows them (designer, 23 November 2026). Decorative: the words beside them name
+   the agents. Group: the whole group in one avatar's square, so a reply from several agents lines up with a reply from
+   one; two agents are two smaller faces, the second over the first's corner, and more are the first face and how many
+   others. Strip: up to three faces overlapping in a line of text (the Inbox list, the takeover card). *@
+@if (Group)
+{
+    <span class="mobile-agent-group is-group" aria-hidden="true">
+        @if (Agents.Count > 0)
+        { <span class="mobile-agent-group__face is-back">@Face(Agents[0])</span> }
+        @if (Agents.Count == 2)
+        { <span class="mobile-agent-group__face is-front">@Face(Agents[1])</span> }
+        else if (Agents.Count > 2)
+        { <Typography TextStyle="TextStyle.Small10Semibold" As="span" Class="mobile-agent-group__more is-front">+@(Agents.Count - 1)</Typography> }
+    </span>
+}
+else
+{
+    <span class="mobile-agent-group is-strip @(Paused ? "is-paused" : null)" aria-hidden="true">
+        @foreach (var agent in Agents.Take(3))
+        { <span class="mobile-agent-group__face">@Face(agent)</span> }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<InboxAuthorIdentity> Agents { get; set; } = [];
+    /// <summary>In one avatar's square, where avatars line up in a column (a conversation's replies).</summary>
+    [Parameter] public bool Group { get; set; }
+    /// <summary>The agents are paused: still faces, dimmed, as a single paused agent is in the list.</summary>
+    [Parameter] public bool Paused { get; set; }
+
+    private RenderFragment Face(InboxAuthorIdentity agent) =>
+        @<PresenceAvatar Direction="@AvatarStyles.Of(agent.AvatarStyle).Direction" Tone="@Tone(agent)" Size="PresenceAvatarSize.Fill" Paused="@(Paused || !Group)" Decorative />;
+
+    private static PresenceAvatarTone Tone(InboxAuthorIdentity agent) =>
+        Enum.TryParse<PresenceAvatarTone>(agent.AvatarTone, true, out var tone) ? tone : AvatarStyles.Of(agent.AvatarStyle).SuggestedTone;
+}

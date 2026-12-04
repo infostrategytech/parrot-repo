@@ -1,0 +1,14 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-customer-task-wrap"><RowButton Class="mobile-customer-task" aria-label="@($"Open task: {Task.Title}")" OnClick="OnOpen">
+    <MobileTaskKindMark Kind="@Task.Kind" />
+    <span class="mobile-customer-task__copy"><Typography TextStyle="TextStyle.BodySmallMedium" Prose>@Task.Title</Typography>
+        <span class="mobile-customer-task__meta"><Typography TextStyle="TextStyle.Small12Medium">@TaskBoardWords.State(Task, DateOnly.FromDateTime(DateTime.Now))</Typography>
+        @if (Task.RaisedBy is { } person) { <Typography TextStyle="TextStyle.Small12Medium">· @(person.Kind == InboxAuthorKind.Agent ? "Raised by" : "Added by")</Typography>@if (person.Kind == InboxAuthorKind.Agent) { <MobileMessageAuthor Identity="person" AvatarOnly /> }<Typography TextStyle="TextStyle.Small12Medium">@person.Name</Typography> }
+        </span>
+    </span><Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" />
+</RowButton></div>
+@code {
+    [Parameter, EditorRequired] public InboxCustomerTask Task { get; set; } = default!;
+    [Parameter] public EventCallback OnOpen { get; set; }
+}

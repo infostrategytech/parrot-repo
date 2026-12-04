@@ -1,0 +1,359 @@
+@attribute [Route(MobileRoutes.ChannelSetup)]
+@layout MainLayout
+@implements IDisposable
+@using Parrot.SharedComponents.Features.Channels
+@using Parrot.Web.Features.Dashboard.Channels.Models
+@inject IChannelConnections Connections
+@inject NavigationManager Nav
+@inject MobileHostState Host
+
+@* Connecting one channel through its provider's own window, on the phone (designer, 24 November 2026: the Tech Provider
+   path only). The web's screens in the web's words, one at a time, each centred or read from the top, with what to do
+   in the bar under the thumb: before you continue (the tick and the button travel together), the provider's window,
+   connecting, the test message, connected, or setup did not finish. On a phone, Meta's Embedded Signup opens in the
+   browser over the app, so its stand-in is drawn as that browser sheet: closing it is closing early. *@
+<PageTitle>@MobileBrand.PageTitle(_channel is null ? "Connect a channel" : $"Connect {_channel.Name}")</PageTitle>
+
+@if (_loading)
+{
+    <section class="channel-setup is-centred" aria-busy="true"><LoadingState Glyph="IconName.RiLinksFill" Title="Getting your setup ready" /></section>
+}
+else if (_channel is null || _route is null)
+{
+    <section class="channel-setup is-centred">
+        <EmptyState Glyph="IconName.RiLinksFill" Title="This way in isn't available" Description="Go back to Channels and choose how to connect." />
+    </section>
+}
+else
+{
+    var channel = _channel;
+    var route = _route;
+    <section @key="_stage" class="@($"channel-setup {(_stage is Stage.Prepare or Stage.Window ? "is-reading" : "is-centred")}")" aria-label="@($"Connect {channel.Name}")">
+        @switch (_stage)
+        {
+            case Stage.Prepare:
+            case Stage.Window:
+                <header class="channel-setup__intro">
+                    <ChannelTile Channel="@channel.Id.ToString()" />
+                    <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>@route.PageTitle</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__muted">@route.PageIntro</Typography>
+                </header>
+                @if (route.Priority is { } priority)
+                {
+                    @* The one thing that can't be undone, as a quiet card of its own, not another bullet. *@
+                    <aside class="channel-setup__priority">
+                        <span class="channel-setup__priority-icon" aria-hidden="true"><Icon Name="@(priority.Glyph ?? IconName.RiTimeFill)" Size="IconSize.Md" /></span>
+                        <span class="channel-setup__copy">
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose>@priority.Title</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__secondary">@priority.Body</Typography>
+                        </span>
+                    </aside>
+                }
+                <div class="channel-setup__expect">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">Before you continue</Typography>
+                    <ul class="channel-setup__list">
+                        @foreach (var item in route.Expectations)
+                        {
+                            <li class="channel-setup__item">
+                                <span class="channel-setup__item-icon" aria-hidden="true"><Icon Name="@item.Glyph" Size="IconSize.Sm" /></span>
+                                <span class="channel-setup__copy">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="h3" Prose>@item.Title</Typography>
+                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__secondary">@item.Body</Typography>
+                                    @if (item.Details is not null)
+                                    {
+                                        @* The step-by-step nobody needs unless they're stuck, behind a disclosure. *@
+                                        <details class="channel-setup__details">
+                                            <summary><Typography TextStyle="TextStyle.Small12Semibold">@(item.DetailsLabel ?? "View details")</Typography></summary>
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="channel-setup__secondary">@item.Details</Typography>
+                                        </details>
+                                    }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+                <p class="channel-setup__assurance">
+                    <Icon Name="IconName.RiShieldCheckFill" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.Small12Medium" Prose>@route.Assurance</Typography>
+                </p>
+                break;
+
+            case Stage.Connecting:
+                @* Naming each call beats a spinner, the moment access to the business's account has just been handed over. *@
+                <div class="channel-setup__pulse" aria-hidden="true">
+                    <ChannelTile Channel="@channel.Id.ToString()" Large />
+                    <i></i><i></i><i></i>
+                </div>
+                <Typography TextStyle="TextStyle.Small10Semibold" As="p" Class="channel-setup__eyebrow ds-overline">Setup is almost complete</Typography>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>@($"We’re connecting {channel.Name}")</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__muted">Keep this screen open while yára safely finishes the connection.</Typography>
+                <ol class="channel-setup__steps" aria-live="polite">
+                    @for (var index = 0; index < 3; index++)
+                    {
+                        var position = index;
+                        var state = position < _step ? "is-done" : position == _step ? "is-active" : null;
+                        <li class="@($"channel-setup__step {state}")">
+                            <span class="channel-setup__tick">@if (position < _step) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> }</span>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" Prose>@StepLabel(position)</Typography>
+                        </li>
+                    }
+                </ol>
+                break;
+
+            case Stage.Test:
+                @* Connected means a real message arrived, so this is where every route ends before saying so. *@
+                <ChannelTile Channel="@channel.Id.ToString()" Large />
+                <Typography TextStyle="TextStyle.Small10Semibold" As="p" Class="channel-setup__eyebrow ds-overline">One last check</Typography>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>@Test.Title</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__muted">
+                    @Test.From send <strong>Hello</strong> to <strong>@Target</strong>. We’ll confirm when it reaches your yára inbox.
+                </Typography>
+                <div class="@($"channel-setup__status{(ShowMissed ? " is-missed" : null)}")" role="status">
+                    <i class="@(_checking ? "is-checking" : ShowMissed ? "is-missed" : null)" aria-hidden="true"></i>
+                    <span class="channel-setup__copy">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" Prose>@(_checking ? "Checking for your message…" : ShowMissed ? "We haven’t received it yet" : "Waiting for your test message")</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" Prose Class="channel-setup__muted">@(_checking ? "This usually takes a few seconds." : ShowMissed ? $"Check you sent Hello to {Target}, then check again." : "Send it, then tap I’ve sent it.")</Typography>
+                    </span>
+                </div>
+                break;
+
+            case Stage.Connected:
+                <ChannelTile Channel="@channel.Id.ToString()" Large Connected Class="channel-setup__done" />
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>@($"{channel.Name} is connected")</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__muted">
+                    We received your Hello. New messages sent to <strong>@ChannelRoutes.KeepTogether(channel.AccountName ?? channel.Name)</strong> will now appear in your inbox.
+                </Typography>
+                break;
+
+            case Stage.Failed:
+                <span class="channel-setup__failed-icon" aria-hidden="true"><Icon Name="IconName.RiErrorWarningFill" Size="IconSize.Lg" /></span>
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>Setup did not finish</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-setup__muted">@_failure</Typography>
+                @if (route.Recovery.Count > 0)
+                {
+                    <ul class="channel-setup__recovery">
+                        @foreach (var step in route.Recovery)
+                        {
+                            <li><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Medium" Prose>@step</Typography></li>
+                        }
+                    </ul>
+                }
+                break;
+        }
+    </section>
+}
+
+<SectionContent SectionName="mobile-footer">
+@if (_channel is { } footerChannel && _route is { } footerRoute)
+{
+    @switch (_stage)
+    {
+        case Stage.Prepare:
+            @* The tick and the button travel together, under the thumb: what the tick confirms can't be undone afterwards. *@
+            <div class="channel-setup__bar">
+                <Checkbox State="@(_accepted ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="@(state => _accepted = state == CheckboxState.Checked)"
+                          Label="@footerRoute.Acknowledgement" Class="channel-setup__agree" />
+                <Button FullWidth disabled="@(!_accepted)" @onclick="OpenWindow">
+                    <ChildContent>@footerRoute.Cta</ChildContent>
+                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+                </Button>
+            </div>
+            break;
+        case Stage.Test:
+            <MobileActionBar Label="The test message">
+                <Button Busy="_checking" @onclick="CheckAsync">
+                    <ChildContent>@(ShowMissed ? "Check again" : "I’ve sent it")</ChildContent>
+                    <IconRight><Icon Name="@(ShowMissed ? IconName.RiRefreshLine : IconName.RiArrowRightLine)" /></IconRight>
+                </Button>
+            </MobileActionBar>
+            break;
+        case Stage.Connected:
+            <MobileActionBar Label="What next">
+                <Button Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(ChannelsAgain))">Connect another</Button>
+                @if (For == "agent")
+                {
+                    <Button @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentCreate))">Set up your agent</Button>
+                }
+                else
+                {
+                    <Button @onclick="@(() => Nav.NavigateTo(MobileRoutes.Inbox))">Open inbox</Button>
+                }
+            </MobileActionBar>
+            break;
+        case Stage.Failed:
+            <MobileActionBar Label="What next">
+                <Button Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(ChannelsAgain))">Back to channels</Button>
+                <Button @onclick="OpenWindow">Try again</Button>
+            </MobileActionBar>
+            break;
+    }
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+@if (_stage == Stage.Window && _channel is { } windowChannel)
+{
+    var popup = ChannelRoutes.Popup(windowChannel.Id);
+    @* A stand-in for the provider's own window, as a phone opens it: the browser, over the app. Everything inside is
+       theirs; × is closing early, and nothing changes. *@
+    <div class="channel-window" role="dialog" aria-modal="true" aria-labelledby="channel-window-title">
+        <header class="channel-window__chrome">
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@($"Close {popup.Provider}'s window")" @onclick="CloseEarly">
+                <IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Md" /></IconLeft>
+            </Button>
+            <span class="channel-window__address">
+                <Typography TextStyle="TextStyle.BodySmallSemibold">@Site(popup)</Typography>
+                <span class="channel-window__url"><Icon Name="IconName.RiLock2Fill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Medium">@Domain(windowChannel.Id)</Typography></span>
+            </span>
+        </header>
+        <div class="@($"channel-window__page is-{windowChannel.Id.ToString().ToLowerInvariant()}")">
+            @if (windowChannel.Id == ChannelId.X)
+            {
+                <ChannelIcon Channel="x" Size="IconSize.Lg" Class="channel-window__mark" />
+            }
+            else
+            {
+                <Icon Name="@popup.Glyph" Size="IconSize.Lg" Class="channel-window__mark" />
+            }
+            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Prose id="channel-window-title">@Heading(popup)</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="channel-window__body">@popup.Body</Typography>
+            @if (_route?.Id == ChannelPath.Coexistence)
+            {
+                @* The one question in Meta's window that can't be revisited, called out before they reach it. *@
+                <p class="channel-window__consent">
+                    <Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.Small12Medium" Prose>Meta asks here whether to bring across the last 180 days of chats. This is offered once.</Typography>
+                </p>
+            }
+        </div>
+        <footer class="@($"channel-window__footer is-{windowChannel.Id.ToString().ToLowerInvariant()}")">
+            <Button FullWidth Class="channel-window__cta" @onclick="FinishWindowAsync">@popup.Cta</Button>
+        </footer>
+    </div>
+}
+</SectionContent>
+
+@code {
+    private enum Stage { Prepare, Window, Connecting, Test, Connected, Failed }
+
+    /// <summary>Pacing between the three connecting steps, so they can be read (the web's).</summary>
+    private static readonly TimeSpan StepPacing = TimeSpan.FromMilliseconds(850);
+
+    [SupplyParameterFromQuery(Name = "channel")] public string? ChannelKey { get; set; }
+    [SupplyParameterFromQuery(Name = "route")] public string? RouteKey { get; set; }
+    /// <summary>?for=agent: connecting for a new agent ("Connect a channel first"); once connected, the way back to it comes first.</summary>
+    [SupplyParameterFromQuery(Name = "for")] public string? For { get; set; }
+    private string ChannelsAgain => For == "agent" ? MobileRoutes.Channels + "?for=agent" : MobileRoutes.Channels;
+
+    private readonly CancellationTokenSource _life = new();
+    private BusinessChannel? _channel;
+    private ChannelRoute? _route;
+    private Stage _stage;
+    private bool _loading = true, _accepted, _checking, _missed;
+    private int _step;
+    private string? _failure;
+
+    private MessageTestCopy Test => ChannelRoutes.Test(_channel!.Id);
+    private string Target => ChannelRoutes.KeepTogether(_channel?.AccountName ?? Test.Fallback);
+    private bool ShowMissed => _missed && !_checking;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += BackRequested;
+        if (!Connections.Available || !Enum.TryParse<ChannelId>(ChannelKey, true, out var id)) { _loading = false; return; }
+        try
+        {
+            _channel = (await Connections.ListAsync(_life.Token)).FirstOrDefault(channel => channel.Id == id);
+            // Only the ways in the phone offers (ChannelRoutes leaves out moving from another provider).
+            _route = Enum.TryParse<ChannelPath>(RouteKey, true, out var path) ? ChannelRoutes.Find(id, path) : null;
+            // Back where it stopped: connected, or waiting for its test message.
+            _stage = _channel?.Status == ChannelStatus.Connected ? Stage.Connected
+                : _channel?.Setup.Stage == EmbeddedStage.ReadyToTest ? Stage.Test
+                : Stage.Prepare;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException) { _channel = null; }
+        finally { _loading = false; }
+    }
+
+    private void OpenWindow() { _failure = null; _stage = Stage.Window; }
+
+    // Closing the provider's window is a real outcome, not a cancel: nothing was changed.
+    private void CloseEarly()
+    {
+        if (_channel is null) return;
+        _failure = $"The {ChannelRoutes.Popup(_channel.Id).Provider} window closed early. Nothing was changed.";
+        _stage = Stage.Failed;
+    }
+
+    // The provider handed back: link the account (the one real call), then the other two steps, paced to be read.
+    private async Task FinishWindowAsync()
+    {
+        if (_channel is null || _route is null) return;
+        _stage = Stage.Connecting;
+        _step = 0;
+        try
+        {
+            var linking = Connections.ConnectAsync(_channel.Id, _route.Id, _life.Token);
+            await Task.WhenAll(linking, Task.Delay(StepPacing, _life.Token));
+            _channel = linking.Result;
+            for (_step = 1; _step < 3; _step++) { StateHasChanged(); await Task.Delay(StepPacing, _life.Token); }
+            _missed = false;
+            _stage = Stage.Test;
+        }
+        catch (OperationCanceledException) { }
+        catch (ChannelConnectException refused) { _failure = refused.Message; _stage = Stage.Failed; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { _failure = "We couldn't finish the connection. Check your connection and try again."; _stage = Stage.Failed; }
+    }
+
+    private async Task CheckAsync()
+    {
+        if (_channel is null || _checking) return;
+        _checking = true;
+        try
+        {
+            if (await Connections.CheckTestMessageAsync(_channel.Id, _life.Token))
+            {
+                _channel = (await Connections.ListAsync(_life.Token)).FirstOrDefault(channel => channel.Id == _channel.Id) ?? _channel;
+                _stage = Stage.Connected;
+            }
+            else _missed = true;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { _missed = true; }
+        finally { _checking = false; }
+    }
+
+    /// <summary>The middle step says what is happening to the number, which differs by route (the web's).</summary>
+    private string StepLabel(int index)
+    {
+        if (_channel is null) return "";
+        if (index == 1 && _channel.Id == ChannelId.Whatsapp)
+            return _route?.Id == ChannelPath.Coexistence ? "Checking your existing number" : "Registering your business number";
+        return ChannelRoutes.ConnectingSteps(_channel.Id)[index];
+    }
+
+    // "Facebook · Connect your WhatsApp Business account": the site in the browser bar, the rest as its heading.
+    private static string Site(ProviderPopupCopy popup) => popup.Header.Split(" · ")[0];
+    private static string Heading(ProviderPopupCopy popup) => popup.Header.Split(" · ") is [_, var rest] ? rest : popup.Header;
+    private static string Domain(ChannelId channel) => channel switch
+    {
+        ChannelId.Instagram => "instagram.com",
+        ChannelId.X => "x.com",
+        _ => "facebook.com",
+    };
+
+    private bool BackRequested()
+    {
+        // The provider's window: Back closes it, which is closing early. Connecting: stay, as the screen asks.
+        if (_stage == Stage.Window) { _ = InvokeAsync(() => { CloseEarly(); StateHasChanged(); }); return true; }
+        return _stage == Stage.Connecting;
+    }
+
+    public void Dispose()
+    {
+        Host.BackRequested -= BackRequested;
+        _life.Cancel(); _life.Dispose();
+    }
+}

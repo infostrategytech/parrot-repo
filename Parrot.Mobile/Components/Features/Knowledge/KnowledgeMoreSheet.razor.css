@@ -1,0 +1,7 @@
+/* The ways in, as the Add sheets' rows, each with its own quiet tint. */
+.knowledge-more { display: grid; gap: var(--spacing-md); }
+.knowledge-more__ways { display: grid; gap: var(--spacing-sm); }
+::deep .knowledge-more__muted { color: var(--colors-text-muted); }
+.knowledge-more__ways ::deep .knowledge-more__way.is-link .mobile-menu-row__icon { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.knowledge-more__ways ::deep .knowledge-more__way.is-file .mobile-menu-row__icon { color: var(--colors-accent-teal-text); background: var(--colors-accent-teal-subtle); }
+.knowledge-more__input { display: none; }

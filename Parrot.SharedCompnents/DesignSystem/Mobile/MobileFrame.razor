@@ -1,0 +1,28 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* Phone-only frame. Native owns system/keyboard insets; browser uses CSS safe
+   areas. Slots stay in flow, including with large text. Web is unaffected. *@
+<div class="mobile-frame @(OverlayFooter ? "mobile-frame--floating-footer" : null) @(OverlayHeader ? "mobile-frame--overlay-header" : null)">
+    @if (Header is not null)
+    {
+        <header class="mobile-frame__header">@Header</header>
+    }
+    <main class="mobile-frame__content" data-mobile-scroll tabindex="-1">
+        @ChildContent
+    </main>
+    @if (Footer is not null)
+    {
+        <footer class="mobile-frame__footer">@Footer</footer>
+    }
+    <ToastHost />
+</div>
+
+@code {
+    [Parameter] public RenderFragment? Header { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    /// <summary>Opt-in for a floating navigation dock. Normal flow remains the default for a composer.</summary>
+    [Parameter] public bool OverlayFooter { get; set; }
+    /// <summary>Opt-in for a frosted conversation header. Content clears its measured height, then scrolls beneath it.</summary>
+    [Parameter] public bool OverlayHeader { get; set; }
+}

@@ -568,11 +568,11 @@ export function bindAutofill(element) {
 /* Put text in at the caret (or over a selection), as typing it would, and
    hand back the field's new text. The caret survives the field losing focus
    to a toolbar button, so an emoji lands where the person was typing. */
-export function insertAtCaret(element, text) {
+export function insertAtCaret(element, text, focus = true) {
   if (!element) return null;
   const start = element.selectionStart ?? element.value.length;
   const end = element.selectionEnd ?? start;
-  element.focus();
+  if (focus) element.focus();
   element.setRangeText(text, start, end, "end");
   element.__auroraGrow?.();
   return element.value;
@@ -753,7 +753,8 @@ export function placeMenu(menu) {
 // below it, or above when there is more room there; kept on screen; following
 // the trigger when the window resizes or the menu's content changes size.
 // Escape closes the menu, not the dialog under it.
-export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside) {
+export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside, anchorId = null, focusMenu = false) {
+  if (anchorId) anchor = document.getElementById(anchorId);
   if (!layer || !anchor || !menu) return;
   // A browser without the top layer still shows the menu, placed the same way.
   if (typeof layer.showPopover !== "function") layer.removeAttribute("popover");
@@ -818,6 +819,13 @@ export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside) {
   // under it), and goes no further, so a dialog under the menu stays open.
   const onKey = (event) => {
     if (!layer.isConnected) { stop(); return; }
+    if (focusMenu && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+      if (!items.length) return;
+      const index = items.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      event.preventDefault(); event.stopPropagation(); items[next].focus({ preventScroll: true }); return;
+    }
     if (event.key !== "Escape") return;
     event.stopPropagation();
     event.preventDefault();
@@ -841,6 +849,8 @@ export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside) {
   window.addEventListener("scroll", later, true);
   document.addEventListener("keydown", onKey, true);
   watch?.observe(menu);
+  if (focusMenu) menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+  return { release() { stop(); if (focusMenu && menu.contains(document.activeElement) && anchor.isConnected) anchor.focus({ preventScroll: true }); } };
 }
 
 export function scrollIntoView(element, block) {

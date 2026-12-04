@@ -1,0 +1,8 @@
+/* The list rows' own geometry: the Inbox row's 48px avatar and the task mark's square (no Figma tokens for either yet). */
+.mobile-row-skeleton { --ds-mobile-row-skeleton-avatar: 48px; display: grid; padding-block-start: var(--spacing-xs); }
+.mobile-row-skeleton__row { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-xl); }
+.mobile-row-skeleton__row ::deep .skeleton--circle { flex: none; width: var(--ds-mobile-row-skeleton-avatar); height: var(--ds-mobile-row-skeleton-avatar); }
+/* Tasks: the type's square mark sits at the top of the row, beside the title. */
+.mobile-row-skeleton__row.is-tile { align-items: flex-start; }
+.mobile-row-skeleton__row.is-tile ::deep .skeleton--block { flex: none; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg); --ds-skeleton-corner: var(--radius-radius-lg); }
+.mobile-row-skeleton__lines { flex: 1; min-width: 0; display: grid; gap: var(--spacing-sm); }

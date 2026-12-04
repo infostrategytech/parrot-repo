@@ -1,0 +1,25 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+
+@* What turning something on gives you, in one white card as Settings' lists are, with grey marks, then a quiet line
+   under it. Shared by the steps that ask for the phone's permission: notifications and fingerprint log-in. *@
+<div class="auth-reasons">
+    <ul class="auth-reasons__list" aria-label="@Label">
+        @foreach (var (glyph, words) in Items)
+        {
+            <li class="auth-reasons__item">
+                <span class="auth-reasons__mark" aria-hidden="true"><Icon Name="glyph" Size="IconSize.Md" /></span>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="span" Prose>@words</Typography>
+            </li>
+        }
+    </ul>
+    @if (Note is not null)
+    {
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="auth-reasons__note">@Note</Typography>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(IconName Glyph, string Words)> Items { get; set; } = [];
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Note { get; set; }
+}

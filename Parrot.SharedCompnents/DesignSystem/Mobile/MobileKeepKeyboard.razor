@@ -1,0 +1,10 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* Around a sheet's send button (designer, 19 November 2026: "adding a note should not close the keyboard"). Pressing a
+   button normally takes the focus from the text box first, so the keyboard drops, the sheet jumps down and the tap can
+   land on nothing. Holding the press's default keeps the caret in the box; the tap still reaches the button. *@
+<span class="mobile-keep-keyboard" @onpointerdown:preventDefault="true" @onmousedown:preventDefault="true">@ChildContent</span>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+}

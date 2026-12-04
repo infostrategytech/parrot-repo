@@ -1,0 +1,57 @@
+/* As Knowledge's gutters and heading. Each agent a card of its own (its own switch and status), in the one card look:
+   the card surface with a hairline edge (card audit, 1 December 2026). */
+.agents {
+    --ds-agents-press: cubic-bezier(0.23, 1, 0.32, 1);
+    display: grid; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-xl) calc(var(--spacing-3xl) * 3); align-content: start;
+}
+.agents__intro { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
+::deep .agents__muted { color: var(--colors-text-muted); }
+.agents ::deep .agents__chevron { flex: none; color: var(--colors-icon-muted); }
+
+/* Press feedback on everything tappable: lands on touch-down, quick (Emil: 0.97–0.98, ease-out, ~160ms). */
+.agents ::deep .agents__needs, .agents ::deep .agents-card__open {
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+    transition: transform 160ms var(--ds-agents-press), background-color var(--ds-motion-fast) ease;
+}
+.agents ::deep .agents__needs:active { transform: scale(.98); }
+
+/* What needs you: amber, as the web's (designer, 1 December 2026), under today's figures; the agent's waiting face says who is asking. */
+.agents ::deep .agents__needs {
+    display: flex; align-items: center; gap: var(--spacing-md); width: 100%; padding: var(--spacing-md) var(--spacing-lg);
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); color: var(--colors-text-primary); text-align: start;
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-feedback-warning-border);
+}
+.agents__needs-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+
+.agents-cards { display: grid; gap: var(--spacing-md); margin: 0; padding: 0; list-style: none; }
+.agents-card {
+    display: flex; align-items: center; gap: var(--spacing-sm); padding-inline-end: var(--spacing-lg);
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+    transition: transform 160ms var(--ds-agents-press);
+}
+/* The whole card gives under the finger, not only its text (the switch keeps its own feel). */
+.agents-card:has(.agents-card__open:active) { transform: scale(.98); }
+.agents ::deep .agents-card__open {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--spacing-md);
+    padding: var(--spacing-lg) 0 var(--spacing-lg) var(--spacing-lg); color: var(--colors-text-primary); text-align: start; border-radius: var(--radius-radius-xl);
+}
+.agents ::deep .agents-card__open:hover { background: transparent; }
+.agents-card__copy { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-2xs); }
+/* Its job: one line, shortened with "…" only when long; then the channel marks beside how it is doing. */
+.agents-card__job { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.agents ::deep .agents-card__role { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agents-card__job ::deep .agent-channel-marks { flex: none; }
+.agents ::deep .agents-card__status { color: var(--colors-text-secondary); }
+.agents-card__badge { display: inline-flex; }
+.agents-card__badge.is-fresh { animation: agents-fresh 220ms var(--ds-agents-press) both; }
+.agents ::deep .agents-card__action { flex: none; }
+
+/* The words change with the switch: a short crossfade, blurred so it reads as one line changing, not two swapping. */
+.agents ::deep .agents-card__status.is-fresh { animation: agents-fresh 220ms var(--ds-agents-press) both; }
+@keyframes agents-fresh { from { opacity: 0; filter: blur(2px); transform: translateY(2px); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .agents ::deep .agents__needs:active, .agents-card:has(.agents-card__open:active) { transform: none; }
+    .agents ::deep .agents-card__status.is-fresh, .agents-card__badge.is-fresh { animation: none; }
+}

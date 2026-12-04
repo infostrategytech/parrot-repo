@@ -1,0 +1,11 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A phone list's views as compact chips (Inbox: All · Unread · Needs you; Tasks: Mine · Open · Waiting · Done). *@
+<div class="mobile-scope">
+    <Tabs Label="@Label" Variant="TabsVariant.Floating" Class="mobile-scope__tabs">@ChildContent</Tabs>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

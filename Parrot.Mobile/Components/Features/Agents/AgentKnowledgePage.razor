@@ -1,0 +1,99 @@
+@attribute [Route(MobileRoutes.AgentKnowledge)]
+@layout MainLayout
+@inject MobileAgents Agents
+@inject IKnowledgeMemory Knowledge
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject NavigationManager Nav
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Services
+@using Parrot.Web.Features.Dashboard.AiAgents
+
+@* An agent's Knowledge (the web's Knowledge tab, designer, 30 November 2026): what it answers from. Every agent shares
+   the business's knowledge and uses all of it, unless a topic is switched off here, for this agent only. A topic not
+   taught yet says so, and can't be switched on until it is. Handing over is a safety rule (Handover & safety), so it
+   isn't listed. *@
+<AgentSettingsFrame Id="@Id" Title="Knowledge" Lede="@(agent => $"{agent.Name} answers from what your business has taught it. It uses all of it, unless you switch a topic off here.")">
+    @if (!Knowledge.Available)
+    {
+        <MobileGroup Title="What it uses" Padded>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your business knowledge isn't on the phone yet. Every topic you've taught is used.</Typography>
+        </MobileGroup>
+    }
+    else if (_facts is null)
+    {
+        <MobileGroup Title="What it uses" Bare>
+            <MobileRowSkeleton Label="Getting what your AI knows" Count="4" Lines="2" />
+        </MobileGroup>
+    }
+    else
+    {
+        @* What its job still needs (as the web's Knowledge tab): the topics its job asks about that nothing covers yet. *@
+        <MobileGroup Title="What it uses" Note="@GapLine(context)" Divided>
+            <ChildContent>
+                @foreach (var topic in Topics)
+                {
+                    var current = topic;
+                    var count = _facts.Count(fact => fact.Topic == current && fact.State == FactState.Known);
+                    var taught = count > 0;
+                    <Toggle Stretch Checked="@(taught && context.Settings.Uses(current))" Disabled="@(!taught)" CheckedChanged="on => SetTopicAsync(context, current, on)"
+                            Label="@KnowledgeTopics.Name(current)" Description="@(taught ? (count == 1 ? "1 detail" : $"{count} details") : "Not added yet")" />
+                }
+            </ChildContent>
+            <After>
+                <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-settings__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Knowledge))">
+                    <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft><ChildContent>Add to business knowledge</ChildContent>
+                </Button>
+            </After>
+        </MobileGroup>
+    }
+</AgentSettingsFrame>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+
+    // What a customer asks first, first; Handing over and Notes aren't topics it answers from.
+    private static readonly IReadOnlyList<KnowledgeTopic> Topics =
+        KnowledgeTopics.Order.Where(topic => topic is not (KnowledgeTopic.Handover or KnowledgeTopic.Notes)).ToList();
+
+    private IReadOnlyList<KnowledgeFact>? _facts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Knowledge.Available) return;
+        try { _facts = (await Knowledge.ListAsync()).Facts; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { _facts = []; }
+    }
+
+    // "Shared with all your agents.", then, when its job asks about something not added yet, what (the web's words).
+    private string GapLine(AiAgent agent)
+    {
+        var gaps = AgentRole.Of(agent.Settings.Role).Asks
+            .Where(topic => !(_facts ?? []).Any(fact => fact.Topic == topic && fact.State == FactState.Known)).Select(GapName).ToList();
+        if (gaps.Count == 0) return "Shared with all your agents.";
+        var list = gaps.Count == 1 ? gaps[0] : $"{string.Join(", ", gaps.Take(gaps.Count - 1))} and {gaps[^1]}";
+        var job = AgentStates.JobName(agent);
+        job = job.Length > 1 && char.IsUpper(job[0]) && char.IsLower(job[1]) ? char.ToLowerInvariant(job[0]) + job[1..] : job;
+        return $"Shared with all your agents. For {job}, {agent.Name} also needs to know {list}.";
+    }
+
+    // Each topic as an owner would say it.
+    private static string GapName(KnowledgeTopic topic) => topic switch
+    {
+        KnowledgeTopic.Products => "what you sell",
+        KnowledgeTopic.Prices => "your prices",
+        KnowledgeTopic.Delivery => "how delivery works",
+        KnowledgeTopic.Payment => "how customers pay",
+        KnowledgeTopic.Hours => "when you're open",
+        KnowledgeTopic.Returns => "your returns policy",
+        KnowledgeTopic.Handover => "who takes over when it can't help",
+        _ => "a few more details",
+    };
+
+    private async Task SetTopicAsync(AiAgent agent, KnowledgeTopic topic, bool on)
+    {
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        agent.Settings.LeftOut = on ? agent.Settings.LeftOut.Where(left => left != topic).ToList() : [.. agent.Settings.LeftOut.Where(left => left != topic), topic];
+        await Agents.TrySaveAsync(agent, Toasts);
+    }
+}

@@ -1,0 +1,9 @@
+.sessions-page { display: grid; min-width: 0; gap: var(--spacing-xl); padding: var(--spacing-xl); overflow-wrap: anywhere; }
+.sessions-page header { display: grid; gap: var(--spacing-sm); }
+.sessions-page__list { display: grid; gap: var(--spacing-lg); }
+.sessions-page__device { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-lg); padding: var(--spacing-lg); background: var(--colors-surface-card); border-radius: var(--radius-radius-xl); }
+.sessions-page__identity { display: flex; flex: 1 1 12em; min-width: 0; align-items: flex-start; gap: var(--spacing-md); color: var(--colors-icon-secondary); }
+.sessions-page__words { display: grid; min-width: 0; justify-items: start; gap: var(--spacing-sm); color: var(--colors-text-primary); }
+.sessions-page ::deep .sessions-page__muted { color: var(--colors-text-secondary); }
+/* Let the action sit beside the device when space allows, and wrap before its text is squeezed. */
+.sessions-page__device ::deep .sessions-page__signout { margin-inline-start: auto; max-width: 100%; }

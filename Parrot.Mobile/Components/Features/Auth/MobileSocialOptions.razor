@@ -1,0 +1,144 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@implements IDisposable
+@inject IMobileSocialSignIn Social
+@inject IServiceProvider Services
+@inject MobileHostState Host
+@inject MobileAuthSession Session
+@inject MobileSignInDraft ChallengeDraft
+@inject NavigationManager Nav
+
+@if (Social.IsAvailable(MobileSocialProvider.Google) || Social.IsAvailable(MobileSocialProvider.Facebook))
+{
+    <section class="mobile-social" aria-label="Sign in with another account">
+        @if (Divider)
+        {
+            <div class="mobile-social__divider">
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>Or continue with</Typography>
+            </div>
+        }
+        <div class="mobile-social__buttons">
+            @if (Social.IsAvailable(MobileSocialProvider.Google))
+            {
+                <GoogleSignInButton Busy="@(_running && _provider == MobileSocialProvider.Google)" Disabled="@(Disabled || _running)" OnClick="ChooseGoogle" />
+            }
+            @if (Social.IsAvailable(MobileSocialProvider.Facebook))
+            {
+                <FacebookSignInButton Busy="@(_running && _provider == MobileSocialProvider.Facebook)" Disabled="@(Disabled || _running)" OnClick="ChooseFacebook" />
+            }
+        </div>
+        @if (Preview && Divider)
+        {
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-social__note">Local preview · no provider account is used.</Typography>
+        }
+        @if (!_open && _problem is not null)
+        {
+            <InlineError Message="@_problem" />
+        }
+    </section>
+}
+
+@if (Preview)
+{
+    <MobileSheet Open="@_open" Title="@($"Preview {ProviderName} sign-in")" OnClose="Close">
+        <ChildContent>
+            <div class="mobile-social__preview">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>
+                    In the live app, you’d sign in with @ProviderName in your browser, then return to yára. This preview stays in the app and uses sample data.
+                </Typography>
+                @if (_problem is not null) { <InlineError Message="@_problem" /> }
+            </div>
+        </ChildContent>
+        <Footer>
+            <div class="mobile-social__sheet-actions">
+                <Button Size="ButtonSize.Large" FullWidth Busy="@_running" disabled="@_running" @onclick="RunAsync">Open sample workspace</Button>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" FullWidth disabled="@_running" @onclick="Close">Cancel</Button>
+            </div>
+        </Footer>
+    </MobileSheet>
+}
+
+@code {
+    [Parameter, EditorRequired] public MobileSocialIntent Intent { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<bool> BusyChanged { get; set; }
+    [Parameter] public EventCallback OnSignedIn { get; set; }
+    /// <summary>"Or continue with" above the buttons; off where they are the first ways in (the welcome screen).</summary>
+    [Parameter] public bool Divider { get; set; } = true;
+    private readonly CancellationTokenSource _lifetime = new();
+    private MobileSocialProvider _provider;
+    private bool _open, _running;
+    private string? _problem;
+    private bool Preview => Services.GetService(typeof(IMobileSocialSignInPreview)) is not null;
+    private string ProviderName => _provider == MobileSocialProvider.Facebook ? "Facebook" : "Google";
+
+    protected override void OnInitialized() => Host.BackRequested += BackRequested;
+
+    private Task ChooseGoogle() => ChooseAsync(MobileSocialProvider.Google);
+    private Task ChooseFacebook() => ChooseAsync(MobileSocialProvider.Facebook);
+
+    private Task ChooseAsync(MobileSocialProvider provider)
+    {
+        if (Disabled || _running || _open || !Social.IsAvailable(provider)) return Task.CompletedTask;
+        _provider = provider;
+        _problem = null;
+        if (!Preview) return RunAsync();
+        _open = true;
+        return Task.CompletedTask;
+    }
+
+    private async Task RunAsync()
+    {
+        if (Disabled || _running || !Social.IsAvailable(_provider)) return;
+        var token = _lifetime.Token;
+        _running = true;
+        _problem = null;
+        var signedIn = false;
+        try
+        {
+            await BusyChanged.InvokeAsync(true);
+            var result = await Social.ContinueAsync(_provider, Intent, token);
+            if (token.IsCancellationRequested || result is null) return;
+            if (result.Problem == MobileSignInProblem.TwoFactorRequired)
+            {
+                _open = false; ChallengeDraft.Email = result.Email; Nav.NavigateTo(MobileRoutes.ConfirmSignIn); return;
+            }
+            if (Session.Start(result))
+            {
+                await OnSignedIn.InvokeAsync();
+                signedIn = true;
+            }
+            else _problem = result.Problem == MobileSignInProblem.Offline
+                ? "You’re offline. Check your connection and try again."
+                : $"Couldn’t continue with {ProviderName}. Try again or use email.";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (HttpRequestException) { _problem = "We couldn’t connect. Try again or use email."; }
+        finally
+        {
+            _running = false;
+            if (!token.IsCancellationRequested) await BusyChanged.InvokeAsync(false);
+        }
+        if (signedIn && !token.IsCancellationRequested) Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+    }
+
+    private void Close()
+    {
+        if (_running) return;
+        _open = false;
+        _problem = null;
+    }
+
+    private bool BackRequested()
+    {
+        if (!_open) return false;
+        if (!_running) _ = InvokeAsync(() => { Close(); StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose()
+    {
+        Host.BackRequested -= BackRequested;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

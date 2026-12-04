@@ -930,7 +930,9 @@ else
 
     // The social channels posts come from: the connected ones (in the demo, ?channels= can preview others).
     // Real posts come from the business's connected channels that allow reading them (catalog-backend-requests).
-    private IReadOnlyList<string> ConnectedSocial => PostChannels.Connected(ChannelState.Workspace, false, null);
+    private IReadOnlyList<string> ConnectedSocial => PostChannels.Connected(
+        ChannelState.Workspace.Channels.Where(each => each.Status == Parrot.Web.Features.Dashboard.Channels.Models.ChannelStatus.Connected).Select(each => each.Id.ToString()),
+        false, null);
 
     private bool SocialConnected => Discovery.CanReadPosts && ConnectedSocial.Count > 0;
 

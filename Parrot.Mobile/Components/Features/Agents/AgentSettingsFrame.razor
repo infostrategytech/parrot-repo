@@ -1,0 +1,61 @@
+@implements IDisposable
+@inject MobileAgents Agents
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+
+@* One of an agent's settings pages (designer, 30 November 2026: each of the web's tabs, a page of its own, under the
+   agent's page). The agent's small face and name above the page's title say whose settings these are; the rest is the
+   page's. Every setting saves itself as it changes, as on the web. Its groups are MobileGroups: the title outside, one
+   card per row, never a line inside a card (card audit, 1 December 2026). *@
+<PageTitle>@MobileBrand.PageTitle(_agent is null ? Title : $"{Title} · {_agent.Name}")</PageTitle>
+
+@if (!Agents.Available)
+{
+    <section class="agent-settings">
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agents are on the way" Description="For now, manage your agents on the web." />
+    </section>
+}
+else if (!Agents.Loaded && !Agents.Failed)
+{
+    <section class="agent-settings"><LoadingState Glyph="IconName.RiRobot3Fill" Title="Opening its settings" Description="Just a moment." /></section>
+}
+else if (_agent is not { } agent)
+{
+    <section class="agent-settings">
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agent not found" Description="It may have been deleted. Go back to see your agents." />
+    </section>
+}
+else
+{
+    <section class="agent-settings" aria-label="@($"{agent.Name}: {Title}")">
+        <header class="agent-settings__header">
+            <span class="agent-settings__who">
+                <AgentLiveFace Agent="agent" Size="xs" Reactive="false" Travels="false" />
+                <Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="agent-settings__muted">@agent.Name</Typography>
+            </span>
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@Title</Typography>
+            @if (Lede is not null) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-settings__muted">@Lede(agent)</Typography> }
+        </header>
+        @ChildContent(agent)
+    </section>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public Func<AiAgent, string>? Lede { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<AiAgent> ChildContent { get; set; } = default!;
+
+    private AiAgent? _agent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Agents.Changed += Redraw;
+        await Agents.LoadAsync();
+    }
+
+    protected override void OnParametersSet() => _agent = Agents.Find(Id);
+
+    private void Redraw() => _ = InvokeAsync(() => { _agent = Agents.Find(Id); StateHasChanged(); });
+
+    public void Dispose() => Agents.Changed -= Redraw;
+}

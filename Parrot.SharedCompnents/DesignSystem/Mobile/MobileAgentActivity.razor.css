@@ -1,0 +1,29 @@
+.mobile-agent-activity {
+  /* No exported dot rhythm token: opacity-only, restrained state indication.
+     Entry reuses the phone's existing short fade; no library/animated layout. */
+  --ds-mobile-activity-cycle: 1200ms;
+  --ds-mobile-activity-step: 160ms;
+  --ds-mobile-activity-dot: 5px;
+  --ds-mobile-activity-fade: 150ms;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--spacing-3xl);
+  justify-items: start;
+  align-self: flex-end;
+  max-width: 88%;
+  gap: var(--spacing-xs);
+  column-gap: var(--spacing-sm);
+  opacity: 1;
+  transition: opacity var(--ds-mobile-activity-fade) var(--ds-motion-enter);
+}
+@starting-style { .mobile-agent-activity { opacity: 0; } }
+.mobile-agent-activity__bubble { display: grid; justify-items: start; gap: var(--spacing-sm); padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-xs); background: var(--colors-accent-brand-subtle); color: var(--colors-text-secondary); }
+.mobile-agent-activity__bubble ::deep .mobile-message-author { color: var(--colors-text-secondary); }
+.mobile-agent-activity__avatar { display: inline-flex; align-self: start; grid-column: 2; grid-row: 1; }
+.mobile-agent-activity__progress { display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing-sm); min-width: 0; text-align: start; }
+.mobile-agent-activity__dots { display: inline-flex; align-items: center; gap: var(--spacing-xs); color: var(--colors-icon-primary); }
+.mobile-agent-activity__dots i { width: var(--ds-mobile-activity-dot); height: var(--ds-mobile-activity-dot); border-radius: var(--radius-radius-full); background: currentColor; opacity: .45; animation: mobile-agent-dot var(--ds-mobile-activity-cycle) linear infinite; }
+.mobile-agent-activity__dots i:nth-child(2) { animation-delay: var(--ds-mobile-activity-step); }
+.mobile-agent-activity__dots i:nth-child(3) { animation-delay: calc(var(--ds-mobile-activity-step) * 2); }
+@keyframes mobile-agent-dot { 0%, 65%, 100% { opacity: .45; } 25% { opacity: 1; } }
+/* Keep the brief comprehension fade; remove the indefinite rhythm. */
+@media (prefers-reduced-motion: reduce) { .mobile-agent-activity__dots i { animation: none; opacity: .7; } }

@@ -1,0 +1,8 @@
+/* Laid out as Tasks: the same gutters, heading row and views; the rows' own inset lines their words up with the heading. */
+.mobile-notifications { min-height: 100%; }
+.mobile-notifications__intro { padding: var(--spacing-xs) var(--spacing-xl); display: grid; gap: var(--spacing-md); }
+.mobile-notifications__title { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); min-height: var(--spacing-4xl); }
+.mobile-notifications__actions { display: flex; align-items: center; gap: var(--spacing-xs); margin-inline-end: calc(var(--spacing-sm) * -1); }
+.mobile-notifications__actions ::deep .mobile-notifications__icon { color: var(--colors-icon-secondary); }
+.mobile-notifications__notice { padding: var(--spacing-lg) var(--spacing-xl); }
+.mobile-notifications ::deep .mobile-notifications__list { padding: var(--spacing-sm); }

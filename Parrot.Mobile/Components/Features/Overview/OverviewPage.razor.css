@@ -1,0 +1,70 @@
+/* White cards on the page, as the web's Overview and the phone's other cards (the new-posts card, the takeover card). */
+.mobile-overview {
+  /* Gap in the token set: no border-width scale (the line between channel rows). */
+  --ds-mobile-overview-hairline: 1px;
+  min-height: 100%; display: grid; align-content: start; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-lg) var(--spacing-xl); }
+.mobile-overview__intro { padding: 0 var(--spacing-xs); }
+.mobile-overview__loading { display: grid; gap: var(--spacing-lg); }
+
+/* The one thing next: a mark, the title, a sentence and one button. */
+.mobile-overview__lead {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xl);
+  border-radius: var(--radius-radius-2xl);
+  background: var(--colors-surface-card);
+}
+.mobile-overview__lead ::deep h2 { margin: var(--spacing-xs) 0 0; }
+.mobile-overview__lead ::deep .mobile-overview__lead-text { margin: 0 0 var(--spacing-sm); color: var(--colors-text-secondary); }
+.mobile-overview__lead-mark { display: flex; }
+.mobile-overview__tile {
+  display: grid;
+  place-items: center;
+  width: var(--spacing-4xl);
+  height: var(--spacing-4xl);
+  border-radius: var(--radius-radius-lg);
+  background: var(--colors-accent-brand-subtle);
+  color: var(--colors-icon-brand);
+}
+
+.mobile-overview__group { display: grid; gap: var(--spacing-sm); }
+.mobile-overview ::deep .mobile-overview__heading { margin: 0; padding: 0 var(--spacing-xs); color: var(--colors-text-muted); }
+.mobile-overview__card { display: grid; overflow: hidden; border-radius: var(--radius-radius-2xl); background: var(--colors-surface-card); }
+
+/* A channel: its mark, its name, and who answers there with their faces. */
+.mobile-overview ::deep .mobile-overview__channel {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  width: 100%;
+  min-height: var(--spacing-5xl);
+  padding: var(--spacing-md) var(--spacing-lg);
+  text-align: start;
+  color: var(--colors-text-primary);
+}
+.mobile-overview ::deep .mobile-overview__channel + .mobile-overview__channel { box-shadow: inset 0 var(--ds-mobile-overview-hairline) 0 var(--colors-surface-border); }
+.mobile-overview ::deep .mobile-overview__channel-mark { display: flex; flex: none; }
+.mobile-overview ::deep .mobile-overview__channel-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.mobile-overview ::deep .mobile-overview__answers { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
+/* The faces sit on the card's white. */
+.mobile-overview ::deep .mobile-overview__answers .mobile-agent-group { --ds-mobile-agent-group-behind: var(--colors-surface-card); --ds-mobile-agent-group-face: var(--spacing-lg); }
+.mobile-overview ::deep .mobile-overview__muted { margin: 0; color: var(--colors-text-muted); }
+.mobile-overview ::deep .mobile-overview__chevron { display: flex; flex: none; color: var(--colors-icon-secondary); }
+
+/* Getting paid in the chat: Accelerate's mark, its name over the offer, and the way to set it up. */
+.mobile-overview__offer {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl);
+  border-radius: var(--radius-radius-2xl);
+  background: var(--colors-surface-card);
+}
+.mobile-overview__partner { flex: none; width: var(--spacing-4xl); height: var(--spacing-4xl); overflow: hidden; border-radius: var(--radius-radius-lg); }
+.mobile-overview__partner img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mobile-overview__offer-copy { display: grid; justify-items: start; gap: var(--spacing-xs); min-width: 0; }
+.mobile-overview__offer-copy ::deep h2, .mobile-overview__offer-copy ::deep p { margin: 0; }
+.mobile-overview__offer-copy ::deep .mobile-overview__brand { color: var(--colors-text-muted); }
+.mobile-overview__offer-copy ::deep .ds-button { margin-top: var(--spacing-sm); }
+

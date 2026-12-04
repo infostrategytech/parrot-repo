@@ -1,0 +1,78 @@
+/* Phone queue row; no hover-only actions. Avatar colour is keyed identically in the thread header. */
+.mobile-queue-entry ::deep .mobile-conversation-row {
+  /* Phone row height, channel overlap and unread badge geometry have no Figma tokens yet. */
+  --ds-mobile-row-min: 72px;
+  --ds-mobile-row-channel: 22px;
+  --ds-mobile-row-unread: 20px;
+  --ds-mobile-row-channel-offset: -3px;
+  /* No zero-duration motion token: the pressed shade appears at once and only fades on release. */
+  --ds-mobile-press-in: 0ms;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  min-height: var(--ds-mobile-row-min);
+  padding: var(--spacing-md) var(--spacing-xl);
+  color: var(--colors-text-primary);
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ds-mobile-motion-fast, var(--ds-motion-fast)) ease;
+}
+/* A tapped conversation keeps the shade until it slides in (mobile-navigation.js). */
+.mobile-queue-entry ::deep .mobile-conversation-row:active,
+.mobile-queue-entry ::deep .mobile-conversation-row[data-mobile-pressed="true"] { background: var(--colors-interaction-pressed); transition-duration: var(--ds-mobile-press-in); }
+@media (hover: hover) and (pointer: fine) {
+  .mobile-queue-entry ::deep .mobile-conversation-row:hover { background: var(--colors-interaction-hover); }
+}
+.mobile-conversation-row__avatar { position: relative; flex: 0 0 auto; }
+.mobile-conversation-row__avatar ::deep .petal-avatar { border-radius: var(--radius-radius-full); }
+.mobile-conversation-row__channel {
+  position: absolute;
+  right: var(--ds-mobile-row-channel-offset);
+  bottom: var(--ds-mobile-row-channel-offset);
+  display: grid;
+  place-items: center;
+  width: var(--ds-mobile-row-channel);
+  height: var(--ds-mobile-row-channel);
+  border-radius: var(--radius-radius-full);
+  background: var(--colors-surface-background);
+}
+.mobile-conversation-row__body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-xs); }
+.mobile-conversation-row__agent { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-xs); color: var(--colors-text-muted); overflow-wrap: anywhere; }
+.mobile-conversation-row__agent ::deep .ds-icon { flex: 0 0 auto; color: var(--colors-icon-brand); }
+.mobile-conversation-row__agent.needs-attention { color: var(--colors-accent-amber-text); }
+.mobile-conversation-row__agent.needs-attention ::deep .ds-icon { color: var(--colors-accent-amber-text); }
+.mobile-conversation-row__heading,
+.mobile-conversation-row__bottom { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacing-md); }
+.mobile-queue-entry ::deep .mobile-conversation-row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-queue-entry ::deep .mobile-conversation-row__time { color: var(--colors-text-muted); flex: 0 0 auto; }
+.mobile-queue-entry ::deep .mobile-conversation-row__preview {
+  min-width: 0;
+  color: var(--colors-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-queue-entry ::deep .mobile-conversation-row__unread {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: var(--ds-mobile-row-unread);
+  min-height: var(--ds-mobile-row-unread);
+  padding-inline: var(--spacing-xs);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-brand-primary-foreground);
+  background: var(--colors-brand-primary);
+}
+
+.mobile-conversation-row__agent-avatar { display: inline-flex; flex: 0 0 auto; width: var(--spacing-xl); height: var(--spacing-xl); }
+/* Paused: the avatar steps back; the words say why. */
+.mobile-conversation-row__agent-avatar.is-paused { filter: grayscale(1); opacity: .55; }
+/* Held for its actions (long-press): the same shade as a press, and no system link menu or callout. */
+.mobile-queue-entry ::deep .mobile-conversation-row { -webkit-touch-callout: none; user-select: none; }
+.mobile-queue-entry.is-held ::deep .mobile-conversation-row,
+.mobile-queue-entry.is-selected ::deep .mobile-conversation-row { background: var(--colors-interaction-pressed); }
+/* Pinned: a quiet pin after the name, so the name still leads. */
+.mobile-conversation-row__pin { display: inline-flex; flex: none; margin-inline-end: auto; color: var(--colors-icon-muted); }
+/* Marked unread with nothing new: the badge as a dot, no number. */
+.mobile-queue-entry ::deep .mobile-conversation-row__unread.is-dot { align-self: center; width: var(--spacing-sm); min-width: 0; height: var(--spacing-sm); min-height: 0; padding: 0; }

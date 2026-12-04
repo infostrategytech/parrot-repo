@@ -1,0 +1,167 @@
+@implements IDisposable
+@inject ICustomerDirectory Customers
+@inject IMobileShellData ShellData
+@inject MobileHostState Host
+
+@* Adding a customer on the phone (designer, 23 November 2026: the web's Add customer, for a phone). Their name, where
+   they message you (picked in the sheet's own list, as New task's type), their WhatsApp number or username, and an
+   email if you have one. A local number (0803…) is saved with +234 and says so. Someone who already messages you from
+   that number or username is found first and offered instead of a second of them. Placed by the page inside its own
+   mobile-overlay section. *@
+<MobileSheet Open="Open" Title="@(_view == SheetView.Channel ? "Where they message you" : "Add customer")" View="@_view.ToString()" OnClose="CloseAsync" Footer="@Footer"
+             OnBack="@(_view == SheetView.Channel ? EventCallback.Factory.Create(this, () => _view = SheetView.Form) : default)">
+    @if (_view == SheetView.Channel)
+    {
+        <div class="add-customer__channels" role="radiogroup" aria-label="Where they message you">
+            @foreach (var channel in CustomerWords.Channels)
+            {
+                var current = channel;
+                <ChoiceCard Label="@CustomerWords.Channel(current)" Picked="@(_channel == current)" OnSelect="@(() => PickChannel(current))">
+                    <Leading><ChannelGlyph Channel="@current" Compact ShowTitle="false" /></Leading>
+                </ChoiceCard>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="add-customer">
+            <Input Id="add-customer-name" FloatingLabel="Their name" Value="@_name" ValueChanged="@(value => _name = value ?? "")" maxlength="120" autocomplete="off"
+                   Error="@(_tried && _name.Trim().Length == 0)" HelperText="@(_tried && _name.Trim().Length == 0 ? "Add their name." : null)" Disabled="@(_saving || _unconfirmed)" />
+            <SelectField FloatingLabel="Where they message you" Value="@CustomerWords.Channel(_channel)" Open="false" MenuRole="dialog" Disabled="@(_saving || _unconfirmed)"
+                         OpenChanged="@(open => { if (open) _view = SheetView.Channel; })">
+                <IconLeft><ChannelGlyph Channel="@_channel" Compact ShowTitle="false" /></IconLeft>
+                <ChildContent></ChildContent>
+            </SelectField>
+            @if (_channel == "whatsapp")
+            {
+                <Input Id="add-customer-number" FloatingLabel="WhatsApp number" Numeric="NumericInputKind.Phone" Value="@_handle" ValueChanged="@(value => _handle = value ?? "")" maxlength="20"
+                       Error="@(PhoneProblem is not null)" HelperText="@(PhoneProblem ?? PhoneHint)" Disabled="@(_saving || _unconfirmed)" />
+            }
+            else
+            {
+                <Input Id="add-customer-handle" FloatingLabel="@CustomerWords.HandleLabel(_channel)" Value="@_handle" ValueChanged="@(value => _handle = value ?? "")" maxlength="120"
+                       autocapitalize="none" autocomplete="off" HelperText="@CustomerWords.HandleHint(_channel)" Disabled="@(_saving || _unconfirmed)" />
+            }
+            <Input Id="add-customer-email" FloatingLabel="Email (optional)" Type="email" Value="@_email" ValueChanged="@(value => _email = value ?? "")" maxlength="200"
+                   autocapitalize="none" Error="@(EmailProblem is not null)" HelperText="@EmailProblem" Disabled="@(_saving || _unconfirmed)" />
+            @if (Existing is { } existing)
+            {
+                <InlineError Tone="InlineErrorTone.Warning" Message="@AlreadyText(existing)">
+                    <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => OnExisting.InvokeAsync(existing)">@($"Open {existing.Name}")</Button></Action>
+                </InlineError>
+            }
+            @if (_error is not null) { <InlineError Tone="@(_unconfirmed ? InlineErrorTone.Warning : InlineErrorTone.Error)" Message="@_error" /> }
+        </div>
+    }
+</MobileSheet>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Added: the page refreshes its list and says so.</summary>
+    [Parameter] public EventCallback<DirectoryCustomer> OnAdded { get; set; }
+    /// <summary>They're already a customer: the page opens them instead.</summary>
+    [Parameter] public EventCallback<DirectoryCustomer> OnExisting { get; set; }
+    [Parameter] public EventCallback<string> OnCheckCustomers { get; set; }
+
+    private enum SheetView { Form, Channel }
+    private SheetView _view;
+    private readonly CancellationTokenSource _life = new();
+    private string _name = "", _handle = "", _email = "", _channel = "whatsapp", _workspace = "";
+    private bool _wasOpen, _tried, _saving, _subscribed, _unconfirmed;
+    private string? _error;
+    private Guid _requestId = Guid.NewGuid();
+    // Someone found with the number or username as it was when Add customer was pressed.
+    private (string Key, DirectoryCustomer Customer)? _existing;
+
+    protected override void OnParametersSet()
+    {
+        if (!_subscribed) { Host.BackRequested += BackRequested; _subscribed = true; }
+        // Each time it opens, it starts empty.
+        if (Open && !_wasOpen)
+        {
+            _name = _handle = _email = _workspace = "";
+            _channel = "whatsapp";
+            _view = SheetView.Form;
+            _tried = _saving = _unconfirmed = false;
+            _error = null;
+            _existing = null;
+            _requestId = Guid.NewGuid();
+        }
+        _wasOpen = Open;
+    }
+
+    // Only a WhatsApp number is checked as one: a username is left as typed.
+    private string? PhoneProblem => _tried && _channel == "whatsapp" && _handle.Trim().Length > 0 && ContactText.Phone(_handle) is { Problem: not null } reading ? reading.Advice ?? reading.Problem : null;
+    // As people write it (0803 555 1234); a local number says what it will be saved as.
+    private string PhoneHint => ContactText.Phone(_handle) is { Local: true, Number: { } saved }
+        ? $"Saved as {ContactText.Display(saved)}."
+        : "Such as 0803 555 1234, or with the country code.";
+    private string? EmailProblem => _tried && _email.Trim().Length > 0 && !ContactText.IsEmail(_email) ? ContactText.EmailAdvice : null;
+
+    private string? Entered => _channel == "whatsapp" ? ContactText.Phone(_handle).Number : _handle.Trim().Length > 0 ? _handle.Trim() : null;
+    private string? KeyOf(string? entered) => entered is null ? null : _channel == "whatsapp" ? entered.TrimStart('+') : entered.TrimStart('@').ToLowerInvariant();
+    // Shown while the number or username is still the one that was found.
+    private DirectoryCustomer? Existing => _existing is { } found && found.Key == $"{_channel}:{KeyOf(Entered)}" ? found.Customer : null;
+
+    // Someone who has written "already messages you"; someone added by hand who hasn't is "already in your customers".
+    private string AlreadyText(DirectoryCustomer existing) => existing.LastMessageAt is null
+        ? $"{existing.Name} is already in your customers with this {(_channel == "whatsapp" ? "number" : "username")}."
+        : $"{existing.Name} already messages you from this {(_channel == "whatsapp" ? "number" : "username")}.";
+
+    private void PickChannel(string channel)
+    {
+        if (channel != _channel) _handle = "";
+        _channel = channel;
+        _view = SheetView.Form;
+    }
+
+    private async Task SaveAsync()
+    {
+        _tried = true;
+        if (!Customers.CanAdd || _saving || _unconfirmed || Existing is not null || _name.Trim().Length == 0 || PhoneProblem is not null || EmailProblem is not null) return;
+        _saving = true; _error = null;
+        try
+        {
+            if (_workspace.Length == 0) _workspace = await ShellData.ReadWorkspaceIdAsync(_life.Token);
+            _existing = null;
+            var added = await Customers.AddAsync(_workspace, _requestId, new NewCustomer(_name.Trim(), _channel, Entered, _email.Trim().Length > 0 ? _email.Trim() : null), _life.Token);
+            await OnAdded.InvokeAsync(added);
+        }
+        catch (OperationCanceledException) { }
+        catch (CustomerAlreadyExistsException existing) { _existing = ($"{_channel}:{KeyOf(Entered)}", existing.Customer); }
+        catch (CustomerWriteUnconfirmedException error) { _unconfirmed = true; _error = error.Message; }
+        catch (InvalidOperationException error) { _error = error.Message; }
+        catch (HttpRequestException error)
+        {
+            _error = error.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Forbidden => "You don’t have permission to add customers.",
+                System.Net.HttpStatusCode.Conflict => "These details may already belong to a customer. Check Customers and try again.",
+                System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity => "Check the customer’s details, then try again.",
+                _ => "They couldn’t be added. Check your connection and try again."
+            };
+        }
+        finally { _saving = false; }
+    }
+
+    private Task CloseAsync() => _saving ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private RenderFragment? Footer => _view != SheetView.Form ? null : _unconfirmed
+        ? @<Button FullWidth @onclick="() => OnCheckCustomers.InvokeAsync(_name.Trim())">Check Customers</Button>
+        : @<MobileKeepKeyboard><Button FullWidth Busy="_saving" disabled="@(Existing is not null)" @onclick="SaveAsync">@(_saving ? "Adding…" : "Add customer")</Button></MobileKeepKeyboard>;
+
+    // Android's back steps out of the channel list first, then closes the sheet.
+    private bool BackRequested()
+    {
+        if (!Open) return false;
+        _ = InvokeAsync(async () => { if (_view == SheetView.Channel) _view = SheetView.Form; else await CloseAsync(); StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_subscribed) Host.BackRequested -= BackRequested;
+        _life.Cancel(); _life.Dispose();
+    }
+}

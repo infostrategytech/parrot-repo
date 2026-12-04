@@ -3,7 +3,7 @@ namespace Parrot.SharedComponents.DesignSystem;
 /// <summary>
 /// The letters an avatar shows for a name. Two at most: the first letter of
 /// the first two words, or the first two letters of a single word. An email
-/// address counts as a single word — the part before the @.
+/// address counts as a single word — the part before the @. Punctuation is ignored.
 /// </summary>
 public static class Initials
 {
@@ -15,7 +15,11 @@ public static class Initials
         var at = local.IndexOf('@');
         if (at > 0) local = local[..at];
 
-        var words = local.Split([' ', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+        // Letters first, so "Bisi (aso-ebi)" gives BA rather than "B(" and "Studio 360" ST rather than "S3" (designer,
+        // 23 November 2026); a name of only digits keeps its digits.
+        var parts = local.Split([' ', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+        var words = parts.Select(word => new string(word.Where(char.IsLetter).ToArray())).Where(word => word.Length > 0).ToArray();
+        if (words.Length == 0) words = parts.Select(word => new string(word.Where(char.IsLetterOrDigit).ToArray())).Where(word => word.Length > 0).ToArray();
         if (words.Length == 0) return "";
         if (words.Length == 1)
         {

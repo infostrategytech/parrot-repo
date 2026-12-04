@@ -1,0 +1,83 @@
+.mobile-frame {
+  /* Phone geometry has no Figma layout tokens yet. */
+  --ds-mobile-touch-target: 48px;
+  --app-nav-width: var(--spacing-none);
+  --ds-mobile-no-inset: 0px;
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: 100dvh;
+  height: var(--ds-mobile-viewport-height, 100dvh);
+  padding: var(--ds-mobile-safe-top, env(safe-area-inset-top, var(--ds-mobile-no-inset)))
+    var(--ds-mobile-safe-right, env(safe-area-inset-right, var(--ds-mobile-no-inset)))
+    var(--ds-mobile-safe-bottom, env(safe-area-inset-bottom, var(--ds-mobile-no-inset)))
+    var(--ds-mobile-safe-left, env(safe-area-inset-left, var(--ds-mobile-no-inset)));
+  /* Only the middle owns scrolling. Unlike hidden, clip also prevents focus
+     or scrollIntoView from silently scrolling this frame behind its header. */
+  overflow: clip;
+  color: var(--colors-text-primary);
+  background: var(--ds-mobile-page-background, var(--colors-surface-background));
+}
+.mobile-frame__header,
+.mobile-frame__footer { flex: 0 0 auto; min-width: 0; }
+.mobile-frame--overlay-header {
+  /* Phone overlay layer has no Figma z-index token. */
+  --ds-mobile-header-layer: 2;
+  /* Its material reaches the top; the header itself protects the status area. */
+  padding-top: var(--spacing-none);
+}
+.mobile-frame--overlay-header .mobile-frame__header {
+  position: absolute;
+  inset-inline: var(--spacing-none);
+  top: var(--spacing-none);
+  z-index: var(--ds-mobile-header-layer);
+}
+.mobile-frame--overlay-header .mobile-frame__content {
+  padding-top: var(--ds-mobile-header-height, var(--spacing-5xl));
+  scroll-padding-top: calc(var(--ds-mobile-header-height, var(--spacing-5xl)) + var(--spacing-lg));
+}
+.mobile-frame--floating-footer .mobile-frame__footer {
+  /* It floats over the page: only its own controls take touches (they opt back in), never the space around them. */
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--ds-mobile-safe-bottom, env(safe-area-inset-bottom, var(--ds-mobile-no-inset)));
+}
+/* A floating dock: the page runs to the screen's bottom edge, behind the gesture bar, so content scrolls under the
+   dock and the bar rather than stopping on a separate strip; the content's end still clears both. */
+.mobile-frame--floating-footer { padding-bottom: var(--spacing-none); }
+.mobile-frame--floating-footer .mobile-frame__content {
+  padding-bottom: calc(var(--ds-mobile-footer-height, var(--spacing-none)) + var(--ds-mobile-safe-bottom, env(safe-area-inset-bottom, var(--ds-mobile-no-inset))));
+}
+.mobile-frame__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: var(--spacing-lg);
+  overflow-wrap: anywhere;
+}
+.mobile-frame ::deep :is(.ds-button, .toggle) {
+  min-height: var(--ds-mobile-touch-target);
+  min-width: var(--ds-mobile-touch-target);
+  height: auto;
+  white-space: normal;
+}
+.mobile-frame ::deep .ds-button__label { white-space: normal; line-height: normal; }
+/* A Small button keeps its drawn height (designer, 20 November 2026: stretched to 48px around 12px words it looked
+   puffy); its touch area still reaches 48px, unseen, above and below it, as Android and iOS draw small buttons. The
+   Button declares its small height; 32px (spacing-3xl) is the same, should it ever not. */
+.mobile-frame ::deep .ds-button--small { position: relative; min-height: var(--ds-button-height-sm, var(--spacing-3xl)); }
+.mobile-frame ::deep .ds-button--small::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--ds-button-height-sm, var(--spacing-3xl)) - var(--ds-mobile-touch-target)) / 2) 0;
+}
+/* Toasts on the phone appear just below the header, so they cover neither the camera nor the chat's name
+   (designer, 15 November 2026). An overlay header already includes the status bar in its height. */
+.mobile-frame ::deep div.toast-host { top: calc(var(--ds-mobile-safe-top, env(safe-area-inset-top, var(--ds-mobile-no-inset))) + var(--ds-mobile-header-height, var(--spacing-none)) + var(--spacing-sm)); }
+.mobile-frame--overlay-header ::deep div.toast-host { top: calc(var(--ds-mobile-header-height, var(--spacing-5xl)) + var(--spacing-sm)); }

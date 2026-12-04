@@ -1,0 +1,13 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* One labelled set of choices in a filter sheet: the label, then chips that wrap (Channel, AI agent, Type, Person). *@
+<div class="mobile-choice-group" role="group" aria-labelledby="@_id">
+    <Typography TextStyle="TextStyle.Small12Medium" As="p" id="@_id" Class="mobile-choice-group__label">@Label</Typography>
+    <div class="mobile-choice-group__chips">@ChildContent</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private readonly string _id = $"mobile-choice-{Guid.NewGuid():N}";
+}

@@ -1,0 +1,24 @@
+/* Settings' shape (titled groups, the same gutters), so these read as settings. */
+.agent-settings {
+    --ds-agent-out: cubic-bezier(0.23, 1, 0.32, 1);
+    display: grid; gap: var(--spacing-2xl); padding: var(--spacing-xl) var(--spacing-xl) calc(var(--spacing-3xl) * 3); align-content: start;
+}
+.agent-settings__header { display: grid; gap: var(--spacing-xs); }
+.agent-settings__who { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
+::deep .agent-settings__muted { color: var(--colors-text-secondary); }
+
+/* The pages' groups are MobileGroups (card audit, 1 December 2026): titles outside, one card look, a line between rows. */
+.agent-settings ::deep .agent-settings__action { justify-self: start; }
+
+/* Press feedback on the pages' own buttons, on touch-down (Emil: 0.97, ease-out). */
+.agent-settings ::deep .agent-settings__action { transition: transform 160ms var(--ds-agent-out), background-color var(--ds-motion-fast) ease; }
+.agent-settings ::deep .agent-settings__action:active:not(:disabled) { transform: scale(.97); }
+
+/* Something that appears because of a switch (an amount under "A big order comes in") slides in under it. */
+.agent-settings ::deep .agent-settings__reveal { animation: agent-settings-reveal 220ms var(--ds-agent-out) both; }
+@keyframes agent-settings-reveal { from { opacity: 0; transform: translateY(-4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-settings ::deep .agent-settings__action:active:not(:disabled) { transform: none; }
+    .agent-settings ::deep .agent-settings__reveal { animation: none; }
+}

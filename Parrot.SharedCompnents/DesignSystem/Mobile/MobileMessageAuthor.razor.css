@@ -1,0 +1,5 @@
+.mobile-message-author { display: inline-flex; align-items: center; gap: var(--spacing-xs); min-width: 0; max-width: 100%; color: var(--colors-text-subtle); }
+.mobile-message-author__avatar { display: inline-flex; flex: 0 0 auto; width: var(--spacing-2xl); height: var(--spacing-2xl); }
+.mobile-message-author.is-avatar-only .mobile-message-author__avatar { width: var(--spacing-3xl); height: var(--spacing-3xl); }
+.mobile-message-author__avatar ::deep .petal-avatar { width: 100%; height: 100%; }
+.mobile-message-author ::deep .mobile-message-author__name { min-width: 0; overflow-wrap: anywhere; }

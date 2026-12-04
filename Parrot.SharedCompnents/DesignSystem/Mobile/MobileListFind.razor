@@ -1,0 +1,25 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A phone list's search and its filter button, side by side (Inbox and Tasks, designer, 16 November 2026). The
+   button turns teal with a count while filters are on; the count sits on its corner, outside the button, so the
+   icon stays centred in its circle. *@
+<div class="mobile-list-find">
+    <SearchField Value="@Search" ValueChanged="SearchChanged" Placeholder="@Placeholder" AriaLabel="@SearchLabel" enterkeyhint="search" Class="mobile-list-find__search" />
+    <span class="mobile-list-find__filter-wrap">
+        <Button Variant="ButtonVariant.Ghost" Class="@($"mobile-list-find__filter {(FilterCount > 0 ? "is-active" : null)}")" aria-label="@(FilterCount > 0 ? $"Filters, {FilterCount} on" : FilterLabel)" aria-haspopup="dialog" @onclick="OnFilter">
+            <IconLeft><Icon Name="IconName.HiAdjustmentsHorizontal" /></IconLeft>
+        </Button>
+        @if (FilterCount > 0) { <Typography TextStyle="TextStyle.Small10Semibold" Class="mobile-list-find__count" aria-hidden="true">@FilterCount</Typography> }
+    </span>
+</div>
+
+@code {
+    [Parameter] public string Search { get; set; } = "";
+    [Parameter] public EventCallback<string?> SearchChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Search this list";
+    [Parameter] public string SearchLabel { get; set; } = "Search this list";
+    /// <summary>"Filter conversations", "Filter tasks".</summary>
+    [Parameter] public string FilterLabel { get; set; } = "Filter";
+    [Parameter] public int FilterCount { get; set; }
+    [Parameter] public EventCallback OnFilter { get; set; }
+}

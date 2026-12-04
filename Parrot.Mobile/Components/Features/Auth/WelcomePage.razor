@@ -1,0 +1,121 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@attribute [Route(MobileRoutes.Welcome)]
+@layout BareLayout
+@implements IDisposable
+@inject NavigationManager Nav
+@inject MobileAuthSession Session
+@inject MobileSignInDraft ChallengeDraft
+@inject IMobileSignIn SignIn
+@inject IMobileEnrollment Enrollment
+@inject MobileEnrollmentDraft EnrollmentDraft
+@inject IServiceProvider Services
+
+@* The first thing the app shows when no one is signed in (designer, 24 November 2026: premium, as an AI app does
+   it). The website's teammate in its circle of apps, the website's promise, and every way in at the foot of the
+   screen: Google, Facebook, an email account, or Log in. Every few seconds it becomes another teammate, as on the
+   website; with less motion asked for, it stays as it is. *@
+<PageTitle>@MobileBrand.PageTitle("Welcome")</PageTitle>
+
+<AuthScreen Class="auth-welcome">
+    <Hero>
+        <AgentOrbit Direction="Look.Direction" Tone="Look.Tone" Class="auth-welcome__orbit" />
+    </Hero>
+    <Title>One inbox.<br /><span class="@($"auth-welcome__accent tone-{Look.Tone.ToString().ToLowerInvariant()}")">An AI teammate.</span></Title>
+    <Description>Your AI answers your customers’ DMs, takes their orders and asks you when it isn’t sure.</Description>
+    <Footer>
+        <MobileSocialOptions Intent="MobileSocialIntent.SignIn" Divider="false" Disabled="@_busy" BusyChanged="SetSocialBusy" />
+        @if (Enrollment.Available)
+        {
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" disabled="@(_busy || _socialBusy)" @onclick="SignUp">
+                <IconLeft><Icon Name="IconName.RiMailFill" Size="IconSize.Md" /></IconLeft>
+                <ChildContent>Sign up with email</ChildContent>
+            </Button>
+        }
+        @if (SignIn.Available)
+        {
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@(_busy || _socialBusy)" @onclick="LogIn">Log in</Button>
+        }
+        else
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="This build isn’t connected to yára yet, so you can’t sign in." />
+        }
+        @if (Demo is not null)
+        {
+            @* The designer's own way round, in the preview only: straight into the sample workspace. *@
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="auth-welcome__sample" Busy="@_busy" disabled="@(_busy || _socialBusy)" @onclick="ExploreAsync">Explore with sample data</Button>
+        }
+    </Footer>
+</AuthScreen>
+
+@code {
+    // The teammates it becomes, in turn (the website's).
+    private static readonly AvatarAppearance[] Looks =
+    [
+        new(PresenceAvatarDirection.Pip, PresenceAvatarTone.Amber),
+        new(PresenceAvatarDirection.Bloom, PresenceAvatarTone.Violet),
+        new(PresenceAvatarDirection.Luma, PresenceAvatarTone.Coral),
+        new(PresenceAvatarDirection.Dot, PresenceAvatarTone.Green),
+        new(PresenceAvatarDirection.Fig, PresenceAvatarTone.Fuchsia),
+        new(PresenceAvatarDirection.Bo, PresenceAvatarTone.Orange),
+        new(PresenceAvatarDirection.Ripple, PresenceAvatarTone.Indigo),
+        new(PresenceAvatarDirection.Echo, PresenceAvatarTone.Teal),
+    ];
+    private static readonly TimeSpan Every = TimeSpan.FromSeconds(6);
+
+    private readonly CancellationTokenSource _life = new();
+    private int _look;
+    private bool _busy, _socialBusy;
+    private AvatarAppearance Look => Looks[_look];
+    private IMobileDemoSignIn? Demo => Services.GetService(typeof(IMobileDemoSignIn)) as IMobileDemoSignIn;
+
+    protected override void OnInitialized()
+    {
+        // Already in: the welcome screen has nothing to offer.
+        if (Session.SignedIn) { Nav.NavigateTo(MobileRoutes.Overview, replace: true); return; }
+        _ = CycleAsync(_life.Token);
+    }
+
+    private async Task CycleAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(Every, token);
+                _look = (_look + 1) % Looks.Length;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void SetSocialBusy(bool busy) => _socialBusy = busy;
+
+    private void SignUp()
+    {
+        EnrollmentDraft.Email = null;
+        EnrollmentDraft.FromSignIn = false;
+        Nav.NavigateTo(MobileRoutes.Register);
+    }
+
+    private void LogIn() => Nav.NavigateTo(MobileRoutes.SignIn);
+
+    private async Task ExploreAsync()
+    {
+        if (Demo is not { } demo || _busy) return;
+        _busy = true;
+        try
+        {
+            var result = await demo.SignInDemoAsync(_life.Token);
+            if (result.Problem == MobileSignInProblem.TwoFactorRequired)
+            {
+                ChallengeDraft.Email = result.Email; Nav.NavigateTo(MobileRoutes.ConfirmSignIn); return;
+            }
+            if (Session.Start(result)) Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+        }
+        catch (OperationCanceledException) { }
+        finally { _busy = false; }
+    }
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

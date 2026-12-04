@@ -1,0 +1,90 @@
+@attribute [Route(MobileRoutes.AgentHandover)]
+@layout MainLayout
+@inject MobileAgents Agents
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@using System.Globalization
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+
+@* An agent's Handover & safety (the web's tab, designer, 30 November 2026): who it brings in, when (asking for a
+   person always does; the rest are switches, in the web's words), and its limits. A big order's amount slides in under
+   its switch. Who it brings in is chosen on the web (designer, 1 December 2026: teams aren't coming to the app); the
+   phone shows what was chosen. *@
+<AgentSettingsFrame Id="@Id" Title="Handover & safety" Lede="@(agent => $"When {agent.Name} passes a customer to a person, and what it never decides alone.")">
+    @* Who and when, one group (card audit, 1 December 2026: "Brings in" was a card of one row on its own). *@
+    <MobileGroup Title="Bringing in a person" Divided Footnote="Choose who it brings in on the web, under Agents.">
+        <MobileFieldRow Label="Brings in" Value="@WhoOf(context)" ReadOnly />
+        <MobileFieldRow Label="A customer asks for a person">
+            <Trailing><StatusBadge Tone="StatusTone.Neutral">Always</StatusBadge></Trailing>
+        </MobileFieldRow>
+        <Toggle Stretch Checked="context.Settings.HandOverWhenUpset" CheckedChanged="on => SetAsync(context, on, () => context.Settings.HandOverWhenUpset = on)"
+                Label="A customer seems upset" Description="Complaints and frustration go straight to a person." />
+        <Toggle Stretch Checked="context.Settings.HandOverAfterMisses" CheckedChanged="on => SetAsync(context, on, () => context.Settings.HandOverAfterMisses = on)"
+                Label="It can't answer twice in a row" Description="So no one gets stuck going round in circles." />
+        @* The amount belongs to its switch: they share one card. *@
+        <div class="mobile-group__row">
+            <Toggle Stretch Checked="context.Settings.HandOverBigOrders" CheckedChanged="on => SetAsync(context, on, () => context.Settings.HandOverBigOrders = on)"
+                    Label="A big order comes in" Description="A person closes large orders." />
+            @if (context.Settings.HandOverBigOrders)
+            {
+                <div class="agent-settings__reveal" @onfocusout="() => SaveAmountAsync(context)">
+                    <Input FloatingLabel="Orders over" PrefixText="@CurrencyAmount.Symbol(context.Settings.BigOrderCurrency)" Numeric="NumericInputKind.Integer" maxlength="10"
+                           Value="@AmountOf(context)" ValueChanged="value => _amount = value ?? string.Empty" Error="@(_amountError is not null)" HelperText="@_amountError" />
+                </div>
+            }
+        </div>
+    </MobileGroup>
+
+    <MobileGroup Title="Its limits" Divided Note="It only answers from what your business has told it. If it doesn't know something, it says so and checks with you.">
+        <Toggle Stretch Checked="context.Settings.CanOfferDiscounts" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanOfferDiscounts = on)"
+                Label="Can offer discounts" Description="Otherwise it asks you first." />
+        <Toggle Stretch Checked="context.Settings.CanApproveRefunds" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanApproveRefunds = on)"
+                Label="Can approve refunds" Description="Otherwise it passes refunds to you." />
+    </MobileGroup>
+</AgentSettingsFrame>
+
+@code {
+    [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
+
+    private string? _amount, _amountError;
+
+    // Who, as set on the web (designer, 1 December 2026: the team isn't on the phone, but what was chosen shows): a role
+    // or people in the words kept with it ("Customer service, shared evenly"), anyone on the team, or an older agent's
+    // own words. The web's HandoverRouting reads the same way when the team can't be read.
+    private static string WhoOf(AiAgent agent)
+    {
+        var words = agent.Settings.HandoverTo.Trim();
+        var who = agent.Settings.HandoverMode switch
+        {
+            "role" or "people" when words.Length > 0 => words,
+            "team" => "Anyone on your team",
+            _ => words.Length > 0 ? words : "Anyone on your team",
+        };
+        return char.ToUpperInvariant(who[0]) + who[1..];
+    }
+
+    private string AmountOf(AiAgent agent) => _amount ?? agent.Settings.BigOrderNaira.ToString("N0", CultureInfo.InvariantCulture);
+
+    private async Task SetAsync(AiAgent agent, bool on, Action apply)
+    {
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        apply();
+        await Agents.TrySaveAsync(agent, Toasts);
+    }
+
+    private async Task SaveAmountAsync(AiAgent agent)
+    {
+        if (_amount is null) return;
+        var digits = new string(_amount.Where(char.IsDigit).ToArray());
+        if (!int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var amount) || amount <= 0)
+        {
+            _amountError = "Enter an amount, like 50,000.";
+            return;
+        }
+        _amountError = null;
+        _amount = null;
+        if (amount == agent.Settings.BigOrderNaira) return;
+        agent.Settings.BigOrderNaira = amount;
+        await Agents.TrySaveAsync(agent, Toasts);
+    }
+}

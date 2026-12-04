@@ -1,0 +1,61 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-queue-entry @(Selected ? "is-selected" : null)" data-queue-key="@KeyText">
+<NavLink class="mobile-conversation-row" href="@Href" aria-label="@AccessibleLabel">
+    <span class="mobile-conversation-row__avatar">
+        <PetalAvatar Seed="@($"{Item.Key.ConnectionId}:{Item.Key.Sender}")" Initials="@Initials.From(Item.Name)" Size="AvatarSize.Lg" SubtleInDarkMode />
+        <span class="mobile-conversation-row__channel"><ChannelGlyph Channel="@(Item.Channel ?? "unknown")" Compact ShowTitle="false" /></span>
+    </span>
+    @* The long-press menu opens from the text column, under the name, so it reads as this conversation's menu. *@
+    <span class="mobile-conversation-row__body" id="@AnchorId">
+        <span class="mobile-conversation-row__heading">
+            <Typography TextStyle="@(Item.IsUnread ? TextStyle.BodyDefaultSemibold : TextStyle.BodyDefaultMedium)" Class="mobile-conversation-row__name">@Item.Name</Typography>
+            @if (Item.Pinned) { <span class="mobile-conversation-row__pin" aria-hidden="true"><Icon Name="IconName.RiPushpin2Fill" Size="IconSize.Sm" /></span> }
+            <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-conversation-row__time"><time datetime="@Item.UpdatedAt.ToString("O")">@RelativeTime</time></Typography>
+        </span>
+        <span class="mobile-conversation-row__bottom">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-conversation-row__preview">@Item.Preview</Typography>
+            @if (Item.UnreadCount is > 0)
+            {
+                <Typography TextStyle="TextStyle.Small10Semibold" Class="mobile-conversation-row__unread" aria-hidden="true">@(Item.UnreadCount > 99 ? "99+" : Item.UnreadCount)</Typography>
+            }
+            else if (Item.MarkedUnread)
+            { <span class="mobile-conversation-row__unread is-dot" aria-hidden="true"></span> }
+        </span>
+        @if (Item.AgentHint is { State: not InboxAgentQueueState.Unknown } agent)
+        {
+            <span class="mobile-conversation-row__agent @(agent.State is InboxAgentQueueState.NeedsAnswer or InboxAgentQueueState.NeedsApproval ? "needs-attention" : null)">
+                @* The agent's own avatar, as in the conversation (designer, 15 November 2026); still in a list, and dimmed while paused. *@
+                @* Several agents on the channel: their faces together, named "Nia and 2 others" (designer, 23 November 2026, as the web). *@
+                @if (agent.Shared)
+                { <MobileAgentGroup Agents="agent.Agents" Paused="@(agent.State == InboxAgentQueueState.Paused)" /> }
+                else if (agent.Agent is { Kind: InboxAuthorKind.Agent } look)
+                { <span class="mobile-conversation-row__agent-avatar @(agent.State == InboxAgentQueueState.Paused ? "is-paused" : null)" aria-hidden="true"><PresenceAvatar Direction="@AvatarStyles.Of(look.AvatarStyle).Direction" Tone="@AgentTone(look)" Size="PresenceAvatarSize.Fill" Paused Decorative /></span> }
+                else { <Icon Name="@(agent.State == InboxAgentQueueState.Paused ? IconName.RiPauseCircleFill : IconName.RiRobot3Fill)" Size="IconSize.Sm" /> }
+                <Typography TextStyle="TextStyle.Small12Medium" Prose>@agent.Label</Typography>
+                @if (agent.ControlUntil is { } until)
+                { <MobileTakeoverCountdown Until="until" AgentName="@agent.Who" Several="agent.Shared" CountdownOnly OnElapsed="OnControlExpired" /> }
+            </span>
+        }
+    </span>
+</NavLink>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public InboxQueueItem Item { get; set; } = default!;
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+    [Parameter] public EventCallback OnControlExpired { get; set; }
+    /// <summary>Where the long-press menu opens from.</summary>
+    [Parameter] public string? AnchorId { get; set; }
+    /// <summary>Its long-press menu is open: the row keeps the pressed shade, so it's clear which conversation the menu is for.</summary>
+    [Parameter] public bool Selected { get; set; }
+    private string KeyText => $"{Item.Key.ConnectionId}:{Item.Key.Sender}";
+    private static PresenceAvatarTone AgentTone(InboxAuthorIdentity look) => Enum.TryParse<PresenceAvatarTone>(look.AvatarTone, true, out var tone) ? tone : AvatarStyles.Of(look.AvatarStyle).SuggestedTone;
+    private string AccessibleLabel => $"{Item.Name}, {ChannelName}, {Item.Preview}" + (Item.AgentHint is { State: not InboxAgentQueueState.Unknown } agent ? $", {agent.Label}" : "") + (Item.UnreadCount > 0 ? $", {Item.UnreadCount} unread" : Item.MarkedUnread ? ", marked unread" : "") + (Item.Pinned ? ", pinned" : "");
+    private string ChannelName => Item.Channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Facebook", "tiktok" => "TikTok", _ => "Conversation" };
+    private string RelativeTime => (DateTimeOffset.UtcNow - Item.UpdatedAt) switch {
+        var age when age.TotalMinutes < 1 => "Now", var age when age.TotalMinutes < 60 => $"{(int)age.TotalMinutes}m",
+        var age when age.TotalHours < 24 => $"{(int)age.TotalHours}h", var age when age.TotalDays < 7 => $"{(int)age.TotalDays}d",
+        _ => Item.UpdatedAt.ToLocalTime().ToString("d MMM")
+    };
+}

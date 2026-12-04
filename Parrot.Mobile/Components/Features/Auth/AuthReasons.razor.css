@@ -1,0 +1,28 @@
+.auth-reasons {
+  /* Missing from Figma: the size of a reason's icon well. */
+  --ds-reasons-mark: 40px;
+  display: grid;
+  gap: var(--spacing-lg);
+}
+.auth-reasons__list {
+  display: grid;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-none);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  list-style: none;
+  border-radius: var(--radius-radius-xl);
+  background: var(--colors-surface-card);
+  box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.auth-reasons__item { display: flex; align-items: center; gap: var(--spacing-md); padding-block: var(--spacing-sm); color: var(--colors-text-primary); }
+.auth-reasons__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ds-reasons-mark);
+  height: var(--ds-reasons-mark);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-icon-secondary);
+  background: var(--colors-surface-muted);
+}
+.auth-reasons ::deep .auth-reasons__note { color: var(--colors-text-secondary); }

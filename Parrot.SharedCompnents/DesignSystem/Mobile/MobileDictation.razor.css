@@ -1,0 +1,40 @@
+/* The text box's own geometry (MobileComposer's), so switching to listening moves nothing. */
+.mobile-dictation {
+  --ds-mobile-composer-line: calc(var(--typography-leading-leading-lg) * var(--ds-mobile-effective-text-scale, 1));
+  --ds-mobile-composer-min: max(var(--spacing-4xl), calc(var(--ds-mobile-composer-line) + var(--spacing-sm) * 2));
+  /* Composer cap is phone geometry, not a typography override (as the reply bar). */
+  --ds-mobile-composer-max: 144px;
+  display: flex; gap: var(--spacing-sm); align-items: flex-end;
+}
+.mobile-dictation__field {
+  flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: var(--spacing-xs);
+  background: var(--colors-surface-card); border: var(--ds-hairline) solid var(--colors-surface-ring);
+  border-radius: calc(var(--ds-mobile-composer-min) / 2 + var(--spacing-xs) + var(--ds-hairline));
+}
+.mobile-dictation ::deep .mobile-dictation__cancel { flex: 0 0 auto; min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); padding: var(--spacing-none); border-radius: var(--radius-radius-full); color: var(--colors-icon-secondary); }
+/* The latest words stay in sight: the box keeps the bottom lines when what's said runs long. */
+.mobile-dictation__words {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end;
+  min-height: var(--ds-mobile-composer-min); max-height: var(--ds-mobile-composer-max); overflow: hidden;
+  padding: calc((var(--ds-mobile-composer-min) - var(--ds-mobile-composer-line)) / 2) var(--spacing-xs);
+  line-height: var(--ds-mobile-composer-line); overflow-wrap: anywhere;
+}
+.mobile-dictation__words ::deep .mobile-dictation__hint { color: var(--colors-text-muted); }
+/* The live voice bars, as the Inbox recorder's. */
+.mobile-dictation__level {
+  /* Missing token: compact voice-bar height. */
+  --ds-mobile-dictation-level-height: 20px;
+  /* Missing token: voice-bar width. */
+  --ds-mobile-dictation-bar: 3px;
+  flex: 0 0 auto; align-self: center; display: flex; align-items: center; gap: var(--spacing-2xs);
+  height: var(--ds-mobile-dictation-level-height); padding-inline: var(--spacing-xs) var(--spacing-sm); color: var(--colors-icon-brand);
+}
+.mobile-dictation__level i { display: block; width: var(--ds-mobile-dictation-bar); height: 100%; background: currentColor; border-radius: var(--radius-radius-full); transition: transform var(--ds-motion-fast) linear; }
+.mobile-dictation ::deep .mobile-dictation__done {
+  flex: 0 0 auto;
+  width: calc(var(--ds-mobile-composer-min) + var(--spacing-xs) * 2 + var(--ds-hairline) * 2);
+  height: calc(var(--ds-mobile-composer-min) + var(--spacing-xs) * 2 + var(--ds-hairline) * 2);
+  padding: var(--spacing-none); border-radius: var(--radius-radius-full); touch-action: manipulation; color: var(--colors-brand-primary-foreground);
+}
+.mobile-dictation ::deep .mobile-dictation__done .ds-button__icon { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }
+@media (prefers-reduced-motion: reduce) { .mobile-dictation__level i { transition: none; } }

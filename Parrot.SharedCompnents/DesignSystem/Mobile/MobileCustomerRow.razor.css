@@ -1,0 +1,40 @@
+/* Laid out as the Inbox row (same gutter, avatar, corner channel and pressed shade), so a customer reads the same in both. */
+.mobile-customer-entry ::deep .mobile-customer-row {
+  /* As MobileConversationRow: the phone row height and the channel's corner have no Figma tokens yet. */
+  --ds-mobile-row-min: 72px;
+  --ds-mobile-row-channel: 22px;
+  --ds-mobile-row-channel-offset: -3px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  min-height: var(--ds-mobile-row-min);
+  padding: var(--spacing-md) var(--spacing-xl);
+  color: var(--colors-text-primary);
+  text-align: start;
+  border-radius: 0;
+}
+.mobile-customer-row__avatar { position: relative; flex: 0 0 auto; }
+.mobile-customer-row__avatar ::deep .petal-avatar { border-radius: var(--radius-radius-full); }
+.mobile-customer-row__channel {
+  position: absolute;
+  right: var(--ds-mobile-row-channel-offset);
+  bottom: var(--ds-mobile-row-channel-offset);
+  display: grid;
+  place-items: center;
+  width: var(--ds-mobile-row-channel);
+  height: var(--ds-mobile-row-channel);
+  border-radius: var(--radius-radius-full);
+  background: var(--colors-surface-background);
+}
+.mobile-customer-row__body { flex: 1; min-width: 0; display: grid; gap: var(--spacing-xs); }
+.mobile-customer-entry ::deep .mobile-customer-row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-customer-entry ::deep .mobile-customer-row__time { color: var(--colors-text-muted); }
+/* When they last wrote, then what's open for them, on one quiet line. */
+.mobile-customer-row__status { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-xs); row-gap: var(--spacing-2xs); color: var(--colors-text-muted); }
+.mobile-customer-row__meta { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; color: var(--colors-text-muted); }
+.mobile-customer-entry ::deep .mobile-customer-row__handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-customer-row__others { display: inline-flex; flex: 0 0 auto; }
+/* What's open for them: a quiet line in the brand's text colour (red is kept for what's late). */
+.mobile-customer-row__tasks { display: inline-flex; align-items: center; gap: var(--spacing-xs); color: var(--colors-accent-brand-text); }
+.mobile-customer-row__tasks ::deep .ds-icon { color: var(--colors-icon-brand); }

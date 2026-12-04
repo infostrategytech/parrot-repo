@@ -1,0 +1,135 @@
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Forms
+@inject IKnowledgeMemory Knowledge
+@inject IInboxAttachmentDevice Device
+@inject AuroraInterop Interop
+@inject ToastService Toasts
+@inject MobileHostState Host
+
+@* The + in Knowledge's text box (designer, 24 November 2026): the other ways to tell the AI something, as the web's
+   composer offers them. A link is read here, and what it finds waits to be checked; a file is attached to the box and
+   read when it's sent. Saying it is the box's own mic. Placed by the page inside its own mobile-overlay section. *@
+<MobileSheet Open="Open" Title="@(_view == SheetView.Link ? "Add from a link" : "Add to what your AI knows")" View="@_view.ToString()" OnClose="CloseAsync" Footer="@Footer"
+             OnBack="@(_view == SheetView.Link ? EventCallback.Factory.Create(this, () => _view = SheetView.Ways) : default)">
+    @if (_view == SheetView.Link)
+    {
+        <div class="knowledge-more">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-more__muted">yára finds the useful details and asks you to check them before your AI uses them.</Typography>
+            <Input @ref="_linkField" Id="knowledge-link" FloatingLabel="Website or social link" Type="url" inputmode="url" autocomplete="url" autocapitalize="none" Value="@_link"
+                   ValueChanged="value => { _link = value ?? string.Empty; _error = null; }" Placeholder="https://yourbusiness.com" Error="@(_error is not null)" HelperText="@_error" Disabled="_busy" />
+        </div>
+    }
+    else
+    {
+        <div class="knowledge-more__ways">
+            @if (Knowledge.CanReadLinks)
+            {
+                <MobileMenuRow Label="Add from a link" Description="Your website, or a social page" Glyph="IconName.RiLinksFill" Class="knowledge-more__way is-link" OnClick="ShowLink" />
+            }
+            @if (Knowledge.CanReadFiles)
+            {
+                <MobileMenuRow Label="Attach a file" Description="A price list, a menu or a policy" Glyph="IconName.RiAttachment2" Class="knowledge-more__way is-file" OnClick="PickFileAsync" />
+            }
+        </div>
+    }
+    @if (!Device.UsesNativePicker)
+    {
+        @* The browser preview's own file chooser (no design-system equivalent); the phone uses its own. *@
+        <div class="knowledge-more__input"><InputFile @key="_fileKey" @ref="_input" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" OnChange="BrowserFile" /></div>
+    }
+</MobileSheet>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>A file chosen to send with the words: its name and size.</summary>
+    [Parameter] public EventCallback<(string Name, long Size)> OnFile { get; set; }
+    /// <summary>A link was read: how many details it found to check.</summary>
+    [Parameter] public EventCallback<int> OnLinkRead { get; set; }
+
+    private enum SheetView { Ways, Link }
+    private const long MaxFileBytes = 10 * 1024 * 1024;
+    private readonly CancellationTokenSource _life = new();
+    private SheetView _view;
+    private string _link = "";
+    private string? _error;
+    private bool _wasOpen, _busy, _subscribed, _clickPending, _focusLink;
+    private int _fileKey;
+    private InputFile? _input;
+    private Input? _linkField;
+
+    protected override void OnParametersSet()
+    {
+        if (!_subscribed) { Host.BackRequested += BackRequested; _subscribed = true; }
+        if (Open && !_wasOpen) { _view = SheetView.Ways; _link = ""; _error = null; _busy = false; }
+        _wasOpen = Open;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_clickPending && _input?.Element is { } element)
+        {
+            _clickPending = false;
+            try { await Interop.ClickAsync(element); } catch (Microsoft.JSInterop.JSException) { }
+        }
+        if (_focusLink && _linkField is not null)
+        {
+            _focusLink = false;
+            try { await _linkField.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { }
+        }
+    }
+
+    private void ShowLink() { _view = SheetView.Link; _error = null; _focusLink = true; }
+
+    private RenderFragment? Footer => _view == SheetView.Link
+        ? @<MobileKeepKeyboard><Button FullWidth Busy="_busy" disabled="@(string.IsNullOrWhiteSpace(_link))" @onclick="ReadLinkAsync">@(_busy ? "Checking the link…" : "Check link")</Button></MobileKeepKeyboard>
+        : null;
+
+    private async Task PickFileAsync()
+    {
+        if (!Device.UsesNativePicker) { _fileKey++; _clickPending = true; StateHasChanged(); return; }
+        try
+        {
+            if (await Device.PickAsync(InboxFileSource.Files, _life.Token) is { } picked) await ChosenAsync(picked.Name, picked.Content.Length);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException)
+        { Toasts.ShowError(error is InvalidOperationException ? error.Message : "That file couldn't be opened. Try another."); }
+    }
+
+    private Task BrowserFile(InputFileChangeEventArgs args) => ChosenAsync(args.File.Name, args.File.Size);
+
+    private Task ChosenAsync(string name, long size)
+    {
+        if (size > MaxFileBytes) { Toasts.ShowError($"{name} is over 10 MB. Try a smaller file."); return Task.CompletedTask; }
+        return OnFile.InvokeAsync((name, size));
+    }
+
+    private async Task ReadLinkAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_link) || _busy) return;
+        _busy = true;
+        _error = null;
+        try { await OnLinkRead.InvokeAsync((await Knowledge.ReadWebsiteAsync(_link.Trim(), _life.Token)).Count); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException or UriFormatException)
+        { _error = "We couldn't read that link. Check it and try again."; }
+        finally { _busy = false; }
+    }
+
+    private Task CloseAsync() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    // Android's back steps out of the link first, then closes the sheet.
+    private bool BackRequested()
+    {
+        if (!Open) return false;
+        _ = InvokeAsync(async () => { if (_view == SheetView.Link) _view = SheetView.Ways; else await CloseAsync(); StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_subscribed) Host.BackRequested -= BackRequested;
+        _life.Cancel(); _life.Dispose();
+    }
+}

@@ -1,0 +1,3 @@
+.profile-workspace, .profile-workspace header { display: grid; min-width: 0; gap: var(--spacing-xs); overflow-wrap: anywhere; }
+.profile-workspace { gap: var(--spacing-md); }
+.profile-workspace ::deep .profile-workspace__hint { color: var(--colors-text-secondary); }

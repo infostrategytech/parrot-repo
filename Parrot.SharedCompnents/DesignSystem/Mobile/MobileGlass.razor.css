@@ -1,0 +1,37 @@
+/* Frosted by default (grain, a top-lit haze, the tint, a softening blur); clear when turned off in Settings. */
+.mobile-glass {
+  position: absolute;
+  z-index: var(--ds-mobile-glass-layer, -1);
+  inset: 0;
+  /* Its container's corners; a control whose content wraps the glass (a Button's icon slot) sets the radius. */
+  border-radius: var(--ds-mobile-glass-radius, inherit);
+  pointer-events: none;
+  /* Material values: frost strengths and the grain have no Figma tokens yet. */
+  --ds-mobile-blur: 18px;
+  --ds-mobile-blur-clear: 16px;
+  --ds-mobile-tint: 60%;
+  --ds-mobile-tint-clear: 58%;
+  --ds-mobile-haze-top: 50%;
+  --ds-mobile-haze-bottom: 14%;
+  --ds-mobile-edge: 85%;
+  --ds-mobile-lift: 0 12px 32px;
+  --ds-mobile-lift-near: 0 2px 8px;
+  --ds-mobile-grain: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScxNDAnIGhlaWdodD0nMTQwJz48ZmlsdGVyIGlkPSduJz48ZmVUdXJidWxlbmNlIHR5cGU9J2ZyYWN0YWxOb2lzZScgYmFzZUZyZXF1ZW5jeT0nLjknIG51bU9jdGF2ZXM9JzInIHN0aXRjaFRpbGVzPSdzdGl0Y2gnLz48ZmVDb2xvck1hdHJpeCB2YWx1ZXM9JzAgMCAwIDAgLjQ1IDAgMCAwIDAgLjQ1IDAgMCAwIDAgLjQ1IDAgMCAwIC4xNCAwJy8+PC9maWx0ZXI+PHJlY3Qgd2lkdGg9JzEwMCUnIGhlaWdodD0nMTAwJScgZmlsdGVyPSd1cmwoI24pJy8+PC9zdmc+");
+  background:
+    var(--ds-mobile-grain),
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-haze-top), transparent),
+      color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-haze-bottom), transparent)),
+    color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-tint), transparent);
+  -webkit-backdrop-filter: blur(var(--ds-mobile-blur)) saturate(1.35) brightness(1.03);
+  backdrop-filter: blur(var(--ds-mobile-blur)) saturate(1.35) brightness(1.03);
+  box-shadow:
+    var(--ds-mobile-lift) var(--colors-surface-shadow),
+    var(--ds-mobile-lift-near) var(--colors-surface-shadow),
+    inset 0 var(--ds-hairline) 0 color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-edge), transparent),
+    inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+/* Frost off (Settings, Appearance): the clearer glass lives in Parrot.Mobile/wwwroot/app.css, since it keys off the page. */
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-glass { background: var(--colors-surface-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

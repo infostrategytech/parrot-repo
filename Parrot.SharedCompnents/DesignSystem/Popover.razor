@@ -1,5 +1,6 @@
 @namespace Parrot.SharedComponents.DesignSystem
 @inject AuroraInterop Interop
+@implements IAsyncDisposable
 
 @* Floating content anchored to any trigger: a list of choices, a search, a calendar (designer, 21 October
    2026: "a popover must still be a popover; it shouldn't push the modal"). It is drawn in the browser's
@@ -62,6 +63,9 @@
     [Parameter] public bool Beside { get; set; }
 
     [Parameter] public string? Class { get; set; }
+    /// <summary>Optional external anchor for a long-pressed item. Ordinary popovers are unchanged.</summary>
+    [Parameter] public string? AnchorId { get; set; }
+    [Parameter] public bool FocusMenu { get; set; }
 
     [Parameter, EditorRequired] public bool Open { get; set; }
     [Parameter] public EventCallback<bool> OpenChanged { get; set; }
@@ -70,14 +74,18 @@
 
     private ElementReference _anchor, _layer, _panel;
     private bool _floating;
+    private IAsyncDisposable? _placement;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!Open) { _floating = false; return; }
+        if (!Open) { _floating = false; await ReleaseAsync(); return; }
         if (_floating) return;
         _floating = true;
         // The page can be left between the render and this call; nothing to place then.
-        try { await Interop.FloatMenuAsync(_layer, _anchor, _panel, AlignEnd, beside: Beside); }
+        try {
+            if (AnchorId is not null) _placement = await Interop.BindContextMenuAsync(_layer, _anchor, _panel, AnchorId, AlignEnd, FocusMenu);
+            else await Interop.FloatMenuAsync(_layer, _anchor, _panel, AlignEnd, beside: Beside);
+        }
         catch (JSException) { }
         catch (JSDisconnectedException) { }
         catch (InvalidOperationException) { }
@@ -85,4 +93,6 @@
     }
 
     private Task CloseAsync() => OpenChanged.InvokeAsync(false);
+    private async ValueTask ReleaseAsync() { if (_placement is null) return; try { await _placement.DisposeAsync(); } catch (JSDisconnectedException) { } _placement = null; }
+    public ValueTask DisposeAsync() => ReleaseAsync();
 }

@@ -1,0 +1,110 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Inbox
+@inject AuroraInterop Interop
+
+<div class="mobile-reply-control @(Expanded ? "is-expanded" : null)" @ref="_surface" @onkeydown="KeyDownAsync">
+    <div class="mobile-reply-control__expansion" aria-hidden="@(!Expanded ? "true" : "false")" inert="@(!Expanded)">
+        <div class="mobile-reply-control__clip">
+            @* Returning to the agent opens here too, instead of a sheet (designer, 15 November 2026): the card grows to ask,
+               and closes again either way. It keeps the last prompt while it closes, so nothing swaps mid-motion. *@
+            @if (_prompt == Prompt.Return)
+            {
+                <div class="mobile-reply-control__durations" id="@_returnId" role="group" aria-label="@ReturnLabel">
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"{Control.Who} will handle replies again.") @(KeepsDraft ? "Your unsent reply stays in your draft." : null)</Typography>
+                    <Button FullWidth Busy="Returning" disabled="@(Busy || NeedsRefresh)" @onclick="OnConfirmReturn">@ReturnLabel</Button>
+                    @if (Error is not null) { <InlineError Message="@Error" /> }
+                </div>
+            }
+            else
+            {
+            <div class="mobile-reply-control__durations" id="@_choicesId" role="group" aria-label="Takeover duration">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Pause @Control.Who for</Typography>
+                <div class="mobile-reply-control__choices">
+                    @foreach (var minutes in new int?[] { 15, 30, 60, null })
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(Busy || NeedsRefresh)"
+                            Busy="@(TakingOver && PendingMinutes == minutes)" @onclick="@(() => OnDuration.InvokeAsync(minutes))">@(minutes is null ? "Until I return" : minutes == 60 ? "1 hour" : $"{minutes} minutes")</Button>
+                    }
+                </div>
+                @if (Error is not null) { <InlineError Message="@Error" /> }
+            </div>
+            }
+        </div>
+    </div>
+    <div class="mobile-reply-control__row">
+    @* Several agents on the channel: their faces together (designer, 23 November 2026, as the web's takeover card). *@
+    @if (Control.Owner == InboxReplyOwner.Agent && Control.Shared)
+    { <span class="mobile-reply-control__avatar" aria-hidden="true"><MobileAgentGroup Agents="Control.Agents" /></span> }
+    else if (Control.Owner == InboxReplyOwner.Agent && Control.Agent is { Kind: InboxAuthorKind.Agent } agent)
+    { <span class="mobile-reply-control__avatar" aria-hidden="true"><MobileMessageAuthor Identity="agent" AvatarOnly /></span> }
+    else
+    { <span class="mobile-reply-control__icon" aria-hidden="true"><Icon Name="@(Control.Owner == InboxReplyOwner.Agent ? IconName.RiRobot3Fill : IconName.RiUser3Fill)" Size="IconSize.Sm" /></span> }
+    <div class="mobile-reply-control__copy">
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@Heading</Typography>
+        @if (!NeedsRefresh && Control.Owner is (InboxReplyOwner.You or InboxReplyOwner.Teammate) && Control.ControlUntil is { } until)
+        { <div class="mobile-reply-control__detail"><MobileTakeoverCountdown Until="until" AgentName="@Control.Who" Several="Control.Shared" OnElapsed="OnRefresh" /></div> }
+        else if (Description is not null) { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-reply-control__detail">@Description</Typography> }
+    </div>
+    @if (NeedsRefresh || Control.Owner == InboxReplyOwner.Unknown)
+    { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="Busy" @onclick="OnRefresh">Refresh</Button> }
+    else if (Control.CanTakeOver)
+    { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@Busy" id="@_toggleId" aria-expanded="@(TakeOverExpanded ? "true" : "false")" aria-controls="@_choicesId" @onclick="OnTakeOver">@(TakeOverExpanded ? "Cancel" : "Take over")</Button> }
+    else if (Control.Owner == InboxReplyOwner.You && Control.CanReturn)
+    { <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@Busy" id="@_returnToggleId" aria-expanded="@(ReturnExpanded ? "true" : "false")" aria-controls="@_returnId" @onclick="OnReturn">@(ReturnExpanded ? "Cancel" : ReturnLabel)</Button> }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public InboxAgentControl Control { get; set; } = default!;
+    [Parameter] public bool NeedsRefresh { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool TakeOverExpanded { get; set; }
+    [Parameter] public bool TakingOver { get; set; }
+    [Parameter] public int? PendingMinutes { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback<int?> OnDuration { get; set; }
+    [Parameter] public EventCallback OnTakeOver { get; set; }
+    [Parameter] public EventCallback OnReturn { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    /// <summary>The card is asking to confirm handing replies back to the agent.</summary>
+    [Parameter] public bool ReturnExpanded { get; set; }
+    [Parameter] public bool Returning { get; set; }
+    /// <summary>There is an unsent reply, which stays in the draft.</summary>
+    [Parameter] public bool KeepsDraft { get; set; }
+    [Parameter] public EventCallback OnConfirmReturn { get; set; }
+    private enum Prompt { TakeOver, Return }
+    private Prompt _prompt;
+    private bool Expanded => TakeOverExpanded || ReturnExpanded;
+    private readonly string _returnId = "return-" + Guid.NewGuid().ToString("N");
+    private readonly string _returnToggleId = "return-toggle-" + Guid.NewGuid().ToString("N");
+    protected override void OnParametersSet()
+    {
+        if (ReturnExpanded) _prompt = Prompt.Return;
+        else if (TakeOverExpanded) _prompt = Prompt.TakeOver;
+    }
+    private ElementReference _surface;
+    private readonly string _choicesId = "takeover-" + Guid.NewGuid().ToString("N");
+    private readonly string _toggleId = "takeover-toggle-" + Guid.NewGuid().ToString("N");
+    private bool _wasExpanded;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_wasExpanded && !Expanded)
+        {
+            if (Control.CanTakeOver) await Interop.FocusWithinAsync(_surface, _toggleId);
+            else if (Control.CanReturn) await Interop.FocusWithinAsync(_surface, _returnToggleId);
+        }
+        _wasExpanded = Expanded;
+    }
+    private Task KeyDownAsync(KeyboardEventArgs args) => args.Key != "Escape" ? Task.CompletedTask
+        : TakeOverExpanded ? OnTakeOver.InvokeAsync() : ReturnExpanded ? OnReturn.InvokeAsync() : Task.CompletedTask;
+    private string Heading => NeedsRefresh ? "Check who’s replying" : Control.Owner switch {
+        InboxReplyOwner.Agent => Control.Shared ? $"{Control.Who} are replying" : $"{Control.AgentName} is handling replies", InboxReplyOwner.You => "You’re replying",
+        InboxReplyOwner.Teammate => $"{Control.TeammateName ?? "A teammate"} is replying", _ => "Check who’s replying"
+    };
+    // The web's words for several agents: "Return to your agents" (the names are already on the card).
+    private string ReturnLabel => Control.Shared ? "Return to your agents" : $"Return to {Control.AgentName}";
+    private string? Description => NeedsRefresh ? "Your draft is safe." : Control.Owner switch {
+        InboxReplyOwner.You => Control.Shared ? $"{Control.Who} are paused" : $"{Control.AgentName} is paused",
+        InboxReplyOwner.Agent => "Take over to reply yourself", _ => null
+    };
+}

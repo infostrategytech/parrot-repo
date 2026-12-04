@@ -1,0 +1,95 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Microsoft.AspNetCore.Components.Forms
+@using Parrot.SharedComponents.Features.Inbox
+@implements IDisposable
+@inject IInboxAttachmentDevice Device
+@inject AuroraInterop Interop
+
+@* Add to a reply (designer, 13 November 2026): opens below the reply bar, where the keyboard was, as a slim row of choices,
+   so the bar stays put (as WhatsApp does). Photos, camera and files come from the phone; saved replies open their
+   sheet. A recent-photos grid joins this panel when the app can read the phone's gallery. *@
+@if (Open)
+{
+    <div class="mobile-attach" role="region" aria-label="Add to message">
+        @* WhatsApp-style choices: a coloured icon on a soft rounded tile, the name under it (designer, 13 November 2026). *@
+        <div class="mobile-attach__tiles">
+            <Button Variant="ButtonVariant.Ghost" Class="mobile-attach__tile is-photos" disabled="@(_busy || !CanAttach)" @onclick="@(() => PickAsync(InboxFileSource.Photos))"><ChildContent><span class="mobile-attach__icon"><Icon Name="IconName.RiImageFill" Size="IconSize.Lg" /></span><span class="mobile-attach__label">Photos</span></ChildContent></Button>
+            <Button Variant="ButtonVariant.Ghost" Class="mobile-attach__tile is-camera" disabled="@(_busy || !CanAttach)" @onclick="@(() => PickAsync(InboxFileSource.Camera))"><ChildContent><span class="mobile-attach__icon"><Icon Name="IconName.RiCameraFill" Size="IconSize.Lg" /></span><span class="mobile-attach__label">Camera</span></ChildContent></Button>
+            <Button Variant="ButtonVariant.Ghost" Class="mobile-attach__tile is-files" disabled="@(_busy || !CanAttach)" @onclick="@(() => PickAsync(InboxFileSource.Files))"><ChildContent><span class="mobile-attach__icon"><Icon Name="IconName.RiFileTextFill" Size="IconSize.Lg" /></span><span class="mobile-attach__label">Files</span></ChildContent></Button>
+            @if (OnSavedReplies.HasDelegate)
+            { <Button Variant="ButtonVariant.Ghost" Class="mobile-attach__tile is-saved" disabled="@_busy" @onclick="OnSavedReplies"><ChildContent><span class="mobile-attach__icon"><Icon Name="IconName.RiBookmarkFill" Size="IconSize.Lg" /></span><span class="mobile-attach__label">Saved replies</span></ChildContent></Button> }
+        </div>
+        @if (!CanAttach) { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-attach__note">@(Restriction ?? "Attachments aren’t available for this conversation.")</Typography> }
+        @if (_error is not null) { <InlineError Message="@_error" /> }
+        @if (!Device.UsesNativePicker)
+        {
+            @* System file selection has no design-system input equivalent; only the shared actions above are visible. *@
+            <div class="mobile-attach__input"><InputFile @key="_fileKey" @ref="_input" accept="@(_source == InboxFileSource.Files ? InboxAttachmentRules.Accept : ".jpg,.jpeg,.png")" capture="@(_source == InboxFileSource.Camera ? "environment" : null)" OnChange="FileSelectedAsync" /></div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnSavedReplies { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<InboxPendingAttachment>> OnFiles { get; set; }
+    private const int MaxPhotos = 10;
+    [Parameter] public bool CanAttach { get; set; }
+    [Parameter] public string? Restriction { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<InboxPendingAttachment> OnFile { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private InputFile? _input;
+    private InboxFileSource _source;
+    private bool _wasOpen, _busy, _clickPending, _disposed;
+    private int _fileKey;
+    private string? _error;
+    protected override void OnParametersSet() { if (Open && !_wasOpen) _error = null; _wasOpen = Open; }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_clickPending && _input?.Element is { } element) { _clickPending = false; await Interop.ClickAsync(element); }
+    }
+    private Task CloseAsync() => _busy ? Task.CompletedTask : OnClose.InvokeAsync();
+    private async Task PickAsync(InboxFileSource source)
+    {
+        if (_busy || !CanAttach) return;
+        _source = source; _error = null;
+        if (!Device.UsesNativePicker) { _fileKey++; _clickPending = true; return; }
+        _busy = true;
+        try
+        {
+            if (source == InboxFileSource.Photos && OnFiles.HasDelegate)
+            {
+                // Up to ten at once, from the phone's own photo picker.
+                var files = await Device.PickManyAsync(source, MaxPhotos, _lifetime.Token);
+                if (!_disposed && files.Count > 0) await OnFiles.InvokeAsync(files);
+            }
+            else
+            {
+                var file = await Device.PickAsync(source, _lifetime.Token);
+                if (!_disposed && file is not null) await OnFile.InvokeAsync(file);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException)
+        { if (!_disposed) _error = error is InvalidOperationException ? error.Message : "That file couldn’t be opened. Try another file."; }
+        finally { _busy = false; }
+    }
+    private async Task FileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        if (_busy || !CanAttach) return;
+        _busy = true; _error = null;
+        try
+        {
+            var source = args.File;
+            if (InboxAttachmentRules.Validate(source.Name, source.Size) is { } error) { _error = error; return; }
+            await using var stream = source.OpenReadStream(InboxAttachmentRules.MaxFileBytes, _lifetime.Token);
+            var file = await InboxAttachmentRules.ReadAsync(source.Name, stream, _lifetime.Token);
+            if (!_disposed) await OnFile.InvokeAsync(file);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is IOException or InvalidOperationException) { if (!_disposed) _error = error is InvalidOperationException ? error.Message : "That file couldn’t be read. Choose another file."; }
+        finally { _busy = false; _fileKey++; }
+    }
+    public void Dispose() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); }
+}

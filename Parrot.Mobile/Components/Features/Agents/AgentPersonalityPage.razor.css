@@ -1,0 +1,26 @@
+/* Name and look: the face first, large, with Change look right under it and the looks opening there (designer,
+   1 December 2026: Change look belongs to the look, not the name). Tapping the face opens the looks too. */
+.agent-personality__look { display: grid; justify-items: center; gap: var(--spacing-sm); }
+.agent-personality__look ::deep .agent-personality__face {
+    padding: var(--spacing-sm); border-radius: var(--radius-radius-full);
+    -webkit-tap-highlight-color: transparent; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.agent-personality__look ::deep .agent-personality__face:hover { background: transparent; }
+.agent-personality__look ::deep .agent-personality__face:active { transform: scale(.96); }
+.agent-personality__looks { justify-self: stretch; }
+/* Centred under the face (the settings pages otherwise start their actions on the left). */
+.agent-personality__look ::deep .agent-settings__action.agent-personality__change { justify-self: center; }
+
+/* More options: a row that folds open the first message and phrases, as the web's. */
+.agent-personality__more-text { display: grid; gap: var(--spacing-2xs); min-width: 0; flex: 1; }
+.agent-personality__more-row ::deep .agent-personality__more {
+    display: flex; align-items: center; gap: var(--spacing-md); width: 100%;
+    padding: var(--spacing-lg) var(--spacing-md); border-radius: var(--radius-radius-lg); color: var(--colors-text-primary); text-align: start;
+}
+.agent-personality__more-row ::deep .agent-personality__chevron { flex: none; color: var(--colors-icon-secondary); transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.agent-personality__more-row ::deep .agent-personality__more.is-open .agent-personality__chevron { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-personality__look ::deep .agent-personality__face:active { transform: none; }
+    .agent-personality__more-row ::deep .agent-personality__chevron { transition: none; }
+}

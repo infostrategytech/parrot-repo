@@ -5,6 +5,7 @@
   --ds-media-viewer-motion: 200ms;
   --ds-media-viewer-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ds-media-viewer-rise: 0.97;
+  --ds-media-viewer-fade: 150ms;   /* phone, reduce motion: a short fade instead of none */
 
   position: fixed;
   inset: 0;
@@ -31,6 +32,21 @@
 .ds-media-viewer__who > div { display: grid; gap: var(--spacing-2xs); min-width: 0; }
 .ds-media-viewer__who ::deep span { color: var(--colors-text-muted); }
 .ds-media-viewer__actions { display: flex; gap: var(--spacing-xs); align-items: center; }
+/* Opt-in native/phone layout; default web viewer geometry stays unchanged. */
+.ds-media-viewer--mobile { inset: var(--ds-mobile-viewport-top, var(--spacing-none)) 0 auto; height: var(--ds-mobile-viewport-height, 100dvh); padding-top: var(--ds-mobile-safe-top, env(safe-area-inset-top)); padding-bottom: var(--ds-mobile-safe-bottom, env(safe-area-inset-bottom)); }
+.ds-media-viewer--mobile .ds-media-viewer__bar { gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-md); }
+.ds-media-viewer--mobile .ds-media-viewer__who { gap: var(--spacing-sm); }
+.ds-media-viewer--mobile .ds-media-viewer__who > div { overflow-wrap: anywhere; }
+.ds-media-viewer--mobile ::deep .ds-button { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }
+.ds-media-viewer--mobile .ds-media-viewer__stage { padding: var(--spacing-lg); }
+/* Phone: the background is its own layer (MediaViewer.razor) so it fades as the photo is swiped away. The fingers
+   drive the photo (pinch, move, swipe; mobile-navigation.js), so the browser takes no gestures here. The photo isn't
+   clipped: zoomed in, it passes under the top bar, which keeps its own background. */
+.ds-media-viewer--mobile { background: transparent; }
+.ds-media-viewer__backdrop { position: absolute; z-index: -1; inset: 0; background: var(--colors-surface-background); }
+.ds-media-viewer--mobile .ds-media-viewer__stage { overflow: visible; touch-action: none; }
+.ds-media-viewer--mobile .ds-media-viewer__image { cursor: default; }
+.ds-media-viewer--mobile .ds-media-viewer__bar { position: relative; z-index: 1; background: var(--colors-surface-background); }
 
 /* The image as large as fits; zoomed, it grows and the stage scrolls. */
 .ds-media-viewer__stage {
@@ -69,4 +85,5 @@
 @media (prefers-reduced-motion: reduce) {
   .ds-media-viewer,
   .ds-media-viewer__image { animation: none; }
+  .ds-media-viewer--mobile { animation: ds-media-viewer-in var(--ds-media-viewer-fade) ease both; }
 }

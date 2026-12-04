@@ -1,0 +1,18 @@
+/* A page one level under Customers, with the task page's gutters; the content is the Inbox's customer sheet. */
+.customer-page { padding: var(--spacing-md) var(--spacing-xl) var(--spacing-3xl); }
+/* The page's own geometry while it loads: the profile's 56px avatar (no Figma token for it yet). */
+.customer-page__loading { --ds-customer-ghost-avatar: 56px; display: grid; gap: var(--spacing-xl); }
+.customer-page__ghost-head { display: flex; align-items: center; gap: var(--spacing-md); }
+.customer-page__ghost-lines { flex: 1; display: grid; gap: var(--spacing-sm); }
+::deep .customer-page__muted { color: var(--colors-text-muted); }
+
+/* Where they message you: the Details list's look (one card, a hairline between lines), each line its channel. */
+.customer-page__places { display: grid; gap: var(--spacing-sm); min-width: 0; }
+.customer-page__place-list { display: grid; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); overflow: hidden; }
+.customer-page__place-list ::deep .customer-page__place + .customer-page__place { border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+.customer-page__place-list ::deep .customer-page__place { display: flex; align-items: center; gap: var(--spacing-md); width: 100%; min-height: var(--spacing-4xl); padding: var(--spacing-sm) var(--spacing-lg); color: var(--colors-text-primary); text-align: start; }
+.customer-page__place-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); overflow-wrap: anywhere; }
+.customer-page__place-list ::deep .customer-page__place-go { color: var(--colors-icon-brand); }
+
+.customer-page__sheet-list { display: grid; gap: var(--spacing-md); }
+.customer-page__ghost-head ::deep .skeleton--circle { flex: none; }

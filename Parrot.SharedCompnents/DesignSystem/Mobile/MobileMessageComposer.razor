@@ -1,0 +1,109 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Inbox
+
+@* The phone reply bar (designer, 13 November 2026, Composer Lab version 3): the field only talks to the customer.
+   Since 1 December 2026 it is the phone's one text box (MobileComposer, "the text composer should be unified"), as on
+   the AI screens: + (photos, camera, files, saved replies, opening below where the keyboard was), the words, and one
+   round button: the mic while there are no words (a voice message, as WhatsApp's), Send once you type. There is no emoji button: the phone keyboard has its own.
+   Internal notes live in customer details (the name at the top), so a private note can never be sent to the customer
+   by mistake. What's being replied to, and photos or a file, sit inside the box above the words. *@
+<MobileComposer @ref="_box" Class="mobile-reply" ActionBar="false" Text="@Text" TextChanged="TextChanged"
+                Placeholder="@(Attachment is null ? "Message…" : "Add a caption…")" AriaLabel="Message" MaxLength="Limit"
+                Busy="Busy" Disabled="@(Disabled || VoiceStarting)" OnFocus="OnTypingFocus"
+                OnSend="OnSend" SendLabel="@(Error is null ? "Send message" : "Retry sending message")"
+                SendIcon="@(Error is null ? IconName.RiArrowUpLine : IconName.RiRefreshLine)" SendBlocked="@(Text.Length > Limit || Disabled)"
+                HasMore="@(Attachment is not null)" ShowAttached="@(ReplyTo is not null)"
+                OnTools="OnTools" ToolsLabel="Add photos, files or a saved reply" ToolsExpanded="ToolsOpen"
+                Primary="@(CanRecordVoice ? MicIcon : null)" PrimaryLabel="Record voice message" OnPrimary="OnRecord" PrimaryBusy="VoiceStarting"
+                Attached="AttachedContent" WordsInstead="@(Attachment?.IsVoice == true ? VoiceLabel : null)" Instead="@(Recording is not null ? Recorder : null)"
+                Above="@(Error is not null || Text.Length > Limit ? Problems : null)" Below="Tools" />
+
+@code {
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public InboxMessageQuote? ReplyTo { get; set; }
+    [Parameter] public EventCallback OnCancelReply { get; set; }
+    [Parameter] public EventCallback<string?> TextChanged { get; set; }
+    [Parameter] public EventCallback OnSend { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public InboxPendingAttachment? Attachment { get; set; }
+    [Parameter] public EventCallback OnRemoveAttachment { get; set; }
+    /// <summary>Further photos picked with <see cref="Attachment"/>, in sending order.</summary>
+    [Parameter] public IReadOnlyList<InboxPendingAttachment> More { get; set; } = [];
+    [Parameter] public EventCallback<Guid> OnRemoveFile { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<InboxPendingAttachment>> OnFiles { get; set; }
+    [Parameter] public EventCallback OnTools { get; set; }
+    [Parameter] public bool ToolsOpen { get; set; }
+    [Parameter] public EventCallback OnCloseTools { get; set; }
+    [Parameter] public EventCallback<InboxPendingAttachment> OnFile { get; set; }
+    [Parameter] public EventCallback OnSavedReplies { get; set; }
+    [Parameter] public bool CanAttach { get; set; }
+    [Parameter] public string? AttachmentRestriction { get; set; }
+    [Parameter] public EventCallback OnTypingFocus { get; set; }
+    [Parameter] public bool CanRecordVoice { get; set; }
+    [Parameter] public bool VoiceStarting { get; set; }
+    [Parameter] public EventCallback OnRecord { get; set; }
+    [Parameter] public IInboxVoiceRecording? Recording { get; set; }
+    [Parameter] public EventCallback<InboxPendingAttachment> OnVoiceFinished { get; set; }
+    [Parameter] public EventCallback OnVoiceCancel { get; set; }
+    [Parameter] public EventCallback<string> OnVoiceError { get; set; }
+
+    private MobileComposer? _box;
+    private int Limit => Attachment is null ? InboxTextReply.MaxLength : InboxAttachmentRules.MaxCaptionLength;
+
+    // Why it can't send: it failed (Retry), or the caption is too long.
+    private RenderFragment Problems => __builder =>
+    {
+        @if (Error is not null) { <InlineError Message="@Error" /> }
+        @if (Text.Length > Limit) { <InlineError Message="Captions can be up to 1,024 characters. Shorten your message or remove the attachment." /> }
+    };
+
+    // Inside the box, above the words: the message being replied to, then the photos (a strip, in sending order) or file.
+    private RenderFragment AttachedContent => __builder =>
+    {
+        @if (ReplyTo is { } quote) { <MobileMessageQuote Quote="quote" Composer Busy="Busy" OnRemove="OnCancelReply" /> }
+        @if (Attachment is { } file && More.Count > 0)
+        {
+            <div class="mobile-reply__strip" role="list" aria-label="@($"{More.Count + 1} photos ready to send")">
+                @foreach (var (photo, index) in new[] { file }.Concat(More).Select((photo, index) => (photo, index)))
+                {
+                    <div class="mobile-reply__thumb" role="listitem" @key="photo.SelectionId">
+                        @if (photo.Preview is { } preview) { <img src="@preview" alt="@($"Photo {index + 1}")" /> }
+                        else { <Icon Name="IconName.RiFileTextFill" /> }
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-reply__thumb-remove" disabled="@Busy" aria-label="@($"Remove photo {index + 1}")" @onclick="@(() => OnRemoveFile.InvokeAsync(photo.SelectionId))"><IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft></Button>
+                    </div>
+                }
+            </div>
+        }
+        else if (Attachment is { } single) { <MobileAttachmentDraft File="single" Busy="Busy" OnRemove="OnRemoveAttachment" /> }
+    };
+
+    // The round button is the mic only where a voice message can be sent; elsewhere it's Send (designer, 1 December 2026:
+    // a greyed-out mic read as broken). Never a disabled button.
+    private static readonly RenderFragment MicIcon = @<Icon Name="IconName.RiMicFill" />;
+
+    private RenderFragment VoiceLabel => __builder =>
+    {
+        <span class="mobile-reply__voice-label"><Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose>Voice message</Typography></span>
+    };
+
+    private RenderFragment Recorder => __builder =>
+    {
+        <MobileVoiceRecorder Recording="Recording" OnFinished="OnVoiceFinished" OnCancel="OnVoiceCancel" OnError="OnVoiceError" />
+    };
+
+    private RenderFragment Tools => __builder =>
+    {
+        <MobileComposerTools Open="ToolsOpen" CanAttach="CanAttach" Restriction="@AttachmentRestriction" OnClose="OnCloseTools" OnFile="OnFile" OnFiles="OnFiles" OnSavedReplies="OnSavedReplies" />
+    };
+
+    public Task FocusAsync() => _box is null ? Task.CompletedTask : _box.FocusAsync();
+
+    /// <summary>Puts a saved reply into the field (after any draft), for the person to edit and send.</summary>
+    public async Task InsertTextAsync(string text)
+    {
+        if (_box is null || Busy || Disabled) return;
+        await _box.InsertAsync(string.IsNullOrWhiteSpace(Text) ? text : "\n" + text, focus: true);
+    }
+}

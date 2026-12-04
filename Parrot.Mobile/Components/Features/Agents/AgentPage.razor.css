@@ -1,0 +1,177 @@
+/* One scrolling page: as Knowledge's gutters; white cards on the muted page; 48/16/20 rhythm. */
+.agent-page {
+    --ds-agent-out: cubic-bezier(0.23, 1, 0.32, 1);
+    display: grid; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-xl) calc(var(--spacing-3xl) * 3); align-content: start;
+}
+::deep .agent-page__muted { color: var(--colors-text-muted); }
+.agent-page ::deep .agent-page__chevron { flex: none; color: var(--colors-icon-muted); }
+
+/* ── Who it is ── centred: the face is the page's lead. */
+.agent-page__hero { display: grid; justify-items: center; gap: var(--spacing-sm); padding-block-start: var(--spacing-md); text-align: center; }
+.agent-page ::deep .agent-page__face {
+    padding: 0; border-radius: var(--radius-radius-full); -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transition: transform 160ms var(--ds-agent-out);
+}
+.agent-page ::deep .agent-page__face:hover { background: transparent; }
+.agent-page ::deep .agent-page__face:active { transform: scale(.96); }
+.agent-page__titles { display: flex; align-items: center; justify-content: center; gap: var(--spacing-sm); }
+/* The badge changes with a short blurred crossfade: one word changing, not two swapping. */
+.agent-page__badge { display: inline-flex; animation: agent-page-swap 220ms var(--ds-agent-out) both; }
+
+/* Everything under the face arrives as one: a short rise while the face flies in (one entrance per container). */
+.agent-page__body { display: grid; gap: var(--spacing-xl); animation: agent-page-rise 280ms var(--ds-agent-out) 60ms both; }
+
+/* ── Just live ── arrives after the face has woken and the channels have lit. */
+.agent-page__live {
+    display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-sm) var(--spacing-sm) var(--spacing-md);
+    border-radius: var(--radius-radius-xl); background: var(--colors-accent-brand-subtle);
+    animation: agent-page-rise 260ms var(--ds-agent-out) 260ms both;
+}
+.agent-page__live-icon { flex: none; display: grid; color: var(--colors-accent-brand-text); }
+.agent-page ::deep .agent-page__live-text { flex: 1; min-width: 0; }
+
+/* ── Cards ── one look (card audit, 1 December 2026): the card surface with a hairline edge, as MobileGroup's. A card of
+   its own is only for one thing to act on or a status (what needs you, off); lists and groups are MobileGroups. */
+.agent-page__card {
+    display: grid; gap: var(--spacing-md); padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.agent-page__quiet { display: flex; align-items: flex-start; gap: var(--spacing-md); }
+.agent-page__quiet-icon { flex: none; display: grid; color: var(--colors-icon-muted); }
+.agent-page__quiet-copy { display: grid; gap: var(--spacing-2xs); }
+
+/* What needs you: amber, as the web's (designer, 1 December 2026), tappable as a whole. */
+.agent-page ::deep .agent-page__needs {
+    display: flex; align-items: center; gap: var(--spacing-md); width: 100%; padding: var(--spacing-md) var(--spacing-lg);
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); color: var(--colors-text-primary); text-align: start;
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-feedback-warning-border);
+    -webkit-tap-highlight-color: transparent; transition: transform 160ms var(--ds-agent-out);
+}
+.agent-page ::deep .agent-page__needs:active { transform: scale(.98); }
+.agent-page__needs-icon { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg); color: var(--colors-feedback-warning-text); background: var(--colors-feedback-warning-subtle); }
+.agent-page__needs-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+
+/* ── Get ready ── one card, room between steps, no lines; buttons on the right; a done step ticks; a later one is
+   just its name, quieter (never faded out). */
+.agent-ready__list { display: grid; gap: var(--spacing-2xl); margin: 0; padding: 0; list-style: none; }
+/* Mark, name and button on one line, every step alike; the step you're on says more underneath, the full width. */
+.agent-ready__step {
+    --ds-agent-mark: 28px;
+    display: grid; grid-template-columns: var(--ds-agent-mark) minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-sm) var(--spacing-md);
+}
+.agent-ready__step ::deep .agent-ready__title { grid-column: 2; grid-row: 1; }
+.agent-ready__step ::deep .agent-ready__action { grid-column: 3; grid-row: 1; }
+.agent-ready__step ::deep .agent-ready__detail { grid-column: 2 / -1; }
+.agent-ready__step.is-later ::deep .agent-ready__title { color: var(--colors-text-muted); }
+.agent-ready__step.is-done ::deep .agent-ready__title { color: var(--colors-text-secondary); }
+/* List: a short line between steps, starting where the words start, as the web's Get ready. */
+.agent-ready .agent-ready__step { position: relative; }
+.agent-ready .agent-ready__step + .agent-ready__step::before {
+    content: ""; position: absolute; inset-block-start: calc(var(--spacing-2xl) / -2); inset-inline: calc(var(--ds-agent-mark) + var(--spacing-md)) 0;
+    border-top: var(--ds-hairline) solid var(--colors-surface-border);
+}
+.agent-ready__mark {
+    flex: none; display: grid; place-items: center; width: var(--ds-agent-mark); height: var(--ds-agent-mark); border-radius: var(--radius-radius-full);
+    color: var(--colors-text-muted); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+/* The step you're on: a brand ring (the pale tint alone disappeared in light mode). */
+.agent-ready__step.is-now .agent-ready__mark { color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); box-shadow: inset 0 0 0 var(--ds-agent-ring, 2px) var(--colors-accent-brand-text); }
+/* Done: the mark fills and its tick lands with a little give (it was earned). */
+.agent-ready__step.is-done .agent-ready__mark {
+    color: var(--colors-text-on-primary, var(--colors-surface-card)); background: var(--colors-accent-brand-text); box-shadow: none;
+    animation: agent-page-done 360ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+/* The step that's yours now: one soft ring, once, to say "here". */
+.agent-ready__step.is-lit .agent-ready__mark { animation: agent-page-lit 900ms var(--ds-agent-out) 200ms 1 both; }
+
+/* ── Today ── its four tiles are AgentTodayTiles (shared with the Agents list). */
+
+/* ── Last 7 days ── as the web's: each day's number, its bar, its name; today in the brand colour, the days before in
+   the brand's muted tint, a day with nothing in the no-data colour. */
+.agent-page__week { --ds-agent-week: 72px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--spacing-xs); }
+.agent-page__day { display: grid; grid-template-rows: auto var(--ds-agent-week) auto; justify-items: center; gap: var(--spacing-xs); }
+.agent-page__day ::deep .agent-page__day-value { color: var(--colors-text-secondary); }
+.agent-page__day ::deep .agent-page__day-name { color: var(--colors-text-muted); }
+.agent-page__day.is-today ::deep .agent-page__day-value, .agent-page__day.is-today ::deep .agent-page__day-name { color: var(--colors-text-primary); }
+/* Bars grow from the baseline with transform only, in one wave (shrinking gaps), never from nothing. */
+.agent-page__bar {
+    align-self: end; width: 100%; height: calc(var(--ds-agent-week) * var(--ds-bar)); border-radius: var(--radius-radius-sm) var(--radius-radius-sm) 0 0;
+    background: var(--colors-accent-brand-muted); transform-origin: bottom;
+    animation: agent-page-bar 320ms var(--ds-agent-out) calc(120ms + var(--ds-bar-delay, 0ms)) both;
+}
+.agent-page__day.is-today .agent-page__bar { background: var(--colors-chart-chart-1); }
+.agent-page__day.is-empty .agent-page__bar { background: var(--colors-chart-no-data); }
+
+/* ── Recent conversations ── a MobileGroup, as the web's card: each chat a row, its outcome under its name. */
+.agent-page ::deep .agent-page__chat {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-2xs) var(--spacing-md);
+    width: 100%; padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-radius-lg);
+    color: var(--colors-text-primary); text-align: start;
+}
+.agent-page ::deep .agent-page__chat > :first-child { grid-row: span 2; }
+.agent-page ::deep .agent-page__chat-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-page ::deep .agent-page__chat-time { color: var(--colors-text-muted); white-space: nowrap; }
+.agent-page ::deep .agent-page__chat-outcome { grid-column: 2 / -1; display: flex; min-width: 0; }
+/* Nothing yet: said, with where they'll come from (the channels' own marks, in the sentence, as the web's). */
+.agent-page__recent-empty { display: grid; gap: var(--spacing-2xs); padding: var(--spacing-sm) var(--spacing-md); }
+.agent-page__recent-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2xs) var(--spacing-xs); }
+
+/* ── One channel's day ── a single row of chips that scrolls sideways, edge to edge of the card, so the figures stay
+   where they are however many channels it answers on. */
+.agent-page__channels {
+    display: flex; gap: var(--spacing-sm); margin-inline: calc(var(--spacing-lg) * -1); padding-inline: var(--spacing-lg);
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.agent-page__channels::-webkit-scrollbar { display: none; }
+.agent-page__channels ::deep .ds-choice-chip { flex: none; }
+
+/* Press feedback on the page's own buttons (the bar's and the steps'), on touch-down. The footer's wrapper only
+   carries this page's styles to the bar; it takes no room. */
+.agent-page__footer { display: contents; }
+.agent-page ::deep .agent-page__press, .agent-page__footer ::deep .agent-page__press { transition: transform 160ms var(--ds-agent-out), background-color var(--ds-motion-fast) ease; }
+.agent-page ::deep .agent-page__press:active:not(:disabled), .agent-page__footer ::deep .agent-page__press:active:not(:disabled) { transform: scale(.97); }
+
+/* ── Sheets ── */
+.agent-page__sheet { display: grid; gap: var(--spacing-md); }
+.agent-page__sheet ::deep .agent-page__switch { width: 100%; padding: var(--spacing-sm) 0; }
+.agent-page__sheet-actions { display: grid; gap: var(--spacing-sm); }
+/* No channel connected: what to do, and the way to do it. */
+.agent-page__no-channel { display: grid; justify-items: start; gap: var(--spacing-sm); padding-block: var(--spacing-sm); }
+.agent-page__no-channel ::deep .ds-button { margin-block-start: var(--spacing-xs); }
+
+@keyframes agent-page-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes agent-page-swap { from { opacity: 0; filter: blur(2px); } }
+@keyframes agent-page-bar { from { transform: scaleY(.2); opacity: 0; } }
+@keyframes agent-page-done { from { transform: scale(.7); } }
+@keyframes agent-page-lit {
+    0% { box-shadow: 0 0 0 0 var(--colors-accent-brand-subtle); }
+    40% { box-shadow: 0 0 0 6px var(--colors-accent-brand-subtle); }
+    100% { box-shadow: 0 0 0 10px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-page__body, .agent-page__live { animation: agent-page-swap 160ms ease both; }
+    .agent-page__bar, .agent-ready__step.is-done .agent-ready__mark, .agent-ready__step.is-lit .agent-ready__mark { animation: none; }
+    .agent-page ::deep .agent-page__face:active, .agent-page ::deep .agent-page__needs:active, .agent-page ::deep .agent-page__delete:active,
+    .agent-page ::deep .agent-page__press:active:not(:disabled), .agent-page__footer ::deep .agent-page__press:active:not(:disabled) { transform: none; }
+}
+
+/* Its job in full under the name. */
+.agent-page ::deep .agent-page__role { max-width: 32ch; }
+/* A button in a sheet keeps its own width, as in the page (grid would stretch it). */
+.agent-page__sheet ::deep .agent-page__press { justify-self: start; }
+
+/* Delete: last on the page, a card of its own, in the destructive colour, so it can be found; asked first. */
+.agent-page ::deep .agent-page__delete {
+    display: flex; align-items: center; gap: var(--spacing-md); width: 100%; padding: var(--spacing-md) var(--spacing-lg);
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); color: var(--colors-text-primary); text-align: start;
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+    -webkit-tap-highlight-color: transparent; transition: transform 160ms var(--ds-agent-out);
+}
+.agent-page ::deep .agent-page__delete:active { transform: scale(.98); }
+.agent-page__delete-icon {
+    flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg);
+    color: var(--colors-icon-destructive); background: var(--colors-feedback-destructive-subtle);
+}
+.agent-page__delete-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.agent-page ::deep .agent-page__delete-title { color: var(--colors-text-destructive); }

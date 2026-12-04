@@ -1,0 +1,3 @@
+/* Laid out by AuthScreen. Forgot password on the left, Not you? on the right, both under the password. */
+.auth-sign-in__links { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
+.auth-sign-in__links ::deep .auth-sign-in__switch { margin-inline-start: auto; margin-inline-end: calc(var(--spacing-md) * -1); color: var(--colors-text-primary); }

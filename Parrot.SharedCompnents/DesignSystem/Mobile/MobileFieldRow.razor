@@ -1,0 +1,47 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* One fact or one field, as a phone settings row (designer, 19 November 2026; reworked after the Pixel review: the
+   first version stacked a label over its value beside an icon tile, so seven facts filled the first screen). Now one
+   line: what it is on the left, its value on the right, quieter, then a chevron when it opens something. A long value
+   wraps under itself, still on the right. A row can end in its own control (a switch) instead. An empty value shows
+   the placeholder, quieter, so the row says what can be added. Unlike MobileMenuRow, which goes somewhere, this one
+   shows a value. *@
+<div class="mobile-field-row @(Tone is { } tone ? "is-" + tone.ToString().ToLowerInvariant() : null) @(Picker ? "is-picker" : null) @Class">
+    @if (OnClick.HasDelegate && !ReadOnly)
+    {
+        <RowButton Class="mobile-field-row__control" aria-label="@($"{Label}: {Value ?? Placeholder}")" disabled="@Disabled" OnClick="OnClick">@Content(true)</RowButton>
+    }
+    else
+    {
+        <div class="mobile-field-row__control is-static">@Content(false)</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>The value as words. Without one (and without <see cref="ValueContent"/>), the placeholder shows.</summary>
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Add";
+    /// <summary>A richer value: an avatar and a name, a status dot.</summary>
+    [Parameter] public RenderFragment? ValueContent { get; set; }
+    /// <summary>Its own control at the end, instead of the chevron (a switch, a small button).</summary>
+    [Parameter] public RenderFragment? Trailing { get; set; }
+    /// <summary>Colours the value: Danger for late, Warning for due today.</summary>
+    [Parameter] public StatusTone? Tone { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public EventCallback OnClick { get; set; }
+    /// <summary>Opens a choice for this value (a status, a date): ▾ right after the value, as a menu, instead of a
+    /// chevron at the edge (designer, 20 November 2026: beside left-aligned values, an edge chevron floats away).</summary>
+    [Parameter] public bool Picker { get; set; }
+
+    private RenderFragment Content(bool tappable) => @<span class="mobile-field-row__inner">
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" Class="mobile-field-row__label">@Label</Typography>
+        @if (ValueContent is not null) { <span class="mobile-field-row__value">@ValueContent</span> }
+        else if (!string.IsNullOrWhiteSpace(Value)) { <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="mobile-field-row__value">@Value</Typography> }
+        else if (Trailing is null) { <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="mobile-field-row__value is-placeholder">@Placeholder</Typography> }
+        @if (Trailing is not null) { <span class="mobile-field-row__trailing" @onclick:stopPropagation="true">@Trailing</span> }
+        else if (tappable) { <span class="mobile-field-row__chevron" aria-hidden="true"><Icon Name="@(Picker ? IconName.RiArrowDownSLine : IconName.RiArrowRightSLine)" Size="IconSize.Sm" /></span> }
+    </span>;
+}

@@ -1,0 +1,12 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* The phone's frosted glass, as a layer behind floating controls: the tab bar, its round +, and the conversation
+   header's Back button and name pill (designer, 13 November 2026: one material for everything that floats).
+   Place it first inside an element that is position: relative and isolation: isolate; it fills it and takes its
+   corners. Settings > Appearance can turn the frost off (data-mobile-glass="clear", Parrot.Mobile app.css), and
+   reduce transparency makes it solid. *@
+<span class="mobile-glass @Class" aria-hidden="true"></span>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+}

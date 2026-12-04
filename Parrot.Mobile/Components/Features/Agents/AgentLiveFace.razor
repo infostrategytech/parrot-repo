@@ -1,0 +1,42 @@
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+
+@* An agent's face, the same character everywhere (designer, 29 November 2026): awake while it answers (it blinks and
+   breathes), asleep while it's off or still a draft (eyes shut, still, quieter). Waking up opens its eyes and plays its
+   happy turn once; it never greets on an ordinary visit. data-agent-face lets the face travel from one screen to the
+   next (mobile-agent-motion.js). Its look is the agent's own (AgentLooks, as on the web). *@
+<span class="@($"agent-live-face is-{Size} {(Awake ? "is-awake" : "is-asleep")}")" data-agent-face="@(Travels ? Agent.Id : null)">
+    <PresenceAvatar Direction="Look.Direction" Tone="Look.Tone" State="State" Size="PresenceAvatarSize.Fill"
+                    Reactive="@(Reactive && Awake)" Paused="@(!Awake)" Floating="Floating" FollowsPointer="FollowsPointer"
+                    Greet="_woke" Replay="Replay" Name="@Agent.Name" Decorative="Decorative" />
+</span>
+
+@code {
+    [Parameter, EditorRequired] public AiAgent Agent { get; set; } = default!;
+    /// <summary>xs (24px beside its name), s (40px rows), m (56px cards), d (88px, the voice of a conversation), l (112px the agent's page).</summary>
+    [Parameter] public string Size { get; set; } = "m";
+    [Parameter] public PresenceAvatarState State { get; set; } = PresenceAvatarState.Idle;
+    /// <summary>Alive while awake: blinks, squishes when pressed. Off in lists, where only the words should move.</summary>
+    [Parameter] public bool Reactive { get; set; } = true;
+    [Parameter] public bool Floating { get; set; }
+    [Parameter] public bool FollowsPointer { get; set; }
+    [Parameter] public int Replay { get; set; }
+    [Parameter] public bool Decorative { get; set; } = true;
+    /// <summary>The one face per screen that travels to the next screen.</summary>
+    [Parameter] public bool Travels { get; set; } = true;
+    /// <summary>Awake whatever its state: a draft being told its job is listening.</summary>
+    [Parameter] public bool AwakeAnyway { get; set; }
+
+    private AvatarAppearance Look => AgentLooks.Of(Agent.Mascot);
+    private bool Awake => AwakeAnyway || AgentStates.Of(Agent) == AgentState.Live;
+    private bool? _wasAwake;
+    private bool _woke;
+
+    protected override void OnParametersSet()
+    {
+        // Greets only when it wakes while you watch, not each time it's shown awake.
+        if (_wasAwake == false && Awake) _woke = true;
+        if (!Awake) _woke = false;
+        _wasAwake = Awake;
+    }
+}

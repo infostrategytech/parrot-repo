@@ -1,0 +1,2 @@
+.mobile-chat-event { padding-inline: var(--spacing-xl); text-align: center; color: var(--colors-text-subtle); }
+.mobile-chat-event__time { white-space: nowrap; }

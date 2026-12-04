@@ -1,0 +1,464 @@
+@attribute [Route(MobileRoutes.TaskDetail)]
+@layout MainLayout
+@implements IDisposable
+
+@* One task on the phone (designer, 20 November 2026: "simple, clean and not overwhelming", for small businesses). What it
+   is and why, then where it stands as the web's label and value list (status, who's on it, due, and an Urgent
+   switch), each changed right there. Then who it's for, the items, and one list of updates (the team's notes and
+   what happened). Every action is in sight with its name on it, nothing waits behind a ⋮ menu: Edit sits by the
+   title, Waiting and Cancel are statuses, and the Assignee row passes it on. Mark done and Reply float where the tab bar was. Every change saves at once and
+   says so, with Undo where it moves the task. *@
+<PageTitle>@MobileBrand.PageTitle(_item?.Task.Title ?? "Task")</PageTitle>
+
+<section class="task-page" aria-label="Task">
+    @if (_item is null && _error is not null)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="This task couldn't be loaded" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ReadAsync">Try again</Button></Action>
+        </EmptyState>
+    }
+    else if (_item is null && _missing)
+    {
+        <EmptyState Glyph="IconName.RiClipboardFill" Title="This task isn't here any more" Description="It may have been removed, or you may not have access to it.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Tasks))">Go to Tasks</Button></Action>
+        </EmptyState>
+    }
+    else if (_item is null)
+    {
+        <div class="task-page__loading" role="status" aria-label="Getting the task"><Skeleton Height="28px" /><Skeleton Height="40px" Order="1" /><Skeleton Height="96px" Order="2" /></div>
+    }
+    else
+    {
+        var task = _item.Task;
+        <header class="task-page__head">
+            <div class="task-page__top">
+                <span class="task-page__eyebrow">
+                    <MobileTaskKindMark Kind="@task.Kind" Small />
+                    @* The number people quote to each other ("T-1042"); an internal id isn't shown. *@
+                    <Typography TextStyle="TextStyle.Small12Medium" Class="task-page__muted">@TaskBoardWords.Kind(task.Kind)@(task.Id.StartsWith("T-", StringComparison.Ordinal) ? $" · {task.Id}" : null)</Typography>
+                </span>
+                @* Named, not an icon (designer, 20 November 2026: options behind ⋮ go unseen). *@
+                @if (task.CanManage)
+                {
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="task-page__edit" aria-label="Edit task" @onclick="OpenEdit">
+                        <IconLeft><Icon Name="IconName.RiPencilFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Edit</ChildContent>
+                    </Button>
+                }
+            </div>
+            <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose>@task.Title</Typography>
+            @if (!string.IsNullOrWhiteSpace(task.Description))
+            {
+                <Typography TextStyle="TextStyle.BodyDefaultRegular" As="p" Prose Class="task-page__summary">@task.Description</Typography>
+            }
+            @if (_error is not null) { <InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Ghost" @onclick="ReadAsync">Try again</Button></Action></InlineError> }
+        </header>
+
+        @* Where it stands, as the web's task panel: a label and its value on each line, changed right there. Status,
+           who's on it and when it's due open their pickers; urgent is a switch (designer, 20 November 2026: values
+           need their labels, and on/off is a switch, never a chip). *@
+        <div class="task-page__facts" role="group" aria-label="Task details">
+            <MobileFieldRow Label="Status" Value="@TaskBoardWords.State(task, Today)" Picker Disabled="@Saving("state")" ReadOnly="@(!task.CanManage)" OnClick="() => Open(PageSheet.Status)">
+                <ValueContent>
+                    <span class="task-page__dot @(Expired ? "is-warning" : StateTone(task.Kind, task.Status))" aria-hidden="true"></span>
+                    <Typography TextStyle="TextStyle.BodyDefaultRegular">@TaskBoardWords.State(task, Today)</Typography>
+                </ValueContent>
+            </MobileFieldRow>
+            @if (HasTeam)
+            {
+                @* Nobody on it yet: Take it, right there. Someone on it: the row passes it on (as the web). *@
+                @if (task.AssigneeId is null && CanPass)
+                {
+                    <MobileFieldRow Label="Assignee">
+                        <ValueContent><Typography TextStyle="TextStyle.BodyDefaultRegular" Class="task-page__muted">Nobody yet</Typography></ValueContent>
+                        <Trailing><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@Saving("assign")" @onclick="TakeAsync">Take it</Button></Trailing>
+                    </MobileFieldRow>
+                }
+                else
+                {
+                    @* Pass on by name, not a row to guess at (designer, 20 November 2026: "how do we pass it on?"). *@
+                    <MobileFieldRow Label="Assignee">
+                        <ValueContent>
+                            @if (task.AssigneeId is not null)
+                            {
+                                <PetalAvatar Seed="@task.AssigneeId" Initials="@Initials.From(task.AssignedTo ?? "?")" Size="AvatarSize.Sm" />
+                                <Typography TextStyle="TextStyle.BodyDefaultRegular" Prose>@TaskBoardWords.Person(task.AssignedTo ?? "Someone", task.AssigneeId == _viewer)</Typography>
+                            }
+                            else { <Typography TextStyle="TextStyle.BodyDefaultRegular" Class="task-page__muted">Nobody yet</Typography> }
+                        </ValueContent>
+                        <Trailing>
+                            @if (CanPass)
+                            {
+                                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="@Saving("assign")" @onclick="OpenPassAsync">
+                                    <IconLeft><Icon Name="IconName.RiUserSharedFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Pass on</ChildContent>
+                                </Button>
+                            }
+                        </Trailing>
+                    </MobileFieldRow>
+                }
+            }
+            <MobileFieldRow Label="Due" Picker Value="@(task.DueDate is null ? null : Due.Text)" Placeholder="No date" Tone="@(Closed ? null : Due.Tone)" Disabled="@Saving("due")" ReadOnly="@(!task.CanManage)" OnClick="() => Open(PageSheet.Due)" />
+            @if (task.Kind == "Quote" && (_chatPayments is not null || task.ValidUntil is not null))
+            {
+                @* A quote's last day, optional (designer, 2 December 2026, as the web); past it, a sent quote reads Expired. *@
+                <MobileFieldRow Label="Valid until" Picker Value="@ValidWords" Placeholder="No end date" Tone="@(Expired ? StatusTone.Warning : null)"
+                                Disabled="@Saving("valid")" ReadOnly="@(!task.CanManage || _chatPayments is null)" OnClick="() => Open(PageSheet.Valid)" />
+            }
+            @if (task.RaisedBy is { } by)
+            {
+                @* Who raised it, with the face the business gave its agent, as the web's panel. *@
+                <MobileFieldRow Label="Raised by">
+                    <ValueContent>
+                        <MobileMessageAuthor Identity="@by" AvatarOnly />
+                        <Typography TextStyle="TextStyle.BodyDefaultRegular" Prose>@by.Name</Typography>
+                        @if (task.RaisedAt is { } raised) { <Typography TextStyle="TextStyle.BodySmallMedium" Class="task-page__muted">@TaskBoardWords.Ago(raised, DateTime.Now)</Typography> }
+                    </ValueContent>
+                </MobileFieldRow>
+            }
+            @* The switch sits with the other values, beside its label (designer, 22 November 2026). *@
+            <MobileFieldRow Label="Urgent">
+                <ValueContent><Toggle Checked="task.Urgent" CheckedChanged="SetUrgentAsync" Disabled="@(Saving("urgent") || !task.CanManage)" AriaLabel="Urgent" /></ValueContent>
+            </MobileFieldRow>
+        </div>
+
+        @* A teammate's question that's your move: it's what you're here to do. *@
+        @foreach (var question in Questions.Where(q => q.Waits(_viewer)))
+        {
+            @QuestionCard(question)
+        }
+
+        @* Who it's for, as one line: a person, with their chat one tap away. Then where it happens (a delivery, a pick-up,
+           a fitting) with what's done with an address on a phone: directions in their maps, or copy it for a rider
+           (designer, 20 November 2026). *@
+        @if (_item.Customer is not null || task.Address is { Length: > 0 })
+        {
+            <div class="task-page__for">
+                @if (Board.CanOpenConversation && _item.Customer is { Conversation: not null } chat)
+                {
+                    <RowButton Class="task-page__customer" OnClick="OpenChat" aria-label="@($"Open the chat with {chat.Name}")">@CustomerLine(chat)</RowButton>
+                }
+                else if (_item.Customer is { } walkIn)
+                {
+                    <div class="task-page__customer">@CustomerLine(walkIn)</div>
+                }
+                @if (task.Address is { Length: > 0 } address)
+                {
+                    <div class="task-page__where" role="group" aria-label="Where">
+                        <Icon Name="IconName.RiMapPin2Fill" Size="IconSize.Sm" />
+                        <Typography TextStyle="TextStyle.BodyDefaultRegular" As="p" Prose>@address</Typography>
+                        <div class="task-page__where-actions">
+                            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" aria-label="@($"Directions to {address}")" @onclick="DirectionsAsync">Directions</Button>
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Copy the address" @onclick="CopyAddressAsync">
+                                <IconLeft><Icon Name="IconName.RiFileCopyFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Copy</ChildContent>
+                            </Button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (task.Lines.Count > 0 || task.Total is not null)
+        {
+            @* The items speak for themselves: no heading, a quiet card, amounts lined up on the right. *@
+            <div class="task-page__order" role="group" aria-label="@TaskBoardWords.DetailsTitle(task.Kind)">
+                @foreach (var line in task.Lines.Where(line => !line.Charge))
+                {
+                    <div class="task-page__line">
+                        <span class="task-page__line-name">
+                            <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@line.Name</Typography>
+                            @if (line.Note is { Length: > 0 } note) { <Typography TextStyle="TextStyle.Small12Medium" Prose Class="task-page__muted">@note</Typography> }
+                        </span>
+                        <Typography TextStyle="TextStyle.Small12Medium" Class="task-page__muted">× @line.Quantity</Typography>
+                        <Typography TextStyle="TextStyle.BodyDefaultMedium" Class="task-page__amount">@(line.Price is { } price ? CurrencyAmount.Format(price * line.Quantity, task.CurrencyCode) : "")</Typography>
+                    </div>
+                }
+                @if (task.Lines.Any(line => line.Charge))
+                {
+                    <div class="task-page__charges">
+                        @foreach (var charge in task.Lines.Where(line => line.Charge))
+                        {
+                            <div class="task-page__charge">
+                                <Typography TextStyle="TextStyle.BodySmallMedium" Prose>@charge.Name</Typography>
+                                <Typography TextStyle="TextStyle.BodySmallMedium" Class="task-page__amount">@(charge.Price is { } price ? CurrencyAmount.Format(price, task.CurrencyCode) : "")</Typography>
+                            </div>
+                        }
+                    </div>
+                }
+                @if (task.Total is { } total)
+                {
+                    <div class="task-page__total">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold">@(task.Kind == "Quote" ? "Estimate" : "Total")</Typography>
+                        <Typography TextStyle="TextStyle.BodyLargeSemibold">@CurrencyAmount.Format(total, task.CurrencyCode)</Typography>
+                    </div>
+                }
+            </div>
+        }
+        @* Payment, apart from the status (designer, 2 December 2026, as the web): what the wallet confirmed, pay on
+               delivery, or not tracked. A quote's amount is an estimate: nothing to pay yet. *@
+            @if (task.Payment is { } payment)
+            {
+                var amount = CurrencyAmount.Format(payment.Amount, payment.CurrencyCode ?? task.CurrencyCode);
+                var (tone, mark, title, line) = payment.State switch
+                {
+                    InboxTaskPayment.Paid => ("is-paid", IconName.RiCheckFill, $"Paid {amount}", "Confirmed by your wallet" + (payment.PaidAt is { } at ? $" {TaskBoardWords.Ago(at, DateTime.Now).ToLowerInvariant()}" : "")),
+                    InboxTaskPayment.Collected => ("is-paid", IconName.RiCheckFill, $"Paid {amount} on delivery", $"Marked paid by {payment.CollectedBy ?? "your team"}"),
+                    InboxTaskPayment.PayOnDelivery => ("is-delivery", IconName.RiTruckFill, $"Pay on delivery · {amount}", task.Status == "Done" ? "Delivered, and still to collect." : "The customer pays when it's delivered."),
+                    InboxTaskPayment.ToCheck => ("is-check", IconName.RiErrorWarningFill, $"Received {amount} · Check payment", payment.Problem ?? "It doesn't match the order."),
+                    _ => ("is-check", IconName.RiErrorWarningFill, "Check payment", "This payment can't be confirmed here."),
+                };
+                <div class="task-page__payment @tone">
+                    <span class="task-page__payment-mark" aria-hidden="true"><Icon Name="@mark" Size="IconSize.Sm" /></span>
+                    <div class="task-page__payment-words">
+                        <Typography TextStyle="@(tone == "is-paid" ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallSemibold)" As="p" Prose Class="task-page__payment-title">@title</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">@line</Typography>
+                        @if ((payment.Reference ?? payment.TransactionId) is { Length: > 0 } reference)
+                        {
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">Reference: @reference</Typography>
+                        }
+                    </div>
+                    @if (payment.State == InboxTaskPayment.PayOnDelivery && task.CanManage)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@Saving("payment")" @onclick="MarkCollectedAsync">Mark paid</Button>
+                    }
+                </div>
+            }
+            else if (task.Total is not null && task.Kind != "Quote")
+            {
+                @* The wallet is created on the web, like tools: the phone says where. *@
+                <div class="task-page__payment is-untracked">
+                    <span class="task-page__payment-mark" aria-hidden="true"><Icon Name="IconName.RiBankCardFill" Size="IconSize.Sm" /></span>
+                    <div class="task-page__payment-words">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose>Payment not tracked</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">@(_chatPayments == false
+                            ? "Create a wallet on the web so your AI can collect payments in the chat."
+                            : "No payment has been recorded for this task.")</Typography>
+                    </div>
+                    @if (task.Kind == "Order" && _chatPayments is not null && task.CanManage)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@Saving("payment")" @onclick="PayOnDeliveryAsync">Pays on delivery</Button>
+                    }
+                </div>
+            }
+
+        @if (Questions.Any(q => !q.Waits(_viewer)))
+        {
+            <section class="task-page__section" aria-labelledby="task-questions">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="task-questions">Questions</Typography>
+                @foreach (var question in Questions.Where(q => !q.Waits(_viewer))) { @QuestionCard(question) }
+            </section>
+        }
+
+        @* One place for what's happened (designer, 20 November 2026): the team's notes (amber, as everywhere) and what
+           changed (quiet lines), newest first. Add a note sits at the top, where the note will land. *@
+        <section class="task-page__section" aria-labelledby="task-updates">
+            <div class="task-page__section-head">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="task-updates">Updates</Typography>
+                @if (task.CanManage)
+                {
+                    @* Text only (designer, 20 November 2026): a quiet action beside its heading. *@
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="task-page__add-note" @onclick="() => Open(PageSheet.Note)">
+                        <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add a note</ChildContent>
+                    </Button>
+                }
+            </div>
+            @if (!Updates.Any())
+            {
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="task-page__muted">Nothing yet. Notes you add here are for your team only.</Typography>
+            }
+            else
+            {
+                <ol class="task-page__updates">
+                    @foreach (var entry in Updates.Take(_allHistory ? int.MaxValue : 6))
+                    {
+                        @if (entry.Note)
+                        {
+                            <li @key="entry.Id"><MobileNoteCard Note="@(new InboxNote(entry.Id, entry.Text, entry.Author, entry.At))" /></li>
+                        }
+                        else
+                        {
+                            <li @key="entry.Id" class="task-page__event">
+                                <span class="task-page__event-dot" aria-hidden="true"></span>
+                                <Typography TextStyle="TextStyle.BodySmallMedium" Prose>@Sentence(entry)</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" Class="task-page__muted">@TaskBoardWords.Ago(entry.At, DateTime.Now)</Typography>
+                            </li>
+                        }
+                    }
+                </ol>
+            }
+            @if (Updates.Count() > 6)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="task-page__more" @onclick="() => _allHistory = !_allHistory">@(_allHistory ? "Show less" : $"Show all {Updates.Count()}")</Button>
+            }
+        </section>
+    }
+</section>
+
+@* The sections are always there and decide inside what to show: a section that comes and goes with the page's state
+   was rebuilt with everything after it on each change, so a sheet's text box lost its focus mid-word (Pixel review). *@
+<SectionContent SectionName="mobile-footer">
+@if (_item is { } shown && shown.Task.CanManage)
+{
+        <MobileActionBar Label="Task actions">
+            @if (Board.CanOpenConversation && shown.Customer?.Conversation is not null && !Closed)
+            {
+                <Button Variant="ButtonVariant.Secondary" aria-label="@($"{ReplyLabel} to {shown.Customer?.Name}")" @onclick="OpenChat">@ReplyLabel</Button>
+            }
+            @if (Closed)
+            {
+                <Button Busy="@Saving("state")" @onclick="@(() => SetStateAsync("Open"))">Reopen</Button>
+            }
+            else
+            {
+                <Button Busy="@Saving("state")" @onclick="@(() => SetStateAsync("Done"))">
+                    <IconLeft><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></IconLeft><ChildContent>@TaskBoardWords.Finish(shown.Task.Kind)</ChildContent>
+                </Button>
+            }
+        </MobileActionBar>
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(_sheet != PageSheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="CloseSheet" Footer="@SheetFooter">
+    @if (_item is { } open)
+    {
+        @switch (_sheet)
+        {
+            case PageSheet.Status:
+                @* Waiting on the customer and Cancel are here, as statuses, not in a menu. *@
+                <div class="task-page__choices" role="radiogroup" aria-label="Status">
+                    @foreach (var state in TaskBoardWords.MenuStates(open.Task.Kind, open.Task.Status, Board.HasNewStates))
+                    {
+                        var current = state;
+                        // An order's steps of In progress sit indented under it; an expired quote reads Expired where Sent was.
+                        var expiredHere = Expired && current == open.Task.Status;
+                        <div class="@(TaskBoardWords.IsStep(current) ? "task-page__step" : null)">
+                            <ChoiceCard Label="@(expiredHere ? "Expired" : TaskBoardWords.State(open.Task.Kind, current))"
+                                        Description="@(expiredHere ? "Its Valid until date has passed. Change the date to send it again." : TaskBoardWords.DescribeState(open.Task.Kind, current))"
+                                        Picked="@(open.Task.Status == current)" OnSelect="@(() => PickStateAsync(current))">
+                                <Leading><span class="task-page__dot is-large @(expiredHere ? "is-warning" : StateTone(open.Task.Kind, current))" aria-hidden="true"></span></Leading>
+                            </ChoiceCard>
+                        </div>
+                    }
+                </div>
+                break;
+            case PageSheet.Valid:
+                <div class="task-page__choices" role="radiogroup" aria-label="Valid until">
+                    <ChoiceCard Label="No end date" Description="The price holds until you change it" Picked="@(open.Task.ValidUntil is null)" OnSelect="@(() => SetValidUntilAsync(null))" />
+                    <ChoiceCard Label="1 week from today" Description="@ValidDay(7)" Picked="false" OnSelect="@(() => SetValidUntilAsync(7))" />
+                    <ChoiceCard Label="2 weeks from today" Description="@ValidDay(14)" Picked="false" OnSelect="@(() => SetValidUntilAsync(14))" />
+                    <ChoiceCard Label="1 month from today" Description="@ValidDay(30)" Picked="false" OnSelect="@(() => SetValidUntilAsync(30))" />
+                </div>
+                break;
+            case PageSheet.Collect when open.Task.Payment is { } owed:
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="task-page__muted">
+                    @($"{open.Customer?.Name ?? "The customer"} was paying {CurrencyAmount.Format(owed.Amount, owed.CurrencyCode ?? open.Task.CurrencyCode)} on delivery. If not, it stays on the task as money still to collect.")
+                </Typography>
+                break;
+            case PageSheet.Due:
+                <div class="task-page__calendar"><CalendarPicker Today="@DateOnly.FromDateTime(DateTime.Now)" Date="open.Task.DueDate" Time="open.Task.DueTime" AllowTime AllowNone
+                                DateChanged="@(day => SetDueAsync(day, day is null ? null : open.Task.DueTime))" TimeChanged="@(time => SetDueAsync(open.Task.DueDate, time))" /></div>
+                break;
+            case PageSheet.Note:
+                <div class="task-page__compose">
+                    <TextArea @ref="_composer" Value="@_note" ValueChanged="@(text => _note = text ?? "")" Rows="3" AutoGrow MaxLength="1000" StableInitialValue TextStyle="TextStyle.BodyDefaultMedium"
+                              AriaLabel="Add a note for your team" Placeholder="Add a note, such as “Called her, she'll pay on Friday”" Disabled="_posting" />
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">Only your team sees this. It's never sent to the customer.</Typography>
+                </div>
+                break;
+            case PageSheet.Pass:
+                <div class="task-page__pass">
+                    @if (CanAsk)
+                    {
+                        <SegmentedControl TValue="bool" Label="What do they need to do?" Options="PassModes" Value="_passAsk" ValueChanged="ChoosePassMode" Disabled="_passBusy" Class="task-page__modes" />
+                    }
+                    <div class="task-page__people" role="radiogroup" aria-label="Who">
+                        @if (_peopleLoading || Candidates.Count > 0) { <Typography TextStyle="TextStyle.Small12Semibold" Class="task-page__muted">Who</Typography> }
+                        @if (_peopleLoading) { <Skeleton Height="64px" /><Skeleton Height="64px" Order="1" /> }
+                        else if (Candidates.Count == 0)
+                        {
+                            @* Nobody else to give it to: say who has it, and offer the one move left (Take it) instead of a dead end. *@
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="task-page__muted">@(_people.Count == 0 ? "Your team couldn't load. Close this and try again." : CanTakeInstead ? $"{TaskBoardWords.First(open.Task.AssignedTo ?? "Someone")} has it, and there's nobody else on your team to pass it to. You can take it yourself." : "There's nobody else on your team who can see this task yet.")</Typography>
+                        }
+                        else
+                        {
+                            @foreach (var candidate in Candidates)
+                            {
+                                var person = candidate;
+                                <ChoiceCard Label="@person.Person.Name" Description="@NullIfEmpty(person.Role)" Picked="@(_passPerson == person.Person.Id)" Disabled="_passBusy" OnSelect="@(() => { _passPerson = person.Person.Id; _passError = null; })">
+                                    <Leading><PetalAvatar Seed="@person.Person.Id" Initials="@Initials.From(person.Person.Name)" Size="AvatarSize.Sm" /></Leading>
+                                </ChoiceCard>
+                            }
+                        }
+                    </div>
+                    @* Nothing to pass on to: only the way out (Take it), no note for nobody. *@
+                    @if (_peopleLoading || Candidates.Count > 0)
+                    {
+                    <TextArea Value="@_passText" ValueChanged="@(text => _passText = text ?? "")" Rows="3" AutoGrow MaxLength="InboxQuestionCommand.MaxLength" StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" Disabled="@(_passBusy || (!_passAsk && _postedNote is not null))"
+                              AriaLabel="@(_passAsk ? "Question" : "Note")" Placeholder="@(_passAsk ? "What do you need to know?" : $"Add a note for {PassFirst ?? "them"} (optional)")" />
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">@PassHelper</Typography>
+                    }
+                    @if (_passError is not null) { <InlineError Message="@_passError" /> }
+                </div>
+                break;
+            case PageSheet.Answer when _question is { } question:
+                <div class="task-page__compose">
+                    <div class="task-page__asked"><Typography TextStyle="TextStyle.Small12Medium" Class="task-page__muted">@TaskBoardWords.First(question.AskedBy.Name) asked</Typography><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@question.Text</Typography></div>
+                    <TextArea @ref="_composer" Value="@_answer" ValueChanged="@(text => _answer = text ?? "")" Rows="3" AutoGrow MaxLength="InboxQuestionCommand.MaxLength" StableInitialValue TextStyle="TextStyle.BodyDefaultMedium"
+                              AriaLabel="Your answer" Placeholder="@($"Your answer for {TaskBoardWords.First(question.AskedBy.Name)}")" Disabled="_answering" />
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">Only your teammate sees this answer. The task stays with them.</Typography>
+                    @if (_answerError is not null) { <InlineError Message="@_answerError" /> }
+                </div>
+                break;
+        }
+    }
+</MobileSheet>
+<TaskEditorSheet Open="_editing" Editing="_item" OnClose="@(() => _editing = false)" OnSaved="EditedAsync" />
+</SectionContent>
+
+@code {
+    private RenderFragment CustomerLine(TaskCustomerRef customer) => @<text>
+        <span class="task-page__customer-avatar">
+            <PetalAvatar Seed="@(customer.Conversation is { } key ? $"{key.ConnectionId}:{key.Sender}" : customer.Name)" Initials="@Initials.From(customer.Name)" Size="AvatarSize.Md" SubtleInDarkMode />
+            @if (customer.Conversation is not null) { <span class="task-page__customer-channel"><ChannelGlyph Channel="@customer.Channel" Compact ShowTitle="false" /></span> }
+        </span>
+        <span class="task-page__customer-copy">
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@customer.Name</Typography>
+            <Typography TextStyle="TextStyle.Small12Medium" Class="task-page__muted">@(customer.Conversation is not null ? TaskBoardWords.Channel(customer.Channel) : customer.Contact ?? "Not in your Inbox")</Typography>
+        </span>
+        @if (customer.Conversation is not null) { <span class="task-page__customer-go" aria-hidden="true"><Icon Name="IconName.RiMessage2Fill" Size="IconSize.Md" /></span> }
+    </text>;
+
+    private RenderFragment QuestionCard(InboxTaskQuestion question) => @<AssignedQuestionCard PersonId="@(question.AskedOf.Id == _viewer ? question.AskedBy.Id : question.AskedOf.Id)"
+            PersonName="@(question.AskedOf.Id == _viewer ? question.AskedBy.Name : question.AskedOf.Name)" Headline="@Headline(question)"
+            When="@TaskBoardWords.Ago(question.UpdatedAt, DateTime.Now)" Question="@question.Text" Answer="@question.Answer"
+            AnswerLabel="@($"{TaskBoardWords.First(question.AskedOf.Name)}'s answer")" Quiet="@(!question.Waits(_viewer))">
+        @if (question.AskedOf.Id == _viewer && question.Answer is null && !question.Closed)
+        {
+            <Button Size="ButtonSize.Small" @onclick="@(() => StartAnswer(question))">Answer</Button>
+        }
+        else if (question.AskedBy.Id == _viewer && question.Waits(_viewer))
+        {
+            <Button Size="ButtonSize.Small" Busy="@(_closing == question.Id)" @onclick="@(() => UseAnswerAsync(question))">
+                <IconLeft><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Use in reply</ChildContent>
+            </Button>
+            @* Outlined beside the filled Use in reply, so the pair reads as main and second (designer, 22 November 2026). *@
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_closing is not null)" @onclick="@(() => FinishQuestionAsync(question))">Done</Button>
+        }
+    </AssignedQuestionCard>;
+
+    private RenderFragment? SheetFooter => _sheet switch
+    {
+        PageSheet.Due => @<Button FullWidth @onclick="CloseSheet">Done</Button>,
+        PageSheet.Collect => @<div class="task-page__sheet-actions">
+            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="CloseSheet">Not yet</Button>
+            <Button FullWidth Busy="@Saving("payment")" @onclick="MarkCollectedAsync">Yes, they paid</Button>
+        </div>,
+        PageSheet.Note => @<MobileKeepKeyboard><Button FullWidth Busy="_posting" disabled="@string.IsNullOrWhiteSpace(_note)" @onclick="PostNoteAsync">Add note</Button></MobileKeepKeyboard>,
+        PageSheet.Pass when !_peopleLoading && Candidates.Count == 0 && CanTakeInstead => @<Button FullWidth Busy="@Saving("assign")" @onclick="TakeInsteadAsync">Take it</Button>,
+        PageSheet.Pass => @<Button FullWidth Busy="_passBusy" disabled="@(_peopleLoading || Candidates.Count == 0)" @onclick="SavePassAsync">
+            <IconLeft><Icon Name="@(_passAsk ? IconName.RiQuestionAnswerFill : IconName.RiUserSharedFill)" Size="IconSize.Sm" /></IconLeft>
+            <ChildContent>@(_passAsk ? (PassFirst is { } a ? $"Ask {a}" : "Ask") : (PassFirst is { } p ? $"Pass to {p}" : "Pass on"))</ChildContent>
+        </Button>,
+        PageSheet.Answer => @<MobileKeepKeyboard><Button FullWidth Busy="_answering" disabled="@string.IsNullOrWhiteSpace(_answer)" @onclick="SendAnswerAsync">Send answer</Button></MobileKeepKeyboard>,
+        _ => null,
+    };
+}

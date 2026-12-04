@@ -1,0 +1,444 @@
+@attribute [Route(MobileRoutes.Knowledge)]
+@layout MainLayout
+@implements IDisposable
+@inject IKnowledgeMemory Knowledge
+@inject IMobileShellData ShellData
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject MobileHostState Host
+@inject IDictation Dictation
+
+@* What the business's AI knows, on the phone (designer, 24 November 2026: the web's Knowledge, for a phone). In the web's
+   order: what needs a decision (the things to check), then what it knows, one summary per section. A section opens
+   right where it is, as on the web (designer, 24 November 2026: not another page): its summary in full, as one
+   paragraph, and Edit, which turns that paragraph into one description box in the same place, with Cancel and Save
+   where the text box was. Telling it something is a text box docked at the bottom, as in an AI app
+   (designer, 24 November 2026), with + for a link or a file and the mic to say it instead (the web's voice note: the
+   words come into the box to check before saving). Under More, it keeps the whole screen. *@
+<PageTitle>@MobileBrand.PageTitle("Knowledge")</PageTitle>
+
+<section class="mobile-knowledge" aria-label="Knowledge">
+    <header class="mobile-knowledge__intro">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Knowledge</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-knowledge__muted">@($"What your AI knows about {_business}, and uses when it replies to customers.")</Typography>
+    </header>
+
+    @if (!Knowledge.Available)
+    {
+        @* Real mode until the phone is connected: said plainly, nothing made up. *@
+        <EmptyState Glyph="IconName.RiBookOpenFill" Title="Knowledge is on the way" Description="What your AI knows about your business, and the questions it couldn't answer, will show here." />
+    }
+    else if (_loading)
+    {
+        <MobileRowSkeleton Label="Getting what your AI knows" Mark="MobileRowSkeletonMark.Tile" Count="5" Lines="3" Class="mobile-knowledge__bleed" />
+    }
+    else if (_error is not null)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="We couldn't get what your AI knows" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+        </EmptyState>
+    }
+    else
+    {
+        @if (KnowledgeSections.ToCheck(_snapshot) is > 0 and var toCheck)
+        {
+            @* What needs a decision first (the web's order); Check them opens the deck, one card at a time. *@
+            @* The whole card opens the deck (designer, 24 November 2026), not only its button; the button stays for screen readers and keyboards. *@
+            <div class="@($"mobile-knowledge__check{(Knowledge.CanReview ? " is-tappable" : null)}")" role="status" @onclick="OpenCheck">
+                <span class="mobile-knowledge__check-icon"><Icon Name="IconName.RiCheckDoubleFill" Size="IconSize.Md" /></span>
+                <span class="mobile-knowledge__check-copy">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">@(toCheck == 1 ? "1 thing to check" : $"{toCheck} things to check")</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-knowledge__muted">Found on your channels, and questions your AI couldn't answer.</Typography>
+                    @if (Knowledge.CanReview)
+                    {
+                        @* Its tap (or Enter) reaches the card, which opens the deck once. *@
+                        <Button Size="ButtonSize.Small" Class="mobile-knowledge__check-button">Check them</Button>
+                    }
+                </span>
+            </div>
+        }
+
+        @* No second heading (designer, 24 November 2026): the lede under Knowledge already says what this is, so once
+           there's nothing to check the page doesn't carry two titles. *@
+        <section class="mobile-knowledge__known" aria-label="What your AI knows">
+            @if (Sections.Count == 0)
+            {
+                <EmptyState Glyph="IconName.RiBookOpenFill" Size="EmptyStateSize.Panel" Title="Nothing saved yet"
+                            Description="@(Knowledge.CanEdit ? "Tell your AI something below. Each detail goes into its section." : "What your AI learns about your business shows here.")" />
+            }
+            else
+            {
+                <SearchField Value="@_search" ValueChanged="value => _search = value ?? string.Empty" Placeholder="Search knowledge" AriaLabel="Search what your AI knows" Class="mobile-knowledge__search" />
+                @if (Visible.Count == 0)
+                {
+                    <EmptyState Glyph="IconName.RiSearch2Fill" Size="EmptyStateSize.Panel" Title="Nothing matches" Description="Try another word." />
+                }
+                else
+                {
+                    <ul class="mobile-knowledge__sections">
+                        @foreach (var section in Visible)
+                        {
+                            var current = section;
+                            var open = _open == current.Label;
+                            var editing = _editing == current.Label;
+                            <li @key="current.Label" class="@($"mobile-knowledge__item{(open ? " is-open" : null)}{(editing ? " is-editing" : null)}{(_fresh.Contains(current.Label) ? " is-fresh" : null)}")">
+                                <RowButton Class="mobile-knowledge__section" aria-expanded="@(open ? "true" : "false")" Disabled="@(_editing is not null)" OnClick="() => Toggle(current.Label)">
+                                    <span class="@($"mobile-knowledge__topic {KnowledgeSections.Tone(current.Topic)}")" aria-hidden="true"><Icon Name="@KnowledgeTopics.Icon(current.Topic)" Size="IconSize.Sm" /></span>
+                                    <span class="mobile-knowledge__section-copy">
+                                        <Typography TextStyle="TextStyle.BodyDefaultSemibold">@current.Label</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-knowledge__muted">@(editing ? "Editing" : KnowledgeSections.Updated(current.Latest))</Typography>
+                                    </span>
+                                    <Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" Class="mobile-knowledge__chevron" />
+                                </RowButton>
+                                @* The summary, one paragraph: two lines while closed, in full when open; editing, the same words in one box in its place. *@
+                                <div class="mobile-knowledge__body">
+                                    @if (editing)
+                                    {
+                                        @if (_stale)
+                                        {
+                                            <InlineError Tone="InlineErrorTone.Warning" Message="@($"Someone else changed {current.Label} while you were editing. Load their version, then make your change again.")">
+                                                <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="_opening" @onclick="LoadLatestAsync">Load their version</Button></Action>
+                                            </InlineError>
+                                        }
+                                        <TextArea @ref="_editBox" Value="@_editText" ValueChanged="value => _editText = value ?? string.Empty" AriaLabel="@($"What your AI knows about {current.Label}")"
+                                                  TextStyle="TextStyle.BodySmallMedium" Rows="3" AutoGrow StableInitialValue MaxLength="20000" readonly="@_savingEdit" autocapitalize="sentences" Class="mobile-knowledge__box" />
+                                    }
+                                    else
+                                    {
+                                        <RowButton Class="mobile-knowledge__summary-button" Disabled="@(_editing is not null)" aria-hidden="true" tabindex="-1" OnClick="() => Toggle(current.Label)">
+                                            <Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-knowledge__summary">@current.Summary</Typography>
+                                        </RowButton>
+                                        @if (open && Knowledge.CanEdit)
+                                        {
+                                            <div class="mobile-knowledge__actions">
+                                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_opening" aria-label="@($"Edit {current.Label}")" @onclick="() => StartEditAsync(current.Label)">
+                                                    <IconLeft><Icon Name="IconName.RiPencilFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Edit</ChildContent>
+                                                </Button>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+        </section>
+
+        @* What it knows from Products & Services, kept there: a way there, and a reminder that it counts. *@
+        <MobileMenuRow Label="Products and prices" Description="Your AI also knows your items, prices and availability from Products." Glyph="IconName.RiShoppingBag3Fill"
+                       Class="mobile-knowledge__products" OnClick="@(() => Nav.NavigateTo(MobileRoutes.Products))" />
+    }
+</section>
+
+@* Always there, deciding inside what to show (as the task page): a section that comes and goes is rebuilt with what follows. *@
+<SectionContent SectionName="mobile-footer">
+@if (_editing is { } editingLabel)
+{
+    @* Editing a section: its Cancel and Save take the text box's place, as a page's own bar takes the tab bar's. *@
+    <MobileActionBar Label="@($"Save {editingLabel}")">
+        <Button Variant="ButtonVariant.Secondary" disabled="_savingEdit" @onclick="CloseEdit">Cancel</Button>
+        <Button Busy="_savingEdit" disabled="@(!CanSaveEdit)" @onclick="SaveEditAsync">@(_savingEdit ? "Saving…" : "Save")</Button>
+    </MobileActionBar>
+}
+else if (Knowledge.Available && !_loading && _error is null)
+{
+    @* Test as a customer floats above the text box, as the round + does above the tabs (designer, 24 November 2026):
+       always in reach, out of the reading. It steps aside while listening, or while teaching an answer. *@
+    <div class="mobile-knowledge__float">
+        <MobileFloatingAction Label="Test as a customer" Glyph="IconName.RiQuestionAnswerFill" Show="@(_listening is null && _forQuestion is null)" OnClick="@(() => Nav.NavigateTo(MobileRoutes.KnowledgeTest))" />
+    </div>
+}
+@if (_editing is null && Knowledge.Available && Knowledge.CanEdit && !_loading && _error is null)
+{
+    <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty" Placeholder="@(_forQuestion is not null ? "Write the answer in your own words" : "Tell your AI something…")" AriaLabel="@(_forQuestion is not null ? "Your answer" : "Tell your AI something")"
+                          SendLabel="Save to what your AI knows" ToolsLabel="Add from a link or a file" HasMore="@(_files.Count > 0)" Busy="_saving" OnSend="SaveAsync" OnTools="() => _more = true"
+                          OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening" OnHeard="HeardAsync" OnListenCancel="StopListeningAsync" OnListenError="ListenFailedAsync">
+        <Above>
+            @if (_forQuestion is { } asked)
+            {
+                @* Teaching from a test (as the web): the question it couldn't answer, above the box. *@
+                <div class="mobile-knowledge__asked">
+                    <Icon Name="IconName.RiQuestionAnswerFill" Size="IconSize.Sm" Class="mobile-knowledge__asked-icon" />
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"A customer asked: “{asked}”")</Typography>
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-knowledge__asked-clear" aria-label="Clear the customer's question" @onclick="ClearQuestion">
+                        <IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft>
+                    </Button>
+                </div>
+            }
+        </Above>
+        <Attached>
+            @if (_files.Count > 0)
+            {
+                @foreach (var file in _files)
+                {
+                    var current = file;
+                    <FileChip Name="@current.Name" Size="current.Size" OnRemove="() => _files.Remove(current)" />
+                }
+            }
+        </Attached>
+    </MobileComposer>
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<KnowledgeMoreSheet Open="_more" OnClose="@(() => _more = false)" OnFile="Attach" OnLinkRead="LinkReadAsync" />
+</SectionContent>
+
+@code {
+    /// <summary>Come from Test as a customer to teach the answer: the question it couldn't answer.</summary>
+    [SupplyParameterFromQuery(Name = "ask")] public string? Ask { get; set; }
+
+    private readonly CancellationTokenSource _life = new();
+    private string? _forQuestion;
+    private KnowledgeSnapshot _snapshot = new([], [], []);
+    private bool _loading = true, _more, _saving, _disposed;
+    private string _draft = "";
+    private readonly List<(string Name, long Size)> _files = [];
+    private MobileComposer? _composer;
+    private IDictationSession? _listening;
+    // The mic shows only where the phone can turn speech into words.
+    private EventCallback Listen => Dictation.Available ? EventCallback.Factory.Create(this, ListenAsync) : default;
+    private bool _listenStarting, _focusBox;
+    private const int MaxFiles = 5;
+    private string? _error;
+    private string _search = "", _business = "your business";
+    private IReadOnlyCollection<string> _fresh = [];
+
+    // A section open in place, and the one being edited (its details as boxes).
+    private string? _open, _editing;
+    private bool _opening, _savingEdit, _stale;
+    private bool _focusEdit;
+    private string _editText = "";
+    private TextArea? _editBox;
+    private KnowledgeSectionDraft? _section;
+    private bool CanSaveEdit => !_savingEdit && !_stale && _editText.Trim().Length > 0;
+    // The section as one paragraph, as its summary reads.
+    private static string Paragraph(string text) => string.Join(' ', KnowledgeSectionDraft.Split(text));
+    private static string Count(int details) => details == 1 ? "1 detail" : $"{details} details";
+
+    private IReadOnlyList<KnowledgeSection> Sections => KnowledgeSections.From(_snapshot);
+    private IReadOnlyList<KnowledgeSection> Visible => _search.Trim() is { Length: > 0 } query
+        ? [.. Sections.Where(section => section.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase) || section.Summary.Contains(query, StringComparison.CurrentCultureIgnoreCase))]
+        : Sections;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var context = await ShellData.ReadAsync(_life.Token);
+        if (context.WorkspaceName is { Length: > 0 } name) _business = name;
+        // The text box takes the tab bar's place (as a page's own bar does).
+        Host.SetPageFooter(true);
+        Host.BackRequested += BackRequested;
+        if (Ask is { Length: > 0 } asked) { _forQuestion = asked.Trim(); _focusBox = true; }
+        await LoadAsync();
+    }
+
+    // The question is cleared, and the address with it, so Back doesn't bring it back.
+    private void ClearQuestion()
+    {
+        _forQuestion = null;
+        _focusBox = true;
+        if (Ask is not null) Nav.NavigateTo(MobileRoutes.Knowledge, replace: true);
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Knowledge.Available) { _loading = false; return; }
+        _error = null;
+        try { _snapshot = await Knowledge.ListAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { _error = "Check your connection and try again."; }
+        finally { _loading = false; }
+    }
+
+    // Sent: the words go into their sections, which light for a moment, with Undo; a file is read like a link, and
+    // what it holds waits to be checked. What was written stays in the box if it can't be saved.
+    private async Task SaveAsync()
+    {
+        if (_saving || (_draft.Trim().Length == 0 && _files.Count == 0)) return;
+        _saving = true;
+        try
+        {
+            if (_draft.Trim().Length > 0)
+            {
+                var saved = await Knowledge.AddAsync(_draft.Trim(), cancellationToken: _life.Token);
+                _draft = "";
+                if (_forQuestion is not null) { _forQuestion = null; if (Ask is not null) Nav.NavigateTo(MobileRoutes.Knowledge, replace: true); }
+                if (saved.Count == 0) Toasts.Show("Your AI already knows that.");
+                else
+                {
+                    _fresh = [.. saved.Select(fact => fact.Label)];
+                    Toasts.Show(new ToastMessage(KnowledgeSections.Added(saved), ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoAsync(saved))));
+                }
+            }
+            if (_files.Count > 0)
+            {
+                // Attach a file shows only when files can be read (CanReadFiles). The API now takes the file itself, and the
+                // phone keeps only its name, so sending it waits for phone uploads (knowledge-backend-requests).
+                _files.Clear();
+                Toasts.ShowError("Files can't be read from the phone yet. Add them on the web.");
+            }
+            await LoadAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (KnowledgeSaveRefusedException refused) { Toasts.ShowError(refused.Message); }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException)
+        { Toasts.ShowError("We couldn't save that. Check your connection and try again."); }
+        finally { _saving = false; }
+    }
+
+    private async Task Attach((string Name, long Size) file)
+    {
+        _more = false;
+        if (_files.Count >= MaxFiles) { Toasts.ShowError($"You can attach up to {MaxFiles} files at a time."); return; }
+        if (_files.All(existing => existing.Name != file.Name)) _files.Add(file);
+        StateHasChanged();
+        if (_composer is not null) { try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { } }
+    }
+
+    // The mic: listening takes the box's place, and the words heard come into the box to check before saving.
+    private async Task ListenAsync()
+    {
+        if (_listenStarting || _listening is not null) return;
+        _listenStarting = true;
+        try { _listening = await Dictation.StartAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException) { Toasts.ShowError(error.Message); }
+        finally { _listenStarting = false; }
+    }
+
+    private Task HeardAsync(string words)
+    {
+        _listening = null;
+        if (words.Length == 0) Toasts.ShowError("We didn't catch any words. Try again, or type it.");
+        else _draft = _draft.Trim().Length == 0 ? words : $"{_draft.Trim()} {words}";
+        _focusBox = true;
+        return Task.CompletedTask;
+    }
+
+    private Task StopListeningAsync() { _listening = null; return Task.CompletedTask; }
+
+    private Task ListenFailedAsync(string error) { _listening = null; Toasts.ShowError(error); return Task.CompletedTask; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusBox && _composer is not null)
+        {
+            _focusBox = false;
+            try { await _composer.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { }
+        }
+        if (_focusEdit && _editBox is not null)
+        {
+            _focusEdit = false;
+            try { await _editBox.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { }
+        }
+    }
+
+    private void OpenCheck() { if (Knowledge.CanReview) Nav.NavigateTo(MobileRoutes.KnowledgeCheck); }
+
+    // One section open at a time; tapping it again closes it.
+    private void Toggle(string label) { if (_editing is null) _open = _open == label ? null : label; }
+
+    // Read fresh, so the save knows which version it changes.
+    private async Task StartEditAsync(string label)
+    {
+        if (_opening || _editing is not null) return;
+        _opening = true;
+        try
+        {
+            _section = await Knowledge.OpenSectionAsync(label, _life.Token);
+            _editText = Paragraph(_section.Text);
+            _focusEdit = true;
+            _stale = false;
+            _open = _editing = label;
+        }
+        catch (OperationCanceledException) { }
+        catch (KnowledgeSaveRefusedException refused) { Toasts.ShowError(refused.Message); }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException)
+        { Toasts.ShowError("We couldn't open that section. Check your connection and try again."); }
+        finally { _opening = false; }
+    }
+
+    // Someone else saved first: their version replaces the boxes, to edit again.
+    private async Task LoadLatestAsync()
+    {
+        if (_editing is not { } label) return;
+        _editing = null;
+        await StartEditAsync(label);
+    }
+
+    private void CloseEdit() { if (_savingEdit) return; _editing = null; _stale = false; _section = null; _editText = ""; }
+
+    // Saved: details kept stay, new ones are added, ones taken out go. Undo saves the details as they were.
+    private async Task SaveEditAsync()
+    {
+        var text = _editText.Trim();
+        if (text.Length == 0 || _savingEdit || _section is not { } opened || _editing is not { } label) return;
+        if (Paragraph(text) == Paragraph(opened.Text)) { CloseEdit(); return; }
+        _savingEdit = true;
+        try
+        {
+            await Knowledge.SaveSectionAsync(opened, text, _life.Token);
+            var before = opened.Text;
+            _savingEdit = false;
+            CloseEdit();
+            _fresh = [label];
+            await LoadAsync();
+            Toasts.Show(new ToastMessage($"{label} saved. Your AI uses it from now on.", ActionLabel: "Undo", OnAction: () => _ = InvokeAsync(() => UndoEditAsync(label, before))));
+        }
+        catch (OperationCanceledException) { }
+        catch (KnowledgeSaveRefusedException refused) when (refused.SectionChanged) { _stale = true; }
+        catch (KnowledgeSaveRefusedException refused) { Toasts.ShowError(refused.Message); }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException)
+        { Toasts.ShowError("We couldn't save that. Check your connection and try again."); }
+        finally { _savingEdit = false; }
+    }
+
+    private async Task UndoEditAsync(string label, string before)
+    {
+        try
+        {
+            var now = await Knowledge.OpenSectionAsync(label, _life.Token);
+            await Knowledge.SaveSectionAsync(now, before, _life.Token);
+            await LoadAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or KnowledgeSaveRefusedException or NotSupportedException)
+        { Toasts.ShowError("We couldn't undo that. Check your connection and try again."); }
+        if (!_disposed) StateHasChanged();
+    }
+
+    private async Task LinkReadAsync(int found)
+    {
+        _more = false;
+        await LoadAsync();
+        Toasts.Show(found == 0 ? "Nothing new in the link." : found == 1 ? "Found 1 detail in the link to check." : $"Found {found} details in the link to check.");
+    }
+
+    private async Task UndoAsync(IReadOnlyList<KnowledgeFact> saved)
+    {
+        try { await Knowledge.UndoAddAsync(saved, _life.Token); _fresh = []; await LoadAsync(); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or KnowledgeSaveRefusedException or NotSupportedException)
+        { Toasts.ShowError("We couldn't undo that. Check your connection and try again."); }
+        if (!_disposed) StateHasChanged();
+    }
+
+    // Android's back leaves editing, or stops listening (throwing it away), before leaving the page.
+    private bool BackRequested()
+    {
+        if (_more) { _ = InvokeAsync(() => { _more = false; StateHasChanged(); }); return true; }
+        if (_editing is not null) { _ = InvokeAsync(() => { CloseEdit(); StateHasChanged(); }); return true; }
+        if (_listening is null) return false;
+        _ = InvokeAsync(() => { _listening = null; StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Host.SetPageFooter(false);
+        Host.BackRequested -= BackRequested;
+        _life.Cancel(); _life.Dispose();
+    }
+}

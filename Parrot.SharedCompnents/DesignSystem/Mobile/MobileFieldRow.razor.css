@@ -1,0 +1,25 @@
+/* Missing from Figma: the phone's minimum touch target for a settings row. */
+.mobile-field-row { --ds-mobile-field-row: 52px; }
+.mobile-field-row ::deep .mobile-field-row__control {
+  width: 100%;
+  display: block;
+  min-height: var(--ds-mobile-field-row);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: var(--radius-radius-none);
+  color: var(--colors-text-primary);
+  text-align: start;
+}
+.mobile-field-row__control.is-static { display: block; min-height: var(--ds-mobile-field-row); padding: var(--spacing-sm) var(--spacing-lg); }
+.mobile-field-row__inner { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; min-height: calc(var(--ds-mobile-field-row) - var(--spacing-sm) * 2); }
+.mobile-field-row ::deep .mobile-field-row__label { flex: none; color: var(--colors-text-primary); }
+/* The value takes what's left, on the right; a long one wraps there. */
+.mobile-field-row__value, .mobile-field-row ::deep .mobile-field-row__value { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-sm); flex: 1; min-width: 0; text-align: end; overflow-wrap: anywhere; color: var(--colors-text-secondary); }
+.mobile-field-row ::deep .mobile-field-row__value { color: var(--colors-text-secondary); }
+.mobile-field-row ::deep .mobile-field-row__value.is-placeholder { color: var(--colors-text-muted); }
+.mobile-field-row.is-danger ::deep .mobile-field-row__value { color: var(--colors-text-destructive); }
+.mobile-field-row.is-warning ::deep .mobile-field-row__value { color: var(--colors-feedback-warning-text); }
+.mobile-field-row__chevron { flex: none; margin-inline-start: calc(var(--spacing-xs) * -1); color: var(--colors-icon-muted); }
+/* A picker's value takes only its own width, so ▾ sits right after it. */
+.mobile-field-row.is-picker .mobile-field-row__value,
+.mobile-field-row.is-picker ::deep .mobile-field-row__value { flex: 0 1 auto; }
+.mobile-field-row__trailing { flex: none; margin-inline-start: auto; display: flex; align-items: center; }

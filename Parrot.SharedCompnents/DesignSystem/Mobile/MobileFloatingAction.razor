@@ -1,0 +1,19 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* The phone's round floating action (designer, 12 November 2026: the tab bar's +), in the frosted glass everything
+   that floats uses. The tab bar puts a screen's main action here; a page with its own text box floats one above it
+   (designer, 24 November 2026: Knowledge's Test as a customer). With Show off it fades and shrinks away but keeps its
+   room, so nothing around it moves. *@
+<button type="button" class="@($"mobile-floating-action {Class}")" data-show="@(Show ? "true" : "false")"
+        aria-label="@Label" aria-hidden="@(Show ? null : "true")" tabindex="@(Show ? "0" : "-1")" @onclick="OnClick">
+    <MobileGlass />
+    <Icon Name="@Glyph" Size="IconSize.Lg" />
+</button>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public IconName Glyph { get; set; } = IconName.RiAddFill;
+    [Parameter] public bool Show { get; set; } = true;
+    [Parameter] public EventCallback OnClick { get; set; }
+    [Parameter] public string? Class { get; set; }
+}

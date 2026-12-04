@@ -1,0 +1,10 @@
+/* One switch in a white card like the rows above it on Sign-in & security (no outline), with a quiet line under it. */
+.fingerprint-setting { display: grid; gap: var(--spacing-sm); }
+.fingerprint-setting__card {
+  display: grid;
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-radius: var(--radius-radius-xl);
+  background: var(--colors-surface-card);
+}
+.fingerprint-setting__card ::deep .mobile-field-row { margin-inline: calc(var(--spacing-lg) * -1); }
+.fingerprint-setting ::deep .fingerprint-setting__note { color: var(--colors-text-secondary); }

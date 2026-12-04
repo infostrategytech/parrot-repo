@@ -1,0 +1,2 @@
+/* Only sideways drags are taken by the swipe; up and down stay the page's scroll, pinch stays the phone's. */
+.mobile-tab-swipe { min-width: 0; touch-action: pan-y pinch-zoom; }

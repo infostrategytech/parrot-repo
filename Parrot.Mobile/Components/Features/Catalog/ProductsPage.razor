@@ -1,0 +1,376 @@
+@attribute [Route(MobileRoutes.Products)]
+@layout MainLayout
+@implements IAsyncDisposable
+
+@* Products & Services on the phone (designer, 23 November 2026: the web's list, steps 1 and 2). What the business sells
+   and what its agents can offer: the web's views, search and categories, and the same rows (photo, name, price, type).
+   Availability is the one change made every day, so it opens from the row itself. A long-press offers the web table's
+   other quick changes; Select (named, by the title) chooses several, with their actions where the tab bar was. The
+   list can be grouped by category, and the categories managed, from the filter sheet. Items the agent couldn't fully
+   use are said once, above the list. Adding an item is the round + above the tab bar. *@
+<PageTitle>@MobileBrand.PageTitle("Products & Services")</PageTitle>
+
+<section class="mobile-products" aria-label="Products and services" @ref="_section">
+    <div class="mobile-products__intro">
+        <div class="mobile-products__title">
+            @if (_selecting)
+            {
+                <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" aria-live="polite">@ChosenLine</Typography>
+                <div class="mobile-products__title-actions">
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ToggleAll">@(AllChosen ? "Clear" : "Select all")</Button>
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="StopChoosing">Done</Button>
+                </div>
+            }
+            else
+            {
+                <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Products</Typography>
+                @if (Connected && _items is { Count: > 0 })
+                {
+                    @* Named, not only a long-press (designer, 20 November 2026: hidden options go unseen). *@
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-products__select" @onclick="() => StartChoosing(null)">Select</Button>
+                }
+            }
+        </div>
+        @if (Connected && _items is { Count: > 0 })
+        {
+            <MobileListFind Search="@_search" SearchChanged="@((string? text) => _search = text ?? "")" Placeholder="Search products or services" SearchLabel="Search products and services"
+                            FilterLabel="Categories" FilterCount="@(_category is null ? 0 : 1)" OnFilter="() => _sheet = ListSheet.Category" />
+            <MobileScopeTabs Label="Which items">
+                @foreach (var view in ShownViews)
+                {
+                    var current = view;
+                    <Tab Selected="@(_view == current)" OnClick="() => Show(current)" Count="@Count(current).ToString()"><Typography TextStyle="TextStyle.BodySmallMedium">@ViewLabel(current)</Typography></Tab>
+                }
+            </MobileScopeTabs>
+        }
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="mobile-products__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Ghost" @onclick="ReadAsync">Try again</Button></Action></InlineError></div>
+    }
+
+    @if (!Connected)
+    {
+        @* Until the phone signs in to the catalog: said plainly, nothing made up. *@
+        <EmptyState Glyph="IconName.RiShoppingBag3Fill" Title="Products are on the way" Description="What you sell, with prices and stock, will show here so you can change it from your phone." />
+    }
+    else if (_items is null)
+    {
+        @* Shaped as the rows will land: photo, name, price and type, and the availability on the right. *@
+        <div class="mobile-products__loading" role="status" aria-label="Getting your items">
+            @for (var index = 0; index < 6; index++)
+            {
+                <div class="mobile-products__ghost" aria-hidden="true">
+                    <Skeleton Shape="SkeletonShape.Block" Width="var(--ds-mobile-products-thumb)" Height="var(--ds-mobile-products-thumb)" Order="index" />
+                    <span class="mobile-products__ghost-copy"><Skeleton Width="70%" Order="index" /><Skeleton Width="40%" Order="index" /><Skeleton Width="25%" Order="index" /></span>
+                    <Skeleton Width="var(--ds-mobile-products-status)" Order="index" />
+                </div>
+            }
+        </div>
+    }
+    else if (_items.Count == 0)
+    {
+        @* The web's start, in its words: posts first, the other ways one tap away. *@
+        <EmptyState Glyph="IconName.RiShoppingBag3Fill" Title="Add what you sell" Description="@(Discovery.CanReadPosts ? "Start with your social posts. Review the details before adding them." : "A name and a price are enough to start. Your agents use it to answer customers.")">
+            <Action>
+                @if (Discovery.CanReadPosts)
+                {
+                    <Button Size="ButtonSize.Small" @onclick="@(() => Bring("posts"))"><IconLeft><Icon Name="IconName.RiImageFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Import from posts</ChildContent></Button>
+                    <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="OpenAdd">Other ways to add</Button>
+                }
+                else
+                {
+                    <Button Size="ButtonSize.Small" @onclick="@(() => Start("type"))"><IconLeft><Icon Name="IconName.RiPencilFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Enter manually</ChildContent></Button>
+                    <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="OpenAdd">Other ways to add</Button>
+                }
+            </Action>
+        </EmptyState>
+    }
+    else
+    {
+        @* Both cards stay while choosing several: hiding them moved every row up under the finger (Pixel review). *@
+        @if (NewPosts is { Count: > 0 } fresh)
+        {
+            @* New posts found on the connected channels: review them, or put them off (as the web). *@
+            <div class="mobile-products__new" role="status">
+                <span class="mobile-products__new-channels" aria-hidden="true">
+                    @foreach (var channel in PostChannels.Social.Where(channel => fresh.Any(post => post.Channel == channel))) { <ChannelIcon Channel="@channel" Size="IconSize.Sm" /> }
+                </span>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@(fresh.Count == 1 ? "We found 1 new post. Want to add it?" : $"We found {fresh.Count} new posts. Want to add them?")</Typography>
+                <div class="mobile-products__new-actions">
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="DismissNewPosts">Dismiss</Button>
+                    <Button Size="ButtonSize.Small" @onclick="@(() => Bring("posts"))">Review posts</Button>
+                </div>
+            </div>
+        }
+        @if (NeedingLook is { Count: > 0 } needing)
+        {
+            @* Said once, above the list, with one way to see just them (as the web). *@
+            <div class="mobile-products__look" role="status">
+                <span class="mobile-products__look-mark" aria-hidden="true"><Icon Name="IconName.RiErrorWarningFill" Size="IconSize.Sm" /></span>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@AgentKnowledge.NeedsLookLine(needing)</Typography>
+                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="ToggleNeedsLook">@(NeedsLookOn ? "Show all" : needing.Count == 1 ? "Show it" : "Show them")</Button>
+            </div>
+        }
+        @* A sideways swipe on the list moves between the views (designer, 23 November 2026); not while choosing several. *@
+        <MobileTabSwipe Index="@ShownViews.IndexOf(_view)" Count="@ShownViews.Count" IndexChanged="@(index => Show(ShownViews[index]))" Disabled="_selecting">
+        @if (_view == ItemView.Drafts && Shown.Count > 0)
+        {
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-products__note">Drafts aren't used by your agent. Finish the basics and choose Add item when you're ready.</Typography>
+        }
+        @if (Shown.Count == 0)
+        {
+            <EmptyState Glyph="@(Filtering ? IconName.RiSearch2Fill : IconName.RiFileList3Fill)" Title="@EmptyTitle" Description="@EmptyText">
+                <Action>@if (Filtering) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Show all items</Button> }</Action>
+            </EmptyState>
+        }
+        else if (_byCategory)
+        {
+            @foreach (var section in Sections)
+            {
+                <div class="mobile-products__section" role="group" aria-label="@section.Name">
+                    <div class="mobile-products__section-head">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold">@section.Name</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-products__muted">@Plural(section.Items.Count)</Typography>
+                    </div>
+                    @foreach (var item in section.Items) { @Row(item) }
+                </div>
+            }
+        }
+        else
+        {
+            <div class="mobile-products__list" aria-label="@ViewLabel(_view)">
+                @foreach (var item in Shown) { @Row(item) }
+            </div>
+        }
+        </MobileTabSwipe>
+    }
+</section>
+
+<MobileProductActions Open="@(_menu is not null)" AnchorId="@(_menu is { } menu ? AnchorFor(menu.Id) : null)" Item="_menu" OnClose="@(() => _menu = null)"
+                      OnMark="MarkFromMenuAsync" OnPrice="OpenPrice" OnSelect="@(() => StartChoosing(_menu))" OnDelete="@(() => AskDelete(_menu))" />
+
+<SectionContent SectionName="mobile-footer">
+@if (_selecting)
+{
+    @* Choosing several: their actions where the tab bar was (the web's bulk bar). *@
+    @* Four equal tools on the tab bar's glass, each named under its icon, Delete with them (designer, 23 November 2026:
+       a lone bin beside three words read as an afterthought). *@
+    <MobileActionBar Label="Change the chosen items" Tools>
+        <Button Variant="ButtonVariant.Ghost" disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="() => _sheet = ListSheet.MarkMany">
+            <IconLeft><Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Md" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.Small12Medium">Mark as</Typography></ChildContent>
+        </Button>
+        <Button Variant="ButtonVariant.Ghost" disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="() => _sheet = ListSheet.MoveMany">
+            <IconLeft><Icon Name="IconName.RiFolderAddFill" Size="IconSize.Md" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.Small12Medium">Move</Typography></ChildContent>
+        </Button>
+        <Button Variant="ButtonVariant.Ghost" disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="OpenPrices">
+            <IconLeft><Icon Name="IconName.RiPriceTag3Fill" Size="IconSize.Md" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.Small12Medium">Prices</Typography></ChildContent>
+        </Button>
+        <Button Variant="ButtonVariant.Ghost" disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="@(() => AskDelete(null))">
+            <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Md" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.Small12Medium">Delete</Typography></ChildContent>
+        </Button>
+    </MobileActionBar>
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(_sheet != ListSheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="CloseSheet" Footer="@SheetFooter"
+             OnBack="@(_sheet == ListSheet.MoveTo ? EventCallback.Factory.Create(this, () => _sheet = ListSheet.Manage) : _sheet == ListSheet.Manage ? EventCallback.Factory.Create(this, () => _sheet = ListSheet.Category) : default)">
+    @switch (_sheet)
+    {
+        case ListSheet.Availability when _held is { } held:
+            <div class="mobile-products__sheet">
+                @if (ItemGuide.CountsStock(held))
+                {
+                    @* How many are left, changed here; at none it shows as sold out (as the web). *@
+                    <Input FloatingLabel="How many are left" Numeric="NumericInputKind.Integer" maxlength="6" Value="@_stock"
+                           ValueChanged="value => { _stock = value; _needStock = false; _sheetError = null; }" Error="_needStock"
+                           HelperText="@(_needStock ? "Add how many you have to make it available." : "At 0 it shows as sold out.")" />
+                }
+                <div class="mobile-products__choices" role="radiogroup" aria-label="Availability">
+                    @foreach (var choice in Choices)
+                    {
+                        var current = choice;
+                        <ChoiceCard Label="@ChoiceLabel(held, current)" Description="@ChoiceText(held, current)" Picked="@(ItemGuide.Availability(held) == current)" Disabled="@_saving.Contains(held.Id)" OnSelect="@(() => ChooseAsync(held, current))">
+                            <Leading><span class="@($"mobile-products__dot {DotClass(current)}")" aria-hidden="true"></span></Leading>
+                        </ChoiceCard>
+                    }
+                </div>
+                @if (_sheetError is not null) { <InlineError Message="@_sheetError" /> }
+            </div>
+            break;
+        case ListSheet.Category:
+            <div class="mobile-products__sheet">
+                <div class="mobile-products__choices" role="radiogroup" aria-label="Categories">
+                    <ChoiceCard Label="All categories" Description="@Plural(_items?.Count(Live) ?? 0)" Picked="@(_category is null)" OnSelect="@(() => PickCategory(null))" />
+                    @foreach (var category in _categories)
+                    {
+                        var current = category;
+                        <ChoiceCard Label="@current" Description="@Plural(CountIn(current))" Picked="@string.Equals(_category, current, StringComparison.CurrentCultureIgnoreCase)" OnSelect="@(() => PickCategory(current))" />
+                    }
+                </div>
+                <div class="mobile-products__category-tools">
+                    <Toggle Checked="_byCategory" CheckedChanged="on => _byCategory = on" Label="Group the list by category" Stretch />
+                    <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="OpenManage">
+                        <IconLeft><Icon Name="IconName.RiSettings4Fill" Size="IconSize.Sm" /></IconLeft><ChildContent>Manage categories</ChildContent>
+                    </Button>
+                </div>
+            </div>
+            break;
+        case ListSheet.Manage:
+            @ManageView
+            break;
+        case ListSheet.MoveTo when _moving is { } row:
+            <div class="mobile-products__choices" role="radiogroup" aria-label="@($"Where {row.Original}'s items go")">
+                @foreach (var other in _rows.Where(other => other != row && !other.Deleting && other.Name.Trim().Length > 0))
+                {
+                    var target = other.Name.Trim();
+                    <ChoiceCard Label="@target" Picked="@(row.MoveTo == target)" OnSelect="@(() => { row.MoveTo = target; _sheet = ListSheet.Manage; })" />
+                }
+                <ChoiceCard Label="No category" Picked="@(row.MoveTo.Length == 0)" OnSelect="@(() => { row.MoveTo = string.Empty; _sheet = ListSheet.Manage; })" />
+            </div>
+            break;
+        case ListSheet.Add:
+            @* The web's ways in, in its words (designer, 23 November 2026): posts first, then the other ways. A camera
+               photo is added on the item's own page, under Photos. *@
+            <div class="mobile-products__ways">
+                @if (Discovery.CanReadPosts)
+                {
+                    <MobileMenuRow Label="Import from posts" Glyph="IconName.RiImageFill" Class="mobile-products__way is-posts" OnClick="@(() => Bring("posts"))" />
+                    <Typography TextStyle="TextStyle.Small12Semibold" As="h3" Class="mobile-products__ways-head">Other ways to add</Typography>
+                }
+                <MobileMenuRow Label="Enter manually" Glyph="IconName.RiPencilFill" Class="mobile-products__way is-one" OnClick="@(() => Start("type"))" />
+                @if (Discovery.CanReadPosts)
+                {
+                    <MobileMenuRow Label="Use a post link" Glyph="IconName.RiLinksFill" Class="mobile-products__way is-link" OnClick="@(() => Bring("link"))" />
+                }
+                @* A file or pasted words are read on the phone, so a price list always works (a photo only where it can be read). *@
+                <MobileMenuRow Label="Import a price list" Glyph="IconName.RiFileList3Fill" Class="mobile-products__way is-list" OnClick="@(() => Bring("list"))" />
+            </div>
+            break;
+        case ListSheet.Price when _held is { } priced:
+            <div class="mobile-products__sheet">
+                <Input @ref="_priceField" FloatingLabel="@(priced.PriceType == PriceType.From ? "Starting price" : "Price")" PrefixText="@CurrencyAmount.Symbol(priced.CurrencyCode)" Numeric="NumericInputKind.Decimal" maxlength="16"
+                       Value="@_price" ValueChanged="value => { _price = value; _sheetError = null; }" Error="@(_sheetError is not null)"
+                       HelperText="@(_sheetError ?? $"Now {PriceWords.For(priced).Main}{(PriceWords.For(priced).Detail is { } detail ? $" {detail}" : null)}")" />
+            </div>
+            break;
+        case ListSheet.MarkMany:
+            <div class="mobile-products__choices" role="radiogroup" aria-label="Mark as">
+                @foreach (var choice in Choices)
+                {
+                    var current = choice;
+                    <ChoiceCard Label="@(current switch { ItemAvailability.Available => "Available", ItemAvailability.SoldOut => "Unavailable", _ => "Hidden" })"
+                                Description="@(current switch { ItemAvailability.Available => "Customers can order or book them", ItemAvailability.SoldOut => "Sold out, or not booking, for now", _ => "Not offered. Kept for later" })"
+                                Disabled="_bulkBusy" OnSelect="@(() => MarkManyAsync(current))">
+                        <Leading><span class="@($"mobile-products__dot {DotClass(current)}")" aria-hidden="true"></span></Leading>
+                    </ChoiceCard>
+                }
+            </div>
+            break;
+        case ListSheet.MoveMany:
+            <div class="mobile-products__choices" role="radiogroup" aria-label="Move to category">
+                @foreach (var category in _categories)
+                {
+                    var current = category;
+                    <ChoiceCard Label="@current" Description="@Plural(CountIn(current))" Disabled="_bulkBusy" OnSelect="@(() => MoveManyAsync(current))" />
+                }
+                <ChoiceCard Label="No category" Disabled="_bulkBusy" OnSelect="@(() => MoveManyAsync(string.Empty))" />
+            </div>
+            break;
+        case ListSheet.Prices when _adjust is { } adjust:
+            @PricesView(adjust)
+            break;
+        case ListSheet.Delete:
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-products__secondary">@(_deleting.Count > 1 ? "They're removed from your list, and your agents stop offering them. To stop offering something for a while, hide it instead." : "It's removed from your list, and your agents stop offering it. To stop offering it for a while, hide it instead.")</Typography>
+            break;
+    }
+</MobileSheet>
+</SectionContent>
+
+@code {
+    private RenderFragment Row(CatalogEntry item) => @<MobileProductRow @key="item.Id" Item="item" AnchorId="@AnchorFor(item.Id)" Held="@(_held?.Id == item.Id || _menu?.Id == item.Id)" Busy="@_saving.Contains(item.Id)"
+                                                                    Selecting="_selecting" Selected="@_chosen.Contains(item.Id)"
+                                                                    OnOpen="@(() => OpenRow(item))" OnAvailability="@(() => OpenAvailability(item))" />;
+
+    private RenderFragment? SheetFooter => _sheet switch
+    {
+        ListSheet.Availability when _held is { } held && ItemGuide.CountsStock(held) =>
+            @<Button FullWidth Busy="@_saving.Contains(held.Id)" disabled="@(NumberText.Integer(_stock, 999999) is null)" @onclick="@(() => SaveStockAsync(held))">Save count</Button>,
+        ListSheet.Price when _held is { } priced =>
+            @<MobileKeepKeyboard><Button FullWidth Busy="@_saving.Contains(priced.Id)" @onclick="@(() => SavePriceAsync(priced))">Save price</Button></MobileKeepKeyboard>,
+        ListSheet.Prices when _adjust is { } adjust =>
+            @<MobileKeepKeyboard><Button FullWidth Busy="_bulkBusy" disabled="@(adjust.Changes.Count == 0)" @onclick="ApplyPricesAsync">@(adjust.Changes.Count switch { 0 => "Change prices", 1 => "Change 1 price", var count => $"Change {count} prices" })</Button></MobileKeepKeyboard>,
+        ListSheet.Delete => @<div class="mobile-products__sheet-actions">
+            <Button Variant="ButtonVariant.Secondary" disabled="_bulkBusy" @onclick="CloseSheet">Keep @(_deleting.Count > 1 ? "them" : "it")</Button>
+            <Button Variant="ButtonVariant.Destructive" Busy="_bulkBusy" @onclick="DeleteAsync">Delete</Button>
+        </div>,
+        ListSheet.Manage => @<Button FullWidth Busy="_categoriesSaving" disabled="@(_rows.Any(row => !row.Deleting && row.Name.Trim().Length == 0))" @onclick="SaveCategoriesAsync">Save categories</Button>,
+        _ => null,
+    };
+
+    // Raise or lower, by a percentage or an amount, with every change shown before it's made (the web's Change prices).
+    private RenderFragment PricesView(PriceAdjustment adjust) => @<div class="mobile-products__sheet">
+        <SegmentedControl TValue="string" Label="Raise or lower" Options="PriceAdjustment.Directions" Value="@adjust.Direction" ValueChanged="value => adjust.Direction = value" />
+        <div class="mobile-products__by">
+            <Input @ref="_byField" FloatingLabel="By" Numeric="NumericInputKind.Decimal" maxlength="12" Value="@adjust.Amount" ValueChanged="value => { adjust.Amount = value; _sheetError = null; }"
+                   Error="@(adjust.Amount is { Length: > 0 } && adjust.By is null)" HelperText="@(adjust.Amount is { Length: > 0 } && adjust.By is null ? adjust.AmountHelp : null)" />
+            <SegmentedControl TValue="string" Label="Percentage or amount" Options="adjust.Units" Value="@adjust.Unit" ValueChanged="value => adjust.Unit = value" />
+        </div>
+        @if (adjust.Issue is { } issue) { <InlineError Message="@issue" /> }
+        @if (adjust.Changes is { Count: > 0 } changes)
+        {
+            <ul class="mobile-products__preview" aria-label="New prices">
+                @foreach (var change in changes)
+                {
+                    <li><Typography TextStyle="TextStyle.BodySmallMedium" Prose>@change.Before.Name</Typography><Typography TextStyle="TextStyle.Small12Medium" Class="mobile-products__muted">@($"{change.Was} → {change.Now}")</Typography></li>
+                }
+            </ul>
+        }
+        @if (adjust.Note.Length > 0) { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-products__muted">@adjust.Note</Typography> }
+        @if (_sheetError is not null) { <InlineError Message="@_sheetError" /> }
+    </div>;
+
+    // The categories in one place, as the web's manager: their order, renaming (to another's name joins them), adding,
+    // and deleting, which first asks where its items go. Nothing changes until Save.
+    private RenderFragment ManageView => @<div class="mobile-products__sheet">
+        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-products__muted">Their order is the order your list shows them in. Rename one to another's name to join them.</Typography>
+        <ol class="mobile-products__categories" aria-label="Your categories">
+            @for (var index = 0; index < _rows.Count; index++)
+            {
+                var row = _rows[index];
+                var position = index;
+                <li @key="row.Key" class="@(row.Deleting ? "mobile-products__category is-deleting" : "mobile-products__category")">
+                    <div class="mobile-products__category-line">
+                        <Input FloatingLabel="@(row.Original is null ? "New category" : "Name")" maxlength="40" Value="@row.Name" ValueChanged="value => row.Name = value ?? string.Empty"
+                               Disabled="row.Deleting" Error="@(!row.Deleting && row.Name.Trim().Length == 0)" HelperText="@(row.Deleting ? null : RowNote(row))" />
+                        <div class="mobile-products__category-move">
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-products__up" aria-label="@($"Move {row.Name} up")" disabled="@(position == 0)" @onclick="() => MoveRow(position, -1)"><IconLeft><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconLeft></Button>
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@($"Move {row.Name} down")" disabled="@(position == _rows.Count - 1)" @onclick="() => MoveRow(position, 1)"><IconLeft><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconLeft></Button>
+                        </div>
+                    </div>
+                    <div class="mobile-products__category-foot">
+                        <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-products__muted">@RowCount(row)</Typography>
+                        @if (row.Deleting)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => row.Deleting = false">Keep it</Button>
+                        }
+                        else
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-products__category-delete" aria-label="@($"Delete {row.Name}")" @onclick="() => StartDelete(row)">Delete</Button>
+                        }
+                    </div>
+                    @if (row.Deleting)
+                    {
+                        <MobileFieldRow Label="@($"Move its {ItemsIn(row)} {(ItemsIn(row) == 1 ? "item" : "items")} to")" Picker Value="@(row.MoveTo.Length > 0 ? row.MoveTo : "No category")" OnClick="() => { _moving = row; _sheet = ListSheet.MoveTo; }" />
+                    }
+                </li>
+            }
+        </ol>
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-products__add-category" @onclick="AddRow">
+            <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add a category</ChildContent>
+        </Button>
+        @if (_sheetError is not null) { <InlineError Message="@_sheetError" /> }
+    </div>;
+}

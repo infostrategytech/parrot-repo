@@ -1,0 +1,661 @@
+@attribute [Route(MobileRoutes.InboxThread)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject IInboxData Data
+@inject IInboxLiveData LiveData
+@inject InboxSession Session
+@inject InboxAgentSession AgentSession
+@inject IInboxAgentActions AgentActions
+@inject IInboxMediaData MediaData
+@inject IInboxNotes Notes
+@inject IInboxCustomerData CustomerData
+@inject IInboxCustomerTasks CustomerTasks
+@inject IInboxTaskWork TaskWork
+@inject IInboxPlatformNavigation PlatformNavigation
+@inject IInboxSavedReplies SavedReplies
+@inject IInboxAttachmentDevice Device
+@inject IInboxVoiceCapture VoiceCapture
+@inject ToastService Toasts
+@inject IMobileShellData ShellData
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject MobileHostState Host
+
+<PageTitle>@MobileBrand.PageTitle(_thread?.Conversation.Name ?? "Conversation")</PageTitle>
+<SectionContent SectionName="mobile-header"><MobileConversationHeader Conversation="_thread?.Conversation" Loading="@(_thread is null && _error is null)" OnBack="BackAsync" BackLabel="@(FromOverviewConcept ? "Back to Overview" : "Back to Inbox")" OnDetails="@(() => OpenDetails())" NoteCount="_notes.Count" /></SectionContent>
+<SectionContent SectionName="mobile-footer">
+    @if (_thread is not null && _draft is not null)
+    {
+        @if (CurrentAttention is { } attention)
+        {
+            <MobileInboxAttention Warning="@(attention.AgentMode == "answer")" Label="@attention.Label" Text="@attention.Text" Action="@attention.Action" Glyph="attention.Glyph" Index="@Math.Min(_attentionIndex, AttentionItems.Count - 1)" Count="@AttentionItems.Count" OnIndex="@(index => _attentionIndex = index)" OnOpen="OpenAttentionAsync" Disabled="@(_workBusy || _draft.Sending || _agent?.Busy == true)"
+                Avatar="@(attention.AgentMode == "answer" ? WaitingFace : null)" Actions="@(attention.AgentMode == "answer" ? QuestionActions : null)" />
+        }
+        @if (_workError is not null) { <div class="mobile-thread__action-error"><InlineError Message="@_workError"><Action><Button Variant="ButtonVariant.Ghost" @onclick="ReadWorkAsync">Refresh tasks</Button></Action></InlineError></div> }
+        @if (_thread.ReplyWindowEndsAt is { } windowEnds)
+        { <MobileReplyWindow EndsAt="windowEnds" Platform="@WindowPlatform" CustomerName="@CustomerName" LinkLabel="@WindowLink?.Label" OnOpen="OpenWindowLinkAsync" OnClosed="ReplyWindowJustClosed" /> }
+        @if (!ReplyWindowClosed)
+        {
+        @if (_agent?.Control is { } control)
+        {
+            <MobileReplyControl Control="control" NeedsRefresh="_agent.NeedsRefresh" Busy="@(_agent.Busy || _checkingControl || _draft.Sending || _voice is not null || _voiceStarting)"
+                TakeOverExpanded="_takeoverOpen" TakingOver="@(_agent.Busy && _agent.Pending?.Action == InboxAgentAction.TakeOver)" PendingMinutes="_agent.Pending?.Minutes" Error="@_agent.Error"
+                OnTakeOver="ToggleTakeOver" OnDuration="TakeOverAsync" OnReturn="ToggleReturn" OnRefresh="RefreshControlAsync"
+                ReturnExpanded="_returnOpen" Returning="@(_agent.Busy && _agent.Pending?.Action == InboxAgentAction.ReturnToAgent)"
+                KeepsDraft="@(!string.IsNullOrWhiteSpace(_draft.Text) || _draft.Attachment is not null)" OnConfirmReturn="@(() => RunAgentActionAsync(InboxAgentAction.ReturnToAgent))" />
+        }
+        @if (_agent?.Error is { } actionError && !_agentSheetOpen && !_takeoverOpen && !_returnOpen)
+        { <div class="mobile-thread__action-error"><InlineError Message="@actionError" /></div> }
+        @if (_thread.CanReply)
+        {
+            @if (_agent?.Control is null && _agent?.NeedsRefresh != true || _agent?.Control?.HumanReplyAllowed == true && !_agent.NeedsRefresh)
+            {
+                @* Grows in as the take-over card closes, so the two move as one (designer: cards grow out and back in). Only then:
+                   on opening a chat it is simply there, or it would push the conversation up as the page arrives. *@
+                <div class="mobile-thread__composer @(_composerGrows ? "is-growing" : null)"><div class="mobile-thread__composer-clip">
+                    <MobileMessageComposer @ref="_composer" Text="@_draft.Text" TextChanged="SetText" ReplyTo="_draft.ReplyTo" OnCancelReply="CancelReply" Attachment="_draft.Attachment" More="_draft.More" OnRemoveAttachment="RemoveAttachment" OnRemoveFile="RemoveFile" OnFiles="AttachmentsSelected" OnTools="OpenComposerToolsAsync" Busy="@(_draft.Sending || _checkingControl)" Disabled="@(_agent?.Busy == true)" Error="@_draft.Error" OnSend="SendAsync"
+                        ToolsOpen="_toolsOpen" OnCloseTools="@(() => _toolsOpen = false)" CanAttach="_thread.CanAttach" AttachmentRestriction="@_thread.AttachmentRestriction" OnFile="AttachmentSelected" OnSavedReplies="@(SavedReplies.Available ? EventCallback.Factory.Create(this, OpenSavedRepliesAsync) : default)"
+                        OnTypingFocus="@(() => _toolsOpen = false)" CanRecordVoice="_thread.CanRecordVoice" VoiceStarting="_voiceStarting" OnRecord="StartVoiceAsync"
+                        Recording="_voice" OnVoiceCancel="CancelVoiceAsync" OnVoiceFinished="VoiceFinishedAsync" OnVoiceError="VoiceErrorAsync" />
+                </div></div>
+            }
+        }
+        else
+        {
+            <div class="mobile-thread__restriction"><InlineError Tone="InlineErrorTone.Info" Message="@(_thread.ReplyRestriction ?? "Replies aren’t available for this conversation right now.")" /></div>
+        }
+        }
+    }
+</SectionContent>
+
+@if (_error is not null)
+{
+    <div class="mobile-thread__error"><InlineError Message="@_error"><Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ReloadAsync">Try again</Button></Action></InlineError></div>
+}
+else if (_thread is null)
+{
+    <div class="mobile-thread__loading" role="status" aria-label="Loading conversation"><Skeleton Width="70%" Height="96px" /><Skeleton Width="80%" Height="112px" /><Skeleton Width="65%" Height="80px" /></div>
+}
+else
+{
+    <div class="mobile-thread" @ref="_timeline">
+        @if (_before is not null)
+        {
+            <div class="mobile-thread__older"><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_loadingOlder" @onclick="LoadOlderAsync">Earlier messages</Button></div>
+        }
+        @if (_olderError is not null) { <InlineError Message="@_olderError" /> }
+        @foreach (var group in Timeline.GroupBy(item => item.At.LocalDateTime.Date))
+        {
+            <ConversationDateDivider Label="@DateLabel(group.Key)" Date="@DateOnly.FromDateTime(group.Key)" />
+            InboxChatMessage? previousMessage = null;
+            @foreach (var item in group)
+            {
+                @if (item.Message is { } message)
+                {
+                    <MobileMessageBubble @key="message.Id" Message="message" CurrentUserId="@_userId" ShowAuthor="@InboxMessageAuthors.StartsGroup(previousMessage, message)" CustomerName="@_thread.Conversation.Name" OnOpen="@(file => OpenAttachmentAsync(message, file))" OnJump="JumpToQuoteAsync" OnReply="SelectReplyAsync" CanReply="@(_thread.CanReply && _thread.CanQuote && !ReplyWindowClosed && _draft?.Sending != true)" OnAgents="ShowInvolved" />
+                    previousMessage = message;
+                }
+                else if (item.Note is { } note)
+                { <MobileNoteCard @key="note.Id" Note="note" InThread /> previousMessage = null; }
+                else if (item.Event is { } said)
+                { <MobileChatEvent @key="said.Id" Text="@said.Text" At="@said.At" /> previousMessage = null; }
+            }
+        }
+        @if (ShowActivity && _activity is { } activity)
+        { <MobileAgentActivity @key="activity.RunId" Activity="activity" /> }
+        @if (_liveUnavailable)
+        { <InlineError Tone="InlineErrorTone.Info" Message="Live updates paused. Your messages are still here."><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ReloadAsync">Reconnect</Button></Action></InlineError> }
+    </div>
+}
+
+<SectionContent SectionName="mobile-overlay">
+<MediaViewer Item="_viewer" Mobile OnClose="CloseViewer" OnSave="SaveViewedAttachmentAsync" />
+<MobileMessageActions Open="_messageActionsOpen" MessageId="@_held?.Id" CanReply="@(_thread is { CanReply: true, CanQuote: true } && !ReplyWindowClosed && _draft?.Sending != true)" CanCopy="@(!string.IsNullOrWhiteSpace(_held?.Text))"
+    CanCorrect="@CanCorrectHeld" OnCorrect="OpenCorrection"
+    OnClose="@(() => _messageActionsOpen = false)" OnReply="ReplyToHeldAsync" OnCopy="CopyHeldAsync" />
+<MobileSheet Open="_agentSheetOpen" Title="@AgentSheetTitle" View="@_sheetMode" OnClose="CloseAgentSheet">
+    <ChildContent>
+        <div class="mobile-thread__sheet-content">
+            @if (_sheetMode == "involved" && _involved is { } involved)
+            {
+                @* Who worked on a reply from several agents (the web's list on a click; designer, 23 November 2026). *@
+                <ul class="mobile-thread__agents">
+                    @foreach (var agent in involved.AgentsInvolved)
+                    {
+                        <li class="mobile-thread__agent"><MobileMessageAuthor Identity="agent" AvatarOnly /><Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@agent.Name</Typography></li>
+                    }
+                </ul>
+            }
+            else if (_agent?.Control is { } sheetControl)
+            {
+                @if (_sheetMode == "return")
+                {
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@sheetControl.Who will handle customer replies again.</Typography>
+                    @if (!string.IsNullOrWhiteSpace(_draft?.Text) || _draft?.Attachment is not null)
+                    { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your unsent reply will stay in your draft. It won’t be sent.</Typography> }
+                }
+                else if (_sheetMode == "answer")
+                {
+                    @if (_preparedReply is not null)
+                    {
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Answer saved. Nothing has been sent to the customer.</Typography>
+                        <div class="mobile-thread__request-context"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@_preparedReply</Typography></div>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>You already have an unsent reply. Replace it with this answer, or keep your draft.</Typography>
+                    }
+                    else
+                    {
+                        @* The agent's question as its own bubble, its face beside it (designer, 15 November 2026, as on the web). *@
+                        <div class="mobile-thread__asked">
+                            <div class="mobile-thread__asked-bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@sheetControl.Question?.Text</Typography></div>
+                            <span aria-hidden="true">@AgentFace</span>
+                        </div>
+                        <TextArea Value="@_agent.Answer" ValueChanged="SetAgentAnswer" AriaLabel="Your answer for the agent" Placeholder="Type the answer" Rows="4" AutoGrow StableInitialValue Disabled="_agent.Busy" MaxLength="sheetControl.MaxAnswerLength" TextStyle="TextStyle.BodyDefaultMedium" />
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-thread__asked-note">@AnswerCommitment(sheetControl)</Typography>
+                        @if (sheetControl.CanSaveAnswer == true)
+                        {
+                            <Checkbox Label="Save for next time" State="@(_saveForNextTime ? CheckboxState.Checked : CheckboxState.Unchecked)"
+                                      StateChanged="@(state => _saveForNextTime = state == CheckboxState.Checked)" Disabled="_agent.Busy" />
+                        }
+                        @if (FromOverviewConcept)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="_agent.Busy" @onclick="ViewPreviewConversation">View conversation</Button>
+                        }
+                    }
+                }
+                else if (_sheetMode == "correct" && _correcting is { } corrected)
+                {
+                    @* Kept simple on the phone (designer, 16 November 2026): what the agent said, then the better answer. *@
+                    <div class="mobile-thread__asked">
+                        <div class="mobile-thread__asked-bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@corrected.Text</Typography></div>
+                        <span aria-hidden="true">@AgentFace</span>
+                    </div>
+                    <TextArea Value="@_correction" ValueChanged="@((string? text) => _correction = text ?? "")" AriaLabel="Correction for the agent" Placeholder="@($"What should {sheetControl.AgentName} say next time?")" Rows="4" AutoGrow StableInitialValue Disabled="_agent.Busy" MaxLength="InboxAgentCommand.MaxAnswerLength" TextStyle="TextStyle.BodyDefaultMedium" />
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-thread__asked-note">@($"What was already sent stays as it is. {sheetControl.AgentName} will use this next time.")</Typography>
+                }
+                else if (_sheetMode == "approval")
+                {
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Check the action before @sheetControl.AgentName continues.</Typography>
+                    <div class="mobile-thread__request-context"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@sheetControl.Approval?.Description</Typography></div>
+                    @if (!string.IsNullOrWhiteSpace(sheetControl.Approval?.Tool))
+                    { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@sheetControl.Approval.Tool</Typography> }
+                }
+                @if (_agent.Error is { } sheetError) { <InlineError Message="@sheetError" /> }
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        @if (_sheetMode == "involved") { }
+        else if (_agent is not null)
+        {
+            <div class="mobile-thread__sheet-actions">
+                @if (_agent.NeedsRefresh)
+                { <Button FullWidth Busy="_checkingControl" @onclick="RefreshControlAsync">Refresh conversation</Button> }
+                else if (_sheetMode == "return")
+                { <Button FullWidth Busy="_agent.Busy" @onclick="@(() => RunAgentActionAsync(InboxAgentAction.ReturnToAgent))">@(_agent.Control?.Shared == true ? "Return to your agents" : $"Return to {_agent.Control?.AgentName}")</Button> }
+                else if (_sheetMode == "answer" && _preparedReply is not null)
+                {
+                    <Button Variant="ButtonVariant.Secondary" @onclick="CloseAgentSheet">Keep my draft</Button>
+                    <Button @onclick="UsePreparedReply">Replace draft</Button>
+                }
+                else if (_sheetMode == "answer")
+                {
+                    <Button FullWidth Busy="_agent.Busy" disabled="@(_agent.Control?.CanAnswer != true || string.IsNullOrWhiteSpace(_agent.Answer) || _agent.Answer.Length > _agent.Control.MaxAnswerLength)" @onclick="@(() => RunAgentActionAsync(InboxAgentAction.Answer))">
+                        @(_agent.Control?.CanSaveAnswer is not null ? "Send to agent" : !FromOverviewConcept ? "Save answer" : _agent.Control?.Owner == InboxReplyOwner.Agent ? $"Let {_agent.Control.AgentName} reply" : "Prepare a reply draft")
+                    </Button>
+                }
+                else if (_sheetMode == "correct")
+                { <Button FullWidth Busy="_agent.Busy" disabled="@(string.IsNullOrWhiteSpace(_correction) || _correction.Length > InboxAgentCommand.MaxAnswerLength)" @onclick="@(() => RunAgentActionAsync(InboxAgentAction.Correct))">Save correction</Button> }
+                else if (_sheetMode == "approval")
+                {
+                    <Button Variant="ButtonVariant.Secondary" disabled="_agent.Busy" @onclick="@(() => RunAgentActionAsync(InboxAgentAction.Deny))">Don’t allow</Button>
+                    <Button Busy="_agent.Busy" @onclick="@(() => RunAgentActionAsync(InboxAgentAction.Approve))">Approve</Button>
+                }
+            </div>
+        }
+        else if (_agent?.NeedsRefresh == true)
+        { <Button FullWidth Busy="_checkingControl" @onclick="RefreshControlAsync">Refresh conversation</Button> }
+        else
+        { <Button Variant="ButtonVariant.Ghost" FullWidth disabled="@(_agent?.Busy == true)" @onclick="CloseAgentSheet">Cancel</Button> }
+    </Footer>
+</MobileSheet>
+
+@* One sheet for the conversation's own content (Sheet Lab, Glass; designer, 15 November 2026): customer details with
+   the team's notes, saved replies, and a message's long-press actions. Moving from one to another reshapes the same
+   card instead of closing one sheet and opening another; Back returns to where you came from. *@
+<MobileSheet Open="@(_panel != ThreadSheet.None)" Title="@PanelTitle" View="@_panel.ToString()" OnClose="ClosePanel" OnClosed="PanelClosedAsync"
+             OnBack="@(_panelFrom == ThreadSheet.None ? default : EventCallback.Factory.Create(this, PanelBack))"
+             Footer="@(_panel switch { ThreadSheet.TaskQuestion => WorkFooter, ThreadSheet.NewNote => NewNoteFooter, ThreadSheet.DeleteNote => DeleteNoteFooter, _ => null })">
+    @if (_panel == ThreadSheet.Customer)
+    {
+        @if (_thread is not null)
+        {
+            <MobileCustomerDetails Conversation="_thread.Conversation" Details="_customer" Loading="_customerLoading" Error="@_customerError" OnRetry="LoadCustomerAsync"
+                Notes="_notes" NotesLoading="_notesLoading" NotesError="@_notesError" OnRetryNotes="@(() => LoadNotesAsync(_generation))" OnNotes="@(() => CustomerView(ThreadSheet.Notes))" OnAddNote="@(Notes.CanAddNote ? EventCallback.Factory.Create(this, OpenNote) : default)"
+                OnDeleteNote="@(Notes.CanDeleteNote ? EventCallback.Factory.Create<InboxNote>(this, OpenDeleteNote) : default)"
+                OnTasks="@(() => CustomerView(ThreadSheet.Tasks))" OnTask="OpenCustomerTask" OnCopy="CopyCustomerValueAsync" OnPlatform="OpenPlatformAsync" OnAddTask="OpenNewTaskAsync"
+                Media="_customerMedia" MediaLoading="_customerMediaLoading" MediaError="@_customerMediaError" OnRetryMedia="@(() => LoadCustomerMediaAsync(true))" OnMedia="@(() => CustomerView(ThreadSheet.Media))" OnOpenMedia="OpenCustomerMedia" />
+        }
+    }
+    else if (_panel == ThreadSheet.Notes)
+    {
+        @if (Notes.CanAddNote)
+        {
+            <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="OpenNote">Add internal note</Button>
+        }
+        @if (_notesLoading) { <Skeleton Width="100%" Height="64px" /> }
+        else if (_notesError is not null) { <InlineError Message="@_notesError"><Action><Button Variant="ButtonVariant.Ghost" @onclick="@(() => LoadNotesAsync(_generation))">Try again</Button></Action></InlineError> }
+        else if (_notes.Count == 0) { <Typography TextStyle="TextStyle.BodySmallMedium">No internal notes yet.</Typography> }
+        <div class="mobile-details__notes">
+            @foreach (var note in _notes.OrderByDescending(note => note.CreatedAt))
+            {
+                <MobileNoteCard @key="note.Id" Note="note" OnDelete="@(Notes.CanDeleteNote ? EventCallback.Factory.Create(this, () => OpenDeleteNote(note)) : default)" />
+            }
+        </div>
+    }
+    else if (_panel == ThreadSheet.NewNote)
+    {
+        <div class="mobile-thread__sheet-content"><Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Only your team can see this. It won't be sent to the customer.</Typography>
+            <TextArea Value="@_noteText" ValueChanged="SetNoteText" AriaLabel="Note for your team" Placeholder="What should your team know?" Rows="4" AutoGrow StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" MaxLength="InboxNote.MaxLength" Disabled="_addingNote" />
+            @if (_noteError is not null) { <InlineError Message="@_noteError" /> }
+        </div>
+    }
+    else if (_panel == ThreadSheet.DeleteNote && _noteToDelete is { } noteToDelete)
+    {
+        <div class="mobile-thread__sheet-content">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>This removes the note for your whole team. The customer won’t see anything.</Typography>
+            <MobileNoteCard Note="noteToDelete" />
+            @if (_noteError is not null) { <InlineError Message="@_noteError" /> }
+        </div>
+    }
+    else if (_panel == ThreadSheet.Tasks)
+    {
+        @foreach (var task in _customer?.Tasks ?? []) { <MobileCustomerTask Task="task" OnOpen="@(() => OpenCustomerTask(task))" /> }
+    }
+    else if (_panel == ThreadSheet.TaskQuestion && _selectedQuestion is { } question)
+    {
+        <MobileTaskQuestion Question="question" Viewer="@_userId" Answer="@_questionAnswer" AnswerChanged="SetQuestionAnswer" Busy="_workBusy" Error="@_taskError" />
+    }
+    else if (_panel == ThreadSheet.Media)
+    {
+        <div class="mobile-saved">@foreach (var item in _customerMedia) { <MobileMenuRow Label="@item.File.Name" Description="@item.Message.ReceivedAt.ToLocalTime().ToString("d MMM, h:mm tt")" Glyph="@(item.File.IsImage ? IconName.RiImageFill : IconName.RiFileTextFill)" OnClick="@(() => OpenCustomerMedia(item))" /> }
+            @if (_customerMediaError is not null) { <InlineError Message="@_customerMediaError" /> }
+            @if (_customerMediaBefore is not null || _customerMediaError is not null) { <Button Variant="ButtonVariant.Ghost" Busy="_customerMediaLoading" @onclick="@(() => LoadCustomerMediaAsync(false))">Show older</Button> }
+        </div>
+    }
+    else if (_panel == ThreadSheet.SavedReplies)
+    {
+        <div class="mobile-saved">
+            <SearchField Value="@_savedSearch" ValueChanged="@((string? value) => _savedSearch = value ?? "")" Placeholder="Search saved replies" AriaLabel="Search saved replies" Class="mobile-saved__search" />
+            @if (_savedError is not null) { <InlineError Message="@_savedError" /> }
+            else if (_saved is null) { <Skeleton Width="100%" Height="64px" /><Skeleton Width="100%" Height="64px" /> }
+            else if (!SavedMatches.Any()) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>No saved reply matches “@_savedSearch”.</Typography> }
+            else { @foreach (var reply in SavedMatches) { <MobileMenuRow @key="reply.Id" Label="@reply.Title" Description="@reply.Text" Glyph="IconName.RiBookmarkFill" OnClick="@(() => UseSavedReplyAsync(reply))" /> } }
+        </div>
+    }
+</MobileSheet>
+<TaskEditorSheet Open="_creatingTask" Customer="ChatCustomer" OnClose="@(() => _creatingTask = false)" OnSaved="TaskCreatedAsync" />
+
+</SectionContent>
+
+@code {
+    // Page-owned callbacks/state, shell-owned overlay placement (outside the chat scroll region).
+    private RenderFragment WorkFooter => @<div class="mobile-thread__sheet-actions">
+        @if (_selectedQuestion is { } question && question.Waits(_userId))
+        {
+            @if (question.Answer is not null) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" disabled="_workBusy" @onclick="@(() => ActOnQuestionAsync())">Done</Button><Button Size="ButtonSize.Small" Busy="_workBusy" @onclick="@(() => ActOnQuestionAsync(true))">Use in reply</Button> }
+            else { <Button FullWidth Busy="_workBusy" disabled="@string.IsNullOrWhiteSpace(_questionAnswer)" @onclick="@(() => ActOnQuestionAsync())">Send answer</Button> }
+        }
+    </div>;
+    private string CustomerName => _thread?.Conversation.Name.Split(' ')[0] ?? "the customer";
+    private RenderFragment AgentFace => @<MobileMessageAuthor Identity="@(_agent?.Control?.Agent)" AvatarOnly />;
+    // Kora in its "Waiting for you" state (head tilt and clock badge): it needs your answer.
+    private RenderFragment WaitingFace => @<MobileMessageAuthor Identity="@(_agent?.Control?.Agent)" AvatarOnly State="PresenceAvatarState.Waiting" />;
+    // Answer it, or Done when it no longer needs one: nothing is sent or learned (designer, 16 November 2026, as on the web).
+    private RenderFragment QuestionActions => @<text>
+        <Button Size="ButtonSize.Small" aria-label="@($"Answer {AgentName}")" disabled="@(_agent?.Control?.CanAnswer != true || _agent.Busy || _draft?.Sending == true)" @onclick="@(() => OpenAgentSheet("answer"))">Answer</Button>
+        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@(_agent?.Busy == true && _agent.Pending?.Action == InboxAgentAction.MarkDone)" disabled="@(_agent?.Busy == true || _draft?.Sending == true)" @onclick="MarkQuestionDoneAsync">Done</Button>
+    </text>;
+    private RenderFragment NewNoteFooter => @<div class="mobile-thread__sheet-actions"><Button Variant="ButtonVariant.Secondary" disabled="_addingNote" @onclick="ClosePanel">Cancel</Button><Button Busy="_addingNote" disabled="@string.IsNullOrWhiteSpace(_noteText)" @onclick="AddNoteAsync">Add note</Button></div>;
+    private RenderFragment DeleteNoteFooter => @<div class="mobile-thread__sheet-actions"><Button Variant="ButtonVariant.Secondary" disabled="_deletingNote" @onclick="ClosePanel">Cancel</Button><Button Variant="ButtonVariant.Destructive" Busy="_deletingNote" @onclick="DeleteNoteAsync">Delete note</Button></div>;
+    [SupplyParameterFromQuery(Name = "connection")] public string? Connection { get; set; }
+    [SupplyParameterFromQuery(Name = "sender")] public string? Sender { get; set; }
+    [SupplyParameterFromQuery(Name = "task")] public string? TaskId { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? PreviewOrigin { get; set; }
+    [SupplyParameterFromQuery(Name = "answer")] public string? PreviewQuestionId { get; set; }
+    [SupplyParameterFromQuery(Name = "approval")] public string? PreviewApprovalId { get; set; }
+    private bool FromOverviewConcept => MobileOverviewPreview.Enabled && Host.ShowOverviewConcept && PreviewOrigin == MobileOverviewPreview.Origin;
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _read;
+    private IJSObjectReference? _module, _binding;
+    private InboxThreadPage? _thread;
+    private InboxConversationKey _key;
+    private InboxDraft? _draft;
+    private InboxAgentInteraction? _agent;
+    private bool _agentSheetOpen, _checkingControl, _takeoverOpen, _returnOpen, _composerGrows;
+    private string _sheetMode = "";
+    private string? _preparedReply;
+    private readonly List<InboxChatMessage> _messages = [];
+    private ElementReference _timeline;
+    private string _workspace = "", _signature = "", _userId = "";
+    private string? _error, _olderError, _before;
+    private bool _disposed, _loadingOlder, _latest, _bindNeeded, _markRead;
+    private bool _prependAnchor;
+    private int _generation;
+
+    protected override void OnInitialized()
+    {
+        Host.BackRequested += CloseSheetOnBack;
+        Host.AppSuspended += OnAppSuspended;
+        TaskWork.Changed += WorkChanged;
+        _ = ObserveControlExpiryAsync();
+    }
+    private async Task ObserveControlExpiryAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_lifetime.Token))
+                await InvokeAsync(async () => {
+                    if (_agent is { Busy: false, NeedsRefresh: false, Control.ControlUntil: { } until } && until <= DateTimeOffset.UtcNow)
+                    { await RefreshControlAsync(); StateHasChanged(); }
+                });
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var signature = FromOverviewConcept ? $"{Connection}:{Sender}:{TaskId}:overview:{PreviewQuestionId}:{PreviewApprovalId}" : $"{Connection}:{Sender}:{TaskId}";
+        if (signature == _signature) return;
+        _signature = signature;
+        await LoadAsync();
+    }
+    private Task ReloadAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        var generation = ++_generation;
+        ResetCustomerContext();
+        ResetWork();
+        StopLive();
+        await CancelVoiceAsync();
+        _read?.Cancel(); _read?.Dispose();
+        _read = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var token = _read.Token;
+        await ReleaseBindingAsync();
+        _agentSheetOpen = false; _takeoverOpen = false; _returnOpen = false; _preparedReply = null; _agent = null;
+        _toolsOpen = false; _composerGrows = false; CloseViewer();
+        _thread = null; _error = null; _olderError = null; _messages.Clear();
+        if (!Guid.TryParse(Connection, out var connection) || connection == Guid.Empty || string.IsNullOrWhiteSpace(Sender))
+        { _error = "This conversation link is incomplete. Go back to Inbox and open it again."; return; }
+        try
+        {
+            var context = await ShellData.ReadAsync(token);
+            var key = new InboxConversationKey(connection, Sender);
+            var thread = await Data.ReadAsync(context.WorkspaceId, key, null, token);
+            if (_disposed || generation != _generation) return;
+            _workspace = context.WorkspaceId; _userId = context.UserId; _key = key; _thread = thread;
+            _ = LoadNotesAsync(generation);
+            _draft = Session.Draft(_workspace, _key);
+            _agent = AgentSession.For(_workspace, _key);
+            _agent.Apply(thread.AgentControl);
+            Session.ApplyAgentControl(_workspace, _key, thread.AgentControl);
+            await ReadWorkAsync();
+            if (_disposed || generation != _generation) return;
+            if (!string.IsNullOrEmpty(TaskId) && _work.For(_key).FirstOrDefault(item => item.Task.Id == TaskId) is { } linked) OpenCustomerTask(linked.Task);
+            _messages.AddRange(thread.Messages.OrderBy(message => message.ReceivedAt));
+            _before = thread.NextBefore;
+            _bindNeeded = true; _latest = true;
+            _markRead = !FromOverviewConcept && thread.Conversation.UnreadCount > 0;
+            if (FromOverviewConcept)
+            {
+                if (PreviewQuestionId is not null && thread.AgentControl is { CanAnswer: true, Question: { } question } && question.Id == PreviewQuestionId)
+                    OpenAgentSheet("answer");
+                else if (PreviewApprovalId is not null && thread.AgentControl is { CanDecide: true, Approval: { } approval } && approval.Id == PreviewApprovalId)
+                    OpenAgentSheet("approval");
+                else if (PreviewQuestionId is not null || PreviewApprovalId is not null)
+                    Toasts.Show("This item is no longer waiting for you.", ToastStatus.Info);
+            }
+            StartLive();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
+        { if (!_disposed && generation == _generation) _error = "We couldn’t open this conversation. Check your connection or return to Inbox."; }
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_thread is null || _disposed) return;
+        var generation = _generation;
+        _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-inbox.js");
+        if (_disposed || generation != _generation) return;
+        if (_bindNeeded)
+        {
+            _bindNeeded = false;
+            _binding = await _module.InvokeAsync<IJSObjectReference>("bindThread", _timeline, _self ??= DotNetObjectReference.Create(this));
+        }
+        if (_binding is null) return;
+        if (_prependAnchor) { _prependAnchor = false; await _binding.InvokeVoidAsync("restoreAnchor"); }
+        if (_latest) { _latest = false; await _binding.InvokeVoidAsync("latest"); }
+        if (_jumpTo is { } target) { _jumpTo = null; await _binding.InvokeAsync<bool>("jumpTo", target); }
+        if (_focusReply && !_waitingReplySheetClose && _composer is not null && _panel == ThreadSheet.None && (_agent?.Control is null || _agent.Control.HumanReplyAllowed) && _agent?.NeedsRefresh != true)
+        { _focusReply = false; await _composer.FocusAsync(); }
+        if (_liveMarkRead)
+        {
+            _liveMarkRead = false;
+            if (_panel == ThreadSheet.None && !_agentSheetOpen && await _binding.InvokeAsync<bool>("isFollowing"))
+                _markRead = true;
+            if (_disposed || generation != _generation) return;
+        }
+        if (_markRead && _messages.Where(message => !message.Outgoing).MaxBy(message => message.ReceivedAt) is { } newest)
+        {
+            _markRead = false;
+            try
+            {
+                var receipt = await Data.MarkReadAsync(_workspace, _key, newest.Id, _read!.Token);
+                if (!_disposed && generation == _generation) Session.ApplyRead(_workspace, _key, receipt);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (error is HttpRequestException or InvalidOperationException) { /* Don't invent a read acknowledgement. Refresh can reconcile it. */ }
+        }
+    }
+    private void SetText(string? text) { if (_draft is not null) _draft.Text = text ?? ""; }
+    private async Task SendAsync()
+    {
+        if (_thread?.CanReply != true || ReplyWindowClosed || _draft is null || _draft.Sending || _checkingControl || _workBusy || _agent?.Busy == true) return;
+        var key = _key; var generation = _generation;
+        // Recheck ownership before a customer send. The real send endpoint must
+        // also enforce this atomically; a frontend check alone cannot arbitrate replies.
+        if (_agent?.Control is not null || _agent?.NeedsRefresh == true)
+        {
+            await RefreshControlAsync();
+            if (_disposed || generation != _generation || _agent?.NeedsRefresh == true || _agent?.Control is { HumanReplyAllowed: false }) return;
+        }
+        if (_draft.Attachment is { } attachment && (attachment.IsVoice ? !_thread.CanRecordVoice : !_thread.CanAttach)) { Toasts.ShowError(attachment.IsVoice ? _thread.VoiceRestriction ?? "Voice replies aren’t available here." : _thread.AttachmentRestriction ?? "File replies aren’t available here."); return; }
+        if (_draft.Attachment is null)
+        {
+            var message = await Session.SendAsync(Data, _workspace, key, _read!.Token);
+            if (_disposed || generation != _generation || message is null) return;
+            if (_messages.All(existing => existing.Id != message.Id)) _messages.Add(message);
+            _latest = true;
+            return;
+        }
+        // One or several photos: each goes in order, appearing as it's confirmed; a failure keeps the rest here.
+        while (_draft.Attachment is not null)
+        {
+            var sent = await Session.SendFileAsync(MediaData, _workspace, key, _read!.Token);
+            if (_disposed || generation != _generation || sent is null) return;
+            if (_messages.All(existing => existing.Id != sent.Id)) _messages.Add(sent);
+            _customerMediaLoaded = false;
+            _latest = true; StateHasChanged();
+        }
+    }
+    private string ChannelName => _thread?.Conversation.Channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Facebook", "tiktok" => "TikTok", _ => "Messages" };
+    private string AgentSheetTitle => _sheetMode switch {
+        "involved" => "Agents on this reply",
+        "return" => _agent?.Control?.Shared == true ? "Return to your agents?" : $"Return to {_agent?.Control?.AgentName}?",
+        "answer" => _preparedReply is null ? $"Answer {_agent?.Control?.AgentName}" : "Answer saved", "correct" => "Correct for next time", _ => "Review action"
+    };
+    private bool _saveForNextTime;
+    private string AnswerCommitment(InboxAgentControl control) => control.CanSaveAnswer is null
+        ? control.Owner == InboxReplyOwner.Agent
+            ? $"{control.AgentName} will use this to answer {CustomerName} in its own words, and remember it for next time."
+            : $"{control.AgentName} will remember this for next time. You’ll check the reply before it goes to {CustomerName}."
+        : control.Owner switch
+        {
+            InboxReplyOwner.Agent => $"{control.AgentName} will use your answer to reply to {CustomerName}.",
+            InboxReplyOwner.You or InboxReplyOwner.Teammate => $"This goes to {control.AgentName}. Your team still needs to reply to {CustomerName}.",
+            _ => "This goes to the agent. Who sends the customer reply depends on who’s in control.",
+        };
+    private void OpenAgentSheet(string mode) { _takeoverOpen = false; _returnOpen = false; _sheetMode = mode; _preparedReply = null; _saveForNextTime = false; _agentSheetOpen = true; }
+    // The reply whose agents are listed; kept while the sheet closes, so its list doesn't empty mid-motion.
+    private InboxChatMessage? _involved;
+    private void ShowInvolved(InboxChatMessage message) { _involved = message; OpenAgentSheet("involved"); }
+    private void ToggleTakeOver() { if (_agent?.Busy != true) { _takeoverOpen = !_takeoverOpen; _returnOpen = false; _composerGrows = true; } }
+    private void ToggleReturn() { if (_agent?.Busy != true) { _returnOpen = !_returnOpen; _takeoverOpen = false; } }
+    private Task TakeOverAsync(int? minutes) => RunAgentActionAsync(InboxAgentAction.TakeOver, minutes);
+    private void CloseAgentSheet()
+    {
+        if (_agent?.Busy == true || _checkingControl) return;
+        _preparedReply = null; _agentSheetOpen = false;
+    }
+    private void ViewPreviewConversation()
+    {
+        CloseAgentSheet();
+        _markRead = _thread?.Conversation.UnreadCount > 0;
+    }
+    private bool CloseSheetOnBack()
+    {
+        if (_messageActionsOpen) { _ = InvokeAsync(() => { _messageActionsOpen = false; StateHasChanged(); }); return true; }
+        if (_viewer is not null) { _ = InvokeAsync(() => { CloseViewer(); StateHasChanged(); }); return true; }
+        if (_toolsOpen) { _ = InvokeAsync(() => { _toolsOpen = false; StateHasChanged(); }); return true; }
+        if (_panel != ThreadSheet.None) { _ = InvokeAsync(() => { if (_panelFrom != ThreadSheet.None) PanelBack(); else ClosePanel(); StateHasChanged(); }); return true; }
+        if (_voice is not null || _voiceStarting) { _ = InvokeAsync(async () => { await CancelVoiceAsync(); StateHasChanged(); }); return true; }
+        if (!_agentSheetOpen && !_takeoverOpen && !_returnOpen)
+        {
+            if (!FromOverviewConcept) return false;
+            _ = InvokeAsync(() => Nav.NavigateTo(MobileOverviewPreview.Route, replace: true));
+            return true;
+        }
+        _ = InvokeAsync(() => { if (_takeoverOpen || _returnOpen) { if (_agent?.Busy != true) { _takeoverOpen = false; _returnOpen = false; } } else CloseAgentSheet(); StateHasChanged(); });
+        return true;
+    }
+    private void SetAgentAnswer(string? text) { if (_agent is not null) _agent.Answer = text ?? ""; }
+    private async Task RefreshControlAsync()
+    {
+        if (_checkingControl || _agent is null || _agent.Busy) return;
+        StopLive();
+        var generation = _generation; var agent = _agent;
+        _checkingControl = true;
+        try
+        {
+            var control = await AgentActions.ReadAsync(_workspace, _key, _read!.Token);
+            if (_disposed || generation != _generation) return;
+            agent.Apply(control);
+            if (control?.HumanReplyAllowed != true) await CancelVoiceAsync();
+            Session.ApplyAgentControl(_workspace, _key, control);
+            _agentSheetOpen = false; _takeoverOpen = false; _returnOpen = false;
+            StartLive();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { if (!_disposed && generation == _generation) { agent.RequireRefresh(); Session.ApplyAgentControl(_workspace, _key, agent.Control, confirmed: false); } }
+        finally { _checkingControl = false; }
+    }
+    private async Task RunAgentActionAsync(InboxAgentAction action, int? minutes = null)
+    {
+        if (_agent is null || _draft?.Sending == true) return;
+        StopLive(); // Hide preparing immediately, including while takeover is in flight.
+        var generation = _generation; var agent = _agent;
+        var id = action switch { InboxAgentAction.Answer or InboxAgentAction.MarkDone => agent.Control?.Question?.Id, InboxAgentAction.Correct => _correcting?.Id,
+            InboxAgentAction.Approve or InboxAgentAction.Deny => agent.Control?.Approval?.Id, _ => null };
+        var saveForNextTime = action == InboxAgentAction.Answer && _saveForNextTime && agent.Control?.CanSaveAnswer == true;
+        var result = await agent.ExecuteAsync(AgentActions, _workspace, _key, action, minutes, id,
+            action == InboxAgentAction.Answer ? agent.Answer : action == InboxAgentAction.Correct ? _correction : null, _read!.Token, saveForNextTime);
+        if (_disposed || generation != _generation) return;
+        if (result is null) { StartLive(); return; }
+        Session.ApplyAgentControl(_workspace, _key, result.Control);
+        StartLive();
+        _takeoverOpen = false; _returnOpen = false;
+        if (action == InboxAgentAction.Answer && result.AgentWillReply is { } willReply)
+        {
+            _agentSheetOpen = false;
+            Toasts.Show(willReply ? $"Answer sent to {result.Control.AgentName}. The agent will reply to {CustomerName}."
+                : $"Answer sent to {result.Control.AgentName}. Your team still needs to reply to {CustomerName}.", ToastStatus.Success);
+            return;
+        }
+        if (action == InboxAgentAction.Correct && _correcting is { } fixedMessage)
+        {
+            // Marked on the message, as the web does; it can't be corrected twice.
+            var at = _messages.FindIndex(message => message.Id == fixedMessage.Id);
+            if (at >= 0) _messages[at] = _messages[at] with { KnowledgeUpdated = true };
+            _correcting = null; _correction = ""; _agentSheetOpen = false;
+            Toasts.Show($"Saved. {result.Control.AgentName} will use this next time.", ToastStatus.Success); return;
+        }
+        if (action == InboxAgentAction.Answer && result.CustomerReply is { } sent)
+        {
+            // The agent replied itself, quoting the customer's question: nothing waits in your reply box.
+            if (_messages.All(message => message.Id != sent.Id)) _messages.Add(sent);
+            Session.ApplyLiveMessage(_workspace, _key, sent); _latest = true; _agentSheetOpen = false;
+            Toasts.Show($"{result.Control.AgentName} replied to {CustomerName}.", ToastStatus.Success); return;
+        }
+        if (action == InboxAgentAction.Answer && result.SuggestedReply is { } reply && _draft is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(_draft.Text) || _draft.Attachment is not null) { _preparedReply = reply; return; }
+            _draft.Text = reply;
+        }
+        _agentSheetOpen = false;
+        Toasts.Show(action switch {
+            InboxAgentAction.TakeOver => "You’re in control of replies.", InboxAgentAction.ReturnToAgent => $"{result.Control.Who} can reply again. Your draft is safe.",
+            InboxAgentAction.Answer => "Answer saved. Review your reply before sending.", InboxAgentAction.Approve => "Approval recorded.", InboxAgentAction.MarkDone => "Marked as done.", _ => "Action not allowed. Decision recorded."
+        }, ToastStatus.Success);
+    }
+    private void UsePreparedReply()
+    { if (_draft is not null && _preparedReply is not null) { Session.SetAttachment(_workspace, _key, null); _draft.Text = _preparedReply; } _preparedReply = null; _agentSheetOpen = false; }
+    private async Task LoadOlderAsync()
+    {
+        if (_loadingOlder || _before is null || _binding is null) return;
+        _loadingOlder = true; _olderError = null;
+        var generation = _generation;
+        await _binding.InvokeVoidAsync("anchor");
+        try
+        {
+            var page = await Data.ReadAsync(_workspace, _key, _before, _read!.Token);
+            if (_disposed || generation != _generation) return;
+            var ids = _messages.Select(message => message.Id).ToHashSet();
+            _messages.InsertRange(0, page.Messages.Where(message => ids.Add(message.Id)).OrderBy(message => message.ReceivedAt));
+            _before = page.NextBefore; _prependAnchor = true;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
+        { if (!_disposed) _olderError = "Earlier messages couldn’t load. Try again."; }
+        finally { _loadingOlder = false; }
+    }
+    private Task BackAsync()
+    {
+        // The same owner handles header Back and native Back, including safe history/deep-link fallbacks.
+        if (!Host.TryHandleBack()) Nav.NavigateTo(MobileRoutes.Inbox, replace: true);
+        return Task.CompletedTask;
+    }
+    private static string DateLabel(DateTime date) => date == DateTime.Today ? "Today" : date == DateTime.Today.AddDays(-1) ? "Yesterday" : date.ToString("ddd, d MMM");
+    private async Task ReleaseBindingAsync()
+    {
+        if (_binding is null) return;
+        try { await _binding.InvokeVoidAsync("dispose"); await _binding.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+        _binding = null;
+    }
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true; _generation++;
+        StopLive();
+        _self?.Dispose();
+        Host.BackRequested -= CloseSheetOnBack;
+        Host.AppSuspended -= OnAppSuspended;
+        TaskWork.Changed -= WorkChanged;
+        await CancelVoiceAsync();
+        _lifetime.Cancel(); _read?.Cancel();
+        _voiceStart?.Dispose(); _voiceStart = null;
+        await ReleaseBindingAsync();
+        if (_module is not null) { try { await _module.DisposeAsync(); } catch (JSDisconnectedException) { } }
+        _read?.Dispose(); _lifetime.Dispose();
+    }
+}

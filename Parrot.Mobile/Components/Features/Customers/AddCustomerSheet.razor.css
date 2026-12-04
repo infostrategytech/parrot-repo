@@ -1,0 +1,3 @@
+/* As New task's form: fields one under another with the sheet's rhythm. */
+.add-customer { display: grid; gap: var(--spacing-lg); }
+.add-customer__channels { display: grid; gap: var(--spacing-sm); }
