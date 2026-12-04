@@ -1,0 +1,29 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* The text box's + as a sheet from the bottom (as Gemini's and Claude's): what it adds as
+   big tiles in a row, an icon over its name. The host renders it in its overlay, beside its other sheets. *@
+<MobileSheet Open="Open" Title="@Title" View="ai-tools" OnClose="OnClose">
+    <div class="mobile-ai-tools" role="group" aria-label="@Title">
+        @foreach (var tool in Tools)
+        {
+            var current = tool;
+            <RowButton Class="mobile-ai-tools__tile" OnClick="() => PickAsync(current)">
+                <Icon Name="@current.Icon" Size="IconSize.Lg" />
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="span">@current.Label</Typography>
+            </RowButton>
+        }
+    </div>
+</MobileSheet>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string Title { get; set; } = "Add to your message";
+    [Parameter] public IReadOnlyList<MobileComposerTool> Tools { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task PickAsync(MobileComposerTool tool)
+    {
+        await OnClose.InvokeAsync();
+        await tool.Pick();
+    }
+}

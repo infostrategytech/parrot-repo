@@ -1,0 +1,55 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+@using Parrot.SharedComponents.Features.Customers
+
+@* One customer in the phone's Customers list (designer, 23 November 2026: the web's Customers row on a phone). Laid out
+   as an Inbox row, so a customer looks the same in both: their avatar in the Inbox's colour with the channel they wrote
+   from last on its corner and their name. Under it, how that channel shows them (a number or a username) and any other
+   channels they use; then when they last wrote, in words ("Last message 9 min ago"), and what's open for them when
+   tasks can be kept. *@
+<div class="mobile-customer-entry">
+<RowButton Class="mobile-customer-row" aria-label="@AccessibleLabel" OnClick="OnOpen">
+    <span class="mobile-customer-row__avatar">
+        <PetalAvatar Seed="@Item.Seed" Initials="@Initials.From(Item.Name)" Size="AvatarSize.Lg" SubtleInDarkMode />
+        @if (Lead is { } lead) { <span class="mobile-customer-row__channel"><ChannelGlyph Channel="@lead" Compact ShowTitle="false" /></span> }
+    </span>
+    <span class="mobile-customer-row__body">
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" Class="mobile-customer-row__name">@Item.Name</Typography>
+        @if (Item.Handle is not null || Others.Count > 0 || Lead is null)
+        {
+            <span class="mobile-customer-row__meta">
+                @if (Item.Handle is { } handle) { <Typography TextStyle="TextStyle.BodySmallMedium" Class="mobile-customer-row__handle">@handle</Typography> }
+                else if (Lead is null) { <Typography TextStyle="TextStyle.BodySmallMedium">No channel yet</Typography> }
+                @* Other channels they use, after the one on the avatar: each mark once. *@
+                @if (Others.Count > 0) { <span class="mobile-customer-row__others"><ChannelMarks Channels="Others" Name="CustomerWords.Channel" Max="3" /></span> }
+            </span>
+        }
+        <span class="mobile-customer-row__status">
+            <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-customer-row__time">
+                @if (Item.LastMessageAt is { } at) { <time datetime="@at.ToString("O")">@MessageStatus</time> } else { @MessageStatus }
+            </Typography>
+            @if (OpenTasks > 0)
+            {
+                <span class="mobile-customer-row__dot" aria-hidden="true">·</span>
+                <span class="mobile-customer-row__tasks"><Icon Name="IconName.RiClipboardFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Medium">@(OpenTasks == 1 ? "1 open task" : $"{OpenTasks} open tasks")</Typography></span>
+            }
+        </span>
+    </span>
+</RowButton>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DirectoryCustomer Item { get; set; } = default!;
+    /// <summary>Open tasks for them (shown only when tasks can be kept).</summary>
+    [Parameter] public int OpenTasks { get; set; }
+    [Parameter] public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+    [Parameter] public EventCallback OnOpen { get; set; }
+
+    private string? Lead => Item.Platforms.FirstOrDefault();
+    private IReadOnlyList<string> Others => Item.Platforms.Skip(1).ToArray();
+    private string MessageStatus => Item.LastMessageAt is null && Item.Channels.Any(channel => channel.Conversation is not null)
+        ? "Conversation available" : CustomerWords.LastMessage(Item.LastMessageAt, Now);
+    private string AccessibleLabel => string.Join(", ", new[] {
+        Item.Name, Item.Handle, string.Join(", ", Item.Platforms.Select(CustomerWords.Channel)),
+        MessageStatus,
+        OpenTasks > 0 ? (OpenTasks == 1 ? "1 open task" : $"{OpenTasks} open tasks") : null }.Where(part => !string.IsNullOrWhiteSpace(part)));
+}

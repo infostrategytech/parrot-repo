@@ -1,0 +1,16 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-agent-activity" data-run-id="@Activity.RunId" role="status" aria-live="polite" aria-atomic="true">
+    <div class="mobile-agent-activity__bubble">
+        <MobileMessageAuthor Identity="Activity.Agent" HideAvatar />
+        <span class="mobile-agent-activity__progress">
+            <span class="mobile-agent-activity__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <Typography TextStyle="TextStyle.Small12Medium" Prose>Preparing a reply…</Typography>
+        </span>
+    </div>
+    <span class="mobile-agent-activity__avatar" aria-hidden="true"><MobileMessageAuthor Identity="Activity.Agent" AvatarOnly /></span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public InboxAgentActivity Activity { get; set; } = default!;
+}

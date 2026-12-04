@@ -1,0 +1,48 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* The phone's floating tab bar (designer, 12 November 2026, style F): frosted glass, names under the icons, and a
+   lens that moves to the chosen tab at once. It never changes while you scroll. A screen with something to add gets
+   a round + above the bar's right end, in the same place on every such screen; its room is kept on every screen, so
+   the bar never moves when it comes and goes. Screens with their own bottom bar (a conversation's reply box, a form)
+   leave the dock out. A screen under More that keeps the whole screen (Customers) shows the + alone, in the same
+   place, without the tabs (ActionOnly; designer, 23 November 2026). Frost can be turned off in Settings (data-mobile-glass="clear" on the page). *@
+<div class="mobile-dock @(ActionOnly ? "is-action-only" : null)" data-mobile-dock style="@($"--ds-mobile-tab-count: {Items.Count}; --ds-mobile-selected-tab: {ActiveIndex}")">
+    <div class="mobile-dock__row">
+        <MobileFloatingAction Label="@(Action?.Label ?? "")" Glyph="@(Action?.Glyph ?? IconName.RiAddFill)" Show="@(Action is not null)" OnClick="OnAction" />
+    </div>
+    @if (!ActionOnly)
+    {
+    <nav class="mobile-tabs" aria-label="Main navigation">
+        <MobileGlass />
+        <span class="mobile-tabs__selection" aria-hidden="true"><span class="mobile-tabs__lens"></span></span>
+        @foreach (var item in Items)
+        {
+            <NavLink @key="item.Key" href="@item.Href" Match="NavLinkMatch.All" class="@(item.Key == ActiveKey ? "mobile-tabs__link is-selected" : "mobile-tabs__link")" data-mobile-tab="@item.Key"
+                     aria-current="@(item.Key == ActiveKey ? "page" : null)" aria-label="@AccessibleLabel(item)">
+                <span class="mobile-tabs__icon">
+                    <Icon Name="item.Glyph" Size="IconSize.Md" />
+                    @if (item.Count is > 0)
+                    {
+                        <Typography TextStyle="TextStyle.Small10Semibold" Class="mobile-tabs__badge" aria-hidden="true">@(item.Count > 99 ? "99+" : item.Count.ToString())</Typography>
+                    }
+                </span>
+                <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-tabs__label">@item.Label</Typography>
+            </NavLink>
+        }
+    </nav>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<MobileNavigationItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public string ActiveKey { get; set; } = "overview";
+    /// <summary>The current screen's main action, as a round + above the bar; null for none.</summary>
+    [Parameter] public MobileScreenAction? Action { get; set; }
+    [Parameter] public EventCallback OnAction { get; set; }
+    /// <summary>Only the round +, without the tabs: a screen under More that keeps the whole screen for itself.</summary>
+    [Parameter] public bool ActionOnly { get; set; }
+
+    private int ActiveIndex => Math.Max(0, Items.ToList().FindIndex(item => item.Key == ActiveKey));
+    private static string AccessibleLabel(MobileNavigationItem item) => item.Count is > 0
+        ? $"{item.Label}, {item.Count} needing attention" : item.Label;
+}

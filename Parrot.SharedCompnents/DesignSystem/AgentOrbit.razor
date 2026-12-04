@@ -1,0 +1,27 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* The AI teammate standing in a circle, with the apps customers write from travelling round it, passing behind it
+   and coming round the front again (the website's first screen, Concept D, designer 17 November 2026; shared since
+   24 November 2026 so the phone's welcome screen uses the same picture). As it arrives it says hello and the apps
+   pop into orbit. With less motion asked for, the apps rest round it. Decorative: the words beside it say it all. *@
+<div class="@($"agent-orbit {Class}")" aria-hidden="true">
+    <span class="agent-orbit__halo"></span>
+    <span class="agent-orbit__ring"></span>
+    <span class="agent-orbit__face">
+        <PresenceAvatar Direction="Direction" Tone="Tone" Size="PresenceAvatarSize.Fill" Reactive Floating Greet CueDelay="250" Decorative />
+    </span>
+    @foreach (var (channel, index) in Channels.Select((c, i) => (c, i)))
+    {
+        <span class="agent-orbit__spot spot-@index">
+            <span class="agent-orbit__app"><ChannelIcon Channel="@channel" Size="IconSize.Lg" /></span>
+        </span>
+    }
+</div>
+
+@code {
+    [Parameter] public PresenceAvatarDirection Direction { get; set; }
+    [Parameter] public PresenceAvatarTone Tone { get; set; }
+    /// <summary>Up to four apps round the circle, a quarter apart.</summary>
+    [Parameter] public IReadOnlyList<string> Channels { get; set; } = ["whatsapp", "instagram", "tiktok", "facebook"];
+    [Parameter] public string? Class { get; set; }
+}

@@ -1,0 +1,35 @@
+/* As Knowledge's gutters and heading. Each channel a card of its own (designer, 1 December 2026): each is connected
+   and managed on its own, so it reads as one thing, in the one card look (card surface, hairline edge). */
+.mobile-channels { display: grid; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-3xl); align-content: start; }
+.mobile-channels__intro { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
+.mobile-channels ::deep .mobile-channels__muted, .mobile-channels__sheet ::deep .mobile-channels__muted { color: var(--colors-text-muted); }
+.mobile-channels ::deep .mobile-channels__bleed { margin-inline: calc(var(--spacing-xl) * -1); }
+
+.mobile-channels__list { display: grid; gap: var(--spacing-sm); margin: 0; padding: 0; list-style: none; }
+.mobile-channels__list > li {
+    overflow: hidden; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+/* Pressing shades the whole row, only while pressed (a phone keeps hover after a tap). */
+.mobile-channels__list ::deep .mobile-channels__row { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-lg); color: var(--colors-text-primary); text-align: start; border-radius: 0; }
+.mobile-channels__list ::deep .mobile-channels__row:hover { background: transparent; }
+.mobile-channels__list ::deep .mobile-channels__row:active { background: var(--colors-interaction-hover); }
+.mobile-channels__copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.mobile-channels__name { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-sm); }
+.mobile-channels__list ::deep .mobile-channels__chevron, .mobile-channels__routes ::deep .mobile-channels__chevron { flex: none; color: var(--colors-icon-muted); }
+
+/* The sheets (drawn in the layout's overlay, so their own elements carry the styles, not the page). A line of context,
+   then WhatsApp's two ways in as one card of rows, as the list. */
+.mobile-channels__sheet { display: grid; gap: var(--spacing-lg); }
+.mobile-channels__routes { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); overflow: hidden; }
+.mobile-channels__routes > li + li { border-top: var(--ds-hairline) solid var(--colors-surface-border); }
+.mobile-channels__routes ::deep .mobile-channels__route { width: 100%; display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg); color: var(--colors-text-primary); text-align: start; border-radius: 0; }
+.mobile-channels__routes ::deep .mobile-channels__route:hover { background: transparent; }
+.mobile-channels__routes ::deep .mobile-channels__route:active { background: var(--colors-interaction-hover); }
+/* Each way in keeps the web's colour: a fresh number in the brand's, keeping your app in teal. */
+.mobile-channels__route-icon { flex: none; display: grid; place-items: center; width: var(--spacing-4xl); height: var(--spacing-4xl); border-radius: var(--radius-radius-lg); }
+.mobile-channels__route-icon.is-brand { color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+.mobile-channels__route-icon.is-teal { color: var(--colors-accent-teal-text); background: var(--colors-accent-teal-subtle); }
+.mobile-channels__account { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-card); }
+.mobile-channels__footer { display: flex; gap: var(--spacing-sm); }
+.mobile-channels__footer ::deep .ds-button { flex: 1; }

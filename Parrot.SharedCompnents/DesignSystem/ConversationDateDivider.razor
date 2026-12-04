@@ -1,0 +1,11 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* Same quiet line/label/line pattern as the web Inbox, without a badge fill. *@
+<div class="conversation-date-divider">
+    <Typography TextStyle="TextStyle.Small12Medium" As="time" datetime="@Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)">@Label</Typography>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+}

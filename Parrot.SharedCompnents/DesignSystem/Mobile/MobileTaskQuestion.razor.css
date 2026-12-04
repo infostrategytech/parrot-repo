@@ -1,0 +1,3 @@
+.mobile-task-question { display: grid; gap: var(--spacing-lg); overflow-wrap: anywhere; }
+.mobile-task-question__context { padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--colors-surface-muted); }
+.mobile-task-question ::deep .mobile-task-question__muted { color: var(--colors-text-subtle); }

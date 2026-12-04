@@ -1,0 +1,84 @@
+@attribute [Route(MobileRoutes.Settings)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject MobileHostState Host
+
+<PageTitle>@MobileBrand.PageTitle(IsAppearance ? "Appearance" : "Settings")</PageTitle>
+
+@* Appearance, kept on this phone (designer, 12 November 2026): frosted glass on the tab bar, or the clearer glass,
+   while the designer lives with both; and light or dark. The rest of Settings comes with its own screens. *@
+<div class="mobile-settings">
+    @if (IsAppearance)
+    {
+        <header>
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Appearance</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-settings__subtle">Choose how yára looks on this phone.</Typography>
+        </header>
+            <div class="mobile-settings__card">
+                <Toggle Label="Dark appearance" Checked="_dark" CheckedChanged="SetDarkAsync" Disabled="@(!_appearanceReady)" Stretch />
+                <Toggle Label="Frosted glass" Description="Soften the background behind the tab bar and chat header." Checked="_frosted" CheckedChanged="SetFrostedAsync" Disabled="@(!_appearanceReady)" Stretch />
+            </div>
+    }
+    else
+    {
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Settings</Typography>
+        <section class="mobile-settings__group" aria-labelledby="mobile-settings-you">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-settings__subtle" id="mobile-settings-you">You</Typography>
+            <MobileMenuRow Label="Profile" Description="Your photo and personal details" Href="@MobileRoutes.Profile" Glyph="IconName.RiUser3Fill" />
+            <MobileMenuRow Label="Appearance" Description="Theme and frosted glass" Href="@MobileRoutes.Appearance" Glyph="IconName.RiSunFill" />
+            <MobileMenuRow Label="Notifications" Description="What reaches this phone, and when" Href="@MobileRoutes.NotificationSettings" Glyph="IconName.RiNotification3Fill" />
+            <MobileMenuRow Label="Sign-in &amp; security" Description="Password, two-factor and signed-in devices" Href="@MobileRoutes.Security" Glyph="IconName.RiLock2Fill" />
+        </section>
+        @* The business's own settings, under it, as the web groups them (designer, 26 November 2026). *@
+        <section class="mobile-settings__group" aria-labelledby="mobile-settings-business">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-settings__subtle" id="mobile-settings-business">Business</Typography>
+            <MobileMenuRow Label="Business profile" Description="Name, logo, hours and contact details" Href="@MobileRoutes.BusinessProfile" Glyph="IconName.RiStore2Fill" />
+            <MobileMenuRow Label="Plans &amp; billing" Description="Your plan, usage and invoices" Href="@MobileRoutes.Billing" Glyph="IconName.RiBankCardFill" />
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsAppearance { get; set; }
+    private IJSObjectReference? _host;
+    private bool _frosted = true, _dark;
+    protected override void OnInitialized() => Host.ThemeChanged += ThemeChanged;
+    private void ThemeChanged(bool dark) { _dark = dark; _ = InvokeAsync(StateHasChanged); }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!IsAppearance) { _shown = _appearanceReady = false; return; }
+        if (_shown) return;
+        _shown = true;
+        try
+        {
+            _host ??= await JS.InvokeAsync<IJSObjectReference>("import", "./mobile-host.js");
+            _frosted = await _host.InvokeAsync<bool>("glassFrosted");
+            _dark = (await _host.InvokeAsync<bool[]>("inspectionOptions"))[0];
+            _appearanceReady = true;
+            StateHasChanged();
+        }
+        catch (JSDisconnectedException) { }
+    }
+    private bool _shown, _appearanceReady;
+
+    private async Task SetFrostedAsync(bool frosted)
+    {
+        _frosted = frosted;
+        if (_host is not null) await _host.InvokeVoidAsync("setGlassFrosted", frosted);
+    }
+
+    private async Task SetDarkAsync(bool dark)
+    {
+        _dark = dark;
+        if (_host is not null) await _host.InvokeVoidAsync("setMobileAppearance", dark);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Host.ThemeChanged -= ThemeChanged;
+        try { if (_host is not null) await _host.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

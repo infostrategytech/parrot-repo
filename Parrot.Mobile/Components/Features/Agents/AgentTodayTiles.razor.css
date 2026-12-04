@@ -1,0 +1,23 @@
+/* Four even tiles, two by two: the web's icon and colour, the number, what it counts. */
+.agent-today { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); }
+.agent-today__tile, .agent-today ::deep .agent-today__tile {
+    display: grid; align-content: start; justify-items: start; gap: var(--spacing-xs); min-width: 0; width: 100%;
+    padding: var(--spacing-md); border-radius: var(--radius-radius-lg); background: var(--colors-surface-muted);
+    color: var(--colors-text-primary); text-align: start;
+}
+.agent-today ::deep .agent-today__tile {
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.agent-today ::deep .agent-today__tile:active { transform: scale(.97); }
+.agent-today ::deep .agent-today__muted { color: var(--colors-text-muted); }
+.agent-today__icon { display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); margin-block-end: var(--spacing-2xs); border-radius: var(--radius-radius-lg); }
+.agent-today__icon.is-conversations { color: var(--colors-accent-pink-text); background: var(--colors-accent-pink-subtle); }
+.agent-today__icon.is-answered { color: var(--colors-accent-emerald-text); background: var(--colors-accent-emerald-subtle); }
+.agent-today__icon.is-passed { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.agent-today__icon.is-tasks { color: var(--colors-icon-brand); background: var(--colors-accent-brand-subtle); }
+.agent-today__figure { display: flex; align-items: baseline; gap: var(--spacing-sm); }
+.agent-today__figure ::deep .agent-today__share { color: var(--colors-accent-emerald-text); }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-today ::deep .agent-today__tile:active { transform: none; }
+}

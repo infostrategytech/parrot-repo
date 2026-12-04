@@ -1,11 +1,20 @@
 ﻿@page "/"
 @layout BareLayout
 @inject NavigationManager Nav
+@inject MobileLastPlace LastPlace
 
-@* The inbox is where the day starts, so "/" goes there. Replacing the history
+@* Reopening soon after Android closed yára in the background: the page they were on (MobileLastPlace).
+   Otherwise the inbox is where the day starts, so "/" goes there. Replacing the history
    entry rather than pushing one, so Back does not bounce off this redirect. *@
 
 @code {
-    protected override void OnInitialized() =>
-        Nav.NavigateTo("/dashboard/conversations", replace: true);
+    protected override void OnInitialized()
+    {
+#if DEBUG
+        // Development entry only; no fake product session or screen in Release.
+        Nav.NavigateTo(LastPlace.TakeRecent() ?? MobileRoutes.Overview, replace: true);
+#else
+        Nav.NavigateTo(LastPlace.TakeRecent() ?? MobileRoutes.Inbox, replace: true);
+#endif
+    }
 }

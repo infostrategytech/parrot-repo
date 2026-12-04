@@ -1,0 +1,5 @@
+.mobile-agent-request { display: grid; gap: var(--spacing-md); padding: var(--spacing-lg); background: var(--colors-accent-amber-subtle); border-radius: var(--radius-radius-2xl); overflow-wrap: anywhere; }
+.mobile-agent-request__heading { display: flex; align-items: center; gap: var(--spacing-sm); }
+.mobile-agent-request__icon { display: flex; color: var(--colors-accent-amber-text); }
+.mobile-agent-request__action { display: flex; justify-content: flex-end; }
+.mobile-agent-request ::deep .ds-button { min-height: var(--spacing-4xl); height: auto; white-space: normal; }

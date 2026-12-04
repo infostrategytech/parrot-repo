@@ -1,0 +1,36 @@
+.mobile-scope { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.mobile-scope ::deep .mobile-scope__tabs { justify-self: start; padding: var(--spacing-none); background: transparent; border: 0; box-shadow: none; }
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab {
+    position: relative;
+    isolation: isolate;
+    justify-content: center;
+    text-align: center;
+    min-width: var(--spacing-4xl);
+    min-height: var(--spacing-4xl);
+    padding: var(--spacing-md);
+    background: transparent;
+}
+/* The visible chip is compact; its full 48px touch/focus area stays intact.
+   Padding also lets the chip grow with larger system text instead of clipping. */
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: var(--spacing-sm) var(--spacing-none);
+    border-radius: var(--radius-radius-full);
+    pointer-events: none;
+}
+/* Same treatment as the tab bar's chosen tab (designer, 13 November 2026): the subtle tint alone was barely visible
+   in light mode (about 1.08:1 from the page). A gentle brand tint, the darkest text on the chosen filter, and a quieter
+   label on the other. */
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab { --ds-mobile-lens-strength: 18%; color: var(--colors-text-muted); }
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab.is-active { color: var(--colors-text-primary); }
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab.is-active::before { background: color-mix(in srgb, var(--colors-accent-brand-solid) var(--ds-mobile-lens-strength), var(--colors-accent-brand-subtle)); }
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab:active::before { background: var(--colors-interaction-pressed); }
+/* Each view keeps its name on one line (designer, 19 November 2026: Tasks has five). The row grows to its content and
+   scrolls sideways when it doesn't fit, as a phone's filter chips do, instead of squeezing the names. */
+.mobile-scope ::deep .mobile-scope__tabs { width: max-content; min-width: 100%; grid-auto-columns: max-content; }
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab { flex: none; white-space: nowrap; padding-inline: var(--spacing-md); }
+/* Only the lens shows the chosen view (Pixel review, 19 November 2026): the base tab's own selected fill drew a second,
+   taller pill behind it. */
+.mobile-scope ::deep .mobile-scope__tabs .ds-tab.is-active { background: transparent; }

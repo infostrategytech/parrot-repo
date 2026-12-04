@@ -1,0 +1,37 @@
+.mobile-menu-row {
+  /* Shared phone minimum; no touch-target token in Figma yet. */
+  --ds-mobile-touch-target: 48px;
+  /* No zero-duration motion token: the pressed shade appears at once and only fades on release. */
+  --ds-mobile-press-in: 0ms;
+  min-width: 0;
+}
+.mobile-menu-row ::deep .mobile-menu-row__control {
+  display: flex;
+  width: 100%;
+  min-height: var(--ds-mobile-touch-target);
+  padding: var(--spacing-md);
+  border-radius: var(--radius-radius-xl);
+  text-align: left;
+  text-decoration: none;
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-card);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ds-mobile-motion-fast, var(--ds-motion-fast)) ease;
+}
+.mobile-menu-row ::deep .mobile-menu-row__control > .ds-button__label { width: 100%; padding: var(--spacing-none); }
+.mobile-menu-row__inner { display: flex; align-items: center; gap: var(--spacing-md); width: 100%; min-width: 0; }
+/* Neutral wells (designer, 25 November 2026): the brand tint on every row's icon read as decoration, not meaning. */
+.mobile-menu-row__icon { display: grid; place-items: center; padding: var(--spacing-md); border-radius: var(--radius-radius-lg); color: var(--colors-icon-secondary); background: var(--colors-surface-muted); flex: 0 0 auto; }
+.mobile-menu-row__copy { display: grid; gap: var(--spacing-xs); min-width: 0; overflow-wrap: anywhere; }
+.mobile-menu-row ::deep .mobile-menu-row__description { color: var(--colors-text-secondary); }
+.mobile-menu-row__trailing { margin-left: auto; flex: 0 0 auto; color: var(--colors-icon-muted); }
+.mobile-menu-row__trailing.is-chosen { color: var(--colors-icon-primary); }
+/* The chosen row: the tick says it; a quiet grey keeps it findable without the brand tint. */
+.mobile-menu-row.is-selected ::deep .mobile-menu-row__control { background: var(--colors-surface-muted); }
+/* Rows light up when pressed, as phone lists do; shrinking a full-width row looked odd (motion review, 13 November
+   2026). A tapped link keeps the shade until its page slides in (mobile-navigation.js). */
+.mobile-menu-row ::deep .mobile-menu-row__control:active,
+.mobile-menu-row ::deep .mobile-menu-row__control[data-mobile-pressed="true"] { background: var(--colors-interaction-pressed); transition-duration: var(--ds-mobile-press-in); }
+@media (hover: hover) and (pointer: fine) { .mobile-menu-row ::deep .mobile-menu-row__control:hover { background: var(--colors-surface-muted); } }
+@media (prefers-reduced-motion: reduce) { .mobile-menu-row ::deep .mobile-menu-row__control { transition: none; } }
+.mobile-menu-row__description-content { display: flex; align-items: center; min-height: var(--spacing-xl); }

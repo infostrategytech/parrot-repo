@@ -1,0 +1,7 @@
+.mobile-voice-recorder { display: flex; align-items: center; gap: var(--spacing-xs); min-width: 0; padding: var(--spacing-xs); }
+.mobile-voice-recorder ::deep .ds-button { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); padding: var(--spacing-none); border-radius: var(--radius-radius-full); flex: 0 0 auto; }
+.mobile-voice-recorder__clock { flex: 0 0 auto; display: grid; gap: var(--spacing-2xs); font-variant-numeric: tabular-nums; }
+.mobile-voice-recorder__clock ::deep :first-child { color: var(--colors-text-muted); }
+/* Missing token: compact live microphone waveform height. */
+.mobile-voice-recorder__level { --ds-mobile-recording-level-height: 28px; height: var(--ds-mobile-recording-level-height); display: flex; align-items: center; flex: 1; min-width: 0; gap: var(--spacing-2xs); overflow: hidden; color: var(--colors-icon-brand); }
+.mobile-voice-recorder__level i { display: block; height: 100%; flex: 1; min-width: 0; background: currentColor; border-radius: var(--radius-radius-full); }

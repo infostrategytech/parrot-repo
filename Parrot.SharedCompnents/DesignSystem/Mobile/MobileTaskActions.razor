@@ -1,0 +1,42 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A task's quick changes, from a long-press on its row (designer, 19 November 2026): what the web's Status and Assignee
+   columns do without opening the task, as the Inbox's long-press does for a conversation. Each one saves at once,
+   with Undo. *@
+<div class="mobile-task-actions"><Popover Title="Task actions" Role="menu" Open="Open" OpenChanged="@(_ => OnClose.InvokeAsync())" AnchorId="@AnchorId" FocusMenu>
+    <Anchor><span aria-hidden="true"></span></Anchor>
+    <ChildContent>
+        @if (Item is { } task)
+        {
+            @if (TaskBoardWords.IsClosed(task.Status))
+            {
+                <ActionMenuItem Label="Open again" Glyph="IconName.RiRefreshFill" OnClick="@(() => OnState.InvokeAsync("Open"))" />
+            }
+            else
+            {
+                <ActionMenuItem Label="@TaskBoardWords.Finish(task.Kind)" Glyph="IconName.RiCheckFill" OnClick="@(() => OnState.InvokeAsync("Done"))" />
+                @if (task.Status == "Waiting" && TaskBoardWords.OffersState(task.Kind, "In progress"))
+                { <ActionMenuItem Label="Move to In progress" Glyph="IconName.RiPlayFill" OnClick="@(() => OnState.InvokeAsync("In progress"))" /> }
+                else if (task.Status != "Waiting")
+                { <ActionMenuItem Label="@TaskBoardWords.WaitingAction(task.Kind)" Glyph="IconName.RiTimeFill" OnClick="@(() => OnState.InvokeAsync("Waiting"))" /> }
+                @if (HasTeam)
+                {
+                    @if (task.AssigneeId != Viewer) { <ActionMenuItem Label="Take it" Glyph="IconName.RiUserReceived2Fill" OnClick="OnTake" /> }
+                    <ActionMenuItem Label="Assign to…" Glyph="IconName.RiUserSharedFill" OnClick="OnAssign" />
+                }
+                <ActionMenuItem Label="@TaskBoardWords.CancelAction(task.Kind)" Glyph="IconName.RiCloseFill" Destructive OnClick="@(() => OnState.InvokeAsync("Cancelled"))" />
+            }
+        }
+    </ChildContent>
+</Popover></div>
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string? AnchorId { get; set; }
+    [Parameter] public InboxCustomerTask? Item { get; set; }
+    [Parameter] public bool HasTeam { get; set; }
+    [Parameter] public string? Viewer { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnState { get; set; }
+    [Parameter] public EventCallback OnTake { get; set; }
+    [Parameter] public EventCallback OnAssign { get; set; }
+}

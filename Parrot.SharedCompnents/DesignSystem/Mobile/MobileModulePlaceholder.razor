@@ -1,0 +1,23 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-module">
+    <div class="mobile-module__intro">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@Title</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-module__subtle">@Description</Typography>
+    </div>
+    <div class="mobile-module__next">
+        <span class="mobile-module__icon"><Icon Name="Glyph" Size="IconSize.Lg" /></span>
+        <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Prose>@Title for mobile is next</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-module__subtle">
+            This screen is still being built. For now, try the navigation and explore your workspace.
+        </Typography>
+    </div>
+    @if (ChildContent is not null) { <div class="mobile-module__extras">@ChildContent</div> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter, EditorRequired] public IconName Glyph { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

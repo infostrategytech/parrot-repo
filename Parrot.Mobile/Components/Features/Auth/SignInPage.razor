@@ -1,0 +1,292 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@attribute [Route(MobileRoutes.SignIn)]
+@layout BareLayout
+@implements IDisposable
+@inject NavigationManager Nav
+@inject MobileAuthSession Session
+@inject IMobileSignIn SignIn
+@inject IMobileEnrollment Enrollment
+@inject MobileEnrollmentDraft EnrollmentDraft
+@inject IMobilePasswordRecovery Recovery
+@inject MobileRecoveryDraft RecoveryDraft
+@inject MobileSignInDraft SignInDraft
+@inject IServiceProvider Services
+@inject MobileReturningSignIn Returning
+@inject MobileLastPlace LastPlace
+@inject IMobileBiometrics Biometrics
+@inject IMobileDeviceSignIn DeviceSignIn
+
+@* Log in on one screen (designer, 24 November 2026): the email and the password together, so a returning owner
+   gets in quickly and the phone's password manager fills both at once. Splitting them (as Google and ChatGPT do)
+   only pays when the next step depends on the email, and here it doesn't. Next on the keyboard goes from the email
+   to the password; Go logs in. Forgot password sits right under the password.
+   Someone who has logged in on this phone before (designer, 25 November 2026, as PayPal does) is greeted by name with
+   their picture and email, and only the password is asked; with fingerprint log-in on, the phone's fingerprint prompt
+   opens by itself, and "Use password" in it comes back here. "Not you?" forgets them and shows the usual log-in. *@
+<PageTitle>@MobileBrand.PageTitle("Log in")</PageTitle>
+
+<AuthScreen OnBack="Back" Busy="_busy" Lead="@(_returning is null ? null : ReturningPicture)">
+    <Title>@(_returning is { FirstName.Length: > 0 } person ? $"Welcome back, {person.FirstName}" : "Welcome back")</Title>
+    <Description>@(_returning?.Email ?? (Session.Expired && _message is null ? "Your session ended. Log in again to pick up where you left off." : "Log in to your yára account."))</Description>
+    <ChildContent>
+        @if (!SignIn.Available)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="This build isn’t connected to yára yet, so you can’t log in." />
+        }
+        else
+        {
+            @if (_returning is not null && Session.Expired && _message is null)
+            {
+                <InlineError Tone="InlineErrorTone.Info" Message="Your session ended. Log in again to pick up where you left off." />
+            }
+            <form id="mobile-sign-in" class="auth-form" novalidate @onsubmit="SubmitAsync" @onsubmit:preventDefault="true">
+                @if (_returning is not null)
+                {
+                    @* Raw and hidden on purpose: the email the phone's password manager pairs the password with. The person
+                       sees it under the greeting. *@
+                    <input type="email" name="username" autocomplete="username" value="@_returning.Email" hidden readonly />
+                }
+                else
+                {
+                    <Input @ref="_emailField" Id="mobile-sign-in-email" FloatingLabel="Email address" Type="email" Value="@_email" ValueChanged="ChangeEmail"
+                           Error="@(_emailError is not null)" HelperText="@_emailError" HelperTextStyle="TextStyle.Small12Medium" Disabled="@_busy"
+                           autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="next" />
+                }
+                <PasswordInput @ref="_passwordField" Id="mobile-sign-in-password" FloatingLabel="Password" Value="@_password" ValueChanged="ChangePassword"
+                               ErrorText="@_passwordError" HelperTextStyle="TextStyle.Small12Medium" Disabled="@_busy" ShowIcon="false" />
+                <div class="auth-sign-in__links">
+                    @if (Recovery.Available)
+                    {
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="auth-screen__link" disabled="@_busy" @onclick="ForgotPassword">Forgot password?</Button>
+                    }
+                    @if (_returning is not null)
+                    {
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="auth-sign-in__switch" disabled="@_busy" @onclick="NotYou">Not you?</Button>
+                    }
+                </div>
+                @if (_message is not null) { <InlineError Message="@_message" /> }
+            </form>
+        }
+    </ChildContent>
+    <Footer>
+        @if (SignIn.Available)
+        {
+            <Button Size="ButtonSize.Large" Type="ButtonType.Submit" form="mobile-sign-in" Busy="@(_busy && !_checkingFingerprint)" disabled="@_busy">Log in</Button>
+            @if (_fingerprintReady)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" Busy="_checkingFingerprint" disabled="@_busy" @onclick="FingerprintAsync">
+                    <IconLeft><Icon Name="IconName.RiFingerprintFill" Size="IconSize.Md" /></IconLeft>
+                    <ChildContent>Log in with fingerprint</ChildContent>
+                </Button>
+            }
+            else if (_returning is null && Enrollment.Available)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="CreateAccount">New to yára? Create an account</Button>
+            }
+        }
+    </Footer>
+</AuthScreen>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private string? _email, _password, _emailError, _passwordError, _message;
+    private bool _busy, _focusEmail = true, _focusPassword, _nudged;
+    private Input? _emailField;
+    private PasswordInput? _passwordField;
+    private IMobileTwoFactorSignIn? TwoFactor => Services.GetService(typeof(IMobileTwoFactorSignIn)) as IMobileTwoFactorSignIn;
+    private MobileReturningAccount? _returning;
+    private bool _checkFingerprint, _fingerprintReady, _checkingFingerprint;
+
+    private RenderFragment ReturningPicture => @<PetalAvatar Seed="@(_returning!.UserId ?? _returning.Email)" Initials="@Initials.From(_returning.Name ?? _returning.Email)" ImageUrl="@_returning.ImageUrl" Size="AvatarSize.Xl" />;
+
+    protected override void OnInitialized()
+    {
+        if (Session.SignedIn) { Nav.NavigateTo(MobileRoutes.Overview, replace: true); return; }
+        _email = EnrollmentDraft.SignInPrefill ?? SignInDraft.Email;
+        EnrollmentDraft.SignInPrefill = null;
+        // The person last here, unless this visit is for someone else's email (from Create account, or a code step).
+        if (Returning.Account is { } person && (string.IsNullOrEmpty(_email) || string.Equals(_email, person.Email, StringComparison.OrdinalIgnoreCase)))
+        {
+            _returning = person;
+            _email = person.Email;
+            // With their fingerprint on, the phone's prompt comes first; the keyboard only if they choose the password.
+            _checkFingerprint = person.Fingerprint && DeviceSignIn.Available;
+            _focusEmail = false;
+            _focusPassword = !_checkFingerprint;
+            return;
+        }
+        // Coming back with the email already known (from Create account, or a code step): straight to the password.
+        if (!string.IsNullOrEmpty(_email)) { _focusEmail = false; _focusPassword = true; }
+    }
+
+    // The cursor goes where typing is wanted: the email when the screen opens, the password once the email is in.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _checkFingerprint)
+        {
+            _checkFingerprint = false;
+            _fingerprintReady = await Biometrics.StateAsync() == MobileBiometricState.Ready;
+            if (_fingerprintReady) { StateHasChanged(); await FingerprintAsync(); }
+            else { _focusPassword = true; StateHasChanged(); }
+            return;
+        }
+        if (!_focusEmail && !_focusPassword) return;
+        var password = _focusPassword;
+        _focusEmail = _focusPassword = false;
+        try
+        {
+            if (password && _passwordField is not null) await _passwordField.FocusAsync();
+            else if (!password && _emailField is not null) await _emailField.FocusAsync();
+        }
+        catch (Microsoft.JSInterop.JSException) { }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { }
+    }
+
+    private void ChangeEmail(string? value) { _email = value; _emailError = _message = null; }
+    private void ChangePassword(string? value) { _password = value; _passwordError = _message = null; }
+
+    private void Back() => Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
+
+    private void CreateAccount()
+    {
+        EnrollmentDraft.Email = _email?.Trim();
+        EnrollmentDraft.FromSignIn = false;
+        Nav.NavigateTo(MobileRoutes.Register);
+    }
+
+    private void ForgotPassword()
+    {
+        RecoveryDraft.Email = _email?.Trim();
+        RecoveryDraft.Completed = false;
+        Nav.NavigateTo(MobileRoutes.ForgotPassword);
+    }
+
+    // Go on the keyboard, or Log in. An email with no password yet moves the cursor to the password (the keyboard's
+    // Next), and only says it's missing if Log in is pressed again.
+    private Task SubmitAsync()
+    {
+        if (_busy || !SignIn.Available) return Task.CompletedTask;
+        _message = null;
+        var email = _email?.Trim() ?? "";
+        _emailError = email.Length == 0 ? "Enter your email address."
+            : !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) ? "Enter a valid email address." : null;
+        if (_emailError is not null) { _focusEmail = true; return Task.CompletedTask; }
+        _email = email;
+        if (string.IsNullOrEmpty(_password))
+        {
+            if (!_nudged) { _nudged = true; _focusPassword = true; return Task.CompletedTask; }
+            _passwordError = "Enter your password.";
+            _focusPassword = true;
+            return Task.CompletedTask;
+        }
+        _passwordError = null;
+        return RunAsync(email);
+    }
+
+    private async Task RunAsync(string email)
+    {
+        _busy = true;
+        try
+        {
+            var result = await SignIn.SignInAsync(email, _password!, _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
+            switch (result.Problem)
+            {
+                case MobileSignInProblem.VerificationRequired when Enrollment.Available:
+                    EnrollmentDraft.Email = email;
+                    EnrollmentDraft.FromSignIn = true;
+                    _password = null;
+                    Nav.NavigateTo(MobileRoutes.VerifyEmail);
+                    return;
+                case MobileSignInProblem.TwoFactorRequired when TwoFactor?.Available == true:
+                    SignInDraft.Email = email;
+                    _password = null;
+                    Nav.NavigateTo(MobileRoutes.ConfirmSignIn);
+                    return;
+            }
+            if (Session.Start(result))
+            {
+                _email = _password = SignInDraft.Email = null;
+                Returning.Remember(email);
+                Nav.NavigateTo(result.NeedsWorkspaceSetup == true ? MobileRoutes.SetUpBusiness :
+                    await OfferFingerprintAsync() ? MobileRoutes.AllowFingerprint : MobileRoutes.Overview, replace: true);
+                return;
+            }
+            if (result.Problem == MobileSignInProblem.InvalidCredentials) _passwordError = "That password isn’t right for this email. Try again, or reset it.";
+            else _message = ProblemText(result.Problem);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (HttpRequestException) { _message = ProblemText(MobileSignInProblem.Offline); }
+        finally { _busy = false; }
+    }
+
+    // Once per person on this phone, after their password worked, if the phone has a fingerprint to use.
+    private async Task<bool> OfferFingerprintAsync() =>
+        DeviceSignIn.Available && Returning.Account is { Fingerprint: false, FingerprintOffered: false }
+        && await Biometrics.StateAsync() == MobileBiometricState.Ready;
+
+    private async Task FingerprintAsync()
+    {
+        if (_busy || _returning is not { } person) return;
+        _busy = _checkingFingerprint = true;
+        _message = null;
+        try
+        {
+            var check = await Biometrics.AuthenticateAsync("Log in to yára", person.Email, _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
+            switch (check)
+            {
+                case MobileBiometricResult.Passed:
+                    var result = await DeviceSignIn.SignInAsync(person.Email, _lifetime.Token);
+                    if (Session.Start(result))
+                    {
+                        _password = SignInDraft.Email = null;
+                        Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+                        return;
+                    }
+                    _message = ProblemText(result.Problem);
+                    break;
+                case MobileBiometricResult.Locked:
+                    _message = "Too many tries with your fingerprint. Log in with your password.";
+                    break;
+                case MobileBiometricResult.Failed:
+                    _message = "Your fingerprint couldn’t be checked. Log in with your password.";
+                    break;
+            }
+            _focusPassword = true;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (HttpRequestException) { _message = ProblemText(MobileSignInProblem.Offline); }
+        finally { _busy = _checkingFingerprint = false; StateHasChanged(); }
+    }
+
+    // Someone else on this phone: forget the last person here (and their fingerprint log-in), and ask for an email.
+    private void NotYou()
+    {
+        if (_returning is { } person) _ = DeviceSignIn.ForgetAsync(person.Email, CancellationToken.None);
+        Returning.Forget();
+        LastPlace.Forget();
+        _returning = null;
+        _fingerprintReady = false;
+        _email = _password = _passwordError = _message = SignInDraft.Email = null;
+        _focusEmail = true;
+    }
+
+    internal static string ProblemText(MobileSignInProblem problem) => problem switch
+    {
+        MobileSignInProblem.InvalidCredentials => "That email or password isn’t right. Check them and try again.",
+        MobileSignInProblem.VerificationRequired => "Verify your email to finish logging in. Check your inbox for a code.",
+        MobileSignInProblem.TwoFactorRequired => "This account needs an extra sign-in check. Use the web app to sign in for now.",
+        MobileSignInProblem.TooManyAttempts => "Too many attempts. Wait a few minutes, then try again.",
+        MobileSignInProblem.Offline => "We couldn’t reach yára. Check your connection and try again.",
+        MobileSignInProblem.Unavailable => "Logging in isn’t available in this build.",
+        _ => "Something went wrong on our side. Try again in a moment.",
+    };
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        _password = null;
+    }
+}

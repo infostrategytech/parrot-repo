@@ -1,0 +1,72 @@
+/* The phone's one text box (Inbox and AI screens): everything in one box, the page showing through above it. */
+.mobile-composer {
+  --ds-mobile-composer-line: calc(var(--typography-leading-leading-lg) * var(--ds-mobile-effective-text-scale, 1));
+  --ds-mobile-composer-min: max(var(--spacing-4xl), calc(var(--ds-mobile-composer-line) + var(--spacing-sm) * 2));
+  /* Composer cap is phone geometry, not a typography override (as the reply bar). */
+  --ds-mobile-composer-max: 168px;
+  /* The round button inside the box: a step smaller than the box, so the box's curve wraps it. */
+  --ds-mobile-composer-main: var(--ds-mobile-composer-min);
+  --ds-mobile-composer-out: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative;
+  display: grid; gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md) var(--ds-mobile-composer-bottom-gap, var(--spacing-sm));
+  background: linear-gradient(to bottom, transparent, var(--ds-mobile-page-background, var(--colors-surface-background)) 55%);
+  pointer-events: auto;
+}
+.mobile-composer.is-bar::after { content: ""; position: absolute; inset-inline: 0; top: 100%; height: var(--ds-mobile-safe-bottom, var(--spacing-none)); background: var(--ds-mobile-page-background, var(--colors-surface-background)); }
+.mobile-composer__above { padding-inline: var(--spacing-xs); }
+.mobile-composer__row { display: flex; align-items: flex-end; }
+
+/* One box: + · words · mic · the round button. Long words take the whole width; the buttons drop to a row under them. */
+.mobile-composer__box {
+  flex: 1; min-width: 0;
+  display: grid; align-items: end; column-gap: var(--spacing-2xs);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "attached attached attached attached" "plus words mic main";
+  padding: var(--spacing-xs);
+  background: var(--colors-surface-card); border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: calc(var(--ds-mobile-composer-min) / 2 + var(--spacing-xs) + var(--ds-hairline));
+  transition: border-radius var(--ds-motion-base) var(--ds-mobile-composer-out);
+}
+.mobile-composer__box:focus-within { border-color: var(--colors-surface-ring); }
+/* Recording a voice message: the recorder fills the box. */
+.mobile-composer__box.is-instead { display: block; border-radius: var(--radius-radius-2xl); }
+.mobile-composer.is-tall .mobile-composer__box, .mobile-composer__box:has(.mobile-composer__attached) { border-radius: var(--radius-radius-2xl); }
+.mobile-composer.is-tall .mobile-composer__box { grid-template-areas: "attached attached attached attached" "words words words words" "plus . mic main"; }
+
+.mobile-composer__attached { grid-area: attached; display: flex; flex-wrap: wrap; gap: var(--spacing-xs); padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-sm); }
+.mobile-composer__words { grid-area: words; min-width: 0; }
+.mobile-composer ::deep .mobile-composer__text {
+  width: 100%; min-height: var(--ds-mobile-composer-min); max-height: var(--ds-mobile-composer-max);
+  line-height: var(--ds-mobile-composer-line);
+  padding: calc((var(--ds-mobile-composer-min) - var(--ds-mobile-composer-line)) / 2) var(--spacing-xs);
+  text-align: left;
+}
+/* No + before the words, or the words on their own row: a comfortable step in from the box's curve. */
+.mobile-composer.is-plain ::deep .mobile-composer__text, .mobile-composer.is-tall ::deep .mobile-composer__text { padding-inline: var(--spacing-md); }
+/* On their own row, the words sit close to the buttons under them. */
+.mobile-composer.is-tall ::deep .mobile-composer__text { padding-block-end: var(--spacing-xs); }
+
+.mobile-composer ::deep .mobile-composer__plus { grid-area: plus; }
+.mobile-composer ::deep .mobile-composer__mic { grid-area: mic; }
+.mobile-composer ::deep .mobile-composer__plus, .mobile-composer ::deep .mobile-composer__mic {
+  min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); padding: var(--spacing-none);
+  border-radius: var(--radius-radius-full); color: var(--colors-icon-secondary);
+}
+
+/* The round button, in the brand's colour: Talk (a sound wave) while the box is empty, Send once there are words. */
+.mobile-composer ::deep .mobile-composer__main {
+  grid-area: main; flex: 0 0 auto; align-self: flex-end;
+  width: var(--ds-mobile-composer-main); height: var(--ds-mobile-composer-main);
+  padding: var(--spacing-none); border-radius: var(--radius-radius-full); touch-action: manipulation;
+  transition: transform var(--ds-motion-fast) var(--ds-mobile-composer-out);
+}
+.mobile-composer ::deep .mobile-composer__main:active { transform: scale(.94); }
+.mobile-composer ::deep .mobile-composer__main.ds-button--primary { color: var(--colors-brand-primary-foreground); }
+.mobile-composer ::deep .mobile-composer__main .ds-button__icon { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-composer__box { transition: none; }
+  .mobile-composer ::deep .mobile-composer__main:active { transform: none; }
+}

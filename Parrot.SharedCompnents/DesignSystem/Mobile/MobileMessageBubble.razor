@@ -1,0 +1,63 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<article id="@($"mobile-message-{Message.Id}")" tabindex="-1" class="mobile-message @(Message.Outgoing ? "mobile-message--own" : null) @(IsAgent ? "mobile-message--agent" : null) @(Message.Attachments?.Any(file => file.IsImage) == true ? "mobile-message--image" : null)" data-message-id="@Message.Id" data-can-reply="@CanReply.ToString().ToLowerInvariant()">
+    <span class="mobile-message__reply-cue" aria-hidden="true"><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></span>
+    @if (Message.Outgoing && VisibleAuthor && !IsAgent)
+    { <MobileMessageAuthor Identity="Message.Identity" Name="@InboxMessageAuthors.Name(Message)" /> }
+    <div class="mobile-message__bubble">
+        @if (IsAgent && VisibleAuthor)
+        { <header class="mobile-message__agent-heading"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" Name="@InboxMessageAuthors.Name(Message)" HideAvatar /></header> }
+        @if (Message.ReplyTo is { } quote) { <MobileMessageQuote Quote="quote" CustomerName="@CustomerName" OnJump="OnJump" /> }
+        @foreach (var file in Message.Attachments ?? [])
+        {
+            @if (file.IsVoice && file.CanPlay)
+            { <VoiceNotePlayer Url="@file.Url" Seconds="@(file.VoiceSeconds ?? 0)" /> }
+            else if (file.CanPreview && !_failed.Contains(file.Id))
+            {
+                <Button Variant="ButtonVariant.Ghost" Class="mobile-message__photo" aria-label="@($"Preview {file.Name}")" @onclick="@(() => OnOpen.InvokeAsync(file))">
+                    <img src="@file.Url" alt="@file.Name" loading="lazy" decoding="async" @onerror="@(() => _failed.Add(file.Id))" />
+                </Button>
+            }
+            else if (!file.IsImage && file.State == "ready")
+            {
+                <Button Variant="ButtonVariant.Ghost" Class="mobile-message__file" aria-label="@($"Save or share {file.Name}")" @onclick="@(() => OnOpen.InvokeAsync(file))"><IconLeft><Icon Name="IconName.RiFileTextFill" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.BodySmallMedium" Prose>@file.Name</Typography></ChildContent></Button>
+            }
+            else { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@(file.State == "pending" ? "Attachment is getting ready…" : "This attachment isn’t available.")</Typography> }
+        }
+        @if (!string.IsNullOrWhiteSpace(Message.Text)) { <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-message__text">@Message.Text</Typography> }
+    </div>
+    @if (IsAgent && VisibleAuthor && Several && OnAgents.HasDelegate)
+    {
+        @* A tap on the group lists who worked on the reply (the web's click, as a sheet on the phone). *@
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-message__agent-avatar mobile-message__agents" aria-label="@($"Agents on this reply: {InboxAgentNames.All(Message.AgentsInvolved)}")"
+                aria-haspopup="dialog" @onclick="@(() => OnAgents.InvokeAsync(Message))"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></Button>
+    }
+    else if (IsAgent && VisibleAuthor)
+    { <span class="mobile-message__agent-avatar" aria-hidden="true"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></span> }
+    <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-message__meta">
+        <span class="sr-only">@(Message.Outgoing ? Several ? InboxAgentNames.All(Message.AgentsInvolved) : InboxMessageAuthors.Name(Message) : CustomerName), </span>
+        <time datetime="@Message.ReceivedAt.ToString("O")">@Message.ReceivedAt.ToLocalTime().ToString("h:mm tt")</time>
+        @if (Message.Outgoing) { <span> · @Status</span> }
+        @* Corrected for next time (as the web): what was sent stays; the agent uses the correction from now on. *@
+        @if (Message.KnowledgeUpdated) { <span class="mobile-message__learned"> · Knowledge updated</span> }
+    </Typography>
+    @if (CanReply) { <Button Variant="ButtonVariant.Ghost" Class="mobile-message__accessible-reply sr-only" aria-label="@($"Reply to {(Message.Outgoing ? InboxMessageAuthors.Name(Message) : CustomerName)} message")" @onclick="@(() => OnReply.InvokeAsync(Message.Id))">Reply</Button> }
+</article>
+
+@code {
+    [Parameter, EditorRequired] public InboxChatMessage Message { get; set; } = default!;
+    [Parameter] public string CustomerName { get; set; } = "Customer";
+    [Parameter] public bool ShowAuthor { get; set; } = true;
+    [Parameter] public string? CurrentUserId { get; set; }
+    [Parameter] public EventCallback<InboxMediaAttachment> OnOpen { get; set; }
+    [Parameter] public EventCallback<string> OnJump { get; set; }
+    [Parameter] public EventCallback<string> OnReply { get; set; }
+    [Parameter] public bool CanReply { get; set; }
+    /// <summary>Several agents worked on the reply and their group was tapped: show who they are.</summary>
+    [Parameter] public EventCallback<InboxChatMessage> OnAgents { get; set; }
+    private readonly HashSet<string> _failed = [];
+    private bool IsAgent => Message.Outgoing && Message.Identity?.Kind == InboxAuthorKind.Agent;
+    private bool Several => IsAgent && Message.AgentsInvolved.Count > 1;
+    private bool VisibleAuthor => ShowAuthor && !InboxMessageAuthors.IsCurrentUser(Message, CurrentUserId);
+    private string Status => Message.Status switch { "read" => "Read", "delivered" => "Delivered", "accepted" or "sent" => "Sent", "pending" => "Sending", "failed" => "Not sent", _ => "Status unknown" };
+}

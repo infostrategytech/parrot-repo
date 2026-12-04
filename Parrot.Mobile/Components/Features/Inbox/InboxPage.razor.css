@@ -1,0 +1,16 @@
+.mobile-inbox { min-height: 100%; }
+.mobile-inbox__intro { padding: var(--spacing-xs) var(--spacing-xl) var(--spacing-xs); display: grid; gap: var(--spacing-md); }
+.mobile-inbox__title { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
+.mobile-inbox ::deep .mobile-inbox__refresh { border-radius: var(--radius-radius-full); }
+.mobile-inbox__list { display: grid; }
+.mobile-inbox__notice,
+.mobile-inbox__more { padding: var(--spacing-lg) var(--spacing-xl); }
+.mobile-inbox__more { display: flex; justify-content: center; }
+
+/* The filter sheet: its groups, then Clear and Show. */
+.mobile-inbox-filters { display: grid; gap: var(--spacing-xl); }
+.mobile-inbox-filters__actions { display: flex; gap: var(--spacing-sm); }
+.mobile-inbox-filters__actions ::deep .ds-button { flex: 1; }
+/* An agent's face in its filter chip: still, the size of a channel's mark, with no ring on the chip's own fill. */
+.mobile-inbox-filters__face { display: inline-flex; }
+.mobile-inbox-filters__face ::deep .mobile-agent-group { --ds-mobile-agent-group-behind: transparent; --ds-mobile-agent-group-face: var(--spacing-xl); }

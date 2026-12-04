@@ -1,0 +1,23 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+<div class="mobile-emoji">
+    <SearchField Value="@_query" ValueChanged="value => _query = value ?? string.Empty" Placeholder="Search emoji" AriaLabel="Search emoji" />
+    @foreach (var group in Groups)
+    {
+        <section class="mobile-emoji__group" aria-label="@group.Name">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="h3" Prose Class="mobile-emoji__title">@group.Name</Typography>
+            <div class="mobile-emoji__grid">
+                @foreach (var emoji in group.Items)
+                { <Button Variant="ButtonVariant.Ghost" aria-label="@emoji.Words" Class="mobile-emoji__item" @onclick="@(() => OnPick.InvokeAsync(emoji.Glyph))"><Typography TextStyle="TextStyle.HeadingH3Semibold">@emoji.Glyph</Typography></Button> }
+            </div>
+        </section>
+    }
+    @if (!Groups.Any()) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>No matching emoji. Try another word.</Typography> }
+</div>
+
+@code {
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+    private string _query = "";
+    private IEnumerable<EmojiCatalog.Group> Groups => string.IsNullOrWhiteSpace(_query) ? EmojiCatalog.Groups :
+        EmojiCatalog.Groups.Select(group => new EmojiCatalog.Group(group.Name, group.Items.Where(emoji => emoji.Words.Contains(_query.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray())).Where(group => group.Items.Count > 0);
+}

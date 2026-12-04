@@ -8,12 +8,22 @@
     <PetalAvatar Seed="@Seed" Initials="@Initials" ImageUrl="@ImageUrl" Size="Size" />
     @if (CanChange)
     {
+        @if (OnPick.HasDelegate)
+        {
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="ds-avatar-picker__camera-action"
+                    aria-label="@Label" title="@Label" Busy="Busy" disabled="@(Busy || Disabled)" @onclick="OnPick">
+                <IconLeft><Icon Name="IconName.RiCameraFill" Size="IconSize.Sm" /></IconLeft>
+            </Button>
+        }
+        else
+        {
         @* Genuine exception: a label holding the file input, so a click anywhere on the camera opens the picker
            with no script, and the keyboard reaches the real input inside it. *@
         <label class="@(Busy ? "ds-avatar-picker__camera is-busy" : "ds-avatar-picker__camera")" title="@Label">
             <Icon Name="IconName.RiCameraFill" Size="IconSize.Sm" />
             <InputFile OnChange="OnChange" accept="@Accept" disabled="@(Busy || Disabled)" class="sr-only" aria-label="@Label" />
         </label>
+        }
     }
 </div>
 
@@ -40,4 +50,6 @@
     [Parameter] public string? Class { get; set; }
 
     [Parameter] public EventCallback<InputFileChangeEventArgs> OnChange { get; set; }
+    /// <summary>Optional native picker. Keeps the same camera affordance without a browser file input.</summary>
+    [Parameter] public EventCallback OnPick { get; set; }
 }

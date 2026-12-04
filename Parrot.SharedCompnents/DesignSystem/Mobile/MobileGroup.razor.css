@@ -1,0 +1,46 @@
+/* A titled card, as the web's (Agents card audit, 1 December 2026): the title inside at the top, then its content;
+   the card surface with a hairline edge; never a line inside. */
+.mobile-group {
+    display: grid; min-width: 0; overflow: hidden;
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.mobile-group__head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); min-width: 0; padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-xs); }
+.mobile-group__heading { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.mobile-group ::deep .mobile-group__title { color: var(--colors-text-primary); }
+.mobile-group ::deep .mobile-group__note { color: var(--colors-text-secondary); }
+/* An action beside the title sits a little in from the edge, as a ghost button's own padding does the rest. */
+.mobile-group__head.has-action { padding-inline-end: var(--spacing-sm); }
+.mobile-group__head > ::deep :not(.mobile-group__heading) { flex: none; }
+.mobile-group ::deep .mobile-group__footnote, .mobile-group__after { padding: 0 var(--spacing-lg) var(--spacing-lg); }
+.mobile-group__after { display: grid; justify-items: start; }
+
+/* Padded: one block of content. */
+.mobile-group.is-padded .mobile-group__body { display: grid; gap: var(--spacing-md); min-width: 0; padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg); }
+.mobile-group.is-padded.no-head .mobile-group__body { padding-block-start: var(--spacing-lg); }
+
+/* A list: rows inside the card, separated by space; rows that can be pressed are inset so the press shade is a
+   rounded shape inside the card, as the web's Recent conversations. */
+.mobile-group.is-list .mobile-group__body { display: grid; gap: var(--spacing-2xs); min-width: 0; padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-sm); }
+.mobile-group.is-list.no-head .mobile-group__body { padding-block-start: var(--spacing-sm); }
+.mobile-group.is-list .mobile-group__body > ::deep .toggle { width: 100%; padding: var(--spacing-sm) var(--spacing-md); }
+.mobile-group.is-list .mobile-group__body > ::deep .mobile-group__row { display: grid; gap: var(--spacing-md); padding: var(--spacing-sm) var(--spacing-md); }
+.mobile-group.is-list .mobile-group__body > ::deep .mobile-group__row .toggle { width: 100%; }
+.mobile-group.is-list .mobile-group__body > ::deep .mobile-field-row .mobile-field-row__control,
+.mobile-group.is-list .mobile-group__body > ::deep .mobile-field-row .mobile-field-row__control.is-static { padding-inline: var(--spacing-md); border-radius: var(--radius-radius-lg); }
+.mobile-group.is-list .mobile-group__body ::deep .mobile-menu-row__control { padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-radius-lg); }
+
+/* Divided: a short line between rows, inset to where the rows' words start (as the web's settings). */
+.mobile-group.is-list.is-divided .mobile-group__body { gap: 0; }
+.mobile-group.is-list.is-divided .mobile-group__body > ::deep * { position: relative; }
+.mobile-group.is-list.is-divided .mobile-group__body > ::deep * + *::before {
+    content: ""; position: absolute; inset-block-start: 0; inset-inline: var(--spacing-md);
+    border-top: var(--ds-hairline) solid var(--colors-surface-border);
+}
+.mobile-group.is-list.is-divided .mobile-group__body > ::deep .toggle,
+.mobile-group.is-list.is-divided .mobile-group__body > ::deep .mobile-group__row { padding-block: var(--spacing-lg); }
+
+/* Bare: no card (a picker or a skeleton): the title stays above, quiet. */
+.mobile-group.is-bare { gap: var(--spacing-sm); overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+.mobile-group.is-bare .mobile-group__head { padding: 0; }
+.mobile-group.is-bare ::deep .mobile-group__title { color: var(--colors-text-secondary); }

@@ -1,0 +1,70 @@
+@namespace Parrot.Mobile.Components.Features.Settings
+@implements IDisposable
+@inject MobileReturningSignIn Returning
+@inject IMobileBiometrics Biometrics
+@inject IMobileDeviceSignIn DeviceSignIn
+@inject ToastService Toasts
+
+@* Fingerprint log-in on this phone, on or off (designer, 25 November 2026). Turning it on asks for the fingerprint
+   first, so it's known to work; off, the next log-in asks for the password. Only on a phone with a fingerprint
+   sensor, and only where the account can be opened with one. *@
+@if (DeviceSignIn.Available && Returning.Account is not null && _state is { } state && state != MobileBiometricState.Unavailable)
+{
+    <div class="fingerprint-setting">
+        <div class="fingerprint-setting__card">
+            <MobileFieldRow Label="Log in with fingerprint">
+                <Trailing>
+                    <Toggle AriaLabel="Log in with fingerprint" Checked="@On" CheckedChanged="SetAsync" Disabled="@(_busy || state == MobileBiometricState.NotEnrolled)" />
+                </Trailing>
+            </MobileFieldRow>
+        </div>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="fingerprint-setting__note">
+            @(state == MobileBiometricState.NotEnrolled ? "Add a fingerprint in your phone’s settings to use it here." : "Only on this phone. Your fingerprint stays on it; yára never sees it.")
+        </Typography>
+    </div>
+}
+
+@code {
+    private readonly CancellationTokenSource _life = new();
+    private MobileBiometricState? _state;
+    private bool _busy;
+
+    // The person this phone remembers is the one signed in: they logged in here with their password.
+    private bool On => Returning.Account is { Fingerprint: true };
+
+    protected override async Task OnInitializedAsync() => _state = await Biometrics.StateAsync();
+
+    private async Task SetAsync(bool on)
+    {
+        if (Returning.Account?.Email is not { } email) return;
+        _busy = true;
+        try
+        {
+            if (!on)
+            {
+                await DeviceSignIn.ForgetAsync(email, _life.Token);
+                Returning.SetFingerprint(false);
+                Toasts.Show("Fingerprint log-in is off", ToastStatus.Success);
+                return;
+            }
+            var check = await Biometrics.AuthenticateAsync("Turn on fingerprint log-in", "Touch the sensor to confirm it’s you", _life.Token);
+            if (check != MobileBiometricResult.Passed)
+            {
+                if (check is MobileBiometricResult.Locked or MobileBiometricResult.Failed) Toasts.Show("Your fingerprint couldn’t be checked. Try again.", ToastStatus.Error);
+                return;
+            }
+            if (!await DeviceSignIn.RegisterAsync(email, _life.Token)) { Toasts.Show("We couldn’t turn it on. Try again.", ToastStatus.Error); return; }
+            Returning.SetFingerprint(true);
+            Toasts.Show("Fingerprint log-in is on", ToastStatus.Success);
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { Toasts.Show("We couldn’t reach yára. Check your connection and try again.", ToastStatus.Error); }
+        finally { _busy = false; }
+    }
+
+    public void Dispose()
+    {
+        _life.Cancel();
+        _life.Dispose();
+    }
+}

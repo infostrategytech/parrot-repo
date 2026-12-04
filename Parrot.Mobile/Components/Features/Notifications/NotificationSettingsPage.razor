@@ -1,0 +1,273 @@
+@attribute [Route(MobileRoutes.NotificationSettings)]
+@layout MainLayout
+@implements IDisposable
+@using Parrot.Web.Features.Notifications
+@using Parrot.Web.Features.Settings
+@inject INotificationSettingsStore Store
+@inject IMobilePush Push
+@inject MobileHostState Host
+@inject ToastService Toasts
+@inject IServiceProvider Services
+@inject IJSRuntime JS
+
+@* Settings › Notifications on the phone (designer, 25 November 2026). First whether this phone may notify at all, which
+   only the person decides (Android's prompt, or its settings once refused). Then the web's groups, each one row with
+   its choice; Needs you and security are always on, so what needs you is never missed. Then quiet hours. The choices
+   are the account's, shared with the web once the API keeps them. With sample data, a last card sends samples to try. *@
+<PageTitle>@MobileBrand.PageTitle("Notifications")</PageTitle>
+
+<section class="mobile-alerts">
+    <header class="mobile-alerts__header">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Notifications</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">Choose what reaches you and how. Everything also stays in the bell.</Typography>
+    </header>
+
+    @* How it reaches you: push and email, then while yára is open (banners and message sounds). Each is the person's own switch
+       or choice (designer, 25 November 2026). *@
+    <section class="mobile-alerts__group" aria-labelledby="mobile-alerts-phone">
+        <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-alerts__muted" id="mobile-alerts-phone">How you’re notified</Typography>
+        <div class="mobile-alerts__card">
+            <MobileFieldRow Label="Push notifications">
+                <Trailing>
+                    <Toggle AriaLabel="Push notifications" Checked="@PushOn" CheckedChanged="SetPushAsync" Disabled="@(_asking || _permission is MobilePushPermission.Unsupported or MobilePushPermission.Unknown)" />
+                </Trailing>
+            </MobileFieldRow>
+            <MobileFieldRow Label="Email" Value="@EmailLabel(_settings.Email)" ReadOnly="@(!Store.Available)" OnClick="@(() => _choosingEmail = true)" />
+            <MobileFieldRow Label="In-app banners">
+                <Trailing>
+                    <Toggle AriaLabel="In-app banners" Checked="@(_settings.Popups != PopupLevel.Off)" CheckedChanged="SetBannersAsync" Disabled="@(!Store.Available || _saving)" />
+                </Trailing>
+            </MobileFieldRow>
+            @* The web's message sounds: a soft chime when a customer writes in while yára is open. Push sounds are Android's. *@
+            <MobileFieldRow Label="Message sounds">
+                <Trailing>
+                    <Toggle AriaLabel="Message sounds" Checked="@(_sounds == true)" CheckedChanged="SetSoundsAsync" Disabled="@(_sounds is null)" />
+                </Trailing>
+            </MobileFieldRow>
+        </div>
+        @if (_permission == MobilePushPermission.Blocked)
+        {
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">Push notifications are off for yára in your phone’s settings. Turning this on takes you there.</Typography>
+        }
+        else if (_permission == MobilePushPermission.Unsupported)
+        {
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">Push notifications aren’t available on this phone yet.</Typography>
+        }
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">Email goes to the address you log in with.</Typography>
+    </section>
+
+    <section class="mobile-alerts__group" aria-labelledby="mobile-alerts-what">
+        <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-alerts__muted" id="mobile-alerts-what">What reaches you</Typography>
+        <div class="mobile-alerts__card">
+            @foreach (var group in AlertGroups.All)
+            {
+                var current = group;
+                <MobileFieldRow Label="@group.Title" Value="@LevelLabel(group)" ReadOnly="@(group.Required || !Store.Available)"
+                                OnClick="@(group.Required ? default : EventCallback.Factory.Create(this, () => _choosing = current))" />
+            }
+        </div>
+        @* The two that can't be turned down say what they cover, since that's why they can't. *@
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">For push notifications and email. Needs you is your agent’s questions and approvals, and customers and tasks given to you; it and new sign-ins are always on.</Typography>
+        @if (!Store.Available)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="These are the starting choices. Changing them comes with an update to yára." />
+        }
+    </section>
+
+    <section class="mobile-alerts__group" aria-labelledby="mobile-alerts-quiet">
+        <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-alerts__muted" id="mobile-alerts-quiet">Schedule</Typography>
+        <div class="mobile-alerts__card">
+            <MobileFieldRow Label="Quiet hours">
+                <Trailing>
+                    <Toggle AriaLabel="Quiet hours" Checked="_settings.QuietHours" CheckedChanged="SetQuietAsync" Disabled="@(!Store.Available || _saving)" />
+                </Trailing>
+            </MobileFieldRow>
+            @if (_settings.QuietHours)
+            {
+                <div class="mobile-alerts__times">
+                    <Input FloatingLabel="From" Type="time" Value="@Clock(_settings.QuietFrom)" ValueChanged="@(value => SetTimeAsync(value, from: true))" Disabled="@(!Store.Available)" />
+                    <Input FloatingLabel="Until" Type="time" Value="@Clock(_settings.QuietTo)" ValueChanged="@(value => SetTimeAsync(value, from: false))" Disabled="@(!Store.Available)" />
+                </div>
+                @if (NotificationDeliveryChoices.Problem(_settings) is { } problem && _settings.QuietFrom == _settings.QuietTo)
+                {
+                    <InlineError Message="@problem" />
+                }
+            }
+        </div>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">Nothing reaches this phone during quiet hours. It waits in the bell.</Typography>
+    </section>
+
+    @if (Samples is { } samples)
+    {
+        <section class="mobile-alerts__group" aria-labelledby="mobile-alerts-try">
+            <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-alerts__muted" id="mobile-alerts-try">Try a notification</Typography>
+            <div class="mobile-alerts__card">
+                @foreach (var sample in samples.Samples)
+                {
+                    var current = sample;
+                    <MobileMenuRow Label="@sample.Label" Glyph="@SampleGlyph(sample.Type)" OnClick="() => SendAsync(current)" />
+                }
+            </div>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-alerts__muted">Sample data. It arrives in 5 seconds: stay here to see the banner, or lock your phone to see the push notification.</Typography>
+        </section>
+    }
+</section>
+
+<MobileSheet Open="@(_choosing is not null)" Title="@(_choosing?.Title ?? "")" OnClose="@(() => _choosing = null)">
+    @if (_choosing is { } group)
+    {
+        <div class="mobile-alerts__levels" role="radiogroup" aria-label="@group.Title">
+            @foreach (var option in group.Levels)
+            {
+                var level = option.Level;
+                <MobileMenuRow Label="@option.Label" Description="@option.Detail" Selectable ShowIcon="false" Selected="@(_settings.LevelOf(group.Group) == level)"
+                               OnClick="() => SetLevelAsync(group, level)" />
+            }
+        </div>
+    }
+</MobileSheet>
+
+
+<MobileSheet Open="_choosingEmail" Title="Email notifications" OnClose="@(() => _choosingEmail = false)">
+    <div class="mobile-alerts__levels" role="radiogroup" aria-label="Email notifications">
+        @foreach (var (delivery, label, detail) in EmailChoices)
+        {
+            var current = delivery;
+            <MobileMenuRow Label="@label" Description="@detail" Selectable ShowIcon="false" Selected="@(_settings.Email == current)" OnClick="() => SetEmailAsync(current)" />
+        }
+    </div>
+</MobileSheet>
+@code {
+    private NotificationSettings _settings = NotificationSettings.Defaults;
+    private MobilePushPermission _permission = MobilePushPermission.Unknown;
+    private AlertGroupInfo? _choosing;
+    private bool _asking, _saving, _pushWanted, _choosingEmail;
+    private bool? _sounds;
+
+    private IMobileNotificationSamples? Samples => Services.GetService(typeof(IMobileNotificationSamples)) as IMobileNotificationSamples;
+
+    // On only when both agree: the person's switch here, and Android's permission.
+    private bool PushOn => _pushWanted && _permission == MobilePushPermission.Allowed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.ForegroundChanged += Returned;
+        _settings = await Store.ReadAsync();
+        _permission = await Push.PermissionAsync();
+        _pushWanted = Push.Enabled;
+    }
+
+    // Back from the phone's settings: what was changed there shows here.
+    private void Returned(bool on)
+    {
+        if (!on) return;
+        _ = InvokeAsync(async () => { _permission = await Push.PermissionAsync(); StateHasChanged(); });
+    }
+
+    // Turning it on asks Android the first time, or opens its settings once Android stops asking; off is this app's own.
+    private async Task SetPushAsync(bool on)
+    {
+        Push.SetEnabled(on);
+        _pushWanted = on;
+        if (!on) return;
+        if (_permission == MobilePushPermission.NotAsked)
+        {
+            _asking = true;
+            try { _permission = await Push.RequestAsync(); }
+            finally { _asking = false; }
+        }
+        else if (_permission == MobilePushPermission.Blocked) Push.OpenSettings();
+    }
+
+    // Message sounds live on this phone, as on the web (feedback.js); read once the page is showing.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { _sounds = await JS.InvokeAsync<bool>("parrotFeedback.isEnabled"); StateHasChanged(); }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    private async Task SetSoundsAsync(bool on)
+    {
+        _sounds = on;
+        try { await JS.InvokeAsync<object>("parrotFeedback.setEnabled", on); }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    private static readonly (EmailDelivery Delivery, string Label, string Detail)[] EmailChoices =
+    [
+        (EmailDelivery.AsTheyHappen, "As they happen", "An email for each one, as it happens"),
+        (EmailDelivery.Daily, "Daily summary", "One email a day with what you missed"),
+        (EmailDelivery.Off, "Off", "No emails. Everything stays in the bell."),
+    ];
+    private static string EmailLabel(EmailDelivery delivery) => EmailChoices.First(choice => choice.Delivery == delivery).Label;
+
+    private async Task SetEmailAsync(EmailDelivery delivery)
+    {
+        _choosingEmail = false;
+        await SaveAsync(_settings with { Email = delivery });
+    }
+
+    // The row says the choice in the sheet's own words: All, Important only, Off (On for Connections), or Always on.
+    private string LevelLabel(AlertGroupInfo group) => group.Required ? "Always on"
+        : group.Levels.FirstOrDefault(option => option.Level == _settings.LevelOf(group.Group))?.Label ?? "Off";
+
+    // Each sample shows the mark it will arrive with.
+    private static IconName SampleGlyph(NotificationType type) => type switch
+    {
+        NotificationType.AgentQuestion => IconName.RiQuestionAnswerFill,
+        NotificationType.TaskAssigned => IconName.RiClipboardFill,
+        NotificationType.TaskUrgent => IconName.RiAlarmWarningFill,
+        NotificationType.TaskOverdue => IconName.RiTimeFill,
+        NotificationType.ConnectionAttention => IconName.RiLinksFill,
+        NotificationType.PaymentProblem => IconName.RiBankCardFill,
+        _ => IconName.RiLock2Fill,
+    };
+
+    private static string Clock(TimeOnly time) => time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    private Task SetBannersAsync(bool on) => SaveAsync(NotificationDeliveryChoices.WithPopups(_settings, on));
+
+    private async Task SetLevelAsync(AlertGroupInfo group, AlertLevel level)
+    {
+        _choosing = null;
+        await SaveAsync(_settings.With(group.Group, level));
+    }
+
+    private Task SetQuietAsync(bool on) => SaveAsync(_settings with
+    {
+        QuietHours = on,
+        QuietTimeZone = _settings.QuietTimeZone ?? NotificationDeliveryChoices.IanaZone(TimeZoneInfo.Local.Id),
+    });
+
+    private Task SetTimeAsync(string? value, bool from)
+    {
+        if (!TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var time)) return Task.CompletedTask;
+        return SaveAsync(from ? _settings with { QuietFrom = time } : _settings with { QuietTo = time });
+    }
+
+    private async Task SaveAsync(NotificationSettings next)
+    {
+        if (!Store.Available) return;
+        var before = _settings;
+        _settings = next;
+        _saving = true;
+        try { _settings = await Store.SaveAsync(next); }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
+        {
+            _settings = before;
+            Toasts.ShowError("Your choice couldn't be saved. Try again.");
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task SendAsync(MobileNotificationSample sample)
+    {
+        if (Samples is not { } samples) return;
+        Toasts.Show("Arriving in 5 seconds", ToastStatus.Info);
+        try { await samples.SendAsync(sample.Type); }
+        catch (OperationCanceledException) { }
+    }
+
+    public void Dispose() => Host.ForegroundChanged -= Returned;
+}

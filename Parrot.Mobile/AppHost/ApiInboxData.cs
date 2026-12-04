@@ -1,0 +1,500 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Parrot.SharedComponents.Features.Inbox;
+
+namespace Parrot.Mobile.AppHost;
+
+/// <summary>
+/// The Inbox on the real app (designer, 1 December 2026): the web's api/conversations, read into the phone's own Inbox
+/// shapes the way the web reads them. The list, a conversation and its earlier messages, replies (with a quote),
+/// photos and files, read and marked-unread, pinning, taking over from the agent and handing back, and new messages
+/// while a conversation is open (web's messaging hub, with HTTP reconciliation and fallback).
+/// The token decides the workspace; the workspace passed in is the one the session is in.
+/// Agent questions and approvals come from the web's waiting list. Voice sending and full task handoff remain separate.
+/// </summary>
+public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoard? taskBoard = null, IMobileInboxRealtime? realtime = null) : IInboxData, IInboxConversationActions, IInboxAgentActions, IInboxLiveData, IInboxMediaData, IInboxTaskWork
+{
+    private const int PageSize = 50;
+    private static readonly TimeSpan DisconnectedInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ReconcileInterval = TimeSpan.FromSeconds(45);
+    // Conversation rows as last listed, so a conversation opens with its name, channel and who's replying.
+    private readonly ConcurrentDictionary<(string Workspace, InboxConversationKey Conversation), ConversationDto> _rows = new();
+    // A file's address by the id the phone gives it, for opening or saving it.
+    private readonly ConcurrentDictionary<(string Workspace, InboxConversationKey Conversation, string Id), InboxMediaAttachment> _files = new();
+    // What happened in a chat (a teammate took over, the agent resumed): lines across the thread, not customer messages.
+    private readonly ConcurrentDictionary<(string Workspace, string Id), InboxChatEvent> _events = new();
+    private readonly ConcurrentDictionary<(string Workspace, InboxConversationKey Conversation), string> _revisions = new();
+    private readonly ConcurrentDictionary<(string Workspace, InboxConversationKey Conversation), MessagePage> _latestPages = new();
+    private readonly ConcurrentDictionary<(string Workspace, InboxConversationKey Conversation), string[]> _readCursors = new();
+    public bool ResumesAutomatically => realtime is not null;
+    public event Action<string>? QueueChanged
+    {
+        add { if (realtime is not null) realtime.QueueChanged += value; }
+        remove { if (realtime is not null) realtime.QueueChanged -= value; }
+    }
+
+    // ---- The list and a conversation ----
+
+    public async Task<InboxQueuePage> ListAsync(string workspace, int skip, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspace);
+        var rows = await api.RequestAsync<List<ConversationDto>>(HttpMethod.Get, $"api/conversations?skip={skip}&take={PageSize}", null, cancellationToken);
+        RequireWorkspace(workspace);
+        foreach (var row in rows) _rows[(workspace, KeyOf(row))] = row;
+        return new InboxQueuePage([.. rows.Select(Item)], rows.Count >= PageSize ? skip + rows.Count : null);
+    }
+
+    public async Task<InboxThreadPage> ReadAsync(string workspace, InboxConversationKey key, string? before, CancellationToken cancellationToken)
+    {
+        var page = await MessagesAsync(workspace, key, before, cancellationToken);
+        var row = await RowAsync(workspace, key, cancellationToken);
+        RequireWorkspace(workspace);
+        // Only cursors the person opened, not catch-up requests. A receipt can affect an older, visible bubble.
+        if (before is null) _readCursors.TryRemove((workspace, key), out _);
+        else _readCursors.AddOrUpdate((workspace, key), [before], (_, previous) => previous.Contains(before) ? previous : [.. previous.TakeLast(3), before]);
+        return Thread(workspace, key, row, page, before is null);
+    }
+
+    private InboxThreadPage Thread(string workspace, InboxConversationKey key, ConversationDto? row, MessagePage page, bool latest)
+    {
+        var item = row is null ? new InboxQueueItem(key, key.Sender, null, "", DateTimeOffset.UtcNow) : Item(row);
+        var windowEnds = WindowEnds(row);
+        var canReply = row is not null && HasPermission("conversations.reply") && windowEnds > DateTimeOffset.UtcNow;
+        var control = row is null ? null : Control(row, page.Question);
+        if (latest)
+        {
+            _revisions[(workspace, key)] = Revision(row, control);
+            _latestPages[(workspace, key)] = page;
+        }
+        return new InboxThreadPage(item, page.Messages, page.NextBefore, CanReply: canReply,
+            ReplyRestriction: !HasPermission("conversations.reply") ? "You can read this conversation, but your role can’t send replies."
+                : windowEnds is null ? "Wait for the customer to message you before replying." : null,
+            AgentControl: control,
+            CanAttach: canReply && SupportsFiles(row?.Channel), AttachmentRestriction: "This channel doesn’t support sending files here.",
+            CanRecordVoice: false, VoiceRestriction: "Voice messages can’t be sent from yára yet.",
+            CanQuote: canReply && SupportsQuotes(row?.Channel))
+        { ReplyWindowEndsAt = windowEnds };
+    }
+
+    public async Task<InboxChatMessage> SendAsync(string workspace, InboxConversationKey key, InboxTextReply reply, CancellationToken cancellationToken)
+    {
+        var row = await RequireReplyAsync(workspace, key, cancellationToken);
+        if (reply.ReplyToMessageId is not null && !SupportsQuotes(row.Channel)) throw new InvalidOperationException("This channel can’t quote a message.");
+        var result = await api.RequestAsync<MessageDto>(HttpMethod.Post, MessagesPath(key),
+            new { reply.RequestId, reply.Text, reply.ReplyToMessageId }, cancellationToken);
+        RequireWorkspace(workspace);
+        return Message(workspace, key, result);
+    }
+
+    public async Task<InboxReadReceipt> MarkReadAsync(string workspace, InboxConversationKey key, string upToMessageId, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspace);
+        var result = await api.RequestAsync<MarkReadDto>(HttpMethod.Post, Path(key, "read"), new { UpToMessageId = upToMessageId }, cancellationToken);
+        return new InboxReadReceipt(result.ConversationUnread, result.Total);
+    }
+
+    public async Task<int?> UnreadAsync(string workspace, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspace);
+        return (await api.RequestAsync<UnreadDto>(HttpMethod.Get, "api/conversations/unread", null, cancellationToken)).Total;
+    }
+
+    // ---- Pin and mark unread ----
+
+    public Task SetPinnedAsync(string workspace, InboxConversationKey key, bool pinned, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspace);
+        return api.SendOkAsync(HttpMethod.Put, Path(key, "pin"), new { Pinned = pinned }, cancellationToken);
+    }
+
+    public async Task<int?> SetMarkedUnreadAsync(string workspace, InboxConversationKey key, bool markedUnread, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspace);
+        return (await api.RequestAsync<UnreadDto>(HttpMethod.Put, Path(key, "marked-unread"), new { MarkedUnread = markedUnread }, cancellationToken)).Total;
+    }
+
+    // ---- Who's replying: take over and hand back ----
+
+    public async Task<InboxAgentControl?> ReadAsync(string workspace, InboxConversationKey key, CancellationToken cancellationToken) =>
+        (await ReadControlAsync(workspace, key, cancellationToken)).Control;
+
+    private async Task<ControlSnapshot> ReadControlAsync(string workspace, InboxConversationKey key, CancellationToken cancellationToken, MessagePage? page = null)
+    {
+        RequireWorkspace(workspace);
+        _rows.TryRemove((workspace, key), out _);
+        if (await RowAsync(workspace, key, cancellationToken) is not { } row) return new(null, "none");
+        var question = row.NeedsAnswer && HasPermission("conversations.take-over")
+            ? (page ?? await MessagesAsync(workspace, key, null, cancellationToken)).Question : null;
+        RequireWorkspace(workspace);
+        var control = Control(row, question);
+        return new(control, Revision(row, control));
+    }
+
+    public async Task<InboxAgentResult> ExecuteAsync(string workspace, InboxConversationKey key, InboxAgentCommand command, CancellationToken cancellationToken)
+    {
+        var current = await ReadAsync(workspace, key, cancellationToken) ?? throw new InboxAgentConflictException();
+        if (command.Validate(current) is not null) throw new InboxAgentConflictException();
+        RequireWorkspace(workspace);
+        bool? agentWillReply = null;
+        try
+        {
+            switch (command.Action)
+            {
+                case InboxAgentAction.TakeOver:
+                    await api.SendOkAsync(HttpMethod.Post, Path(key, "human-takeover"), new { command.Minutes }, cancellationToken);
+                    break;
+                case InboxAgentAction.ReturnToAgent:
+                    await api.SendOkAsync(HttpMethod.Delete, Path(key, "human-takeover"), null, cancellationToken);
+                    break;
+                case InboxAgentAction.Answer:
+                    var answered = await api.RequestAsync<AnswerDto>(HttpMethod.Post, Path(key, $"questions/{Uri.EscapeDataString(command.ItemId!)}/answer"),
+                        new { command.Answer, command.SaveForNextTime }, cancellationToken);
+                    agentWillReply = answered.AgentReplies;
+                    break;
+                case InboxAgentAction.MarkDone:
+                    await api.SendOkAsync(HttpMethod.Post, Path(key, $"questions/{Uri.EscapeDataString(command.ItemId!)}/done"), null, cancellationToken);
+                    break;
+                case InboxAgentAction.Approve or InboxAgentAction.Deny:
+                    var decision = await api.RequestAsync<ApprovalDecisionDto>(HttpMethod.Post, $"api/ai-operations/approvals/{Uri.EscapeDataString(command.ItemId!)}",
+                        new { Decision = command.Action == InboxAgentAction.Approve ? "approved" : "denied" }, cancellationToken);
+                    if (decision.Status == "already_decided") throw new InboxAgentConflictException();
+                    break;
+                default:
+                    throw new NotSupportedException("This isn’t connected on the phone yet.");
+            }
+        }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.Forbidden)
+        { throw new InboxAgentConflictException(); }
+
+        // A successful decision is definitive. Don't make the user retry it just because the follow-up read was offline.
+        var latest = await TryAsync(() => ReadAsync(workspace, key, cancellationToken), cancellationToken);
+        if ((command.Action is InboxAgentAction.TakeOver or InboxAgentAction.ReturnToAgent) && latest is null)
+            throw new InboxAgentConflictException();
+        var resolved = latest ?? current with { Owner = InboxReplyOwner.Unknown, CanTakeOver = false, CanReturn = false };
+        resolved = command.Action switch
+        {
+            InboxAgentAction.Answer or InboxAgentAction.MarkDone when resolved.Question?.Id == command.ItemId => resolved with { Question = null, CanAnswer = false },
+            InboxAgentAction.Approve or InboxAgentAction.Deny when resolved.Approval?.Id == command.ItemId => resolved with { Approval = null, CanDecide = false },
+            _ => resolved,
+        };
+        return new InboxAgentResult(resolved) { AgentWillReply = agentWillReply };
+    }
+
+    // ---- New messages while a conversation is open ----
+
+    public async IAsyncEnumerable<InboxLiveUpdate> WatchAsync(string workspace, InboxConversationKey key, [EnumeratorCancellation] CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        var session = api.Current;
+        var seen = new Dictionary<string, string>();
+        if (_latestPages.TryGetValue((workspace, key), out var initial))
+            foreach (var message in initial.Messages) seen[message.Id] = MessageRevision(message);
+        var latestKnown = initial?.Messages.Select(message => message.ReceivedAt).DefaultIfEmpty(DateTimeOffset.MinValue).Max() ?? DateTimeOffset.MinValue;
+        _revisions.TryGetValue((workspace, key), out var revision);
+        var wake = System.Threading.Channels.Channel.CreateBounded<MobileInboxSignalKind>(new BoundedChannelOptions(1)
+        { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+        void Received(MobileInboxSignal signal)
+        {
+            if (ReferenceEquals(api.Current, session) && signal.Concerns(workspace, key)) wake.Writer.TryWrite(signal.Kind);
+        }
+        if (realtime is not null) realtime.Signal += Received;
+        try
+        {
+            long sequence = 0;
+            // Covers the gap between the first read and subscribing, then waits for pushes or periodic reconciliation.
+            wake.Writer.TryWrite(MobileInboxSignalKind.Refresh);
+            for (var pass = 0; ; pass++)
+            {
+                MobileInboxSignalKind? kind = null;
+                using (var next = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    next.CancelAfter(realtime?.Connected(workspace) == true ? ReconcileInterval : DisconnectedInterval);
+                    try { kind = await wake.Reader.ReadAsync(next.Token); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                }
+                if (!ReferenceEquals(api.Current, session)) yield break;
+                if (realtime?.Foreground == false) continue;
+                if (kind is not null)
+                {
+                    await Task.Delay(120, token);
+                    while (wake.Reader.TryRead(out var queued))
+                        if (queued is MobileInboxSignalKind.Refresh or MobileInboxSignalKind.Agent or MobileInboxSignalKind.Message) kind = queued;
+                }
+                var page = await TryAsync(() => MessagesAsync(workspace, key, null, token), token);
+                if (page is null || realtime?.Foreground == false || !ReferenceEquals(api.Current, session)) continue;
+                var rows = page.Messages.ToList();
+                // If a reconnect (or missed burst) left a gap, fill toward the last known message. Keep paginating bounded.
+                var cursor = page.NextBefore;
+                for (var i = 0; i < 4 && cursor is not null && seen.Count > 0 && !rows.Any(message => seen.ContainsKey(message.Id)); i++)
+                {
+                    var older = await TryAsync(() => MessagesAsync(workspace, key, cursor, token), token);
+                    if (older is null || older.NextBefore == cursor) break;
+                    rows.AddRange(older.Messages); cursor = older.NextBefore;
+                }
+                if (kind is MobileInboxSignalKind.Receipts or MobileInboxSignalKind.Media or MobileInboxSignalKind.Refresh &&
+                    _readCursors.TryGetValue((workspace, key), out var viewed))
+                {
+                    foreach (var before in viewed)
+                    {
+                        var older = await TryAsync(() => MessagesAsync(workspace, key, before, token), token);
+                        if (older is not null) rows.AddRange(older.Messages);
+                    }
+                }
+                if (!ReferenceEquals(api.Current, session)) yield break;
+                foreach (var message in rows.DistinctBy(item => item.Id).OrderBy(message => message.ReceivedAt))
+                {
+                    var look = MessageRevision(message);
+                    var existed = seen.TryGetValue(message.Id, out var was);
+                    if (existed && was == look) continue;
+                    seen[message.Id] = look;
+                    yield return new InboxLiveUpdate(++sequence, message) { NewIncoming = !existed && !message.Outgoing && message.ReceivedAt >= latestKnown };
+                }
+                if (rows.Count > 0 && rows.Max(item => item.ReceivedAt) is { } newest && newest > latestKnown) latestKnown = newest;
+                _latestPages[(workspace, key)] = page;
+                if (kind is MobileInboxSignalKind.Media or MobileInboxSignalKind.Receipts && pass % 6 != 0) continue;
+                if (kind is null && pass % 6 != 0 && realtime?.Connected(workspace) != true && page.Question is null &&
+                    !(page.Messages.Any(message => !message.Outgoing &&
+                      _rows.TryGetValue((workspace, key), out var current) &&
+                      (current.LastCustomerMessageAt is not { } last || message.ReceivedAt > Utc(last))))) continue;
+                var live = await TryAsync(() => ReadControlAsync(workspace, key, token, page), token);
+                if (live is null || !ReferenceEquals(api.Current, session)) continue;
+                if (revision != live.Revision)
+                {
+                    _rows.TryGetValue((workspace, key), out var row);
+                    yield return new InboxLiveUpdate(++sequence, RequiresControlRefresh: true) { FreshThread = Thread(workspace, key, row, page, latest: true) };
+                }
+                revision = live.Revision;
+            }
+        }
+        finally { if (realtime is not null) realtime.Signal -= Received; }
+    }
+
+    private static string MessageRevision(InboxChatMessage message) =>
+        $"{message.Status}|{message.Text}|{message.KnowledgeUpdated}|" +
+        string.Join(',', message.Attachments?.Select(file => $"{file.Id}:{file.State}:{file.Url is not null}") ?? []) + "|" +
+        string.Join(',', message.AgentsInvolved.Select(person => person.Id));
+
+    // ---- Photos and files ----
+
+    public async Task<InboxChatMessage> SendAsync(string workspace, InboxConversationKey key, InboxFileReply reply, CancellationToken token)
+    {
+        var channel = (await RequireReplyAsync(workspace, key, token)).Channel;
+        if (!SupportsFiles(channel) || reply.File.IsVoice) throw new InvalidOperationException("This file can’t be sent on this channel.");
+        if (reply.ReplyToMessageId is not null && !SupportsQuotes(channel)) throw new InvalidOperationException("This channel can’t quote a message.");
+        using var form = new MultipartFormDataContent { { new StringContent(reply.RequestId.ToString()), "RequestId" } };
+        if (!string.IsNullOrWhiteSpace(reply.Caption)) form.Add(new StringContent(reply.Caption), "Caption");
+        if (reply.ReplyToMessageId is not null) form.Add(new StringContent(reply.ReplyToMessageId), "ReplyToMessageId");
+        var file = new ByteArrayContent(reply.File.Content.ToArray());
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(reply.File.ContentType);
+        form.Add(file, "File", reply.File.Name);
+        using var response = await api.SendCheckedAsync(HttpMethod.Post, Path(key, "attachments"), form, token);
+        var sent = await System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsync<MessageDto>(response.Content, token)
+            ?? throw new HttpRequestException("The server returned an empty response.");
+        RequireWorkspace(workspace);
+        return Message(workspace, key, sent);
+    }
+
+    public async Task<InboxFileContent> DownloadAsync(string workspace, InboxConversationKey key, string attachmentId, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        if (!_files.TryGetValue((workspace, key, attachmentId), out var file) || file.Url is null) throw new InvalidOperationException("This file isn’t available any more.");
+        // File addresses are short-lived signed links: no session needed, and none is sent to them.
+        var bytes = await api.Http.GetByteArrayAsync(file.Url, token);
+        return new InboxFileContent(file.Name, file.ContentType, bytes);
+    }
+
+    // ---- Event lines (the chat's task work: tasks and teammate questions aren't connected yet) ----
+
+    public bool Available => false;
+    public event Action<string>? Changed;
+    public Task<InboxWorkSnapshot> ReadWorkAsync(string workspace, CancellationToken token) =>
+        Task.FromResult(new InboxWorkSnapshot([], [], [.. _events.Where(item => item.Key.Workspace == workspace).Select(item => item.Value)]));
+    public Task<IReadOnlyList<InboxTaskColleague>> PeopleAsync(string workspace, string taskId, CancellationToken token) => Task.FromResult<IReadOnlyList<InboxTaskColleague>>([]);
+    public Task<InboxTaskQuestion> QuestionAsync(string workspace, InboxQuestionCommand command, CancellationToken token) => throw new NotSupportedException("Teammate questions aren't connected yet.");
+    public Task<InboxLinkedTask> PassAsync(string workspace, InboxPassTask command, CancellationToken token) => throw new NotSupportedException("Passing tasks on isn't connected yet.");
+
+    // ---- Reading the API's shapes ----
+
+    private async Task<MessagePage> MessagesAsync(string workspace, InboxConversationKey key, string? before, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        var path = MessagesPath(key) + (before is null ? "" : $"&before={Uri.EscapeDataString(before)}");
+        var page = await api.RequestAsync<MessagePageDto>(HttpMethod.Get, path, null, token);
+        RequireWorkspace(workspace);
+        var added = false;
+        foreach (var line in page.Messages.Where(m => m.Kind == "system"))
+            added |= _events.TryAdd((workspace, line.Id), new InboxChatEvent(line.Id, key, line.Text, Utc(line.ReceivedAt)));
+        if (added) Changed?.Invoke(workspace);
+        // Private notes, the agent's questions to the team and event lines aren't messages to the customer: they have their own places.
+        var asked = HasPermission("conversations.take-over") ? page.Messages
+            .Where(m => m.Kind == "ai_question" && m.Status == "open" && !string.IsNullOrWhiteSpace(m.Id) && !string.IsNullOrWhiteSpace(m.Text))
+            .MaxBy(m => m.ReceivedAt) : null;
+        return new MessagePage([.. page.Messages.Where(m => m.Kind is not ("note" or "ai_question" or "system")).Select(message => Message(workspace, key, message))],
+            page.NextBefore, asked is null ? null : new(asked.Id, asked.Text));
+    }
+
+    private async Task<ConversationDto?> RowAsync(string workspace, InboxConversationKey key, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        if (_rows.TryGetValue((workspace, key), out var known)) return known;
+        // Opened without the list (a notification): look for it in the first pages.
+        for (var skip = 0; skip < PageSize * 4; skip += PageSize)
+        {
+            var rows = await api.RequestAsync<List<ConversationDto>>(HttpMethod.Get, $"api/conversations?skip={skip}&take={PageSize}", null, token);
+            RequireWorkspace(workspace);
+            foreach (var row in rows) _rows[(workspace, KeyOf(row))] = row;
+            if (_rows.TryGetValue((workspace, key), out var found)) return found;
+            if (rows.Count < PageSize) break;
+        }
+        return null;
+    }
+
+    private static async Task<T?> TryAsync<T>(Func<Task<T>> read, CancellationToken token) where T : class?
+    {
+        try { return await read(); }
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InboxAgentConflictException) { return null; }
+    }
+
+    private InboxQueueItem Item(ConversationDto row)
+    {
+        var control = Control(row);
+        var hint = InboxAgentQueueHint.From(control) is { } known ? known with { Agent = control!.Agent } : null;
+        if (HasPermission("conversations.take-over") && (row.NeedsAnswer || row.PendingApproval is not null))
+            hint = new InboxAgentQueueHint(control?.AgentName ?? "Your agent", row.PendingApproval is not null ? InboxAgentQueueState.NeedsApproval : InboxAgentQueueState.NeedsAnswer, Agent: control?.Agent);
+        return new InboxQueueItem(KeyOf(row), row.Name, row.Channel, row.Preview, Utc(row.UpdatedAt), row.UnreadCount, hint)
+        { Pinned = row.Pinned, MarkedUnread = row.MarkedUnread };
+    }
+
+    // Who replies, as the web reads it: the agent while it's active; you (anyone on the team) once it's handed over or
+    // paused. A state the phone doesn't know blocks a reply rather than guessing. No agent on the channel: no control.
+    private InboxAgentControl? Control(ConversationDto row, InboxAgentQuestion? question = null)
+    {
+        var agents = (row.Agents ?? row.ChannelAgents ?? []).Select(Agent).ToList();
+        var agent = row.AiAgent ?? row.ChannelAgent ?? (row.Agents ?? row.ChannelAgents)?.FirstOrDefault();
+        var canAct = HasPermission("conversations.take-over");
+        var canReply = HasPermission("conversations.reply");
+        if (!canAct) question = null;
+        var approval = canAct && row.PendingApproval is { ApprovalId.Length: > 0 } pending
+            ? new InboxAgentApproval(pending.ApprovalId, pending.Reason ?? "The agent is waiting for you to review this action.", pending.Tool) : null;
+        if (row.AiState is null && question is null && approval is null) return null;
+        var owner = row.AiState switch { "active" => InboxReplyOwner.Agent, "handoff" or "paused" => InboxReplyOwner.You, _ => InboxReplyOwner.Unknown };
+        DateTimeOffset? until = row.ControlUntil is { } end ? Utc(end) : null;
+        return new InboxAgentControl(agent?.Name ?? "Your agent", owner, $"{row.AiState}|{until:O}|{agent?.Id}|{question?.Id}|{approval?.Id}",
+            CanTakeOver: canReply && owner == InboxReplyOwner.Agent, CanReturn: canReply && owner == InboxReplyOwner.You, ControlUntil: until,
+            TeammateName: row.Assignee is { IsMe: false } person ? person.Name : null,
+            CanAnswer: question is not null, CanDecide: approval is not null, Question: question, Approval: approval)
+        {
+            Agent = agent is null ? null : Agent(agent), Agents = agents,
+            MaxAnswerLength = 1000, CanCorrectMessages = false,
+            CanSaveAnswer = HasPermission("agents.create") || HasPermission("agents.edit") || HasPermission("workspace.manage"),
+        };
+    }
+
+    private void RequireWorkspace(string workspace)
+    {
+        if (!string.Equals(api.Current?.CurrentWorkspaceId, workspace, StringComparison.Ordinal))
+            throw new InvalidOperationException("Refresh to load the current workspace.");
+    }
+    private bool HasPermission(string permission) => api.Current is { } session &&
+        (session.Role == "Owner" || (session.Permissions?.Contains(permission, StringComparer.Ordinal) ?? false));
+    private async Task<ConversationDto> RequireReplyAsync(string workspace, InboxConversationKey key, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        if (!HasPermission("conversations.reply")) throw new InvalidOperationException("Your role can’t send replies.");
+        _rows.TryRemove((workspace, key), out _);
+        var row = await RowAsync(workspace, key, token);
+        RequireWorkspace(workspace);
+        if (row is null || WindowEnds(row) is not { } end || end <= DateTimeOffset.UtcNow)
+            throw new InvalidOperationException("The reply window is closed.");
+        if (Control(row) is { HumanReplyAllowed: false }) throw new InvalidOperationException("Check who’s replying before continuing.");
+        return row;
+    }
+    private static DateTimeOffset? WindowEnds(ConversationDto? row) =>
+        row is { LastCustomerMessageAt: { } last, ReplyWindowHours: > 0 and { } hours } ? Utc(last).AddHours(hours) : null;
+    private static bool SupportsFiles(string? channel) => channel is "whatsapp" or "facebook";
+    private static bool SupportsQuotes(string? channel) => channel is "whatsapp" or "facebook" or "instagram";
+
+    private InboxChatMessage Message(string workspace, InboxConversationKey key, MessageDto m)
+    {
+        var files = (m.Attachments ?? []).Select((media, index) => File(workspace, key, m.Id, index, media)).ToList();
+        if (m.Attachment is { } single && files.Count == 0) files.Add(File(workspace, key, m.Id, 0, new MediaDto(single.Type == "image" ? "image" : "document", null, single.Name, null, single.Url)));
+        var identity = m.Author is { } author && m.Kind is "ai" or "human"
+            ? new InboxAuthorIdentity(author.Id, author.Name, m.Kind == "ai" ? InboxAuthorKind.Agent : InboxAuthorKind.Human) : null;
+        return new InboxChatMessage(m.Id, m.Text, m.Outgoing, m.Status, Utc(m.ReceivedAt), m.Author?.Name, files.Count > 0 ? files : null, identity,
+            m.ReplyTo is { } quote ? new InboxMessageQuote(quote.Id, quote.Outgoing, quote.Text, quote.Type) : null)
+        {
+            KnowledgeUpdated = m.LearningStatus == "knowledge_updated",
+            AgentsInvolved = m.Agents is { } answered ? [.. answered.Where(person => person.Status == "answered")
+                .Select(person => new InboxAuthorIdentity(person.Id, person.Name, InboxAuthorKind.Agent))]
+                : [.. (m.AgentsInvolved ?? []).Select(Agent)],
+        };
+    }
+
+    private InboxMediaAttachment File(string workspace, InboxConversationKey key, string messageId, int index, MediaDto media)
+    {
+        var type = media.ContentType ?? media.Kind switch
+        {
+            "image" or "sticker" => "image/jpeg", "gif" => "image/gif", "video" => "video/mp4", "audio" or "voice" => "audio/mp4", _ => "application/octet-stream",
+        };
+        var name = media.FileName ?? media.Kind switch { "image" or "sticker" or "gif" => "Photo", "video" => "Video", "audio" or "voice" => "Audio", _ => "File" };
+        var file = new InboxMediaAttachment($"{messageId}:{index}", name, type, media.SizeBytes ?? 0, media.Kind == "link" ? media.Url : api.Absolute(media.Url),
+            media.Url is null && media.Status == "ready" ? "failed" : media.Status);
+        _files[(workspace, key, file.Id)] = file;
+        return file;
+    }
+
+    private static InboxAuthorIdentity Agent(PersonDto person) => new(person.Id, person.Name, InboxAuthorKind.Agent);
+    private static InboxConversationKey KeyOf(ConversationDto row) => new(row.ConnectionId, row.Sender);
+    private static DateTimeOffset Utc(DateTime time) => new(time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime());
+    private static string Path(InboxConversationKey key, string what) => $"api/conversations/{key.ConnectionId}/{what}?sender={Uri.EscapeDataString(key.Sender)}";
+    private static string MessagesPath(InboxConversationKey key) => Path(key, "messages");
+
+    private sealed record MessagePage(IReadOnlyList<InboxChatMessage> Messages, string? NextBefore, InboxAgentQuestion? Question);
+    private sealed record ControlSnapshot(InboxAgentControl? Control, string Revision);
+    private static string Revision(ConversationDto? row, InboxAgentControl? control) => row is null ? "none"
+        : $"{control?.Revision}|{WindowEnds(row):O}";
+
+    // The web's InboxContracts, the fields the phone reads.
+    private sealed record ConversationDto(Guid ConnectionId, string Sender, string Name, string Preview, DateTime UpdatedAt)
+    {
+        public string? Channel { get; init; }
+        public int? UnreadCount { get; init; }
+        public DateTime? LastCustomerMessageAt { get; init; }
+        public int? ReplyWindowHours { get; init; }
+        public bool Pinned { get; init; }
+        public bool MarkedUnread { get; init; }
+        public string? AiState { get; init; }
+        public PersonDto? AiAgent { get; init; }
+        public PersonDto? Assignee { get; init; }
+        public DateTime? ControlUntil { get; init; }
+        public PersonDto? ChannelAgent { get; init; }
+        public List<PersonDto>? ChannelAgents { get; init; }
+        public List<PersonDto>? Agents { get; init; }
+        public bool NeedsAnswer { get; init; }
+        public ApprovalDto? PendingApproval { get; init; }
+    }
+    private sealed record PersonDto(string Id, string Name) { public bool IsMe { get; init; } }
+    private sealed record ApprovalDto(string ApprovalId, string? Tool, string? Reason);
+    private sealed record AnswerDto(bool AgentReplies);
+    private sealed record ApprovalDecisionDto(string? Status);
+    private sealed record ReplyAgentDto(string Id, string Name, string Status);
+    private sealed record UnreadDto(int Total);
+    private sealed record MarkReadDto(int ConversationUnread, int Total);
+    private sealed record MessagePageDto(List<MessageDto> Messages, string? NextBefore);
+    private sealed record MessageDto(string Id, string Text, bool Outgoing, string Status, DateTime ReceivedAt)
+    {
+        public string? Kind { get; init; }
+        public PersonDto? Author { get; init; }
+        public List<PersonDto>? AgentsInvolved { get; init; }
+        public List<ReplyAgentDto>? Agents { get; init; }
+        public AttachmentDto? Attachment { get; init; }
+        public List<MediaDto>? Attachments { get; init; }
+        public string? LearningStatus { get; init; }
+        public QuoteDto? ReplyTo { get; init; }
+    }
+    private sealed record QuoteDto(string? Id, bool Outgoing, string? Text, string? Type);
+    private sealed record MediaDto(string Kind, string? ContentType, string? FileName, long? SizeBytes, string? Url) { public string Status { get; init; } = "ready"; }
+    private sealed record AttachmentDto(string Name, string? Type, string? Url);
+}

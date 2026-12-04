@@ -1,0 +1,20 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A conversation's own actions, from a long-press on its row (designer, 16 November 2026; as the web's More actions):
+   keep it at the top, or mark it unread to come back to. *@
+<div class="mobile-conversation-actions"><Popover Title="Conversation actions" Role="menu" Open="Open" OpenChanged="@(_ => OnClose.InvokeAsync())" AnchorId="@AnchorId" FocusMenu>
+    <Anchor><span aria-hidden="true"></span></Anchor>
+    <ChildContent>
+        <ActionMenuItem Label="@(Pinned ? "Unpin" : "Pin to top")" Glyph="IconName.RiPushpin2Fill" OnClick="OnPin" />
+        @if (!Unread) { <ActionMenuItem Label="Mark as unread" Glyph="IconName.RiMailFill" OnClick="OnMarkUnread" /> }
+    </ChildContent>
+</Popover></div>
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string? AnchorId { get; set; }
+    [Parameter] public bool Pinned { get; set; }
+    [Parameter] public bool Unread { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnPin { get; set; }
+    [Parameter] public EventCallback OnMarkUnread { get; set; }
+}

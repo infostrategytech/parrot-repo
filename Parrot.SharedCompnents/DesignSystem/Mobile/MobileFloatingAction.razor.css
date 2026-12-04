@@ -1,0 +1,32 @@
+/* The round floating action (moved from MobileTabBar, unchanged). It grows in where there's something to do. */
+.mobile-floating-action {
+  /* Phone navigation geometry and motion have no Figma tokens yet (as the tab bar's). */
+  --ds-mobile-action: 58px;
+  --ds-mobile-action-rise: 8px;
+  --ds-mobile-action-from: .85;
+  --ds-mobile-action-time: 220ms;
+  --ds-mobile-action-fade: 160ms;
+  --ds-mobile-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  display: grid;
+  place-items: center;
+  width: var(--ds-mobile-action);
+  height: var(--ds-mobile-action);
+  padding: var(--spacing-none);
+  border: 0;
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-text-primary);
+  cursor: pointer;
+  pointer-events: auto;
+  position: relative;
+  isolation: isolate;
+  background: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity var(--ds-mobile-action-fade) ease, transform var(--ds-mobile-action-time) var(--ds-mobile-ease-out);
+}
+.mobile-floating-action[data-show="false"] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--ds-mobile-action-rise)) scale(var(--ds-mobile-action-from));
+}
+.mobile-floating-action:active { transform: scale(var(--ds-mobile-press-scale, .97)); }
+@media (prefers-reduced-motion: reduce) { .mobile-floating-action { transition: none; } }

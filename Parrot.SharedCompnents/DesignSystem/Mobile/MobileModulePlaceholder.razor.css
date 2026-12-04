@@ -1,0 +1,6 @@
+.mobile-module { display: flex; flex-direction: column; min-height: 100%; padding: var(--spacing-xl); }
+.mobile-module__intro { display: grid; gap: var(--spacing-md); }
+.mobile-module ::deep .mobile-module__subtle { color: var(--colors-text-secondary); }
+.mobile-module__next { margin-block: auto; display: grid; justify-items: start; gap: var(--spacing-lg); padding-block: var(--spacing-3xl); }
+.mobile-module__icon { display: grid; place-items: center; padding: var(--spacing-lg); border-radius: var(--radius-radius-2xl); background: var(--colors-accent-brand-subtle); color: var(--colors-icon-brand); }
+.mobile-module__extras { padding-top: var(--spacing-lg); }

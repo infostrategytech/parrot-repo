@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using Parrot.SharedComponents.DesignSystem;
 using Parrot.SharedComponents.Services;
 using Parrot.Web.Components.Pages.Auth;
 using Parrot.Web.Components.Pages.Dashboard.Settings;

@@ -2,32 +2,126 @@
    stylesheets (_content/Parrot.SharedComponents/css); only what a phone needs
    that a desktop window does not lives here. */
 
-/* Aurora is a desktop application and sets a 1080px viewport floor. A phone
-   cannot honour that literally, so the floor is lifted here and the rail's own
-   narrow-window behaviour (it collapses below 1180px) carries the intent. */
-html,
-body {
+/* Phone host only: no desktop floor or changes to the web's token values. */
+html[data-mobile-host] {
+  /* Runtime visible-viewport position, not a Figma design value. */
+  --ds-mobile-viewport-top: 0px;
+  --ds-mobile-text-scale: 1;
+  --ds-mobile-motion-fast: var(--ds-motion-fast);
+  --ds-mobile-motion-base: var(--ds-motion-base);
+  --ds-mobile-press-scale: .97;
+  --ds-mobile-effective-text-scale: calc(var(--ds-mobile-system-text-scale, 1) * var(--ds-mobile-text-scale));
   min-width: 0;
+  height: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
-
-/* Blazor validation conventions. */
+/* A focused Android WebView can pan inside a keyboard-sized visual viewport.
+   Anchor the native shell to that visible rectangle, not the larger layout one.
+   No touch prevention, scroll reset, transform containing block or zoom lock. */
+html[data-mobile-host="native"] .mobile-shell {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--ds-mobile-viewport-top);
+  height: var(--ds-mobile-viewport-height, 100dvh);
+}
+/* Defaults until the native host bridges actual status/cutout/gesture insets.
+   Native edges are Container,None,Container,SoftInput; never pad an edge twice. */
+html[data-mobile-host="native"] {
+  --ds-mobile-safe-top: 0px;
+  --ds-mobile-safe-right: 0px;
+  --ds-mobile-safe-bottom: 0px;
+  --ds-mobile-safe-left: 0px;
+}
+/* The keyboard owns the bottom inset while open, not the gesture/home bar.
+   Keep a comfortable 8px (sm spacing) between the reply and the keyboard. */
+html[data-mobile-host][data-mobile-keyboard="open"] .mobile-sheet { padding-bottom: 0; }
+/* No tab bar above the keyboard (designer, 13 November 2026): typing needs the room, as in native apps. The keyboard
+   slides over it, and it is uncovered again as the keyboard goes down; the page's end no longer leaves room for it. */
+html[data-mobile-host][data-mobile-keyboard="open"] .mobile-frame--floating-footer:not(:has(.mobile-action-bar)) .mobile-frame__footer { visibility: hidden; }
+html[data-mobile-host][data-mobile-keyboard="open"] .mobile-frame--floating-footer:not(:has(.mobile-action-bar)) .mobile-frame__content { padding-bottom: var(--spacing-lg); }
+/* A page's own action bar stays above the keyboard (designer, 23 November 2026; mobile-host.js rides it up). The field
+   being typed in is brought into view above the bar, never behind it. */
+html[data-mobile-host] .mobile-frame--floating-footer:has(.mobile-action-bar) .mobile-frame__content {
+  scroll-padding-bottom: calc(var(--ds-mobile-footer-height, var(--spacing-none)) + var(--ds-mobile-safe-bottom, var(--spacing-none)) + var(--spacing-lg));
+}
+html[data-mobile-reduced-motion="true"] .mobile-reply-control__expansion { transition: opacity var(--ds-mobile-control-fade) ease; }
+html[data-mobile-host][data-mobile-keyboard="open"] .mobile-frame:not(.mobile-frame--floating-footer) {
+  --ds-mobile-safe-bottom: 0px;
+  --ds-mobile-composer-bottom-gap: var(--spacing-sm);
+}
+/* Controls behave like an app's, not a web page's (designer, 13 November 2026): long-pressing a tab, button or link
+   shows no link preview, selects no text and drags nothing. Message text elsewhere stays selectable for copying. */
+html[data-mobile-host] :is(a, button, [role="button"], [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-user-drag: none; }
+html[data-mobile-host] body,
+html[data-mobile-host] #app {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+/* Native WebViews can add a blue/grey flash over our existing pressed state.
+   Remove only that pointer feedback, never the keyboard/accessibility ring. */
+html[data-mobile-host] :is(button, [role="button"], a) {
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-mobile-host] :is(button, [role="button"], a):focus:not(:focus-visible) {
+  outline: none;
+}
+/* Existing styles scaled for accessibility only inside mobile. */
+html[data-mobile-host] :is([class*="ds-heading-"], [class*="ds-body-"], [class*="ds-small-"]) {
+  font-size: calc(var(--ds-font-size) * var(--ds-mobile-effective-text-scale));
+}
+html[data-mobile-host] [class*="ds-display-"] {
+  font-size: calc(var(--typography-size-text-4xl) * var(--ds-mobile-effective-text-scale));
+}
+html[data-mobile-host] [class*="ds-code-"] {
+  font-size: calc(var(--typography-size-text-sm) * var(--ds-mobile-effective-text-scale));
+}
+/* Scale the corresponding leading as well; larger text must not get squeezed
+   into its old pixel line height. All values still come from the text styles. */
+html[data-mobile-host] [class*="ds-heading-h1-"].ds-prose { line-height: calc(var(--typography-leading-leading-3xl) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] [class*="ds-heading-h2-"].ds-prose { line-height: calc(var(--typography-leading-leading-2xl) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] [class*="ds-heading-h3-"].ds-prose { line-height: calc(var(--typography-leading-leading-xl) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] :is([class*="ds-heading-h4-"], [class*="ds-body-large-"]).ds-prose { line-height: calc(var(--typography-leading-leading-lg) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] [class*="ds-body-default-"].ds-prose { line-height: calc(var(--typography-leading-leading-base) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] :is([class*="ds-body-small-"], [class*="ds-code-"]).ds-prose { line-height: calc(var(--typography-leading-leading-sm) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] [class*="ds-small-"].ds-prose { line-height: calc(var(--typography-leading-leading-xs) * var(--ds-mobile-effective-text-scale)); }
+html[data-mobile-host] .ds-text-area { line-height: calc(var(--typography-leading-leading-lg) * var(--ds-mobile-effective-text-scale)); }
 .valid.modified:not([type=checkbox]) { outline: var(--ds-hairline) solid var(--colors-feedback-success); }
 .invalid { outline: var(--ds-hairline) solid var(--colors-feedback-destructive); }
 .validation-message { color: var(--colors-feedback-destructive-text); }
 
-/* iOS notch: a sticky strip the height of the safe area, in the page colour. */
-.status-bar-safe-area {
-  display: none;
+/* OS preferences affect phone-specific feedback, not the web app's defaults. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-mobile-host] { --ds-mobile-motion-fast: 0ms; --ds-mobile-motion-base: 0ms; --ds-mobile-press-scale: 1; }
 }
-
-@supports (-webkit-touch-callout: none) {
-  .status-bar-safe-area {
-    display: flex;
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    width: 100%;
-    height: env(safe-area-inset-top);
-    background-color: var(--colors-surface-background);
-  }
+html[data-mobile-reduced-motion="true"] { --ds-mobile-motion-fast: 0ms; --ds-mobile-motion-base: 0ms; --ds-mobile-press-scale: 1; }
+/* Native reduced-motion can be bridged independently of the WebView's media query. */
+html[data-mobile-reduced-motion="true"] .mobile-dock {
+  --ds-mobile-spring-time: 0ms;
+  --ds-mobile-press-time: 0ms;
+  --ds-mobile-action-time: 0ms;
+  --ds-mobile-action-fade: 0ms;
+  --ds-mobile-pop-time: 0ms;
+}
+html[data-mobile-reduced-motion="true"] .mobile-tabs__icon { animation: none !important; }
+/* Activity feedback retains its short fade, but never pulses indefinitely with reduced motion. */
+html[data-mobile-reduced-motion="true"] .mobile-agent-activity__dots i { animation: none !important; opacity: .7; }
+/* Sheets under reduce motion: a short fade, no travel (the sheet's own --ds-mobile-* locals). */
+html[data-mobile-reduced-motion="true"] .mobile-sheet { transition: opacity var(--ds-mobile-sheet-fade) ease; }
+html[data-mobile-reduced-motion="true"] .mobile-sheet-scrim { transition-duration: var(--ds-mobile-sheet-fade); }
+@starting-style { html[data-mobile-reduced-motion="true"] .mobile-sheet { transform: none; opacity: 0; } }
+/* Reduce motion is gentler, not none: the photo viewer fades in briefly; the photo itself doesn't grow. */
+html[data-mobile-reduced-motion="true"] .ds-media-viewer--mobile { animation-duration: var(--ds-media-viewer-fade) !important; }
+html[data-mobile-reduced-motion="true"] .ds-media-viewer--mobile .ds-media-viewer__image { animation: none !important; }
+html[data-mobile-reduced-transparency="true"] .mobile-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--colors-surface-card); }
+/* Reduce transparency: the pills are solid (the .mobile-glass rule above) and the scroll edge is a plain fade. */
+html[data-mobile-reduced-transparency="true"] .mobile-chat-header::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(to bottom, var(--ds-mobile-page-background, var(--colors-surface-background)) 60%, transparent); }
+/* Frost off (Settings, Appearance; designer, 12 November 2026): the clearer glass, to compare with the frosted
+   default. The values are the tab bar's own --ds-mobile-* locals. */
+html[data-mobile-glass="clear"]:not([data-mobile-reduced-transparency="true"]) .mobile-glass {
+  background: color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-tint-clear), transparent);
+  -webkit-backdrop-filter: blur(var(--ds-mobile-blur-clear)) saturate(1.8);
+  backdrop-filter: blur(var(--ds-mobile-blur-clear)) saturate(1.8);
 }

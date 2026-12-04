@@ -3,4 +3,25 @@
     <application android:allowBackup="true" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true"></application>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Customers > Import from your contacts: read on the phone to choose who to add; asked for only then. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Notifications (Android 13+): asked for only when the person chooses, after naming the business or in Settings. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Haptics for a few meaningful moments (a switch, going live); never asked for, and the phone's touch-feedback setting still decides. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+        <!-- Knowledge: speaking instead of typing uses the phone's speech recogniser (Android 11+ must be able to see it). -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <!-- Agents: an agent says its questions aloud with the phone's own voice (Android 11+ must be able to see it). -->
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+    <!-- Only the legacy gallery fallback needs this. Modern Android uses the system photo picker. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- MAUI 10's camera helper requests StorageWrite below API 33 only. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 </manifest>

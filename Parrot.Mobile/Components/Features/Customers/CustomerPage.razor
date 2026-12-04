@@ -1,0 +1,140 @@
+@attribute [Route(MobileRoutes.CustomerDetail)]
+@layout MainLayout
+@implements IDisposable
+
+@* One customer on the phone (designer, 23 November 2026: the web's Customer details, as their own page one level under
+   Customers). The same content as the Inbox's customer sheet, so a customer reads the same wherever you meet them:
+   their tasks, the latest internal note, their details, where they message you when it's more than one channel, and
+   shared media. Open conversation floats where the tab bar was. Someone added by hand who hasn't written yet has no
+   conversation, so no notes, media or Open conversation: their details and tasks only. *@
+<PageTitle>@MobileBrand.PageTitle(_customer?.Name ?? "Customer")</PageTitle>
+
+<section class="customer-page" aria-label="Customer">
+    @if (!Directory.Available)
+    {
+        <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="Customers aren’t available" Description="You may not have access to customers in this workspace." />
+    }
+    else if (_customer is null && _missing)
+    {
+        <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="This customer isn’t available" Description="They may have been removed, or you may not have access to them.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Customers))">Go to Customers</Button></Action>
+        </EmptyState>
+    }
+    else if (_customer is null && _error is not null)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="This customer couldn't be loaded" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+        </EmptyState>
+    }
+    else if (_customer is null)
+    {
+        @* Shaped like the page that's coming: their avatar and name, then the sections as blocks, not pills. *@
+        <div class="customer-page__loading" role="status" aria-label="Getting their details">
+            <div class="customer-page__ghost-head">
+                <Skeleton Shape="SkeletonShape.Circle" Width="var(--ds-customer-ghost-avatar)" Height="var(--ds-customer-ghost-avatar)" />
+                <div class="customer-page__ghost-lines"><Skeleton Shape="SkeletonShape.Line" Width="60%" /><Skeleton Shape="SkeletonShape.Line" Width="35%" Order="1" /></div>
+            </div>
+            <Skeleton Shape="SkeletonShape.Block" Height="64px" Order="2" />
+            <Skeleton Shape="SkeletonShape.Block" Height="64px" Order="3" />
+            <Skeleton Shape="SkeletonShape.Block" Height="112px" Order="4" />
+        </div>
+    }
+    else
+    {
+        var customer = _customer;
+        <MobileCustomerDetails Page Name="@customer.Name" Seed="@customer.Seed" Channel="@(customer.Primary?.Platform ?? customer.Platforms.FirstOrDefault())"
+            WithConversation="@(Key is not null)" AddedBy="@AddedBy" Places="@(customer.Channels.Count > 1 ? Places : null)"
+            Details="_details" Loading="_detailsLoading" Error="@_detailsError" OnRetry="LoadDetailsAsync"
+            Notes="_notes" NotesLoading="_notesLoading" NotesError="@_notesError" OnRetryNotes="LoadNotesAsync" OnNotes="@(() => Show(PageSheet.Notes))"
+            OnAddNote="@(!Directory.ProfilesReadOnly && Notes.CanAddNote ? EventCallback.Factory.Create(this, () => Show(PageSheet.NewNote)) : default)"
+            OnTasks="@(() => Show(PageSheet.Tasks))" OnTask="OpenTask" OnCopy="CopyAsync" OnPlatform="OpenPlatformAsync"
+            OnAddTask="@(!Directory.ProfilesReadOnly && Board.CanCreate ? EventCallback.Factory.Create(this, () => _creatingTask = true) : default)"
+            Media="_media" MediaLoading="_mediaLoading" MediaError="@_mediaError" OnRetryMedia="@(() => LoadMediaAsync(true))" OnMedia="@(() => Show(PageSheet.Media))" OnOpenMedia="OpenMediaAsync" />
+    }
+</section>
+
+@* Always there, deciding inside what to show (as the task page): a section that comes and goes is rebuilt with what follows. *@
+<SectionContent SectionName="mobile-footer">
+@if (Key is not null && _customer is { } open)
+{
+    <MobileActionBar Label="Customer actions">
+        <Button aria-label="@($"Open conversation with {open.Name}")" @onclick="@(() => OpenConversation(open.Primary!))">
+            <IconLeft><Icon Name="IconName.RiMessage2Fill" Size="IconSize.Sm" /></IconLeft><ChildContent>Open conversation</ChildContent>
+        </Button>
+    </MobileActionBar>
+}
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="@(_sheet != PageSheet.None)" Title="@SheetTitle" View="@_sheet.ToString()" OnClose="CloseSheet" Footer="@SheetFooter"
+             OnBack="@(_sheet == PageSheet.NewNote && _noteFromList ? EventCallback.Factory.Create(this, () => _sheet = PageSheet.Notes) : default)">
+    @switch (_sheet)
+    {
+        case PageSheet.Tasks:
+            <div class="customer-page__sheet-list">@foreach (var task in _details?.Tasks ?? []) { <MobileCustomerTask @key="task.Id" Task="task" OnOpen="@(() => OpenTask(task))" /> }</div>
+            break;
+        case PageSheet.Notes:
+            <div class="customer-page__sheet-list">
+                @if (!Directory.ProfilesReadOnly && Notes.CanAddNote) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => { _noteFromList = true; _sheet = PageSheet.NewNote; })">Add internal note</Button> }
+                @foreach (var note in _notes.OrderByDescending(note => note.CreatedAt)) { <MobileNoteCard @key="note.Id" Note="note" /> }
+            </div>
+            break;
+        case PageSheet.NewNote:
+            <div class="customer-page__sheet-list">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Only your team can see this. It won't be sent to the customer.</Typography>
+                <TextArea Value="@_noteText" ValueChanged="@(text => _noteText = text ?? "")" AriaLabel="Note for your team" Placeholder="What should your team know?" Rows="4" AutoGrow StableInitialValue
+                          TextStyle="TextStyle.BodyDefaultMedium" MaxLength="InboxNote.MaxLength" Disabled="_addingNote" />
+                @if (_noteError is not null) { <InlineError Message="@_noteError" /> }
+            </div>
+            break;
+        case PageSheet.Media:
+            <div class="customer-page__sheet-list">
+                @foreach (var item in _media) { <MobileMenuRow Label="@item.File.Name" Description="@item.Message.ReceivedAt.ToLocalTime().ToString("d MMM, h:mm tt")" Glyph="@(item.File.IsImage ? IconName.RiImageFill : IconName.RiFileTextFill)" OnClick="@(() => OpenMediaAsync(item))" /> }
+                @if (_mediaError is not null) { <InlineError Message="@_mediaError" /> }
+                @if (_mediaBefore is not null || _mediaError is not null) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Ghost" Busy="_mediaLoading" @onclick="@(() => LoadMediaAsync(false))">Show older</Button> }
+            </div>
+            break;
+    }
+</MobileSheet>
+<MediaViewer Item="_viewer" Mobile OnClose="@(() => { _viewer = null; _viewing = null; })" OnSave="SaveViewedAsync" />
+@if (!Directory.ProfilesReadOnly && _customer is { } forTask)
+{
+    <TaskEditorSheet Open="_creatingTask" Customer="@TaskCustomer(forTask)" OnClose="@(() => _creatingTask = false)" OnSaved="TaskAddedAsync" />
+}
+</SectionContent>
+
+@code {
+    // Where they message you (designer, 23 November 2026, as the web's section): each channel, how it shows them, and
+    // their conversation there one tap away; a channel entered by hand with no conversation says so.
+    private RenderFragment Places => @<section class="customer-page__places" aria-label="Where they message you">
+        <Typography TextStyle="TextStyle.BodySmallSemibold" As="h3">Where they message you</Typography>
+        <div class="customer-page__place-list">
+            @foreach (var place in _customer!.Channels.OrderByDescending(place => place.LastMessageAt ?? DateTimeOffset.MinValue))
+            {
+                var current = place;
+                @if (current.Conversation is not null)
+                {
+                    <RowButton Class="customer-page__place" aria-label="@($"Open their {CustomerWords.Channel(current.Platform)} conversation")" OnClick="@(() => OpenConversation(current))">
+                        <ChannelGlyph Channel="@current.Platform" Compact ShowTitle="false" />
+                        <span class="customer-page__place-copy"><Typography TextStyle="TextStyle.BodySmallMedium">@CustomerWords.Channel(current.Platform)</Typography>
+                            @* A number already in Details isn't said again (say each thing once). *@
+                            @if (current.Handle is { } handle && handle != _details?.Phone) { <Typography TextStyle="TextStyle.Small12Medium" Class="customer-page__muted">@handle</Typography> }</span>
+                        <Icon Name="IconName.RiMessage2Fill" Size="IconSize.Sm" Class="customer-page__place-go" />
+                    </RowButton>
+                }
+                else
+                {
+                    <div class="customer-page__place">
+                        <ChannelGlyph Channel="@current.Platform" Compact ShowTitle="false" />
+                        <span class="customer-page__place-copy"><Typography TextStyle="TextStyle.BodySmallMedium">@CustomerWords.Channel(current.Platform)</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" Class="customer-page__muted">@(current.Handle is { } handle && handle != _details?.Phone ? $"{handle} · No messages yet" : "No messages yet")</Typography></span>
+                    </div>
+                }
+            }
+        </div>
+    </section>;
+
+    private RenderFragment? SheetFooter => _sheet == PageSheet.NewNote
+        ? @<MobileKeepKeyboard><Button FullWidth Busy="_addingNote" disabled="@string.IsNullOrWhiteSpace(_noteText)" @onclick="AddNoteAsync">Add note</Button></MobileKeepKeyboard>
+        : null;
+}

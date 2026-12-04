@@ -1,0 +1,68 @@
+@implements IDisposable
+@inject IServiceProvider Services
+@inject ToastService Toasts
+@inject MobileHostState Host
+
+@if (Preference?.Available == true)
+{
+<section class="profile-workspace" aria-labelledby="profile-workspace-title">
+    <header>
+        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="profile-workspace-title" Prose>When you sign in</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="profile-workspace__hint">Choose which workspace opens next time.</Typography>
+    </header>
+    @if (_loading) { <Skeleton Shape="SkeletonShape.Line" /> }
+    else if (_state is null)
+    {
+        <InlineError Message="Couldn’t load your workspaces."><Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action></InlineError>
+    }
+    else
+    {
+        <SelectField FloatingLabel="Open workspace" Value="@SelectedLabel" Open="_open" OpenChanged="SetOpen" Disabled="_busy">
+            <PopoverOption Label="@Resume" Active="@(_state.DefaultWorkspaceId is null)" OnSelect="() => SaveAsync(null)" />
+            @foreach (var workspace in _state.Workspaces)
+            {
+                <PopoverOption @key="workspace.Id" Label="@workspace.Name" Active="@(_state.DefaultWorkspaceId == workspace.Id)" OnSelect="() => SaveAsync(workspace.Id)" />
+            }
+        </SelectField>
+        @if (_error is not null) { <InlineError Message="@_error" /> }
+    }
+</section>
+}
+
+@code {
+    private IMobileWorkspacePreference? Preference => Services.GetService(typeof(IMobileWorkspacePreference)) as IMobileWorkspacePreference;
+    private readonly CancellationTokenSource _life = new();
+    private MobileWorkspacePreference? _state;
+    private bool _loading, _busy, _open;
+    private string? _error;
+    private const string Resume = "Where I left off";
+    private string SelectedLabel => _state?.Workspaces.FirstOrDefault(w => w.Id == _state.DefaultWorkspaceId)?.Name ?? Resume;
+    protected override Task OnInitializedAsync() { Host.BackRequested += Back; return LoadAsync(); }
+    private void SetOpen(bool open) => _open = open;
+    private bool Back()
+    {
+        if (!_open) return false;
+        _ = InvokeAsync(() => { _open = false; StateHasChanged(); });
+        return true;
+    }
+    private async Task LoadAsync()
+    {
+        if (Preference is not { Available: true } preference) return;
+        _loading = true;
+        try { _state = await preference.ReadPreferenceAsync(_life.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is HttpRequestException or UnauthorizedAccessException) { _state = null; }
+        finally { _loading = false; }
+    }
+    private async Task SaveAsync(string? id)
+    {
+        _open = false;
+        if (_busy || _state is null || _state.DefaultWorkspaceId == id || Preference is not { Available: true } preference) return;
+        _busy = true; _error = null;
+        try { _state = await preference.SetPreferenceAsync(id, _life.Token); Toasts.Show("Starting workspace saved"); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is HttpRequestException or UnauthorizedAccessException or InvalidOperationException) { _error = "Couldn’t save your starting workspace. Try again."; }
+        finally { _busy = false; }
+    }
+    public void Dispose() { Host.BackRequested -= Back; _life.Cancel(); _life.Dispose(); }
+}

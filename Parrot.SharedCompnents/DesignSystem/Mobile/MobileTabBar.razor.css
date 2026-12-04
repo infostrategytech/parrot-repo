@@ -1,0 +1,132 @@
+/* The phone's floating tab bar, style F (designer, 12 November 2026). It never changes while you scroll. Motion uses
+   transforms and opacity only, and follows Emil Kowalski's rule that what you do often moves least: switching tabs is
+   quick and nearly flat ("feels slow, not snappy" was the note on the first version). */
+.mobile-dock {
+  --ds-mobile-selected-tab: 0;
+  /* Phone navigation geometry, materials and motion have no Figma tokens yet. */
+  --ds-mobile-tab-height: 54px;
+  --ds-mobile-tab-inset: 6px;
+  --ds-mobile-action-gap: 12px;
+  --ds-mobile-badge-offset: -5px;
+  --ds-mobile-badge-size: 16px;
+  --ds-mobile-badge-ring: 2px;
+  /* Press sizes: every phone control shrinks to the app's one shared press scale (--ds-mobile-press-scale, 0.97; 1 under
+     reduce motion). The small tab icons go 0.02 further, since a 24px icon at 0.97 moves under a pixel. */
+  --ds-mobile-press: var(--ds-mobile-press-scale, .97);
+  --ds-mobile-press-icon: calc(var(--ds-mobile-press) - (1 - var(--ds-mobile-press)) * 2 / 3); /* 0.95; none when the press is 1 */
+  --ds-mobile-pop: .9;
+  /* Switching tabs: a spring of 0.3s with a 0.12 bounce, drawn as a curve (it settles by 360ms). */
+  --ds-mobile-spring: linear(0, 0.027, 0.094, 0.183, 0.282, 0.382, 0.477, 0.565, 0.644, 0.712, 0.771, 0.82, 0.861, 0.894, 0.921, 0.942, 0.959, 0.972, 0.981, 0.988, 0.994, 0.997, 1, 1.001, 1.002, 1.003, 1.003, 1.003, 1.003, 1.003, 1);
+  --ds-mobile-spring-time: 360ms;
+  --ds-mobile-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ds-mobile-press-time: 160ms;
+  --ds-mobile-pop-time: 240ms;
+  --ds-mobile-instant: 0ms;
+  position: relative;
+  display: grid;
+  gap: var(--ds-mobile-action-gap);
+  pointer-events: none;
+}
+
+/* ── Glass: the shared frosted material (MobileGlass). ── */
+
+/* ── The screen's main action: a round + above the bar's right end. Its room is always kept, so the bar never moves
+   when it comes and goes; it fades and grows in where there is something to add. ── */
+.mobile-dock__row { display: flex; justify-content: flex-end; }
+/* The + alone (no tabs): it keeps the height it has above the tabs, within the thumb's reach, rather than dropping
+   to the screen's bottom edge (designer, 23 November 2026). */
+.mobile-dock.is-action-only { padding-block-end: calc(var(--ds-mobile-tab-height) + var(--ds-mobile-tab-inset) * 2 + var(--ds-mobile-action-gap)); }
+/* The round action itself is MobileFloatingAction (shared, so a page with its own text box can float one too). */
+
+/* ── The bar ── */
+.mobile-tabs {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--ds-mobile-tab-count, 5), minmax(0, 1fr));
+  padding: var(--ds-mobile-tab-inset);
+  border-radius: var(--radius-radius-full);
+  pointer-events: auto;
+}
+/* The bar's glass sits under the moving lens. */
+.mobile-tabs { --ds-mobile-glass-layer: -2; }
+/* The lens moves to the chosen tab as your finger lifts (mobile-navigation.js), before the new screen renders. */
+.mobile-tabs__selection {
+  position: absolute;
+  z-index: -1;
+  inset-block: var(--ds-mobile-tab-inset);
+  left: var(--ds-mobile-tab-inset);
+  width: calc((100% - var(--ds-mobile-tab-inset) * 2) / var(--ds-mobile-tab-count, 5));
+  border-radius: var(--radius-radius-full);
+  transform: translateX(calc(var(--ds-mobile-selected-tab) * 100%));
+  transition: transform var(--ds-mobile-spring-time) var(--ds-mobile-spring);
+}
+/* The chosen tab (designer, 13 November 2026): a gentle tinted pill with the strongest ink, and the other tabs a
+   little quieter, as Android's navigation bar does it. Before, the tint was barely there in light (1.08:1 from the
+   bar) and its teal ink was fainter than the other tabs' (4.2:1 against 7.7-12:1), so the current tab read as the
+   dimmest; a solid brand pill fixed that but was too strong. The tint mixes some solid brand into the subtle one, so
+   one rule is visible in both themes. */
+.mobile-tabs__lens {
+  --ds-mobile-lens-strength: 18%;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--colors-accent-brand-solid) var(--ds-mobile-lens-strength), var(--colors-accent-brand-subtle));
+}
+.mobile-tabs ::deep .mobile-tabs__link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ds-mobile-tab-height);
+  min-width: 0;
+  gap: var(--spacing-2xs);
+  padding-inline: var(--spacing-xs);
+  padding-block: var(--spacing-xs);
+  border-radius: var(--radius-radius-full);
+  /* Unselected tabs are quieter (4.8:1 light, 6.8:1 dark), so the chosen one leads. */
+  color: var(--colors-icon-muted);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--ds-mobile-press-time) ease;
+}
+.mobile-tabs ::deep .mobile-tabs__link.is-selected { color: var(--colors-text-primary); }
+.mobile-tabs ::deep .mobile-tabs__link:active .mobile-tabs__icon { transform: scale(var(--ds-mobile-press-icon)); }
+.mobile-tabs ::deep .mobile-tabs__link.is-selected .mobile-tabs__icon { animation: mobile-tab-pop var(--ds-mobile-pop-time) var(--ds-mobile-spring) both; }
+@keyframes mobile-tab-pop { from { transform: scale(var(--ds-mobile-pop)); } to { transform: scale(1); } }
+/* More's dots lie down, as a phone tab bar draws them. */
+.mobile-tabs ::deep [data-mobile-tab="more"] .mobile-tabs__icon > svg { transform: rotate(90deg); }
+.mobile-tabs__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  transition: transform var(--ds-mobile-press-time) var(--ds-mobile-ease-out);
+}
+.mobile-tabs ::deep .mobile-tabs__label {
+  max-width: 100%;
+  line-height: normal;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mobile-tabs ::deep .mobile-tabs__badge {
+  position: absolute;
+  top: var(--ds-mobile-badge-offset);
+  left: calc(100% - var(--spacing-xs));
+  display: grid;
+  place-items: center;
+  min-width: var(--ds-mobile-badge-size);
+  min-height: var(--ds-mobile-badge-size);
+  padding-inline: var(--spacing-xs);
+  border-radius: var(--radius-radius-full);
+  background: var(--colors-brand-primary);
+  color: var(--colors-brand-primary-foreground);
+  /* A ring in the bar's colour keeps a count clear where it overlaps the chosen tab's pill. */
+  box-shadow: 0 0 0 var(--ds-mobile-badge-ring) var(--colors-surface-card);
+  line-height: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-dock *,
+  .mobile-dock ::deep * { transition-duration: var(--ds-mobile-instant) !important; animation: none !important; }
+}

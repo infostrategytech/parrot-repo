@@ -1,0 +1,64 @@
+.mobile-banner {
+  /* Missing from Figma: a floating banner's lift, its mark and its entrance. */
+  --ds-mobile-banner-mark: 36px;
+  --ds-mobile-banner-lift: 0 12px 32px;
+  --ds-mobile-banner-travel: -140%;
+  --ds-mobile-banner-in: 360ms;
+  --ds-mobile-banner-out: 220ms;
+  --ds-mobile-banner-curve: cubic-bezier(.2, .9, .25, 1);
+  /* Where a finger has pulled it (set while dragging). */
+  --ds-mobile-banner-drag: 0px;
+  --ds-mobile-glass-radius: var(--radius-radius-2xl);
+  position: fixed;
+  z-index: 60;
+  top: calc(var(--ds-mobile-safe-top, env(safe-area-inset-top, 0px)) + var(--spacing-sm));
+  inset-inline: var(--spacing-md);
+  isolation: isolate;
+  border-radius: var(--radius-radius-2xl);
+  color: var(--colors-text-primary);
+  box-shadow: var(--ds-mobile-banner-lift) var(--colors-surface-shadow);
+  touch-action: none;
+  transform: translateY(var(--ds-mobile-banner-drag));
+  transition: transform var(--ds-mobile-banner-in) var(--ds-mobile-banner-curve), opacity var(--ds-mobile-banner-out) ease;
+}
+@starting-style { .mobile-banner { transform: translateY(var(--ds-mobile-banner-travel)); } }
+.mobile-banner.is-dragging { transition: none; }
+.mobile-banner.is-leaving { transform: translateY(var(--ds-mobile-banner-travel)); opacity: 0; transition-duration: var(--ds-mobile-banner-out); }
+.mobile-banner ::deep .mobile-banner__open {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  width: 100%;
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-radius: inherit;
+  text-align: start;
+  color: inherit;
+}
+.mobile-banner__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ds-mobile-banner-mark);
+  height: var(--ds-mobile-banner-mark);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-icon-secondary);
+  background: var(--colors-surface-muted);
+}
+.mobile-banner__mark.is-brand { color: var(--colors-icon-brand); background: var(--colors-accent-brand-subtle); }
+.mobile-banner__mark.is-amber { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-subtle); }
+.mobile-banner__mark.is-emerald, .mobile-banner__mark.is-success { color: var(--colors-accent-emerald-text); background: var(--colors-accent-emerald-subtle); }
+.mobile-banner__mark.is-pink { color: var(--colors-accent-pink-text); background: var(--colors-accent-pink-subtle); }
+.mobile-banner__mark.is-blue { color: var(--colors-accent-blue-text); background: var(--colors-accent-blue-subtle); }
+.mobile-banner__mark.is-violet { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+.mobile-banner__words { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.mobile-banner ::deep .mobile-banner__detail {
+  color: var(--colors-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-banner { transition: opacity var(--ds-mobile-banner-out) ease; }
+  @starting-style { .mobile-banner { transform: none; opacity: 0; } }
+  .mobile-banner.is-leaving { transform: none; }
+}

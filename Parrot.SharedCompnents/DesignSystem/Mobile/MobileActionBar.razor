@@ -1,0 +1,20 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A page's own actions, floating where the tab bar sits (designer, 19 November 2026: a task's Mark done and Reply). The
+   same place as the tab bar, so a page that has its own work to do swaps one bar for the other instead of stacking two.
+   The buttons float on their own, with no card behind them (designer, 22 November 2026). The main action goes last,
+   under the thumb. With Tools, several equal tools share one glass bar, as the tab bar's tabs do. *@
+<div class="@(Tools ? "mobile-action-bar is-tools" : "mobile-action-bar")">
+    <div class="mobile-action-bar__pill" role="toolbar" aria-label="@Label">
+        @if (Tools) { <MobileGlass /> }
+        @ChildContent
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+    /// <summary>Several equal tools instead of one or two actions (designer, 23 November 2026: choosing several
+    /// products). The tab bar's own glass bar, each tool an icon over its name, so it reads as the bar it replaced.</summary>
+    [Parameter] public bool Tools { get; set; }
+}

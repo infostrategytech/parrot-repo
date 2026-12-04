@@ -1,0 +1,225 @@
+@attribute [Route(MobileRoutes.TwoFactor)]
+@layout MainLayout
+@implements IDisposable
+@inject IServiceProvider Services
+@inject IMobileProfile Profile
+@inject MobileAuthSession Session
+@inject NavigationManager Nav
+@inject AuroraInterop Interop
+
+<PageTitle>@MobileBrand.PageTitle("Two-factor authentication")</PageTitle>
+<section class="factor-page">
+    <header>
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@Title</Typography>
+        @if (Factor?.CanManage == true)
+        {
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="factor-page__muted">@Description</Typography>
+        }
+    </header>
+    @if (Factor?.CanManage != true)
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Two-factor settings aren’t available for this account on mobile yet." />
+    }
+    else if (_phase == Phase.Methods)
+    {
+        <div class="factor-page__methods">
+            <MobileMenuRow Label="Email codes" Description="@(Factor.Enabled ? "On" : "Off")" Glyph="IconName.RiMailFill" OnClick="() => Choose(false)" />
+            <MobileMenuRow Label="Authenticator app" Description="@(Factor.AppEnabled ? "On" : "Off")" Glyph="IconName.RiShieldCheckFill" OnClick="() => Choose(true)" />
+            @if (Factor.Enabled || Factor.AppEnabled)
+            {
+                <MobileMenuRow Label="Recovery codes" Description="@($"{Factor.RecoveryCodesRemaining} unused · Get new codes")" Glyph="IconName.RiLock2Fill" OnClick="ReplaceCodes" />
+            }
+        </div>
+    }
+    else if (_phase == Phase.Code && _app && _setup is not null)
+    {
+        <div class="factor-page__provision">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>In your authenticator, add a time-based account with this setup key.</Typography>
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="code" Class="factor-page__key">@_setup.ManualKey</Typography>
+            <Button Variant="ButtonVariant.Secondary" @onclick="CopyKeyAsync">Copy setup key</Button>
+            @if (_copy is not null) { <Typography TextStyle="TextStyle.BodySmallMedium" role="status">@_copy</Typography> }
+            <Button Variant="ButtonVariant.Ghost" aria-expanded="@(_qr ? "true" : "false")" @onclick="() => _qr = !_qr">@(_qr ? "Hide QR code" : "Show QR code for another device")</Button>
+            @if (_qr) { <QrCode Value="@_setup.ProvisioningUri" /> }
+        </div>
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>Enter the 6-digit code from your app.</Typography>
+        <CodeEntry InputId="factor-app-code" SubmitLabel="Verify app code" Verify="VerifyAsync" />
+        <Button Variant="ButtonVariant.Ghost" @onclick="Restart">Start again</Button>
+    }
+    else if (_phase == Phase.Code)
+    {
+        <CodeEntry InputId="factor-setup-code" SubmitLabel="Verify email code" Verify="VerifyAsync" Resend="ResendAsync"
+                   ShowDemoHint="@(Hints?.SetupHint is not null)" DemoCode="@Hints?.SetupHint" DemoExpiredCode="@null" />
+        <Button Variant="ButtonVariant.Ghost" @onclick="Restart">Start again</Button>
+    }
+    else if (_phase == Phase.Codes)
+    {
+        <div class="factor-page__codes" aria-label="Recovery codes">
+            @foreach (var value in _codes) { <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="code">@value</Typography> }
+        </div>
+        <Button Variant="ButtonVariant.Secondary" @onclick="CopyAsync">Copy codes</Button>
+        @if (_copy is not null) { <Typography TextStyle="TextStyle.BodySmallMedium" role="status">@_copy</Typography> }
+        <Checkbox Label="I’ve saved these codes" State="@(_saved ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="s => _saved = s == CheckboxState.Checked" />
+    }
+    else
+    {
+        <form id="factor-form" class="factor-page__form" novalidate @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+            <PasswordInput Id="factor-current" FloatingLabel="Current password" ShowIcon="false" Value="@_password"
+                           ValueChanged="v => { _password = v; _passwordError = _error = null; }" Disabled="_busy" ErrorText="@_passwordError"
+                           MaxLength="128" HelperTextStyle="TextStyle.Small12Medium" />
+            @if ((_replace || _app) && Factor.AppEnabled)
+            {
+                <Input Id="@(_replace ? "factor-replace-proof" : "factor-remove-proof")" FloatingLabel="App or recovery code" Value="@_proof" ValueChanged="v => { _proof = v; _proofError = _error = null; }" Disabled="_busy" autocomplete="one-time-code" maxlength="32"
+                       Error="@(_proofError is not null)" HelperText="@_proofError" HelperTextStyle="TextStyle.Small12Medium" />
+            }
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            @if (!_replace)
+            {
+                <Button Type="ButtonType.Submit" FullWidth Busy="_busy" disabled="@_busy" Variant="@(SelectedEnabled ? ButtonVariant.Destructive : ButtonVariant.Primary)">
+                    @(_app ? (SelectedEnabled ? "Remove authenticator app" : "Get setup key") : SelectedEnabled ? "Turn off email codes" : "Send verification code")
+                </Button>
+            }
+        </form>
+    }
+</section>
+<SectionContent SectionName="mobile-footer">
+    @if (Factor?.CanManage == true && (_phase == Phase.Codes || (_replace && _phase == Phase.Password)))
+    {
+        <MobileActionBar Label="Recovery codes">
+            @if (_phase == Phase.Codes)
+            {
+                <Button FullWidth disabled="@(!_saved)" @onclick="Done">Done</Button>
+            }
+            else
+            {
+                <MobileKeepKeyboard><Button FullWidth Type="ButtonType.Submit" form="factor-form" Busy="_busy" disabled="_busy">Get new codes</Button></MobileKeepKeyboard>
+            }
+        </MobileActionBar>
+    }
+</SectionContent>
+<NavigationLock OnBeforeInternalNavigation="Guard" ConfirmExternalNavigation="@(_phase == Phase.Codes && !_saved && !_leave)" />
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="@(_target is not null)" Title="Leave without saving your codes?" OnClose="@(() => _target = null)">
+        <div class="factor-page__form">
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>Two-factor authentication stays on. You won’t see these recovery codes again.</Typography>
+            <Button FullWidth @onclick="@(() => _target = null)">Back to codes</Button>
+            <Button FullWidth Variant="ButtonVariant.Secondary" @onclick="Leave">Leave without saving</Button>
+        </div>
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    private enum Phase { Methods, Password, Code, Codes }
+    private Phase _phase;
+    private IMobileEmailFactor? Factor => Services.GetService(typeof(IMobileEmailFactor)) as IMobileEmailFactor;
+    private IMobilePreviewFactorHints? Hints => Services.GetService(typeof(IMobilePreviewFactorHints)) as IMobilePreviewFactorHints;
+    private readonly CancellationTokenSource _life = new();
+    private string? _email, _password, _passwordError, _proofError, _error, _target, _copy;
+    private IReadOnlyList<string> _codes = [];
+    private bool _busy, _saved, _leave, _app, _qr, _finished, _replace;
+    private MobileAuthenticatorSetup? _setup;
+    private string? _proof;
+    private bool SelectedEnabled => (_app ? Factor?.AppEnabled : Factor?.Enabled) == true;
+    private string Title => _phase switch { Phase.Codes => "Save your recovery codes", Phase.Code => _app ? "Connect your authenticator" : "Check your email", Phase.Password when _replace => "Get new recovery codes", Phase.Password => _app ? "Authenticator app" : "Email codes", _ => "Two-factor authentication" };
+    private string Description => _phase switch {
+        Phase.Methods => "Choose how to verify it’s you when you sign in.",
+        Phase.Codes when _replace => "Your old codes no longer work. Save these somewhere private. Each works once.",
+        Phase.Codes => "Keep these somewhere safe in case you can’t get a sign-in code. Each works once.",
+        Phase.Code => _app ? "Set up the account in your authenticator, then come back to verify it." : $"Enter the 6-digit code for {_email ?? "your sign-in email"}.",
+        _ when _replace => "Your old codes will stop working. Confirm it’s you to get a new set.",
+        _ when SelectedEnabled => (_app ? Factor?.Enabled : Factor?.AppEnabled) == true
+            ? (_app ? "Email codes will still work if you remove your app." : "Your authenticator will still work if you turn off email codes.")
+            : "This is your only method. Removing it turns off two-factor authentication.",
+        _ when _app => "Confirm your password to connect an authenticator app.",
+        _ => "Add a second step at sign-in. Confirm your password, then verify a code sent to your email." };
+    protected override async Task OnInitializedAsync() => _email = (await Profile.ReadAsync())?.Email;
+    private void Choose(bool app) { _replace = false; _app = app; _phase = Phase.Password; }
+    private void ReplaceCodes() { _replace = true; _phase = Phase.Password; }
+    private async Task SubmitAsync()
+    {
+        if (_busy || Factor is not { CanManage: true } factor) return;
+        _error = _passwordError = _proofError = null;
+        _passwordError = string.IsNullOrEmpty(_password) ? "Enter your current password." : null;
+        _proofError = _replace && factor.AppEnabled && string.IsNullOrWhiteSpace(_proof) ? "Enter an app or recovery code." : null;
+        if (_passwordError is not null || _proofError is not null) return;
+        _busy = true;
+        try
+        {
+            if (_replace)
+            {
+                var result = await factor.ReplaceRecoveryCodesAsync(_password!, _proof ?? "", _life.Token);
+                if (result.Error is not null)
+                {
+                    if (result.Field == MobileFactorErrorField.Password) _passwordError = result.Error;
+                    else if (result.Field == MobileFactorErrorField.Code) _proofError = result.Error;
+                    else _error = result.Error;
+                    return;
+                }
+                if (result.Codes.Count == 0) { _error = "Couldn’t confirm your new codes. Try again."; return; }
+                _password = _proof = _copy = null; _codes = result.Codes; _saved = false; _phase = Phase.Codes;
+                return;
+            }
+            var disabling = SelectedEnabled;
+            if (!_app) _error = disabling ? await factor.DisableAsync(_password!, _life.Token) : await factor.BeginAsync(_password!, _life.Token);
+            else if (disabling) _error = await factor.RemoveAppAsync(_password!, _proof ?? "", _life.Token);
+            else (_error, _setup) = await factor.BeginAppAsync(_password!, _life.Token);
+            if (_error is not null) return;
+            _password = null;
+            if (disabling) Done(); else _phase = Phase.Code;
+        }
+        catch (HttpRequestException) { _error = "Couldn’t connect. Try again."; }
+        catch (OperationCanceledException) { }
+        finally { _busy = false; }
+    }
+    private async Task<CodeEntry.Outcome> VerifyAsync(string code, CancellationToken token)
+    {
+        if (Factor is not { CanManage: true } factor) return new("Start setup again.", Locked: true);
+        try
+        {
+            var result = _app ? await factor.EnableAppAsync(code, token) : await factor.EnableAsync(code, token);
+            if (result.Error is not null) return new(result.Error);
+            _setup = null; _copy = null;
+            if (result.Codes.Count == 0) { Done(); return CodeEntry.Outcome.Ok; }
+            _codes = result.Codes; _phase = Phase.Codes;
+            await InvokeAsync(StateHasChanged);
+            return CodeEntry.Outcome.Ok;
+        }
+        catch (HttpRequestException) { return new("Couldn’t verify the code. Try again."); }
+    }
+    private async Task<string?> ResendAsync(CancellationToken token)
+    {
+        if (Factor is not { } factor) return "Start setup again.";
+        try { var error = await factor.ResendSetupAsync(token); await InvokeAsync(StateHasChanged); return error; }
+        catch (HttpRequestException) { return "Couldn’t resend the code. Try again."; }
+    }
+    private void Restart() { Factor?.CancelSetup(); _phase = Phase.Password; _setup = null; _qr = false; _copy = _error = _password = _proof = _passwordError = _proofError = null; }
+    private async Task CopyKeyAsync()
+    {
+        if (_setup is null) return;
+        try { _copy = await Interop.TryCopyAsync(_setup.ManualKey) ? "Key copied." : "Select the key and copy it manually."; }
+        catch (JSException) { _copy = "Select the key and copy it manually."; }
+    }
+    private async Task CopyAsync()
+    {
+        try { _copy = await Interop.TryCopyAsync(string.Join(Environment.NewLine, _codes)) ? "Codes copied." : "Copy unavailable. Write the codes down instead."; }
+        catch (JSException) { _copy = "Copy unavailable. Write the codes down instead."; }
+    }
+    private Task Guard(LocationChangingContext ctx)
+    {
+        if (_finished || (Session.RequiresSignIn && !Session.SignedIn)) return Task.CompletedTask;
+        if (_phase == Phase.Codes && !_saved && !_leave && (!Session.RequiresSignIn || Session.SignedIn))
+        { ctx.PreventNavigation(); _target = ctx.TargetLocation; StateHasChanged(); }
+        else if (MobileNavigationMap.PathOnly(Nav.ToBaseRelativePath(Nav.ToAbsoluteUri(ctx.TargetLocation).AbsoluteUri)) == MobileRoutes.Security && _phase is Phase.Password or Phase.Code)
+        {
+            ctx.PreventNavigation();
+            if (!_busy)
+            {
+                var previous = _phase == Phase.Code ? Phase.Password : Phase.Methods;
+                Restart(); _phase = previous; StateHasChanged();
+            }
+        }
+        return Task.CompletedTask;
+    }
+    private void Leave() { if (_target is { } target) { _leave = true; _target = null; Nav.NavigateTo(target, replace: true); } }
+    private void Done() { _finished = true; Nav.NavigateTo(MobileRoutes.Security, replace: true); }
+    public void Dispose() { _life.Cancel(); _life.Dispose(); Factor?.CancelSetup(); _setup = null; _proof = _password = null; _codes = []; }
+}

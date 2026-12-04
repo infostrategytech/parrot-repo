@@ -11,7 +11,8 @@
    local below would silently be undefined. */
 .toast-host {
   position: fixed;
-  top: var(--spacing-xl);
+  /* Below the phone's status bar and camera (designer, 15 November 2026); 0 on the web, so desktop is unchanged. */
+  top: calc(var(--spacing-xl) + var(--ds-mobile-safe-top, env(safe-area-inset-top, 0px)));
   left: calc(var(--app-nav-width, 0px) + (100vw - var(--app-nav-width, 0px)) / 2);
   z-index: var(--ds-toast-layer);
   display: grid;
@@ -22,7 +23,9 @@
   pointer-events: none;
 }
 
-.toast-host > * {
+/* The toast itself takes taps (Undo, close) while the empty space around it never blocks the page. The toast is
+   another component, so the rule reaches it through ::deep; a plain "> *" never matched it and left Undo untappable. */
+.toast-host ::deep .toast {
   pointer-events: auto;
 }
 

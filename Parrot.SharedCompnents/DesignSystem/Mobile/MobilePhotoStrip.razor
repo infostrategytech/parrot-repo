@@ -1,0 +1,68 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* An item's photos on the phone (designer, 23 November 2026): a row of tiles that scrolls sideways, the first one the
+   cover. Each photo shows the moment it's picked, uploading under a ring that fills, so saving is quick; one that
+   couldn't be added keeps an amber edge and says so, and one the agent didn't use is marked. Tapping a photo offers
+   what can be done with it (the page's sheet); the last tile adds one, from the camera or the gallery. *@
+<div class="mobile-photo-strip" role="group" aria-label="@Label">
+    <div class="mobile-photo-strip__head">
+        <Typography TextStyle="TextStyle.BodySmallSemibold">@Label</Typography>
+        <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-photo-strip__muted">@($"{Tiles.Count} of {Max}")</Typography>
+    </div>
+    <ul class="mobile-photo-strip__tiles">
+        @for (var index = 0; index < Tiles.Count; index++)
+        {
+            var tile = Tiles[index];
+            var number = index + 1;
+            <li @key="tile.Key" class="@TileClass(tile)">
+                <RowButton Class="mobile-photo-strip__tile-button" aria-label="@TileLabel(tile, number)" OnClick="() => OnTile.InvokeAsync(tile.Key)">
+                    <img src="@tile.Src" alt="" />
+                    @if (number == 1 && tile.Progress is null && tile.Problem is null)
+                    {
+                        <span class="mobile-photo-strip__cover"><Typography TextStyle="TextStyle.Small10Semibold">Cover</Typography></span>
+                    }
+                    @if (tile.Progress is { } progress)
+                    {
+                        @* The upload, as a ring that fills; the photo stays visible under it. *@
+                        <span class="mobile-photo-strip__progress" style="--ds-mobile-photo-progress: @((int)Math.Round(progress * 100))" aria-hidden="true"></span>
+                    }
+                    else if (tile.Problem is not null || tile.Flagged)
+                    {
+                        <span class="mobile-photo-strip__mark" aria-hidden="true"><Icon Name="IconName.RiErrorWarningFill" Size="IconSize.Sm" /></span>
+                    }
+                </RowButton>
+            </li>
+        }
+        @if (Tiles.Count < Max)
+        {
+            <li class="mobile-photo-strip__tile is-add">
+                <RowButton Class="mobile-photo-strip__tile-button" aria-label="Add a photo" OnClick="OnAdd">
+                    <Icon Name="IconName.RiCameraFill" Size="IconSize.Md" />
+                    <Typography TextStyle="TextStyle.Small12Semibold">@(Tiles.Count == 0 ? "Add photos" : "Add more")</Typography>
+                </RowButton>
+            </li>
+        }
+    </ul>
+</div>
+
+@code {
+    /// <summary>One photo on the strip: stored (no Progress), uploading (Progress 0 to 1), or refused (Problem).</summary>
+    public sealed record Tile(string Key, string Src, double? Progress = null, string? Problem = null, bool Flagged = false);
+
+    [Parameter] public string Label { get; set; } = "Photos";
+    [Parameter, EditorRequired] public IReadOnlyList<Tile> Tiles { get; set; } = [];
+    [Parameter] public int Max { get; set; } = 4;
+    /// <summary>What a marked photo is marked for, read with it ("Not used" by the agent).</summary>
+    [Parameter] public string FlagLabel { get; set; } = "Not used";
+    [Parameter] public EventCallback OnAdd { get; set; }
+    [Parameter] public EventCallback<string> OnTile { get; set; }
+
+    private static string TileClass(Tile tile) => "mobile-photo-strip__tile"
+        + (tile.Progress is not null ? " is-uploading" : null)
+        + (tile.Problem is not null || tile.Flagged ? " is-flagged" : null);
+
+    private string TileLabel(Tile tile, int number) => $"Photo {number} of {Tiles.Count}"
+        + (number == 1 && tile.Problem is null ? ", cover" : null)
+        + (tile.Progress is { } progress ? $", uploading, {(int)Math.Round(progress * 100)}%" : null)
+        + (tile.Problem is { } problem ? $", couldn't be added. {problem}" : tile.Flagged ? $", {FlagLabel.ToLowerInvariant()}" : null);
+}

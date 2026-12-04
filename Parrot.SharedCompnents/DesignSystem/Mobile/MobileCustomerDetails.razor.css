@@ -1,0 +1,27 @@
+.mobile-customer { display: grid; gap: var(--spacing-2xl); min-width: 0; }
+.mobile-customer__top { display: grid; gap: var(--spacing-lg); }
+.mobile-customer__profile { display: flex; align-items: center; gap: var(--spacing-md); }
+.mobile-customer__who { min-width: 0; display: grid; gap: var(--spacing-2xs); overflow-wrap: anywhere; }
+.mobile-customer__profile ::deep .petal-avatar { flex-shrink: 0; border-radius: var(--radius-radius-full); }
+.mobile-customer__channel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); color: var(--colors-text-secondary); }
+.mobile-customer__section { display: grid; gap: var(--spacing-sm); min-width: 0; }
+.mobile-customer__heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); min-height: var(--spacing-3xl); }
+.mobile-customer ::deep .mobile-customer__muted { color: var(--colors-text-muted); }
+.mobile-customer__location, .mobile-customer__messaging { display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-sm) var(--spacing-md); min-height: var(--spacing-4xl); color: var(--colors-text-secondary); }
+.mobile-customer__messaging > div { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; gap: var(--spacing-2xs); }
+.mobile-customer__media { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-sm); }
+.mobile-customer ::deep .mobile-customer__thumbnail { aspect-ratio: 1; min-width: 0; min-height: var(--spacing-4xl); padding: 0; border-radius: var(--radius-radius-lg); overflow: hidden; background: var(--colors-surface-muted); }
+.mobile-customer ::deep .mobile-customer__thumbnail .ds-button__label { width: 100%; height: 100%; }
+.mobile-customer img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Open in the app: the channel line itself, in the brand colour. Visually one line high (so the name stays level with
+   the avatar), with the full touch target kept by negative margins. */
+.mobile-customer ::deep .mobile-customer__open { justify-content: flex-start; width: auto; max-width: 100%; padding: var(--spacing-none); margin-block: calc(var(--spacing-md) * -1); color: var(--colors-accent-brand-text); background: transparent; box-shadow: none; }
+.mobile-customer ::deep .mobile-customer__open .ds-button__label { padding-inline: var(--spacing-none); white-space: normal; }
+.mobile-customer ::deep .mobile-customer__open { min-width: 0; gap: var(--spacing-2xs); }
+/* Details: one see-through card, a hairline between lines. */
+.mobile-customer__facts { display: grid; border-radius: var(--radius-radius-xl); background: var(--ds-mobile-sheet-fill, var(--colors-surface-card)); overflow: hidden; }
+.mobile-customer ::deep .mobile-customer__fact + .mobile-customer__fact { border-top: var(--ds-hairline) solid var(--ds-mobile-sheet-edge, var(--colors-surface-border)); }
+.mobile-customer ::deep .mobile-customer__fact { display: flex; align-items: center; gap: var(--spacing-md); width: 100%; min-height: var(--spacing-4xl); padding: var(--spacing-sm) var(--spacing-lg); color: var(--colors-icon-secondary); text-align: start; }
+.mobile-customer ::deep .mobile-customer__fact-value { flex: 1; min-width: 0; color: var(--colors-text-primary); }
+.mobile-customer ::deep .mobile-customer__fact-copy { color: var(--colors-icon-muted); }

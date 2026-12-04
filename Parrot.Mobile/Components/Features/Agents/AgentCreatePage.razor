@@ -1,0 +1,448 @@
+@attribute [Route(MobileRoutes.AgentCreate)]
+@layout MainLayout
+@implements IAsyncDisposable
+@inject MobileAgents Agents
+@inject NavigationManager Nav
+@inject ToastService Toasts
+@inject IMobileHaptics Haptics
+@inject MobileHostState Host
+@inject IJSRuntime JS
+@inject IWorkspaceTools Tools
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.Tools
+
+@* Creating an agent on the phone (designer, 30 November 2026), the web's flow in the web's words: its main job first,
+   then its name, its look and where it answers. It's saved as a draft, never turned on, and opens on its own page, where
+   "Get ready" asks for its job next. The agent never suggests its own name.
+   Chosen from two working directions (designer, 30 November 2026): Steps, the web's two steps, one question a screen,
+   with the way on in the bar at the foot; its jobs as two-to-a-row cards, and in step 2 the agent standing on the page,
+   not in a card, its name and job under it as they're given. *@
+<PageTitle>@MobileBrand.PageTitle("Create an agent")</PageTitle>
+
+<NavigationLock OnBeforeInternalNavigation="GoingAway" />
+
+<section class="agent-create" aria-label="Create an agent">
+
+    @if (!Agents.Available)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agents are on the way" Description="For now, create agents on the web." />
+    }
+    else if (_offered is null)
+    {
+        <LoadingState Glyph="IconName.RiRobot3Fill" Title="Getting ready" Description="Checking where your business answers customers." />
+    }
+    else if (_offered.Count == 0)
+    {
+        @* Nowhere to answer yet: that comes first, as on the web; once a channel is connected, its success screen leads
+           back here (Set up your agent). *@
+        <EmptyState Glyph="IconName.RiChat3Fill" Title="Connect a channel first" Description="An agent answers your customers where they message you, like WhatsApp or Instagram.">
+            <Action><Button Size="ButtonSize.Small" @onclick="@(() => Leave(MobileRoutes.Channels + "?for=agent"))">Connect a channel</Button></Action>
+        </EmptyState>
+    }
+    else
+    {
+        <div class="agent-create__progress" role="img" aria-label="@($"Step {_step} of 2")">
+            <span class="@($"agent-create__segment {(_step == 1 ? "is-current" : "is-done")}")"></span>
+            <span class="@($"agent-create__segment {(_step == 2 ? "is-current" : null)}")"></span>
+            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-create__muted">@($"Step {_step} of 2")</Typography>
+        </div>
+        <div class="@($"agent-create__step is-{(_forward ? "forward" : "back")}")" @key="_step">
+            @if (_step == 1)
+            {
+                <header class="agent-create__question" tabindex="-1" @ref="_question">
+                    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">What should your agent do?</Typography>
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-create__muted">Pick its main job. You'll tell it the details next.</Typography>
+                </header>
+                @JobTiles
+            }
+            else
+            {
+                <header class="agent-create__question" tabindex="-1" @ref="_question">
+                    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Name it, and choose where it answers</Typography>
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-create__muted">Customers see its name and look when it replies.</Typography>
+                </header>
+                @* The agent on the page, as customers will meet it: its name and job under it as they're given. *@
+                <div class="agent-create__hero">
+                    @Face("l")
+                    <Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong" aria-hidden="true" Class="@(_form.HasName ? "agent-create__name" : "agent-create__name agent-create__muted")">@(_form.HasName ? _form.Name.Trim() : "Your agent")</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span" aria-hidden="true" Class="agent-create__muted">@JobName</Typography>
+                    <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-create__look" @onclick="ToggleLooks" aria-expanded="@(_looks ? "true" : "false")">@(_looks ? "Done" : "Change look")</Button>
+                </div>
+                @if (_looks)
+                {
+                    <div class="agent-create__reveal"><AgentAvatarChooser Compact Value="@AgentLooks.Of(_form.Mascot)" ValueChanged="ChooseLook" /></div>
+                }
+                @NameField
+                @Where
+                @ToolsSection
+            }
+        </div>
+    }
+</section>
+
+<SectionContent SectionName="mobile-footer">
+    @if (Agents.Available && _offered is { Count: > 0 })
+    {
+        <div class="agent-create__footer">
+        <MobileActionBar Label="Create an agent">
+            @if (_step == 1)
+            {
+                <Button FullWidth Class="agent-create__press" @onclick="Continue">
+                    <ChildContent>Continue</ChildContent>
+                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+                </Button>
+            }
+            else
+            {
+                <Button FullWidth Class="agent-create__press" Busy="_creating" @onclick="CreateAsync">@($"Create {_form.DisplayName}")</Button>
+            }
+        </MobileActionBar>
+        </div>
+    }
+</SectionContent>
+
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="_confirmingLeave" Title="Leave without creating it?" View="leave" OnClose="Stay" Footer="LeaveFooter">
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>What you've chosen so far won't be kept.</Typography>
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    // ── What's been chosen ───────────────────────────────────────────────────────────────────────────────────
+    private const string PreviewId = "new-agent";
+    private AgentForm _form = new();
+    private string? _useCase;
+    private string _customJob = string.Empty;
+    private IReadOnlyList<string>? _offered;
+    private int _step = 1, _hop;
+    private bool _forward = true, _looks, _tried, _creating, _done, _confirmingLeave, _focusQuestion, _focusName, _focusCustom;
+    private string? _leaveTo;
+    private ElementReference _question;
+    private Input? _nameBox, _customBox;
+    private IJSObjectReference? _motion;
+
+    private bool HasProgress => _useCase is not null || _form.HasName;
+    private bool HasJob => _useCase is not null && (_useCase != AgentUseCase.Custom || _customJob.Trim().Length > 0);
+    private string JobName => _useCase == AgentUseCase.Custom
+        ? (_customJob.Trim().Length > 0 ? _customJob.Trim() : "Something else")
+        : AgentUseCase.Of(_useCase)?.Name ?? "Pick its main job";
+
+    // The face, as customers will see it: awake (as it will be in its conversations), in the look chosen so far.
+    private AiAgent Preview => new()
+    {
+        Id = PreviewId,
+        Name = _form.HasName ? _form.Name.Trim() : "Your agent",
+        Mascot = _form.Mascot,
+        IsActive = true,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += BackRequested;
+        if (!Agents.Available) return;
+        await Agents.LoadAsync();
+        _offered = await Agents.ChannelsAsync();
+        if (Tools.Available)
+        {
+            try { _tools = await Tools.ReadAsync(); }
+            catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { _tools = null; }
+        }
+        // A look no other agent wears, the channels no live agent answers on yet, and no name.
+        _form = AgentForm.Suggested(Agents.All, _offered);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusCustom && _customBox is not null) { _focusCustom = false; await _customBox.FocusAsync(); }
+        else if (_focusName && _nameBox is not null) { _focusName = false; await _nameBox.FocusAsync(); }
+        else if (_focusQuestion) { _focusQuestion = false; try { await _question.FocusAsync(); } catch (JSException) { } }
+    }
+
+    // ── Its job ──────────────────────────────────────────────────────────────────────────────────────────────
+    private string? DoneBy(AgentUseCase useCase) => useCase.Id == AgentUseCase.Custom ? null
+        : Agents.All.FirstOrDefault(agent => agent.Settings.UseCase == useCase.Id)?.Name;
+
+    private void PickJob(AgentUseCase useCase)
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        if (_useCase != useCase.Id) _hop++;
+        _useCase = useCase.Id;
+        if (useCase.Id == AgentUseCase.Custom) _focusCustom = true;
+    }
+
+    // Two to a row, names only, a colour each; the chosen one's line says what it does (and who does it already).
+    private RenderFragment JobTiles => __builder =>
+    {
+        <AgentJobTiles Value="@_useCase" OnPick="PickJob" />
+        @if (AgentUseCase.Of(_useCase) is { } picked && picked.Id != AgentUseCase.Custom)
+        {
+            var doneBy = DoneBy(picked);
+            <span class="agent-create__does" @key="picked.Id">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-create__muted">@(doneBy is null ? picked.Does : $"{picked.Does} {doneBy} does this already.")</Typography>
+            </span>
+        }
+        @JobExtras
+    };
+
+    // Something else: its own words. Not picking one says so, here, when Continue or Create is pressed.
+    private RenderFragment JobExtras => __builder =>
+    {
+        @if (_useCase == AgentUseCase.Custom)
+        {
+            <div class="agent-create__card agent-create__reveal">
+                <Input @ref="_customBox" FloatingLabel="What's the job?" Value="@_customJob" ValueChanged="value => _customJob = value ?? string.Empty"
+                       Error="@(_tried && _customJob.Trim().Length == 0)"
+                       HelperText="@(_tried && _customJob.Trim().Length == 0 ? "Say the job in a few words to carry on." : "In a few words, like “Event planning” or “Bridal fittings”.")"
+                       maxlength="60" autocapitalize="sentences" />
+            </div>
+        }
+        else if (_tried && _useCase is null)
+        {
+            <InlineError Message="Pick its main job to carry on." />
+        }
+    };
+
+    // ── Its name and look ────────────────────────────────────────────────────────────────────────────────────
+    private string NameHelp =>
+        _tried && !_form.HasName ? "Give it a name to carry on."
+        : Agents.All.Any(agent => string.Equals(agent.Name.Trim(), _form.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+            ? "Another agent has this name. Customers might mix them up."
+            : "Any name you like. It won't suggest one.";
+
+    // The face opens the looks too: people tap faces. A new character turns and morphs in; a new job makes it hop.
+    private RenderFragment Face(string size) => __builder =>
+    {
+        <RowButton Class="agent-create__face" OnClick="ToggleLooks" aria-label="Change look" aria-expanded="@(_looks ? "true" : "false")">
+            <AgentLiveFace Agent="Preview" Size="@size" Floating Replay="_hop" />
+        </RowButton>
+    };
+
+    private RenderFragment NameField => __builder =>
+    {
+        <Input @ref="_nameBox" FloatingLabel="Name" Value="@_form.Name" ValueChanged="value => _form.Name = value ?? string.Empty"
+               HelperText="@NameHelp" Error="@(_tried && !_form.HasName)" maxlength="40" autocapitalize="words" enterkeyhint="done" />
+    };
+
+    private void ToggleLooks() => _looks = !_looks;
+
+    private void ChooseLook(AvatarAppearance look)
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _form.ChooseLook(look);
+    }
+
+    // ── Where it answers ─────────────────────────────────────────────────────────────────────────────────────
+    // Every channel it could answer on, the ones no live agent answers yet already on (the web's words for the rest).
+    private RenderFragment Where => __builder =>
+    {
+        <section class="agent-create__group" aria-labelledby="agent-create-where">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="agent-create-where">Where it answers</Typography>
+            <div class="agent-create__card is-list">
+                @foreach (var key in _offered ?? [])
+                {
+                    var current = key;
+                    var on = _form.Channels.Contains(current);
+                    var there = AgentForm.Covering(Agents.All, current);
+                    <Toggle Stretch Checked="@on" CheckedChanged="value => SetChannel(current, value)" Label="@ChannelStack.NameOf(current)"
+                            Description="@(there.Count > 0 ? $"{string.Join(" and ", there)} {(on ? "also " : "")}{(there.Count > 1 ? "answer" : "answers")} here{(on ? "" : " now")}" : "Connected")" Class="agent-create__switch">
+                        <Leading><ChannelIcon Channel="@current" Size="IconSize.Md" /></Leading>
+                    </Toggle>
+                }
+            </div>
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agent-create__muted">It won't answer anyone until you turn it on.</Typography>
+        </section>
+    };
+
+    // ── The tools it can use (designer, 2 December 2026, as the web's step 2) ─────────────────────────────────
+    // Only once the business has connected one on the web: tools can't be connected on the phone, so nothing here sends
+    // anyone away. Picked for the job chosen in step 1, the same switch and Ask me first choice as the agent's Job page,
+    // and saved with it once it's created.
+    private readonly ToolPicks _toolPicks = new();
+    private WorkspaceToolsSnapshot? _tools;
+    private bool _allTools;
+
+    private List<ToolConnection> UsableTools => _tools?.Connections
+        .Where(connection => connection.Status != ToolConnectionStatus.SetupIncomplete && ToolCatalog.Find(connection.ToolId) is not null)
+        .OrderBy(connection => ToolPicks.Fits(connection.ToolId, _useCase) ? 0 : 1).ToList() ?? [];
+
+    private static IReadOnlyList<SegmentedOption<ToolActionMode>> ModeOptions(AskFirstWords ask) =>
+        [new(ToolActionMode.AskFirst, "Ask me first"), new(ToolActionMode.Automatic, ask.Straight)];
+
+    private RenderFragment ToolsSection => __builder =>
+    {
+        var usable = UsableTools;
+        if (usable.Count == 0) return;
+        _toolPicks.Suggest(_useCase, usable);
+        var shown = _allTools ? usable : usable.Where(connection => ToolPicks.Fits(connection.ToolId, _useCase) || _toolPicks.For(connection.Id) is not null).ToList();
+        if (shown.Count == 0) shown = usable;
+        var hidden = usable.Count - shown.Count;
+        <section class="agent-create__group" aria-labelledby="agent-create-tools">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="agent-create-tools">Tools it can use</Typography>
+            <div class="agent-create__card is-list">
+                @foreach (var connection in shown)
+                {
+                    var current = connection;
+                    var tool = ToolCatalog.Find(current.ToolId)!;
+                    var pick = _toolPicks.For(current.Id);
+                    var ability = current.Status == ToolConnectionStatus.NeedsAttention ? "Needs reconnecting on the web, under Tools." : ToolAccessCopy.Ability(current.ToolId, pick?.Actions ?? current.Granted);
+                    <Toggle Stretch Checked="@(pick is not null)" CheckedChanged="value => PickTool(current, value)" Label="@tool.Name" Description="@ability"
+                            Disabled="@(current.Status != ToolConnectionStatus.Connected)" Class="agent-create__switch">
+                        <Leading><ToolMark Provider="@tool.Id" Small /></Leading>
+                    </Toggle>
+                    @if (pick is not null && ToolAccessCopy.AskWords(current.ToolId) is { } ask && ToolAccessCopy.CanAskFirst(current.ToolId, pick.Actions))
+                    {
+                        <div class="agent-create__mode">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-create__muted">@ask.Label</Typography>
+                            <SegmentedControl TValue="ToolActionMode" Label="@($"{tool.Name}: {ask.Label}")" Options="@ModeOptions(ask)"
+                                              Value="pick.Mode" ValueChanged="mode => _toolPicks.SetMode(current.Id, mode)" />
+                        </div>
+                    }
+                }
+                @if (hidden > 0)
+                {
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-create__more" @onclick="() => _allTools = true">@(hidden == 1 ? "1 more tool" : $"{hidden} more tools")</Button>
+                }
+            </div>
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agent-create__muted">@($"Picked for its job. You can change this anytime on {_form.DisplayName}'s page.")</Typography>
+        </section>
+    };
+
+    private void PickTool(ToolConnection connection, bool on)
+    {
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        _toolPicks.Set(connection, on);
+    }
+
+    // Saved now that it exists. The agent is made either way: tools that didn't save are said so, and chosen on its page.
+    private async Task SaveToolsAsync(string agentId, string name)
+    {
+        if (!Tools.Available || _toolPicks.All.Count == 0) return;
+        try { foreach (var (connection, pick) in _toolPicks.All) await Tools.SetAccessAsync(new(agentId, connection, pick.Actions, pick.Mode, 0)); }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { Toasts.ShowError($"{name} was created, but its tools weren't saved. Choose them on its page."); }
+    }
+
+    private void SetChannel(string key, bool on)
+    {
+        Haptics.Play(on ? MobileHaptic.On : MobileHaptic.Off);
+        if (on) _form.Channels.Add(key); else _form.Channels.Remove(key);
+    }
+
+    // ── Moving through: the way on is never greyed out; pressed too soon, it says what's missing there ───────
+    private void Continue()
+    {
+        if (!HasJob)
+        {
+            _tried = true;
+            Haptics.Play(MobileHaptic.Off);
+            if (_useCase == AgentUseCase.Custom) _focusCustom = true;
+            return;
+        }
+        Haptics.Play(MobileHaptic.Tick);
+        _tried = false;
+        _forward = true;
+        _step = 2;
+        _focusQuestion = true;
+    }
+
+    private void StepBack()
+    {
+        _tried = false;
+        _forward = false;
+        _step = 1;
+        _focusQuestion = true;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_creating) return;
+        if (!HasJob)
+        {
+            _tried = true;
+            Haptics.Play(MobileHaptic.Off);
+            StepBack();
+            _tried = true;
+            return;
+        }
+        if (!_form.HasName)
+        {
+            _tried = true;
+            Haptics.Play(MobileHaptic.Off);
+            _focusName = true;
+            return;
+        }
+        _creating = true;
+        try
+        {
+            var useCase = AgentUseCase.Of(_useCase) ?? AgentUseCase.All[0];
+            var saved = await Agents.CreateAsync(_form, useCase, _customJob, _offered ?? []);
+            await SaveToolsAsync(saved.Id, saved.Name);
+            Haptics.Play(MobileHaptic.Success);
+            _done = true;
+            // Its face flies on to its own page, where it waits, asleep, to be told its job.
+            try { _motion ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-agent-motion.js"); await _motion.InvokeVoidAsync("lift", PreviewId, saved.Id); }
+            catch (Exception) { }
+            Nav.NavigateTo(MobileRoutes.AgentPage(saved.Id), replace: true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            Toasts.ShowError($"We couldn't create {_form.DisplayName}. Check your connection and try again.");
+        }
+        finally { _creating = false; }
+    }
+
+    // ── Leaving: Back goes a step back first; with something chosen, it asks before anything is lost ──────────
+    private Task GoingAway(LocationChangingContext context)
+    {
+        if (_done) return Task.CompletedTask;
+        string target;
+        try { target = MobileNavigationMap.PathOnly(Nav.ToBaseRelativePath(Nav.ToAbsoluteUri(context.TargetLocation).ToString())); }
+        catch (Exception) { target = ""; }
+        if (_step == 2 && target == MobileRoutes.Agents)
+        {
+            context.PreventNavigation();
+            StepBack();
+            StateHasChanged();
+            return Task.CompletedTask;
+        }
+        if (!HasProgress) return Task.CompletedTask;
+        context.PreventNavigation();
+        _leaveTo = context.TargetLocation;
+        _confirmingLeave = true;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    // Android's back: closes the question first, then a step back, then asks.
+    private bool BackRequested()
+    {
+        if (_done) return false;
+        if (_confirmingLeave) { _ = InvokeAsync(() => { Stay(); StateHasChanged(); }); return true; }
+        if (_step == 2) { _ = InvokeAsync(() => { StepBack(); StateHasChanged(); }); return true; }
+        if (!HasProgress) return false;
+        _ = InvokeAsync(() => { _leaveTo = MobileRoutes.Agents; _confirmingLeave = true; StateHasChanged(); });
+        return true;
+    }
+
+    private RenderFragment LeaveFooter => @<div class="agent-create__sheet-actions">
+        <Button Variant="ButtonVariant.Secondary" @onclick="Stay">Keep going</Button>
+        <Button Variant="ButtonVariant.Destructive" @onclick="@(() => Leave(_leaveTo ?? MobileRoutes.Agents))">Leave</Button>
+    </div>;
+
+    private void Stay() { _confirmingLeave = false; _leaveTo = null; }
+
+    private void Leave(string to)
+    {
+        _confirmingLeave = false;
+        _done = true;
+        Nav.NavigateTo(to);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Host.BackRequested -= BackRequested;
+        try { if (_motion is not null) await _motion.DisposeAsync(); }
+        catch (Exception) { }
+    }
+}

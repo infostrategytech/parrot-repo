@@ -1,0 +1,96 @@
+/* Checking what was found: the title and how many are left, the deck, and a line under it (Undo, Later). The web's
+   review deck (KnowledgeReview) for a phone; the decisions are in the bar where the tab bar was. */
+.knowledge-check {
+  /* Missing from the token set (as the web's deck): how far the cards behind peek, the card's least height, the tilt
+     and distance of a card leaving, and the stamp's border. */
+  --ds-check-peek: 10px;
+  --ds-check-card-min: 340px;
+  --ds-check-tilt: 12deg;
+  --ds-check-fly: 130%;
+  --ds-check-stamp: 2px;
+  /* The page fills the screen down to the buttons, and the deck sits at its foot, within the thumb's reach. */
+  min-height: 100%; display: flex; flex-direction: column; gap: var(--spacing-lg);
+  padding: var(--spacing-sm) var(--spacing-xl) var(--spacing-md);
+}
+::deep .knowledge-check__muted { color: var(--colors-text-muted); }
+.knowledge-check__loading { display: grid; gap: var(--spacing-lg); }
+.knowledge-check__head { display: grid; gap: var(--spacing-sm); }
+
+/* The deck: the card, and two behind it. */
+.knowledge-check__deck { position: relative; display: grid; margin-block-start: auto; padding-bottom: calc(var(--ds-check-peek) * 2); }
+.knowledge-check__behind {
+  position: absolute; inset: 0 0 calc(var(--ds-check-peek) * 2);
+  background: var(--colors-surface-card); border: var(--ds-hairline) solid var(--colors-surface-border); border-radius: var(--radius-radius-2xl);
+  transform-origin: 50% 100%; transition: transform var(--ds-motion-base) var(--ds-motion-enter);
+}
+.knowledge-check__behind.is-1 { transform: translateY(var(--ds-check-peek)) scale(0.96); opacity: 0.8; }
+.knowledge-check__behind.is-2 { transform: translateY(calc(var(--ds-check-peek) * 2)) scale(0.92); opacity: 0.5; }
+
+.knowledge-check__card {
+  --swipe: 0;
+  --lift: 0;
+  position: relative; z-index: 1;
+  display: grid; gap: var(--spacing-lg); align-content: start;
+  min-height: var(--ds-check-card-min); padding: var(--spacing-xl);
+  overflow: hidden; overflow-wrap: anywhere;
+  background: var(--colors-surface-card); border: var(--ds-hairline) solid var(--colors-surface-border); border-radius: var(--radius-radius-2xl);
+  box-shadow: 0 var(--spacing-sm) var(--spacing-2xl) var(--colors-surface-shadow-diffuse);
+  transform-origin: 50% 90%;
+  animation: knowledge-check-rise var(--ds-motion-slow) var(--ds-motion-enter) both;
+}
+/* A card that can be swiped keeps the finger to itself (no scrolling or text selection while it's dragged). */
+.knowledge-check__card[data-swipe="true"] { touch-action: none; user-select: none; -webkit-user-select: none; }
+/* A found detail: where it came from and the detail in the middle, Fix it at the foot. */
+.knowledge-check__card.is-found { grid-template-rows: 1fr auto; }
+.knowledge-check__body { display: grid; gap: var(--spacing-sm); align-content: center; }
+/* Where it came from, right on top of its words. */
+.knowledge-check__lead { display: grid; gap: var(--spacing-sm); }
+.knowledge-check__body ::deep .knowledge-check__source { margin-block-end: var(--spacing-xs); }
+.knowledge-check__card ::deep .knowledge-check__fix { justify-self: start; }
+.knowledge-check__card.is-yes { animation: knowledge-check-yes var(--ds-motion-base) var(--ds-motion-exit) forwards; }
+.knowledge-check__card.is-no { animation: knowledge-check-no var(--ds-motion-base) var(--ds-motion-exit) forwards; }
+.knowledge-check__card.is-later { animation: knowledge-check-later var(--ds-motion-base) var(--ds-motion-exit) forwards; }
+@keyframes knowledge-check-rise { from { opacity: 0.8; transform: translateY(var(--ds-check-peek)) scale(0.96); } }
+@keyframes knowledge-check-yes { to { opacity: 0; transform: translateX(var(--ds-check-fly)) rotate(var(--ds-check-tilt)); } }
+@keyframes knowledge-check-no { to { opacity: 0; transform: translateX(calc(var(--ds-check-fly) * -1)) rotate(calc(var(--ds-check-tilt) * -1)); } }
+@keyframes knowledge-check-later { to { opacity: 0; transform: translateY(-40%) scale(0.96); } }
+
+/* The stamps: shown as a card is dragged (--swipe from -1 to 1) and as it leaves. Not right is quiet (red is rare). */
+.knowledge-check__stamp {
+  position: absolute; top: var(--spacing-lg); z-index: 2;
+  padding: var(--spacing-xs) var(--spacing-sm); text-transform: uppercase;
+  background: var(--colors-surface-card); border: var(--ds-check-stamp) solid currentColor; border-radius: var(--radius-radius-md);
+  opacity: 0; pointer-events: none;
+}
+.knowledge-check__stamp.is-yes { left: var(--spacing-lg); color: var(--colors-feedback-success-text); transform: rotate(calc(var(--ds-check-tilt) * -1)); opacity: max(0, var(--swipe)); }
+.knowledge-check__stamp.is-no { right: var(--spacing-lg); color: var(--colors-text-secondary); transform: rotate(var(--ds-check-tilt)); opacity: max(0, calc(var(--swipe) * -1)); }
+.knowledge-check__card.is-yes .knowledge-check__stamp.is-yes,
+.knowledge-check__card.is-no .knowledge-check__stamp.is-no { opacity: 1; }
+
+/* What's on a card. */
+.knowledge-check__source { display: inline-flex; gap: var(--spacing-xs); align-items: center; color: var(--colors-text-muted); }
+.knowledge-check__source.is-warning { color: var(--colors-accent-amber-text); }
+.knowledge-check__claims { display: grid; gap: var(--spacing-sm); }
+.knowledge-check__claims ::deep .knowledge-check__claim {
+  width: 100%; display: flex; align-items: center; gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg); text-align: start; color: var(--colors-text-primary);
+  background: var(--colors-surface-muted); border-radius: var(--radius-radius-xl);
+}
+.knowledge-check__claim-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-xs); }
+.knowledge-check__claims ::deep .knowledge-check__use { flex: none; color: var(--colors-accent-brand-text); }
+
+/* Under the deck: the last decision with Undo, or the swipe hint; Later at the end. */
+.knowledge-check__under { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); min-height: var(--spacing-4xl); }
+.knowledge-check__last { display: inline-flex; align-items: center; gap: var(--spacing-xs); color: var(--colors-text-muted); }
+
+/* The end. */
+/* The end sits in the middle of the screen (designer, 24 November 2026): it is read, not tapped; its buttons are below. */
+.knowledge-check__end { margin-block: auto; display: grid; justify-items: center; gap: var(--spacing-md); text-align: center; }
+.knowledge-check__end-mark { display: grid; place-items: center; width: var(--spacing-5xl); height: var(--spacing-5xl); border-radius: var(--radius-radius-full); color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+.knowledge-check__end-mark.is-paused { color: var(--colors-accent-amber-text); background: var(--colors-accent-amber-subtle); }
+::deep .knowledge-check__tally { color: var(--colors-text-secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .knowledge-check__card, .knowledge-check__card.is-yes, .knowledge-check__card.is-no, .knowledge-check__card.is-later { animation: none; }
+  .knowledge-check__behind { transition: none; }
+}

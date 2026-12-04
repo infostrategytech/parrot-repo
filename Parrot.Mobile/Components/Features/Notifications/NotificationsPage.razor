@@ -1,0 +1,132 @@
+@attribute [Route(MobileRoutes.Notifications)]
+@layout MainLayout
+@implements IDisposable
+@using Parrot.Web.Features.Notifications
+@inject INotificationFeed Feed
+@inject NavigationManager Nav
+
+@* The bell's page on the phone (designer, 25 November 2026: the web's Notifications, for a phone). Needs you first:
+   your agent's questions and approvals, customers and tasks given to you, until they're done wherever they're done;
+   Everything adds the updates, by day. Rows are the web's (fixed headline, the source's own second line, where and
+   when), a group of one type reads as one row and opens the list it's in. Swipe sideways between the two. *@
+<PageTitle>@MobileBrand.PageTitle("Notifications")</PageTitle>
+
+<section class="mobile-notifications" aria-label="Notifications">
+    <div class="mobile-notifications__intro">
+        <div class="mobile-notifications__title">
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Notifications</Typography>
+            @if (Feed.Available)
+            {
+                <div class="mobile-notifications__actions">
+                    @if (_cards?.Any(card => card.Unread) == true)
+                    {
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-notifications__icon" aria-label="Mark all as read" disabled="@_busy" @onclick="MarkAllAsync">
+                            <IconLeft><Icon Name="IconName.RiCheckDoubleFill" Size="IconSize.Md" /></IconLeft>
+                        </Button>
+                    }
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-notifications__icon" aria-label="Notification settings" @onclick="OpenSettings">
+                        <IconLeft><Icon Name="IconName.RiSettings4Fill" Size="IconSize.Md" /></IconLeft>
+                    </Button>
+                </div>
+            }
+        </div>
+        @if (Feed.Available)
+        {
+            <MobileScopeTabs Label="Which notifications">
+                <Tab Selected="@(_view == NotificationView.NeedsYou)" Count="@(NeedsYouCount > 0 ? NeedsYouCount.ToString() : null)" OnClick="() => Show(NotificationView.NeedsYou)"><Typography TextStyle="TextStyle.BodySmallMedium">Needs you</Typography></Tab>
+                <Tab Selected="@(_view == NotificationView.Everything)" OnClick="() => Show(NotificationView.Everything)"><Typography TextStyle="TextStyle.BodySmallMedium">Everything</Typography></Tab>
+            </MobileScopeTabs>
+        }
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="mobile-notifications__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ReadAsync">Try again</Button></Action></InlineError></div>
+    }
+    @if (!Feed.Available)
+    {
+        <EmptyState Glyph="IconName.RiNotification3Fill" Title="Notifications are on the way" Description="Your agent's questions, tasks given to you and important updates will show here." />
+    }
+    else if (_cards is null)
+    {
+        <MobileRowSkeleton Label="Getting your notifications" Mark="MobileRowSkeletonMark.Round" />
+    }
+    else
+    {
+        <MobileTabSwipe Index="@(_view == NotificationView.NeedsYou ? 0 : 1)" Count="2" IndexChanged="@(index => Show(index == 0 ? NotificationView.NeedsYou : NotificationView.Everything))">
+            @if (Shown.Count == 0)
+            {
+                <EmptyState Glyph="IconName.RiCheckboxCircleFill" Title="@(_view == NotificationView.NeedsYou ? "Nothing needs you" : "No notifications yet")"
+                            Description="@(_view == NotificationView.NeedsYou ? "You're all caught up. Updates are in Everything." : "Your agent's questions, tasks and important updates will show here.")" />
+            }
+            else
+            {
+                <NotificationList Items="@NotificationDisplay.Rows(Shown, _view == NotificationView.Everything, DateTimeOffset.UtcNow, TimeZoneInfo.Local)" OnSelect="OpenAsync"
+                                  Disabled="_busy" Phone Class="mobile-notifications__list" Label="@(_view == NotificationView.NeedsYou ? "Needs you" : "Everything")" />
+            }
+        </MobileTabSwipe>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    private NotificationView _view;
+    private IReadOnlyList<NotificationCard>? _cards;
+    private string? _error;
+    private bool _busy, _disposed;
+    private int NeedsYouCount => _cards?.Count(card => card.NeedsYou) ?? 0;
+    private IReadOnlyList<NotificationCard> Shown => NotificationViews.Filter(_cards ?? [], _view);
+
+    protected override void OnParametersSet() => _view = NotificationViews.Parse(View);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Feed.Changed += Changed;
+        await ReadAsync();
+    }
+
+    private void Changed() => _ = InvokeAsync(async () => { if (_disposed) return; await ReadAsync(); StateHasChanged(); });
+
+    private async Task ReadAsync()
+    {
+        if (!Feed.Available) return;
+        _error = null;
+        try { _cards = NotificationProjection.Build(await Feed.ReadAsync()); }
+        catch (HttpRequestException) { _error = "Notifications couldn't be loaded. Check your connection and try again."; _cards ??= []; }
+    }
+
+    // The view is in the address, so Back from an opened item returns to it.
+    private void Show(NotificationView view)
+    {
+        if (view == _view) return;
+        _view = view;
+        Nav.NavigateTo($"{MobileRoutes.Notifications}?view={(view == NotificationView.Everything ? "everything" : "needs-you")}", replace: true);
+    }
+
+    private void OpenSettings() => Nav.NavigateTo(MobileRoutes.NotificationSettings);
+
+    // One opens itself; a group opens the list its items are in. Opening marks it read; only doing it clears Needs you.
+    private async Task OpenAsync(string id)
+    {
+        if (_busy || _cards?.FirstOrDefault(card => card.Id == id) is not { } card) return;
+        _busy = true;
+        try
+        {
+            foreach (var item in card.Items.Where(item => item.Unread)) await Feed.MarkReadAsync(item.Id);
+            Nav.NavigateTo(MobileNotificationLinks.Route(card.Href));
+        }
+        catch (HttpRequestException) { _error = "This notification couldn't be opened. Try again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task MarkAllAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try { await Feed.MarkReadAsync(null); await ReadAsync(); }
+        catch (HttpRequestException) { _error = "Read status couldn't be saved. Try again."; }
+        finally { _busy = false; }
+    }
+
+    public void Dispose() { _disposed = true; Feed.Changed -= Changed; }
+}

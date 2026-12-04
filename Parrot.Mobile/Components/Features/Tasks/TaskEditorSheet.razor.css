@@ -1,0 +1,62 @@
+/* The form, as the web's New task: the sentence first, then each added part under its own small heading, then what
+   can still be added and the Urgent tick. Missing from Figma: the hairline above a total. */
+.task-editor, .task-editor__items { --ds-task-editor-hairline: 1px; }
+.task-editor { display: grid; gap: var(--spacing-xl); }
+.task-editor__what { display: grid; gap: var(--spacing-sm); }
+.task-editor__type { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
+::deep .task-editor__type-button { margin-inline-start: calc(var(--spacing-sm) * -1); }
+.task-editor__type-label { display: inline-flex; align-items: center; gap: var(--spacing-sm); }
+::deep .task-editor__muted { color: var(--colors-text-muted); }
+
+/* An added part: its heading and × on one line, then its fields. */
+.task-editor__add { display: grid; gap: var(--spacing-sm); }
+.task-editor__add-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); margin-block-end: calc(var(--spacing-xs) * -1); color: var(--colors-text-secondary); }
+.task-editor__add-head ::deep .ds-button { margin-inline-end: calc(var(--spacing-sm) * -1); }
+/* What can still be added, as small buttons that wrap. */
+.task-editor__adds { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
+.task-editor__adds:empty { display: none; }
+
+.task-editor__choices { display: grid; gap: var(--spacing-sm); }
+
+/* Picking a customer or a product: a search, then rows to tap. */
+.task-editor__pick { display: grid; gap: var(--spacing-md); }
+::deep .task-editor__search { border-radius: var(--radius-radius-full); }
+.task-editor__options { display: grid; gap: var(--spacing-2xs); }
+.task-editor__options ::deep .task-editor__option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  min-height: var(--ds-mobile-touch-target, var(--spacing-4xl));
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-radius-lg);
+  color: var(--colors-text-primary);
+  text-align: start;
+}
+.task-editor__options ::deep .task-editor__option.is-selected { background: var(--colors-interaction-selected); }
+.task-editor__option-mark { display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); flex: none; border-radius: var(--radius-radius-full); color: var(--colors-icon-secondary); background: var(--colors-surface-muted); }
+.task-editor__option-copy { display: grid; flex: 1; min-width: 0; }
+.task-editor__tick { margin-inline-start: auto; flex: none; color: var(--colors-icon-brand); }
+.task-editor__avatar { position: relative; flex: none; }
+/* Round, with the channel on its corner, as in the Inbox list. */
+.task-editor__avatar ::deep .petal-avatar { border-radius: var(--radius-radius-full); }
+.task-editor__channel { position: absolute; inset-block-end: calc(var(--spacing-xs) * -1); inset-inline-end: calc(var(--spacing-xs) * -1); }
+.task-editor__walk-in { display: grid; gap: var(--spacing-md); padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md); }
+::deep .task-editor__empty { padding: var(--spacing-md); }
+
+.task-editor__single,
+.task-editor__due { display: grid; gap: var(--spacing-md); }
+
+/* Items: each a small card; a charge is quieter, as it isn't something the customer gets. */
+.task-editor__items { display: grid; gap: var(--spacing-md); }
+.task-editor__item { display: grid; gap: var(--spacing-sm); padding: var(--spacing-md); border-radius: var(--radius-radius-xl); background: var(--colors-surface-muted); }
+.task-editor__item-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-xs); }
+.task-editor__item-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--spacing-sm); }
+.task-editor__item-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }
+.task-editor__total { display: flex; justify-content: space-between; align-items: baseline; padding: var(--spacing-sm) var(--spacing-xs); border-top: var(--ds-task-editor-hairline) solid var(--colors-surface-border); }
+.task-editor__footer { display: flex; gap: var(--spacing-sm); }
+.task-editor__footer ::deep .ds-button { flex: 1; }
+
+/* The calendar uses the sheet's full width, as a phone date picker does. */
+.task-editor__due ::deep .ds-calendar { width: 100%; }
+/* The type's mark keeps a little room from its name. */

@@ -1,0 +1,260 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@using Parrot.Web.Features.Auth.Models
+@implements IDisposable
+@inject NavigationManager Nav
+@inject IMobileEnrollment Enrollment
+@inject MobileEnrollmentDraft Draft
+@inject MobileAuthSession Session
+@inject IServiceProvider Services
+@inject MobileHostState Host
+
+@* Creating an account, one thing at a time (designer, 24 November 2026: as an AI app does it): the email, then a
+   password on its own screen (with the eye to check it, no second box to type it again, as Google, Instagram and
+   WhatsApp do), then the code from the email in six boxes that fill themselves from the clipboard or the keyboard's
+   suggestion, then the business. Signing in with an email that was never verified comes straight to the code. *@
+<PageTitle>@MobileBrand.PageTitle(Verify ? "Check your email" : "Create your account")</PageTitle>
+
+<AuthScreen OnBack="Back" BackLabel="@(Verify || _step == Step.Password ? "Change email" : "Back")" Busy="_busy">
+    <Title>@(Verify ? "Check your email" : _step == Step.Email ? "Create your account" : "Create a password")</Title>
+    <Description>
+        @if (Verify && !string.IsNullOrEmpty(_email))
+        {
+            <text>Enter the 6-digit code we sent to <strong>@_email</strong>.</text>
+        }
+        else if (!Verify && _step == Step.Email)
+        {
+            <text>Start with your email. You’ll name your business next.</text>
+        }
+        else if (!Verify)
+        {
+            <text>For <strong>@_email</strong></text>
+        }
+    </Description>
+    <ChildContent>
+        @if (!Enrollment.Available)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="Creating an account isn’t available in this build." />
+        }
+        else if (Verify && _email is null)
+        {
+            <InlineError Tone="InlineErrorTone.Info" Message="Start with your email on Create your account." />
+        }
+        else if (Verify)
+        {
+            <CodeEntry Verify="VerifyAsync" Resend="ResendAsync" SubmitLabel="Verify email" InputId="mobile-verify-code"
+                       OnChangeDestination="EditEmail" ShowDemoHint="@(Demo?.PreviewCode is not null)" DemoCode="@(Demo?.PreviewCode ?? "")" DemoExpiredCode="@null" />
+            @* The code is in the email: open the phone's email app without leaving the code behind. *@
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" Class="auth-enroll__mail" disabled="@_busy" @onclick="OpenMailAsync">
+                <IconLeft><Icon Name="IconName.RiMailFill" Size="IconSize.Md" /></IconLeft>
+                <ChildContent>Open email app</ChildContent>
+            </Button>
+        }
+        else
+        {
+            <form id="mobile-register" class="auth-form" novalidate @onsubmit="RegisterAsync" @onsubmit:preventDefault="true">
+                <div class="@(_step == Step.Password ? "auth-form__kept" : null)" aria-hidden="@(_step == Step.Password ? "true" : null)">
+                    <Input @ref="_emailField" Id="mobile-register-email" FloatingLabel="Email address" Type="email" Value="@_email" ValueChanged="ChangeEmail"
+                           Disabled="@_busy" Error="@(_emailError is not null)" HelperText="@_emailError" HelperTextStyle="TextStyle.Small12Medium"
+                           autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="next"
+                           tabindex="@(_step == Step.Password ? "-1" : null)" />
+                </div>
+                @if (_step == Step.Password)
+                {
+                    <PasswordInput @ref="_passwordField" Id="mobile-register-password" FloatingLabel="Password" IsNew MaxLength="128" Value="@_password"
+                                   ValueChanged="ChangePassword" Disabled="@_busy" ErrorText="@_passwordError" HelperTextStyle="TextStyle.Small12Medium" ShowIcon="false" />
+                }
+                @if (_error is not null) { <InlineError Message="@_error" /> }
+                @if (Demo is not null && _step == Step.Email)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="auth-screen__note">Preview: use an address ending in @@yara.test. No email is sent.</Typography>
+                }
+            </form>
+        }
+    </ChildContent>
+    <Footer>
+        @if (Enrollment.Available && !Verify)
+        {
+            @if (_step == Step.Password)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="auth-screen__note">By creating an account, you agree to yára’s Terms and Privacy Policy.</Typography>
+            }
+            <Button Size="ButtonSize.Large" Type="ButtonType.Submit" form="mobile-register" Busy="_busy" disabled="@_busy">@(_step == Step.Email ? "Continue" : "Create account")</Button>
+            @if (_step == Step.Email)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="LogIn">Already have an account? Log in</Button>
+            }
+        }
+    </Footer>
+</AuthScreen>
+
+@code {
+    private enum Step { Email, Password }
+
+    [Parameter] public bool Verify { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private Step _step;
+    private string? _email, _password, _emailError, _passwordError, _error;
+    private bool _busy, _focusNext = true;
+    private Input? _emailField;
+    private PasswordInput? _passwordField;
+    private IMobileDemoVerification? Demo => Services.GetService(typeof(IMobileDemoVerification)) as IMobileDemoVerification;
+    private IMobileEmailApp? Mail => Services.GetService(typeof(IMobileEmailApp)) as IMobileEmailApp;
+
+    protected override void OnInitialized()
+    {
+        _email = Draft.Email;
+        Host.BackRequested += BackRequested;
+    }
+
+
+    // The cursor goes where the step wants typing: the email, or the password once it shows (the keyboard stays up).
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusNext || Verify) return;
+        _focusNext = false;
+        try
+        {
+            if (_step == Step.Password && _passwordField is not null) await _passwordField.FocusAsync();
+            else if (_step == Step.Email && _emailField is not null) await _emailField.FocusAsync();
+        }
+        catch (Microsoft.JSInterop.JSException) { }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { }
+    }
+
+    private void ChangeEmail(string? value) { _email = value; _emailError = _error = null; }
+    private void ChangePassword(string? value) { _password = value; _passwordError = _error = null; }
+
+    private void Back()
+    {
+        if (Verify) { EditEmail(); return; }
+        if (_step == Step.Password) { _step = Step.Email; _password = _passwordError = _error = null; _focusNext = true; return; }
+        Draft.Email = null;
+        Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
+    }
+
+    private bool BackRequested()
+    {
+        if (Verify || _step != Step.Password || _busy) return false;
+        _ = InvokeAsync(() => { Back(); StateHasChanged(); });
+        return true;
+    }
+
+    private void LogIn()
+    {
+        Draft.SignInPrefill = _email?.Trim();
+        Nav.NavigateTo(MobileRoutes.SignIn);
+    }
+
+    private async Task RegisterAsync()
+    {
+        if (_busy || !Enrollment.Available) return;
+        var email = _email?.Trim() ?? "";
+        _emailError = email.Length == 0 ? "Enter your email address." :
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) ? "Enter a valid email address." : null;
+        if (_emailError is not null) { _step = Step.Email; _focusNext = true; return; }
+        if (_step == Step.Email) { _email = email; _step = Step.Password; _focusNext = true; return; }
+        _passwordError = string.IsNullOrEmpty(_password) ? "Create a password." :
+            _password.Length > 128 || !PasswordRules.MeetsAll(_password) ? "Use at least 8 characters with uppercase, lowercase and a number." : null;
+        if (_passwordError is not null) return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            // One box on the phone: the API's confirmation is the same password.
+            var result = await Enrollment.RegisterAsync(email, _password!, _password!, _lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
+            if (result.Problem != MobileEnrollmentProblem.None) { _error = ProblemText(result.Problem); return; }
+            _password = null;
+            if (result.Session is not null) { Finish(result.Session); return; }
+            Draft.Email = email;
+            Draft.FromSignIn = false;
+            Nav.NavigateTo(MobileRoutes.VerifyEmail);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (HttpRequestException ex) { _error = ProblemText(ex.StatusCode is null ? MobileEnrollmentProblem.Offline : MobileEnrollmentProblem.Unexpected); }
+        finally { _busy = false; }
+    }
+
+    private async Task<CodeEntry.Outcome> VerifyAsync(string code, CancellationToken token)
+    {
+        if (_email is not { } email) return new("Start again with your email.", Locked: true);
+        try
+        {
+            var result = await Enrollment.VerifyAsync(email, code, token);
+            return result.Problem switch
+            {
+                MobileEnrollmentProblem.None => Finish(result.Session),
+                MobileEnrollmentProblem.InvalidCode => new(Demo is not null ? "That code isn’t right. Check the email and try again."
+                    : "That code isn’t right or has expired. Check the email or ask for a new code."),
+                MobileEnrollmentProblem.ExpiredCode => new(ProblemText(result.Problem), Locked: true),
+                MobileEnrollmentProblem.Wait => new(ProblemText(result.Problem), Locked: true),
+                _ => new(ProblemText(result.Problem)),
+            };
+        }
+        catch (HttpRequestException ex) { return new(ProblemText(ex.StatusCode is null ? MobileEnrollmentProblem.Offline : MobileEnrollmentProblem.Unexpected)); }
+    }
+
+    private async Task<string?> ResendAsync(CancellationToken token)
+    {
+        if (_email is not { } email) return "Start again with your email.";
+        try
+        {
+            var result = await Enrollment.ResendAsync(email, token);
+            return result.Problem switch
+            {
+                MobileEnrollmentProblem.None => null,
+                MobileEnrollmentProblem.Wait => "Wait a moment before asking for another code.",
+                _ => ProblemText(result.Problem),
+            };
+        }
+        catch (HttpRequestException) { return ProblemText(MobileEnrollmentProblem.Offline); }
+    }
+
+    // Verified: a new account goes on to name its business; one that was signing in goes straight in.
+    private CodeEntry.Outcome Finish(MobileSignInResult? session)
+    {
+        var fromSignIn = Draft.FromSignIn;
+        Draft.Email = null;
+        Draft.FromSignIn = false;
+        if (session is null || !Session.Start(session)) { Nav.NavigateTo(MobileRoutes.SignIn, replace: true); return CodeEntry.Outcome.Ok; }
+        var needsSetup = session.NeedsWorkspaceSetup ?? !fromSignIn;
+        Nav.NavigateTo(needsSetup ? MobileRoutes.SetUpBusiness : MobileRoutes.Overview, replace: true);
+        return CodeEntry.Outcome.Ok;
+    }
+
+    private void EditEmail()
+    {
+        if (!Draft.FromSignIn) { Draft.Email = _email; Nav.NavigateTo(MobileRoutes.Register, replace: true); return; }
+        Draft.SignInPrefill = Draft.Email;
+        Draft.Email = null;
+        Draft.FromSignIn = false;
+        Nav.NavigateTo(MobileRoutes.SignIn, replace: true);
+    }
+
+    private async Task OpenMailAsync()
+    {
+        if (Mail is { } mail) await mail.OpenAsync();
+    }
+
+    private string ProblemText(MobileEnrollmentProblem problem) => problem switch
+    {
+        MobileEnrollmentProblem.AlreadyRegistered => "This email already has an account. Log in instead.",
+        MobileEnrollmentProblem.InvalidDetails when Demo is not null => "Use an email address ending in @yara.test for this preview.",
+        MobileEnrollmentProblem.InvalidDetails => "Check your email and password and try again.",
+        MobileEnrollmentProblem.ExpiredCode => "This code has expired. Ask for a new one to continue.",
+        MobileEnrollmentProblem.Wait => "Too many attempts. Wait a moment, then ask for a new code.",
+        MobileEnrollmentProblem.Offline => "We couldn’t reach yára. Check your connection and try again.",
+        MobileEnrollmentProblem.Unavailable => "This isn’t available in this build.",
+        _ => "Something went wrong. Try again in a moment."
+    };
+
+    public void Dispose()
+    {
+        Host.BackRequested -= BackRequested;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        _password = null;
+    }
+}

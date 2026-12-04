@@ -1,0 +1,67 @@
+/* Creating an agent: the agent pages' gutters and cards on the muted page (48/16/20 rhythm). */
+.agent-create {
+    --ds-agent-out: cubic-bezier(0.23, 1, 0.32, 1);
+    /* Gap in the token set: the job icon's tile, as on the web's create screen. */
+    --ds-agent-create-icon: 36px;
+    display: grid; gap: var(--spacing-xl); padding: var(--spacing-md) var(--spacing-xl) calc(var(--spacing-3xl) * 3); align-content: start;
+}
+::deep .agent-create__muted { color: var(--colors-text-secondary); }
+
+/* ── Steps ── a quiet progress line, then one question. A new step slides in from the side it comes from. */
+.agent-create__progress { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--spacing-xs); }
+.agent-create__segment { height: var(--spacing-2xs); border-radius: var(--radius-radius-full); background: var(--colors-surface-border); transition: background-color 220ms var(--ds-agent-out); }
+.agent-create__segment.is-current, .agent-create__segment.is-done { background: var(--colors-brand-primary); }
+.agent-create__progress > :last-child { margin-inline-start: var(--spacing-sm); }
+.agent-create__step { display: grid; gap: var(--spacing-xl); animation: agent-create-forward 280ms var(--ds-agent-out) both; }
+.agent-create__step.is-back { animation-name: agent-create-back; }
+@keyframes agent-create-forward { from { opacity: 0; transform: translateX(16px); } }
+@keyframes agent-create-back { from { opacity: 0; transform: translateX(-16px); } }
+.agent-create__question { display: grid; gap: var(--spacing-xs); outline: none; }
+
+/* Cards and groups. */
+.agent-create__group { display: grid; gap: var(--spacing-sm); outline: none; }
+::deep .agent-create__card {
+    display: grid; gap: var(--spacing-md); padding: var(--spacing-lg);
+    border-radius: var(--radius-radius-xl); background: var(--colors-surface-card);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+::deep .agent-create__card.is-list { gap: var(--spacing-xs); padding-block: var(--spacing-sm); }
+::deep .agent-create__switch { width: 100%; padding-block: var(--spacing-sm); }
+
+/* ── The jobs ── AgentJobTiles; who does a job already, under it. */
+::deep .agent-create__done-by { color: var(--colors-accent-blue-text); }
+
+
+/* ── Its face and name ── */
+.agent-create ::deep .agent-create__face {
+    justify-self: center; padding: 0; border-radius: var(--radius-radius-full);
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform 160ms var(--ds-agent-out);
+}
+.agent-create ::deep .agent-create__face:hover { background: transparent; }
+.agent-create ::deep .agent-create__face:active { transform: scale(.96); }
+
+/* ── Step 2 ── the agent stands on the page (no card), its name and job under it as they're given. */
+.agent-create__hero { display: grid; justify-items: center; gap: var(--spacing-2xs); padding-block: var(--spacing-xs); text-align: center; }
+.agent-create__hero ::deep .agent-create__name { overflow-wrap: anywhere; margin-block-start: var(--spacing-sm); }
+.agent-create__hero ::deep .agent-create__look { margin-block-start: var(--spacing-md); }
+/* The chosen job's words change with a short blurred crossfade. */
+.agent-create__does { display: block; animation: agent-create-swap 220ms var(--ds-agent-out) both; }
+@keyframes agent-create-swap { from { opacity: 0; filter: blur(2px); } }
+::deep .agent-create__reveal { animation: agent-create-reveal 260ms var(--ds-agent-out) both; }
+@keyframes agent-create-reveal { from { opacity: 0; transform: translateY(8px); } }
+
+/* The way on: gives under the thumb. */
+.agent-create__footer { display: contents; }
+.agent-create__footer ::deep .agent-create__press { transition: transform 160ms var(--ds-agent-out); }
+.agent-create__footer ::deep .agent-create__press:active:not(:disabled) { transform: scale(.97); }
+.agent-create__sheet-actions { display: flex; gap: var(--spacing-sm); }
+.agent-create__sheet-actions ::deep .ds-button { flex: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-create__step, .agent-create__does, ::deep .agent-create__reveal { animation: none; }
+    .agent-create ::deep .agent-create__face:active, .agent-create__footer ::deep .agent-create__press:active:not(:disabled) { transform: none; }
+}
+
+/* Tools it can use: a tool that acts keeps one choice under its switch, as the agent's Job page. */
+.agent-create__mode { display: grid; gap: var(--spacing-xs); padding-inline-start: calc(var(--spacing-3xl) + var(--spacing-sm) + var(--spacing-md)); padding-block-end: var(--spacing-sm); }
+::deep .agent-create__more { justify-self: start; }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- yára's mark for the status bar and notifications: the app icon's three bars (Resources/AppIcon/appiconfg.svg).
+     Android draws it in one colour, so it is a silhouette. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M21,22h38a7,7 0 0 1 0,14h-45v-7a7,7 0 0 1 7,-7z M41,43h38a7,7 0 0 1 7,7v7h-45a7,7 0 0 1 0,-14z M21,64h22a7,7 0 0 1 0,14h-29v-7a7,7 0 0 1 7,-7z" />
+</vector>
