@@ -1,0 +1,33 @@
+/* The checkout pages' top bar: white, a hairline under it, its content as wide as the page below. */
+.checkout-bar {
+  /* Gaps in the token set: the checkout's widest, as Checkout.razor.css. */
+  --ds-checkout-width: 1040px;
+
+  background: var(--colors-surface-card);
+  border-bottom: var(--ds-hairline) solid var(--colors-surface-border);
+}
+.checkout-bar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  max-width: var(--ds-checkout-width);
+  margin-inline: auto;
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+.checkout-bar__brand { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.checkout-bar__brand--loading { flex: 1; max-width: 40%; }
+.checkout-bar__logo {
+  width: var(--spacing-3xl);
+  height: var(--spacing-3xl);
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--radius-radius-md);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+}
+.checkout-bar__brand ::deep .checkout-bar__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checkout-bar__secure { display: inline-flex; flex: none; align-items: center; gap: var(--spacing-2xs); color: var(--colors-feedback-success-text); }
+
+@media (min-width: 1024px) {
+  .checkout-bar__inner { padding-inline: var(--spacing-xl); }
+}

@@ -37,6 +37,9 @@ public static class NavMap
         new("/dashboard", "Overview", IconName.RiHome5Fill, "Overview"),
         new("/dashboard/inbox", "Inbox", IconName.RiInbox2Fill, "Inbox", AccessRules.For(AccessRules.Inbox)),
         new("/dashboard/tasks", "Tasks", IconName.RiClipboardFill, "Tasks", AccessRules.For(AccessRules.Tasks)),
+        // The money customers paid through checkout links, out of Settings and into the daily work (designer, 3 December
+        // 2026): owners check it every day. The business's own, so the owner's, as the API allows.
+        new("/dashboard/wallet", "Wallet", IconName.RiBankCardFill, "Wallet", AccessRules.For(AccessRules.Business)),
         new("/dashboard/customers", "Customers", IconName.RiContactsBook3Fill, "Customers", AccessRules.For(AccessRules.Customers)),
         // "Agents", the vendor's word, not "AI Operations" (designer, 11 November 2026); the address stays.
         new("/dashboard/ai-operations", "Agents", IconName.RiRobot3Fill, "Agents", AccessRules.For(AccessRules.Agents)),

@@ -248,7 +248,7 @@
                                 <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="IconName.RiBankCardFill" Size="IconSize.Sm" /></span>
                                 <div class="task-panel__payment-words">
                                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose>Payment not tracked</Typography>
-                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">@(_chatPayments ? "Paid outside yára, so your wallet can't confirm it." : "Create a wallet so your AI collects and confirms payments in the chat.")</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">@(_chatPayments ? "Paid outside yára, so your wallet can't confirm it." : "Set up payments in the chat so your AI collects them and your wallet confirms them.")</Typography>
                                 </div>
                                 <div class="task-panel__payment-actions">
                                     @if (task.Kind == TaskKind.Order && Store.HasNewStates)
@@ -257,7 +257,8 @@
                                     }
                                     @if (!_chatPayments)
                                     {
-                                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="@(() => Nav.NavigateTo("/dashboard/tools"))">Create wallet</Button>
+                                        @* Every workspace has a wallet; what's missing is payments in the chat, set up from the checkout settings. *@
+                                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="@(() => Nav.NavigateTo("/dashboard/settings/payments"))">Set up payments</Button>
                                     }
                                 </div>
                             </div>
@@ -408,12 +409,13 @@
 
     private string? _openMenu;
     private bool _toolPending;
-    // The payment's page in the wallet, in a new tab so the task stays open. Until the wallet gives one (tasks-backend
-    // request 21), the demo says where it would go.
+    // The payment in the Wallet, in a new tab so the task stays open: the API's address for it when it gives one
+    // (tasks-backend request 21), else the Wallet page opened on it by its reference.
     private async Task ViewTransactionAsync(TaskPayment payment)
     {
-        if (payment.TransactionUrl is { } url) await JS.InvokeVoidAsync("open", url, "_blank", "noopener");
-        else Toasts.Show($"Opens transaction {payment.TransactionId} in your wallet.");
+        var url = payment.TransactionUrl
+            ?? $"/dashboard/wallet?tx={Uri.EscapeDataString(payment.Reference ?? payment.TransactionId ?? "")}";
+        await JS.InvokeVoidAsync("open", url, "_blank", "noopener");
     }
 
     // Changes saving now ("state", "assign", "due", "urgent"): their controls wait until it's done.

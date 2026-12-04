@@ -8,9 +8,11 @@ namespace Parrot.Web.Features.Checkout;
 
 /// <summary>One item on a checkout. UnitPrice and LineTotal are null when the item can't be priced now (gone, say);
 /// Problem says what's wrong with it, if anything. ProductId and VariantId name it when the customer changes how
-/// many they want, up to MaxQuantity (null once the checkout can't be changed).</summary>
+/// many they want, up to MaxQuantity (null once the checkout can't be changed). ImageUrl is the product's first photo
+/// (see checkout-backend-requests); without it the page shows the item's initials, as Products does.</summary>
 public sealed record CheckoutLine(string Name, string? VariantName, int Quantity, decimal QuotedUnitPrice, decimal? UnitPrice,
-    decimal? LineTotal, bool PriceChanged, string? Problem, Guid? ProductId = null, Guid? VariantId = null, int? MaxQuantity = null);
+    decimal? LineTotal, bool PriceChanged, string? Problem, Guid? ProductId = null, Guid? VariantId = null, int? MaxQuantity = null,
+    string? ImageUrl = null);
 
 /// <summary>How many of one item the customer wants: 0 takes it out.</summary>
 public sealed record CheckoutItemChange(Guid ProductId, Guid? VariantId, int Quantity);
@@ -21,11 +23,13 @@ public sealed record CheckoutChange(CheckoutView Checkout, string? Message = nul
 /// <summary>
 /// A checkout as its customer sees it, from GET api/checkout/{token}. State is "open", "paying", "paid", "expired",
 /// "replaced" or "unavailable". QuotedTotal is what the business sent; Total is what it costs now. ChatUrl opens the
-/// chat the checkout came from (wa.me, ig.me, m.me), when its channel has such a link.
+/// chat the checkout came from (wa.me, ig.me, m.me), when its channel has such a link. PaidAt and Reference make a
+/// paid one a receipt: when it was paid and the payment's reference (see checkout-backend-requests).
 /// </summary>
 public sealed record CheckoutView(string State, string Business, string? LogoUrl, string? CustomerName, string Currency,
     IReadOnlyList<CheckoutLine> Lines, decimal QuotedTotal, decimal Total, bool PriceChanged, string PriceChangeRule,
-    bool CanPay, string? Message, DateTime? ExpiresAt, string? PaymentUrl, string? ChatUrl = null);
+    bool CanPay, string? Message, DateTime? ExpiresAt, string? PaymentUrl, string? ChatUrl = null,
+    DateTime? PaidAt = null, string? Reference = null);
 
 /// <summary>
 /// What pressing Pay led to: a payment page to go to (PaymentUrl), or the checkout as it is now (Checkout) with why

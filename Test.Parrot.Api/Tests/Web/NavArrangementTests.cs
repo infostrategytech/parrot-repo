@@ -8,7 +8,7 @@ public class NavArrangementTests
     [Fact]
     public void TheRailReadsInFourGroupsWithAgentsInTheVendorsWord()
     {
-        Assert.Equal(["Overview", "Inbox", "Tasks", "Customers", "Agents", "Knowledge", "Products & Services", "Channels", "Tools", "Insights"],
+        Assert.Equal(["Overview", "Inbox", "Tasks", "Wallet", "Customers", "Agents", "Knowledge", "Products & Services", "Channels", "Tools", "Insights"],
             NavMap.Primary.Select(entry => entry.Label));
         Assert.Equal(["Agents", "Channels", "Insights"], NavMap.Primary.Where(NavMap.StartsGroup).Select(entry => entry.Label));
         // The address stays, so links and bookmarks keep working.

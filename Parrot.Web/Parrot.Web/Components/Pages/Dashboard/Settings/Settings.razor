@@ -27,8 +27,6 @@
             break;
         case "payments": <PaymentsSection />
             break;
-        case "wallet": <WalletSection />
-            break;
         case "billing": <BillingTab />
             break;
         case "activity": <ActivityLogSection />
@@ -41,6 +39,13 @@
 @code {
     [Parameter] public string? Tab { get; set; }
     [Inject] private AuthState AuthState { get; set; } = default!;
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+
+    // The wallet left Settings for its own page in the menu (designer, 3 December 2026); old links go there.
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(Tab, "wallet", StringComparison.OrdinalIgnoreCase)) Nav.NavigateTo("/dashboard/wallet", replace: true);
+    }
 
     // A section the person may not open (the business's, for a team member), even by its address, shows Profile.
     private SettingsSection Current => SettingsSections.For(Tab, rule => AuthState.CurrentUser?.Allows(rule) ?? false);

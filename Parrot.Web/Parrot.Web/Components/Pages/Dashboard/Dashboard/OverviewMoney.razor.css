@@ -1,0 +1,33 @@
+/* The business's money on the Overview: a row in the Overview's own style (white, hairline, 2xl corners), the mark,
+   the balance in bold with today in words, and Open Wallet. */
+.overview-money {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-lg);
+  min-width: 0;
+  padding: var(--spacing-2xl);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-2xl);
+}
+.overview-money ::deep p { margin: var(--spacing-none); }
+.overview-money__icon {
+  display: grid;
+  place-items: center;
+  width: var(--spacing-4xl);
+  height: var(--spacing-4xl);
+  color: var(--colors-accent-green-text);
+  background: var(--colors-accent-green-muted);
+  border-radius: var(--radius-radius-xl);
+}
+.overview-money__content { display: grid; gap: var(--spacing-xs); min-width: 0; color: var(--colors-text-secondary); }
+.overview-money ::deep .overview-money__label { color: var(--colors-feedback-success-text); }
+.overview-money__title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--spacing-xs); margin: var(--spacing-none); }
+.overview-money__title ::deep .overview-money__amount { color: var(--colors-text-primary); font-variant-numeric: tabular-nums; }
+.overview-money__title ::deep .overview-money__muted { color: var(--colors-text-muted); }
+
+@media (max-width: 1023.98px) {
+  .overview-money { grid-template-columns: auto minmax(0, 1fr); }
+  .overview-money ::deep .ds-button { grid-column: 1 / -1; justify-self: start; }
+}

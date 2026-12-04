@@ -1,0 +1,44 @@
+@* The top of a customer's checkout pages: whose checkout it is, on the left, and that it's safe, on the right. The
+   business's logo, or its initials on its own tint when it has none, as Products shows an item without a photo.
+   Before the checkout has loaded, a line where the name will be. *@
+<header class="checkout-bar">
+    <div class="checkout-bar__inner">
+        @if (Business is { Length: > 0 } business)
+        {
+            <span class="checkout-bar__brand">
+                @if (!string.IsNullOrWhiteSpace(LogoUrl))
+                {
+                    <img class="checkout-bar__logo" src="@LogoUrl" alt="" />
+                }
+                else
+                {
+                    <PetalAvatar Seed="@business" Initials="@Initials.From(business)" Size="AvatarSize.Md" />
+                }
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="span" Prose Class="checkout-bar__name">@business</Typography>
+            </span>
+        }
+        else if (Loading)
+        {
+            <span class="checkout-bar__brand checkout-bar__brand--loading"><Skeleton Shape="SkeletonShape.Line" /></span>
+        }
+        else
+        {
+            @* A link that couldn't be opened: no business to name. *@
+            <span></span>
+        }
+        <span class="checkout-bar__secure">
+            <Icon Name="IconName.RiLock2Fill" Size="IconSize.Sm" />
+            <Typography TextStyle="TextStyle.Small12Medium" As="span">Secure checkout</Typography>
+        </span>
+    </div>
+</header>
+
+@code {
+    /// <summary>The business's name, or null while the checkout loads.</summary>
+    [Parameter] public string? Business { get; set; }
+
+    [Parameter] public string? LogoUrl { get; set; }
+
+    /// <summary>The checkout is still loading, so the name's place waits for it.</summary>
+    [Parameter] public bool Loading { get; set; }
+}

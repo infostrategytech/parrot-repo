@@ -91,12 +91,14 @@ public class WalletTests
     }
 
     [Fact]
-    public void OnlyTheOwnerSeesTheSection()
+    public void TheWalletIsInTheMenuOnTheBusinessRuleAndOutOfSettings()
     {
-        var section = SettingsSections.Business.Single(s => s.Id == "wallet");
-        Assert.Equal(AccessRules.Business, section.Rule);
+        // Its own page in the menu (designer, 3 December 2026), on the business's rule, so a conversation manager doesn't see it.
+        var entry = NavMap.Primary.Single(e => e.Path == "/dashboard/wallet");
+        Assert.Equal(AccessRules.For(AccessRules.Business), entry.AnyPermission);
         AuthResponse manager = new() { Role = "Conversation Manager", Permissions = ["conversations.view"] };
-        Assert.DoesNotContain(SettingsSections.GroupsFor(manager.Allows).SelectMany(g => g.Items), item => item.Id == "wallet");
+        Assert.False(manager.Allows(AccessRules.Business));
+        Assert.DoesNotContain(SettingsSections.Business, section => section.Id == "wallet");
     }
 
     private static (WalletClient Client, ControlledHandler Handler) Client(object reply)
