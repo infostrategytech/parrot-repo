@@ -61,6 +61,28 @@ public sealed class SecuritySettingsTests
     }
 
     [Fact]
+    public async Task SessionsWithoutTwoFactorListDevicesButNeverShowTwoFactorAsOnOrOff()
+    {
+        var api = new SecurityApi
+        {
+            TwoFactor = false,
+            Info = new(null, [], false, 0, [new("one", "Chrome", "macOS", false, true, DateTimeOffset.UtcNow), new("two", "yára app", "Samsung SM-S918B", true, false, DateTimeOffset.UtcNow.AddHours(-1))]),
+        };
+        await using var page = await Page.Open(api);
+        var html = await page.Html();
+        Assert.Contains("Chrome on macOS", html);
+        Assert.Contains("app on Samsung SM-S918B", html); // "yára" is HTML-encoded.
+        Assert.Contains("This device", html);
+        Assert.Contains("Sign out everywhere else", html);
+        Assert.Contains("Two-factor authentication isn&#x27;t available yet.", html);
+        Assert.DoesNotContain(">Off<", html);
+        Assert.DoesNotContain("Set up", html);
+        Assert.Contains("Change password", html);
+        await page.Call(page.Root, "OpenTwoFactor");
+        Assert.Null(page.Value<TwoFactorAction?>(page.Root, "_factorAction"));
+    }
+
+    [Fact]
     public async Task FailedSecurityReadRequiresRetryAndDoesNotDisableExistingPasswordChange()
     {
         var api = new SecurityApi { FailRead = true };
@@ -757,6 +779,8 @@ public sealed class SecuritySettingsTests
     private sealed class SecurityApi : IAccountSecurity
     {
         public bool Available => true;
+        public bool TwoFactor = true;
+        public bool TwoFactorAvailable => TwoFactor;
         public bool FailRead, FailConfirm, FailDisable, FailRevoke;
         public int Cancels, Disables, Replacements, BulkRevokes, AppSetups, EmailSetups, Resends;
         public SecurityOperationException? CodeProblem;

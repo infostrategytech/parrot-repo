@@ -57,7 +57,7 @@
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveServer" />
+    <Routes @rendermode="InteractiveServer" UserAgent="@UserAgent" />
     <ReconnectModal />
     <script src="@Assets["_content/Parrot.SharedComponents/js/nav-pending.js"]" defer></script>
     <script src="@Assets["_content/Parrot.SharedComponents/js/feedback.js"]" defer></script>
@@ -65,3 +65,11 @@
 </body>
 
 </html>
+
+@code {
+    // The browser's own request, read while this page is put together on the server: its User-Agent is handed to the
+    // live session so the API can list a sign-in as "Chrome on macOS" (BrowserDevice).
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private string? UserAgent => HttpContext?.Request.Headers.UserAgent.ToString() is { Length: > 0 and <= 512 } agent ? agent : null;
+}
