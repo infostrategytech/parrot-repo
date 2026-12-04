@@ -145,3 +145,4 @@ infra/ec2/nginx/
 
 # The payment.events contract ships with the code that publishes it.
 !docs/PAYMENT_EVENTS.md
+!docs/TASK_STATUSES.md

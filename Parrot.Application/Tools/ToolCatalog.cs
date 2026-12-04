@@ -10,10 +10,12 @@ public sealed record ToolDefinition(string Id, string Provider, IReadOnlyList<st
 public static class ToolCatalog
 {
     public const string GoogleCalendar = "google-calendar";
+    public const string Calendly = "calendly";
 
     public static IReadOnlyList<ToolDefinition> All { get; } =
     [
         new (GoogleCalendar, "Google", ["create-events"]),
+        new (Calendly, "Calendly", ["check-availability", "create-bookings"]),
     ];
 
     public static ToolDefinition? Find(string toolId) => All.FirstOrDefault(tool => tool.Id == toolId);

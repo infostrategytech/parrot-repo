@@ -10,6 +10,8 @@
 @inject IBusinessKnowledge Knowledge
 @inject NavigationManager Nav
 @inject WorkspaceCurrency Currency
+@inject Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools Tools
+@inject ToastService Toasts
 
 @* Creating an agent, Concept B (designer, 13 October 2026), after the
    business has taught its AI: a page of its own with no navigation, asking
@@ -130,6 +132,9 @@
                                HelperText="@NameHelp" Error="@(_tried && !_form.HasName)" maxlength="40" />
                     </div>
                     <AgentBasics Form="_form" Others="AiAgentsState.Agents" Channels="_channels" Tried="_tried" OnChange="StateHasChanged" ShowIdentity="false" ShowSafety="false" />
+                    @* The tools it can use (designer, 2 December 2026, as the AI team asked): only once the business has
+                       connected one, picked for the job chosen in step 1, saved with it. *@
+                    <Parrot.Web.Components.Pages.Dashboard.Tools.AgentTools AgentId="" AgentName="@_form.DisplayName" UseCase="@_useCase" Picks="_toolPicks" OnPicksChanged="StateHasChanged" />
                     break;
 
             }
@@ -187,6 +192,7 @@
     private bool _focusCustom, _focusQuestion;
     private ElementReference _question;
     private IReadOnlyList<AgentChannelChoice> _channels = [];
+    private readonly Parrot.Web.Features.Dashboard.Tools.ToolPicks _toolPicks = new();
 
     private string Business => AuthState.CurrentUser?.BusinessName is { Length: > 0 } name ? name : "your business";
 
@@ -276,6 +282,22 @@
 
     // ── Creating it ────────────────────────────────────────────────────────
 
+    // The tools picked for it, now that it exists. The agent is made either way: tools that didn't save are said so,
+    // and chosen again on its page, where they always are.
+    private async Task SaveToolsAsync(string agentId, string name)
+    {
+        if (!Tools.SupportsAgentAccess || _toolPicks.All.Count == 0) return;
+        try
+        {
+            foreach (var (connection, pick) in _toolPicks.All)
+                await Tools.SetAccessAsync(new(agentId, connection, pick.Actions, pick.Mode, 0));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or NotSupportedException)
+        {
+            Toasts.ShowError($"{name} was created, but its tools weren't saved. Choose them on its page.");
+        }
+    }
+
     // A draft with no job description: its Overview says what's next, the first thing to tell it its job.
     private async Task CreateAsync()
     {
@@ -288,6 +310,7 @@
         try
         {
             var saved = await AiAgentsState.CreateAsync(_form.ToAgent(live: false));
+            await SaveToolsAsync(saved.Id, saved.Name);
             _done = true;
             Nav.NavigateTo($"/dashboard/ai-operations/{saved.Id}?created=1");
         }

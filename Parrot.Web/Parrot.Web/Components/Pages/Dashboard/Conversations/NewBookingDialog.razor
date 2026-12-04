@@ -1,0 +1,119 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.Conversations
+@using Parrot.Web.Features.Dashboard.Tools
+@inject BookingLinksClient BookingLinks
+
+@* Booking link picker: chooses one of the workspace's Calendly event types and
+   creates a scheduling link (or uses the permanent booking URL for plans that
+   don't support one-time links), then hands the URL back to the caller so it
+   can be pre-filled into the reply compose box. *@
+<ContentModal Open="Open" Title="Send booking link" Busy="_busy" OnClose="CloseAsync" OnSubmit="CreateAsync">
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineError Message="@_error" OnDismiss="() => _error = null" />
+        }
+        @if (_loading)
+        {
+            <div class="new-booking__loading">
+                <Skeleton Width="60%" />
+                <Skeleton Width="80%" />
+                <Skeleton Width="50%" />
+            </div>
+        }
+        else if (_status is null)
+        {
+            <InlineError Tone="InlineErrorTone.Info"
+                Message="Calendly isn't connected for this workspace. The owner can connect it on the Tools page." />
+        }
+        else if (_status.EventTypes.Count == 0)
+        {
+            <InlineError Tone="InlineErrorTone.Info"
+                Message="No event types are set up. The owner can configure Calendly on the Tools page." />
+        }
+        else
+        {
+            <SelectField FloatingLabel="Event type" Value="@SelectedName"
+                         Open="_eventTypeOpen" OpenChanged="open => _eventTypeOpen = open">
+                @foreach (BookingEventType eventType in _status.EventTypes)
+                {
+                    BookingEventType current = eventType;
+                    <PopoverOption Label="@current.Name" Badge="@($"{current.DurationMinutes} min")"
+                                   Active="@(_selectedUri == current.Uri)"
+                                   OnSelect="() => { _selectedUri = current.Uri; _eventTypeOpen = false; }" />
+                }
+            </SelectField>
+        }
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" Busy="_busy"
+                disabled="@(_status?.EventTypes.Count == 0 || _selectedUri is null)">
+            Create link
+        </Button>
+    </Footer>
+</ContentModal>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Fires when the link is ready, with the URL to pre-fill into the compose box.</summary>
+    [Parameter] public EventCallback<string> OnLinkCreated { get; set; }
+
+    private bool _loading;
+    private bool _busy;
+    private bool _eventTypeOpen;
+    private string? _error;
+    private string? _selectedUri;
+    private CalendlyStatus? _status;
+
+    private string? SelectedName => _status?.EventTypes.FirstOrDefault(e => e.Uri == _selectedUri)?.Name;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Open || _status is not null || _loading) return;
+        _loading = true;
+        _error = null;
+        try
+        {
+            _status = await BookingLinks.GetStatusAsync();
+            if (_status?.EventTypes.Count > 0) _selectedUri = _status.EventTypes[0].Uri;
+        }
+        catch (HttpRequestException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_selectedUri is null || _busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            BookingLink link = await BookingLinks.CreateAsync(_selectedUri);
+            await OnClose.InvokeAsync();
+            await OnLinkCreated.InvokeAsync(link.Url);
+        }
+        catch (HttpRequestException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        _status = null;
+        _selectedUri = null;
+        _error = null;
+        await OnClose.InvokeAsync();
+    }
+}

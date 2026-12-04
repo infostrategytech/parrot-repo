@@ -1,17 +1,18 @@
+using Parrot.Domain.Entities;
+
 namespace Parrot.Web.Features.Dashboard.TaskRequests;
 
 /// <summary>
 /// What a task is about (designer, 20 October 2026). It picks the icon, the words and which details
-/// the panel shows. Every kind moves through the same states, each named in its kind's words (TaskStages).
+/// the panel shows, and the statuses it can have (WorkTaskStages, through TaskWords).
 /// </summary>
 public enum TaskKind { Order, Quote, Booking, Issue, CallBack, Other, Question }
 
 /// <summary>
-/// Where a task has got to. Open and InProgress need the business. OnItsWay and ReadyForPickup (an order's steps of
-/// In progress) and Confirmed (a booking) are underway, demo only until the API keeps them. Waiting is on someone
-/// else. Done and Cancelled are closed.
+/// Where a task's status sits, the same for every type: Open and InProgress need the business, Waiting is on someone
+/// else; Done and Cancelled are closed. The lists and tabs go by it; the status itself is <see cref="TaskRequest.Stage"/>.
 /// </summary>
-public enum TaskState { Open, InProgress, OnItsWay, ReadyForPickup, Waiting, Confirmed, Done, Cancelled }
+public enum TaskState { Open, InProgress, Waiting, Done, Cancelled }
 
 /// <summary>
 /// A line of what was ordered or asked for, with the customer's note for that line; the price is optional.
@@ -103,7 +104,11 @@ public sealed class TaskRequest
     /// <summary>Who is on it; null for nobody yet. Only shown once the business has a team.</summary>
     public TaskPerson? Assignee { get; set; }
 
-    public TaskState State { get; set; } = TaskState.Open;
+    /// <summary>Its status, by the API's code for its type (InFulfillment, Sent, NoAnswer). Empty reads as the type's first.</summary>
+    public string Stage { get; set; } = "";
+
+    /// <summary>Where its status sits.</summary>
+    public TaskState State => TaskWords.StateOf(Kind, Stage);
     public bool Urgent { get; set; }
 
     /// <summary>When it's due (UTC). Without a time it's due by the end of that day.</summary>
@@ -127,7 +132,7 @@ public sealed class TaskRequest
     public DateTime? ValidUntil { get; set; }
 
     /// <summary>A sent quote whose last day has passed.</summary>
-    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && State == TaskState.Waiting && ValidUntil is { } until && until < now;
+    public bool IsExpired(DateTime now) => Kind == TaskKind.Quote && TaskWords.Stage(Kind, Stage).Code == WorkTaskStages.Waiting && ValidUntil is { } until && until < now;
 
     public List<TaskEvent> History { get; init; } = [];
     public DateTime LastActivityAt { get; set; }
@@ -135,8 +140,11 @@ public sealed class TaskRequest
     public bool IsClosed => State is TaskState.Done or TaskState.Cancelled;
     public bool IsOpen => !IsClosed;
 
-    /// <summary>The business has to act (not waiting on the customer, not closed).</summary>
-    public bool NeedsAction => State is TaskState.Open or TaskState.InProgress;
+    /// <summary>
+    /// The business has to act: To do, or plain In progress. On its way, ready for pickup and a confirmed booking are
+    /// under way with nothing to do until they happen; waiting is on someone else.
+    /// </summary>
+    public bool NeedsAction => TaskWords.Stage(Kind, Stage).NeedsBusiness;
 }
 
 /// <summary>

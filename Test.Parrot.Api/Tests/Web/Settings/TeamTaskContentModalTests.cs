@@ -330,7 +330,7 @@ public sealed class TeamTaskContentModalTests
         public Task<IReadOnlyList<TaskItem>> ItemsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TaskItem>>([new("Controlled item", 1200)]);
         public Task<TaskRequest> CreateAsync(TaskDraft draft, CancellationToken ct = default) { Creates++; if (Fail) throw new HttpRequestException("Controlled failure"); Drafts.Add(draft); return Task.FromResult(Record()); }
         public Task EditAsync(string id, TaskDraft draft, CancellationToken ct = default) { if (Fail) throw new HttpRequestException("Controlled failure"); EditedId = id; Drafts.Add(draft); return Task.CompletedTask; }
-        public Task SetStateAsync(string id, TaskState state, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SetStateAsync(string id, string stage, CancellationToken ct = default) => throw new NotSupportedException();
         public Task SetUrgentAsync(string id, bool value, CancellationToken ct = default) => throw new NotSupportedException();
         public Task SetDueAsync(string id, DateTime? due, bool time, CancellationToken ct = default) => throw new NotSupportedException();
         public Task AssignAsync(string id, TaskPerson? person, CancellationToken ct = default) => throw new NotSupportedException();

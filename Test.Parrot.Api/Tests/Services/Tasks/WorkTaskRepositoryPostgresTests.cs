@@ -113,4 +113,32 @@ public sealed class WorkTaskRepositoryPostgresTests : IAsyncLifetime
 
         Assert.Equal(["Closed 1", "Closed 2", "Reached", "Walk-in"], seen.Select(t => t.Title).Order());
     }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task ForCustomer_IsTheirOpenAndRecentlyClosed_WithStatusAndPaymentRoundTripped()
+    {
+        EfWorkTaskRepository repository = Repository();
+        Guid chat = Guid.NewGuid();
+        Guid orderId = Guid.NewGuid();
+        DateTime paidAt = new(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        WorkTask paid = NewTask("ws-1", "Paid totes", chat);
+        (paid.CustomerSender, paid.Stage, paid.State) = ("234", "OnHold", WorkTaskState.Waiting);
+        paid.Payment = new WorkTaskPayment(WorkTaskPaymentState.ToCheck, 32_000m, "NGN", paidAt, "prt_1", "txn_1", orderId, "Short by 5,000.");
+        await repository.AddAsync(paid, default);
+
+        WorkTask longClosed = NewTask("ws-1", "Old refund", chat);
+        (longClosed.CustomerSender, longClosed.State, longClosed.ClosedAt) = ("234", WorkTaskState.Done, DateTime.UtcNow.AddDays(-40));
+        await repository.AddAsync(longClosed, default);
+
+        WorkTask someoneElse = NewTask("ws-1", "Not theirs", chat);
+        someoneElse.CustomerSender = "999";
+        await repository.AddAsync(someoneElse, default);
+
+        List<WorkTask> theirs = await repository.ListForCustomerAsync("ws-1", chat, "234", DateTime.UtcNow.AddDays(-30), 10, default);
+
+        WorkTask read = Assert.Single(theirs);
+        Assert.Equal("OnHold", read.Stage);
+        Assert.Equal(paid.Payment, read.Payment);
+        Assert.Empty(await repository.ListForCustomerAsync("ws-2", chat, "234", DateTime.UtcNow.AddDays(-30), 10, default));
+    }
 }

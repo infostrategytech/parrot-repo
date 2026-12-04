@@ -429,6 +429,11 @@
             _focusCard = true;
             await OnChanged.InvokeAsync();
         }
+        catch (KnowledgeSaveRefusedException refused)
+        {
+            _motion = null;
+            Toasts.ShowError(refused.Message);
+        }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or NotSupportedException)
         {
             _motion = null;
@@ -528,6 +533,10 @@
             _last = null;
             _focusCard = true;
             await OnChanged.InvokeAsync();
+        }
+        catch (KnowledgeSaveRefusedException refused)
+        {
+            Toasts.ShowError(refused.Message);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or NotSupportedException)
         {

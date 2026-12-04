@@ -230,3 +230,62 @@ public static class ToolAccessRules
         return null;
     }
 }
+
+/// <summary>
+/// The tools an agent being created will use (designer, 2 December 2026: chosen while creating it, as the AI team
+/// asked, once the business has connected some). Held here until the agent exists, then saved as its access. Picked
+/// for its job to begin with; the person's own changes are kept if they go back and change the job.
+/// </summary>
+public sealed class ToolPicks
+{
+    public sealed record Pick(IReadOnlyList<string> Actions, ToolActionMode Mode);
+
+    private readonly Dictionary<Guid, Pick> _picks = [];
+
+    /// <summary>The person changed a pick: the job no longer sets them.</summary>
+    public bool Touched { get; private set; }
+
+    /// <summary>The job the picks were made for.</summary>
+    public string? MadeFor { get; private set; }
+
+    public Pick? For(Guid connection) => _picks.GetValueOrDefault(connection);
+    public IReadOnlyDictionary<Guid, Pick> All => _picks;
+
+    /// <summary>On: what the provider allowed, only checking times where another picked tool already books; off: nothing.</summary>
+    public void Set(ToolConnection connection, bool on, bool byPerson = true)
+    {
+        if (byPerson) Touched = true;
+        if (!on) { _picks.Remove(connection.Id); return; }
+        var allowed = (ToolCatalog.Find(connection.ToolId)?.Actions ?? []).Where(action => connection.Granted.Contains(action.Id)).Select(action => action.Id);
+        var booksElsewhere = _picks.Any(pick => pick.Key != connection.Id && pick.Value.Actions.Any(ToolAccessCopy.Schedules));
+        string[] actions = booksElsewhere ? [.. allowed.Where(action => !ToolAccessCopy.Schedules(action))] : [.. allowed];
+        _picks[connection.Id] = new(actions, ToolAccessCopy.CanAskFirst(connection.ToolId, actions) ? ToolActionMode.AskFirst : ToolActionMode.Automatic);
+    }
+
+    public void SetMode(Guid connection, ToolActionMode mode)
+    {
+        if (_picks.TryGetValue(connection, out var pick)) { _picks[connection] = pick with { Mode = mode }; Touched = true; }
+    }
+
+    /// <summary>
+    /// The tools that fit the job, on: looking things up always helps; booking tools for a bookings agent; payment
+    /// links for a sales agent. Anything that acts starts on Ask me first. Left alone once the person has changed one.
+    /// </summary>
+    public void Suggest(string? useCase, IEnumerable<ToolConnection> usable)
+    {
+        if (Touched || MadeFor == useCase) return;
+        _picks.Clear();
+        MadeFor = useCase;
+        foreach (var connection in usable.Where(connection => connection.Status == ToolConnectionStatus.Connected && Fits(connection.ToolId, useCase)))
+            Set(connection, true, byPerson: false);
+    }
+
+    /// <summary>Whether a tool fits a job: shown first, and switched on to begin with.</summary>
+    public static bool Fits(string toolId, string? useCase) => toolId switch
+    {
+        "google-sheets" => true,
+        "google-calendar" or "calendly" => useCase == "bookings",
+        "accelerate" => useCase is "sales" or "followups",
+        _ => false,
+    };
+}

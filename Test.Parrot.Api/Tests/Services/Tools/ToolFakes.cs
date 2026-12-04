@@ -32,7 +32,7 @@ internal sealed class FakeToolConnectionRepository : IToolConnectionRepository
     }
 
     public Task<bool> TrySaveGrantAsync(
-        string workspaceId, Guid connectionId, string? accountName, IReadOnlyList<string> granted, string refreshTokenEncrypted, DateTime now, CancellationToken ct)
+        string workspaceId, Guid connectionId, string? accountName, IReadOnlyList<string> granted, string refreshTokenEncrypted, string? settingsJson, DateTime now, CancellationToken ct)
     {
         ToolConnection? row = Find(workspaceId, connectionId);
         if (row is null)
@@ -45,8 +45,22 @@ internal sealed class FakeToolConnectionRepository : IToolConnectionRepository
         {
             Id = row.Id, WorkspaceId = row.WorkspaceId, ToolId = row.ToolId, Status = row.Status, ConnectedAt = row.ConnectedAt, ConnectedBy = row.ConnectedBy,
             CreatedAt = row.CreatedAt, AccountName = accountName, GrantedActions = [.. granted], RefreshTokenEncrypted = refreshTokenEncrypted,
-            UpdatedAt = now, Revision = row.Revision + 1,
+            SettingsJson = settingsJson, UpdatedAt = now, Revision = row.Revision + 1,
         });
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TrySaveSettingsAsync(string workspaceId, Guid connectionId, string? settingsJson, int expectedRevision, DateTime now, CancellationToken ct)
+    {
+        ToolConnection? row = Find(workspaceId, connectionId);
+        if (row is null || row.Revision != expectedRevision)
+        {
+            return Task.FromResult(false);
+        }
+
+        row.SettingsJson = settingsJson;
+        row.UpdatedAt = now;
+        row.Revision = expectedRevision + 1;
         return Task.FromResult(true);
     }
 
@@ -188,6 +202,84 @@ internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
         Inserted.Add((accessToken, calendarEvent));
         return Task.FromResult<string?>($"https://www.google.com/calendar/event?eid={calendarEvent.Id}");
     }
+}
+
+internal sealed class FakeCalendlyOAuthClient : ICalendlyOAuthClient
+{
+    public CalendlyGrant Grant { get; set; } = new("access-new", "refresh-new", TimeSpan.FromHours(2));
+
+    public bool Refuses { get; set; }
+
+    public List<string> Exchanges { get; } = [];
+
+    public Task<CalendlyGrant> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct)
+    {
+        Exchanges.Add(code);
+        return Refuses ? throw new CalendlyOAuthException("Calendly answered 400.") : Task.FromResult(Grant);
+    }
+
+    public Exception? RefreshFails { get; set; }
+
+    public Task<CalendlyAccessToken> RefreshAsync(string refreshToken, CancellationToken ct) =>
+        RefreshFails is { } failure
+            ? Task.FromException<CalendlyAccessToken>(failure)
+            : Task.FromResult(new CalendlyAccessToken($"access-{refreshToken}", TimeSpan.FromHours(2)));
+}
+
+internal sealed class FakeCalendlyClient : ICalendlyClient
+{
+    public CalendlyUser User { get; set; } = new("https://api.calendly.com/users/abc", "owner@business.test", "https://api.calendly.com/organizations/org1");
+
+    public List<CalendlyEventType> EventTypes { get; set; } =
+    [
+        new("https://api.calendly.com/event_types/et1", "30 Minute Meeting", "https://calendly.com/owner/30min", 30, true, false, false),
+        new("https://api.calendly.com/event_types/et2", "60 Minute Meeting", "https://calendly.com/owner/60min", 60, true, false, false),
+    ];
+
+    public bool SchedulingLinkSupported { get; set; } = true;
+
+    /// <summary>When set, CreateSchedulingLinkAsync throws TokenRejected for this event type URI.</summary>
+    public string? TokenRejectedFor { get; set; }
+
+    public List<string> LinksCreated { get; } = [];
+
+    public Task<CalendlyUser> GetCurrentUserAsync(string accessToken, CancellationToken ct) => Task.FromResult(User);
+
+    public Task<IReadOnlyList<CalendlyEventType>> GetEventTypesAsync(string accessToken, string userUri, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CalendlyEventType>>(EventTypes);
+
+    public Task<CalendlySchedulingLink> CreateSchedulingLinkAsync(string accessToken, string eventTypeUri, CancellationToken ct)
+    {
+        if (TokenRejectedFor == eventTypeUri)
+        {
+            return Task.FromException<CalendlySchedulingLink>(new CalendlyException(CalendlyFailure.TokenRejected, "Token rejected."));
+        }
+
+        if (!SchedulingLinkSupported)
+        {
+            return Task.FromException<CalendlySchedulingLink>(new CalendlyException(CalendlyFailure.PlanNotSupported, "Upgrade required."));
+        }
+
+        LinksCreated.Add(eventTypeUri);
+        return Task.FromResult(new CalendlySchedulingLink($"https://calendly.com/d/link/{LinksCreated.Count}"));
+    }
+}
+
+internal sealed class FakeCalendlyAccessTokens : ICalendlyAccessTokens
+{
+    public Exception? Fails { get; set; }
+
+    public int Asked { get; private set; }
+
+    public Task<string> GetAsync(ToolConnection connection, CancellationToken ct)
+    {
+        Asked++;
+        return Fails is { } failure
+            ? Task.FromException<string>(failure)
+            : Task.FromResult($"calendly-access-{connection.Id:N}");
+    }
+
+    public void Forget(ToolConnection connection) { }
 }
 
 internal sealed class FakeCalendarEventRepository : ICalendarEventRepository

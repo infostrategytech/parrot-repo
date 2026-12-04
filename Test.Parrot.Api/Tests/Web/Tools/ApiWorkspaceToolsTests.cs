@@ -111,7 +111,7 @@ public sealed class ApiWorkspaceToolsTests
     }
 
     [Fact]
-    public async Task ConfigureAsync_SendsOnlyTheRevisionAndReadsTheConnection()
+    public async Task ConfigureAsync_ForGoogleCalendar_SendsOnlyTheRevisionAndReadsTheConnection()
     {
         (ApiWorkspaceTools store, ControlledHandler handler) = Store(new
         {
@@ -124,6 +124,47 @@ public sealed class ApiWorkspaceToolsTests
         Assert.Equal((HttpMethod.Post, $"/api/tools/setups/{ConnectionId}/configure"), (handler.Method, handler.Path));
         Assert.Equal("{\"expectedRevision\":4}", handler.Body);
         Assert.Equal((ToolConnectionStatus.Connected, 5), (connection.Status, connection.Revision));
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForCalendly_SendsRevisionAndSelectedServiceUris()
+    {
+        (ApiWorkspaceTools store, ControlledHandler handler) = Store(new
+        {
+            id = ConnectionId, toolId = "calendly", accountName = "owner@business.test", granted = new[] { "check-availability", "create-bookings" },
+            status = "Connected", connectedAt = "2026-11-30T10:00:00Z", revision = 5, booksInChat = true,
+        });
+
+        ToolSettings settings = new(Services: [new ToolResource("https://api.calendly.com/event_types/et1", "30 Minute Meeting")]);
+        ToolConnection connection = await store.ConfigureAsync(ConnectionId, new ConfigureToolRequest(settings, 4));
+
+        Assert.Contains("\"expectedRevision\":4", handler.Body);
+        Assert.Contains("\"selectedServiceUris\":[\"https://api.calendly.com/event_types/et1\"]", handler.Body);
+        Assert.Equal(ToolConnectionStatus.Connected, connection.Status);
+    }
+
+    [Fact]
+    public async Task ReadAsync_ForCalendlyConnection_ParsesSettingsJsonIntoServices()
+    {
+        string settingsJson = """{"eventTypes":[{"uri":"https://api.calendly.com/event_types/et1","name":"30 Minute Meeting","durationMinutes":30,"hidden":false,"paid":false}],"booksInChat":true,"pending":false}""";
+        (ApiWorkspaceTools store, _) = Store(new
+        {
+            connections = new[]
+            {
+                new { id = ConnectionId, toolId = "calendly", accountName = "owner@business.test", granted = new[] { "check-availability", "create-bookings" },
+                      status = "Connected", connectedAt = "2026-11-20T10:00:00Z", revision = 2, booksInChat = true, settingsJson },
+            },
+            canManage = true,
+            connectable = new[] { "calendly" },
+        });
+
+        WorkspaceToolsSnapshot snapshot = await store.ReadAsync();
+
+        ToolConnection connection = Assert.Single(snapshot.Connections);
+        Assert.Equal("calendly", connection.ToolId);
+        Assert.True(connection.BooksInChat);
+        ToolResource service = Assert.Single(connection.Settings!.Services!);
+        Assert.Equal(("30 Minute Meeting", "30 min"), (service.Name, service.Detail));
     }
 
     [Fact]

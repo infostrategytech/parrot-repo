@@ -49,6 +49,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
 
+    // A task's payment as JSON: its state by name, so the column reads on its own.
+    private static readonly JsonSerializerOptions TaskPaymentJson = new() { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
@@ -383,6 +386,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasColumnType("jsonb")
                 .IsRequired();
 
+            entity.Property(t => t.Stage).HasMaxLength(WorkTaskStages.MaxCode);
+
+            // Copied in once and only ever read whole, so one JSON document like the lines.
+            entity.Property(t => t.Payment)
+                .HasConversion(
+                    payment => payment == null ? null : JsonSerializer.Serialize(payment, TaskPaymentJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<WorkTaskPayment>(json, TaskPaymentJson))
+                .HasColumnType("jsonb");
+
             entity.HasIndex(t => new { t.WorkspaceId, t.Number }).IsUnique();
             entity.HasIndex(t => new { t.WorkspaceId, t.State });
             entity.HasIndex(t => new { t.ConnectionId, t.CustomerSender });
@@ -526,6 +538,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(c => c.RefreshTokenEncrypted);
             entity.Property(c => c.ConnectedBy).HasMaxLength(450);
             entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
+            entity.Property(c => c.SettingsJson).HasColumnType("text");
             entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
         });
 

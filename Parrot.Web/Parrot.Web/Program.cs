@@ -234,6 +234,8 @@ Parrot.Web.Features.Dashboard.Tools.ToolsOptions toolsOptions = new()
 builder.Services.AddSingleton(toolsOptions);
 // Events the team adds from a conversation to the workspace's Google Calendar; offered with the same switch.
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.CalendarEventsClient>();
+// Calendly booking links from a conversation (api/tools/booking-links); offered with the same switch.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.BookingLinksClient>();
 if (toolsOptions.Enabled)
     builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Tools.IWorkspaceTools, Parrot.Web.Features.Dashboard.Tools.ApiWorkspaceTools>();
 else

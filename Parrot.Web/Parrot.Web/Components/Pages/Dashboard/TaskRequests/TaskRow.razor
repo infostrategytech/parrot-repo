@@ -105,7 +105,7 @@ else
         }
 
         <div class="task-row__status" role="cell">
-            <TaskStatusMenu Kind="Item.Kind" State="Item.State" Expired="@Item.IsExpired(Now)" AlignEnd Busy="StatusBusy" Open="MenuOpen" OpenChanged="MenuOpenChanged" OnState="OnState" />
+            <TaskStatusMenu Kind="Item.Kind" Stage="@Item.Stage" Expired="@Item.IsExpired(Now)" AlignEnd Busy="StatusBusy" Open="MenuOpen" OpenChanged="MenuOpenChanged" OnState="OnState" />
         </div>
     </div>
 }
@@ -143,7 +143,7 @@ else
     [Parameter] public EventCallback<bool> AssignOpenChanged { get; set; }
 
     [Parameter] public EventCallback OnOpen { get; set; }
-    [Parameter] public EventCallback<TaskState> OnState { get; set; }
+    [Parameter] public EventCallback<string> OnState { get; set; }
 
     /// <summary>A status or an assignee change from this row is saving.</summary>
     [Parameter] public bool StatusBusy { get; set; }

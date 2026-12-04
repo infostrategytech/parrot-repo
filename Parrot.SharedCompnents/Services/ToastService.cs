@@ -34,11 +34,11 @@ public sealed class ToastService : IDisposable
     /// <summary>Raised on the renderer's thread is NOT guaranteed — subscribers must marshal.</summary>
     public event Action? Changed;
 
-    public void Show(ToastMessage message)
+    public void Show(ToastMessage message, TimeSpan? dismissAfter = null)
     {
         Current = message;
         Changed?.Invoke();
-        RestartTimer();
+        RestartTimer(dismissAfter ?? DismissAfter);
     }
 
     public void Show(string title, ToastStatus status = ToastStatus.Success, string? description = null) =>
@@ -49,8 +49,8 @@ public sealed class ToastService : IDisposable
     /// <c>error || toast</c>, so a failed save was never hidden by the
     /// optimistic message that preceded it.
     /// </summary>
-    public void ShowError(string message) =>
-        Show(new ToastMessage(message, Status: ToastStatus.Error));
+    public void ShowError(string message, TimeSpan? dismissAfter = null) =>
+        Show(new ToastMessage(message, Status: ToastStatus.Error), dismissAfter);
 
     public void Dismiss()
     {
@@ -60,21 +60,21 @@ public sealed class ToastService : IDisposable
         Changed?.Invoke();
     }
 
-    private void RestartTimer()
+    private void RestartTimer(TimeSpan delay)
     {
         _dismiss?.Cancel();
         _dismiss?.Dispose();
         var cts = new CancellationTokenSource();
         _dismiss = cts;
 
-        _ = DismissLaterAsync(cts.Token);
+        _ = DismissLaterAsync(delay, cts.Token);
     }
 
-    private async Task DismissLaterAsync(CancellationToken token)
+    private async Task DismissLaterAsync(TimeSpan delay, CancellationToken token)
     {
         try
         {
-            await Task.Delay(DismissAfter, token);
+            await Task.Delay(delay, token);
         }
         catch (TaskCanceledException)
         {

@@ -57,7 +57,7 @@ public sealed class EfToolConnectionRepository(IDbContextFactory<ApplicationDbCo
     }
 
     public async Task<bool> TrySaveGrantAsync(
-        string workspaceId, Guid connectionId, string? accountName, IReadOnlyList<string> granted, string refreshTokenEncrypted, DateTime now, CancellationToken ct)
+        string workspaceId, Guid connectionId, string? accountName, IReadOnlyList<string> granted, string refreshTokenEncrypted, string? settingsJson, DateTime now, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
         List<string> actions = [.. granted];
@@ -67,8 +67,20 @@ public sealed class EfToolConnectionRepository(IDbContextFactory<ApplicationDbCo
                 .SetProperty(c => c.AccountName, accountName)
                 .SetProperty(c => c.GrantedActions, actions)
                 .SetProperty(c => c.RefreshTokenEncrypted, refreshTokenEncrypted)
+                .SetProperty(c => c.SettingsJson, settingsJson)
                 .SetProperty(c => c.UpdatedAt, now)
                 .SetProperty(c => c.Revision, c => c.Revision + 1), ct) == 1;
+    }
+
+    public async Task<bool> TrySaveSettingsAsync(string workspaceId, Guid connectionId, string? settingsJson, int expectedRevision, DateTime now, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.ToolConnections
+            .Where(c => c.WorkspaceId == workspaceId && c.Id == connectionId && c.Revision == expectedRevision)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.SettingsJson, settingsJson)
+                .SetProperty(c => c.UpdatedAt, now)
+                .SetProperty(c => c.Revision, expectedRevision + 1), ct) == 1;
     }
 
     public async Task<bool> TryConnectAsync(string workspaceId, Guid connectionId, int expectedRevision, string? userId, DateTime now, CancellationToken ct)

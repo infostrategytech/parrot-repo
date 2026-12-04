@@ -288,7 +288,6 @@
         <Input FloatingLabel="Website or social link"
                Value="@_link"
                ValueChanged="value => _link = value"
-               Placeholder="https://yourbusiness.com"
                autocomplete="url"
                disabled="@_readingLink" />
     </Body>
@@ -384,7 +383,7 @@
 
     // ── Files and voice notes (designer, 10 November 2026) ─────────────────
 
-    private sealed record PickedFile(string Name, long Size, string? Preview);
+    private sealed record PickedFile(string Name, long Size, string? Preview, IBrowserFile BrowserFile);
 
     private const int MaxFiles = 5;
     private const long MaxFileBytes = 10 * 1024 * 1024;
@@ -415,7 +414,7 @@
         {
             if (file.Size > MaxFileBytes) { Toasts.ShowError($"{file.Name} is over 10 MB. Try a smaller file."); continue; }
             var image = file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
-            _files.Add(new PickedFile(file.Name, file.Size, image ? await PreviewAsync(file) : null));
+            _files.Add(new PickedFile(file.Name, file.Size, image ? await PreviewAsync(file) : null, file));
         }
     }
 
@@ -599,15 +598,19 @@
             }
             if (_files.Count > 0)
             {
-                var found = await Knowledge.ReadFilesAsync([.. _files.Select(file => file.Name)]);
-                var where = _files.Count == 1 ? "your file" : "your files";
+                IReadOnlyList<IBrowserFile> browserFiles = [.. _files.Select(file => file.BrowserFile)];
+                string where = _files.Count == 1 ? "your file" : "your files";
                 _files.Clear();
-                if (found.Count > 0)
+                IReadOnlyList<KnowledgeFact> found = await Knowledge.ReadFilesAsync(browserFiles);
+                if (Knowledge.ReadFilesIsAsync)
+                    Toasts.Show($"We'll read {where} and add what we find to your review queue.");
+                else if (found.Count > 0)
                 {
                     Toasts.Show(found.Count == 1 ? $"Found 1 detail in {where} to check" : $"Found {found.Count} details in {where} to check");
                     _reviewOpen = true;
                 }
-                else Toasts.Show("These files are already added");
+                else
+                    Toasts.Show("These files are already added");
             }
             await LoadAsync();
         }
@@ -615,6 +618,10 @@
         {
             // What they wrote stays in the box, to try again.
             Toasts.ShowError(refused.Message);
+        }
+        catch (ApiException)
+        {
+            Toasts.ShowError("That isn't available right now. Try again later.");
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
@@ -776,17 +783,32 @@
         return Task.CompletedTask;
     }
 
+    private static readonly TimeSpan ErrorToastDuration = TimeSpan.FromSeconds(10);
+
     private async Task ReadLinkAsync()
     {
         if (string.IsNullOrWhiteSpace(_link) || _readingLink) return;
+        string url = _link.Trim();
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            _linkOpen = false;
+            Toasts.ShowError("That doesn't look like a link. Make sure it starts with https://", ErrorToastDuration);
+            return;
+        }
         _readingLink = true;
         try
         {
-            var found = await Knowledge.ReadWebsiteAsync(_link.Trim());
-            await LoadAsync();
+            IReadOnlyList<KnowledgeFact> found = await Knowledge.ReadWebsiteAsync(url);
             _linkOpen = false;
-            if (found.Count > 0)
+            if (Knowledge.ReadLinkIsAsync)
             {
+                // Fire-and-forget: the service queued the link; items arrive in the review when it's done.
+                Toasts.Show("We'll read that link and add what we find to your review queue.");
+            }
+            else if (found.Count > 0)
+            {
+                await LoadAsync();
                 Toasts.Show(found.Count == 1 ? "1 detail is ready to review" : $"{found.Count} details are ready to review");
                 _reviewOpen = true;
             }
@@ -795,9 +817,20 @@
                 Toasts.Show("This link is already added");
             }
         }
+        catch (KnowledgeSaveRefusedException refused)
+        {
+            _linkOpen = false;
+            Toasts.ShowError(refused.Message, ErrorToastDuration);
+        }
+        catch (ApiException)
+        {
+            _linkOpen = false;
+            Toasts.ShowError("Link reading isn't available right now. Try again later.", ErrorToastDuration);
+        }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
-            Toasts.ShowError("We couldn't read that link. Check it and try again.");
+            _linkOpen = false;
+            Toasts.ShowError("We couldn't read that link. Check your connection and try again.", ErrorToastDuration);
         }
         finally
         {
