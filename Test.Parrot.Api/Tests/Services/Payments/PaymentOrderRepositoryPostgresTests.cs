@@ -186,6 +186,23 @@ public sealed class PaymentOrderRepositoryPostgresTests : IAsyncLifetime
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task A_link_code_finds_its_order_in_any_workspace_and_no_two_orders_share_one()
+    {
+        EfPaymentOrderRepository repository = Repository();
+        PaymentOrder order = Order("ws-2", "key-1", Guid.NewGuid());
+        await repository.TryAddAsync(order, default);
+
+        PaymentOrder found = (await repository.FindByLinkCodeAsync(order.LinkCode!, default))!;
+        Assert.Equal((order.Id, "ws-2"), (found.Id, found.WorkspaceId));
+        Assert.Null(await repository.FindByLinkCodeAsync(order.LinkCode!.ToLowerInvariant() == order.LinkCode ? "Zz9Zz9Zz9Z" : order.LinkCode.ToLowerInvariant(), default));
+
+        PaymentOrder same = Order("ws-1", "key-2", Guid.NewGuid());
+        same.LinkCode = order.LinkCode;
+        DbUpdateException clash = await Assert.ThrowsAsync<DbUpdateException>(() => repository.TryAddAsync(same, default));
+        Assert.Equal("UQ_PaymentOrders_LinkCode", Assert.IsType<PostgresException>(clash.InnerException).ConstraintName);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
     public async Task An_update_saves_the_link()
     {
         EfPaymentOrderRepository repository = Repository();

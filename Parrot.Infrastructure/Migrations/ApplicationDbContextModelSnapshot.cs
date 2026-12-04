@@ -983,6 +983,10 @@ namespace Parrot.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("LinkCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1037,6 +1041,10 @@ namespace Parrot.Infrastructure.Migrations
                         .HasColumnType("character varying(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LinkCode")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_PaymentOrders_LinkCode");
 
                     b.HasIndex("Reference")
                         .IsUnique()

@@ -23,6 +23,9 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     public Task<PaymentOrder?> FindByReferenceAsync(string reference, CancellationToken ct) =>
         Task.FromResult(Copy(Orders.FirstOrDefault(o => o.Reference == reference)));
 
+    public Task<PaymentOrder?> FindByLinkCodeAsync(string code, CancellationToken ct) =>
+        Task.FromResult(Copy(Orders.FirstOrDefault(o => o.LinkCode == code)));
+
     public Task<bool> TryAddAsync(PaymentOrder order, CancellationToken ct)
     {
         if (Orders.Any(o => o.WorkspaceId == order.WorkspaceId && o.IdempotencyKey == order.IdempotencyKey))
@@ -121,7 +124,7 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     {
         Id = order.Id, WorkspaceId = order.WorkspaceId, AgentId = order.AgentId, ConnectionId = order.ConnectionId, CustomerSender = order.CustomerSender,
         CustomerName = order.CustomerName, CustomerEmail = order.CustomerEmail, CustomerPhone = order.CustomerPhone, Note = order.Note,
-        Reference = order.Reference, IdempotencyKey = order.IdempotencyKey, LastChangeKey = order.LastChangeKey, Status = order.Status, Currency = order.Currency, TotalMinor = order.TotalMinor,
+        Reference = order.Reference, LinkCode = order.LinkCode, IdempotencyKey = order.IdempotencyKey, LastChangeKey = order.LastChangeKey, Status = order.Status, Currency = order.Currency, TotalMinor = order.TotalMinor,
         Lines = [.. order.Lines], Provider = order.Provider, ProviderSessionId = order.ProviderSessionId, PaymentUrl = order.PaymentUrl,
         FailureReason = order.FailureReason, CreatedAt = order.CreatedAt, UpdatedAt = order.UpdatedAt, ExpiresAt = order.ExpiresAt, PaidAt = order.PaidAt,
         PaidMinor = order.PaidMinor, ProviderTransactionId = order.ProviderTransactionId, AttentionReason = order.AttentionReason,

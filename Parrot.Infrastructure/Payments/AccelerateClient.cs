@@ -246,6 +246,7 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
         string hidden = TokenValue().Replace(raw, m => $"\"{m.Groups["name"].Value}\":\"(hidden)\"");
         // A checkout link opens the customer's order and its payment, so its token is hidden too.
         hidden = CheckoutToken().Replace(hidden, "/checkout/(hidden)");
+        hidden = CheckoutCode().Replace(hidden, "/pay/(hidden)");
         return hidden.Length <= MaxLoggedBody ? hidden : hidden[..MaxLoggedBody] + "…";
     }
 
@@ -271,6 +272,10 @@ public sealed partial class AccelerateClient(HttpClient http, AccelerateSession 
 
     [GeneratedRegex(@"/checkout/[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+")]
     private static partial Regex CheckoutToken();
+
+    // A short checkout link's code: /pay/{code}.
+    [GeneratedRegex(@"/pay/[A-Za-z0-9]{8,16}(?![A-Za-z0-9])")]
+    private static partial Regex CheckoutCode();
 
     // Only the fields used are read, so a field we ignore (login's status, the token's
     // expires_in) can't fail the parse by arriving in a different type.

@@ -308,6 +308,17 @@ public sealed class AccelerateClientTests
         Assert.Equal($$"""{"redirect_url":"https://app.example/checkout/(hidden){{after}}"}""", logged);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("/paid")]
+    [InlineData("?paid=1")]
+    public void A_short_checkout_link_in_an_answer_is_hidden_in_the_log(string after)
+    {
+        string logged = AccelerateClient.ForLog($$"""{"redirect_url":"https://app.example/pay/Xk7pQ2mZ9a{{after}}"}""");
+
+        Assert.Equal($$"""{"redirect_url":"https://app.example/pay/(hidden){{after}}"}""", logged);
+    }
+
     [Fact]
     public void Without_keys_it_is_not_configured()
     {

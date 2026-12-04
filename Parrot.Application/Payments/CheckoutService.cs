@@ -733,11 +733,10 @@ public sealed partial class CheckoutService(
         return new PayCheckoutResult(link.Url, linkExpires);
     }
 
-    /// <summary>The order a checkout link names, in the workspace the link names.</summary>
+    /// <summary>The order a checkout link names: by its short code, or the workspace and order a signed link names.</summary>
     private async Task<PaymentOrder> FindAsync(string token, CancellationToken ct)
     {
-        (Guid orderId, string workspaceId) = links.Read(token) ?? throw new CheckoutNotFoundException();
-        return await orders.FindAsync(workspaceId, orderId, ct) ?? throw new CheckoutNotFoundException();
+        return await links.FindAsync(token, orders, ct) ?? throw new CheckoutNotFoundException();
     }
 
     private async Task<CheckoutView> ViewAsync(PaymentOrder order, CancellationToken ct)
