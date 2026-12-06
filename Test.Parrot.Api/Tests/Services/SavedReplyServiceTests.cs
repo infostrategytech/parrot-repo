@@ -1,6 +1,7 @@
 using Parrot.Application.Contracts.SavedReplies;
 using Parrot.Application.SavedReplies;
 using Parrot.Domain.Exceptions;
+using Test.Parrot.Api.Tests.Services.Tools;
 
 namespace Test.Parrot.Api.Tests.Services;
 
@@ -10,7 +11,7 @@ public class SavedReplyServiceTests
     private const string UserId = "user-001";
 
     private readonly FakeRepo _repo = new();
-    private SavedReplyService Create() => new(_repo);
+    private SavedReplyService Create() => new(_repo, new NullAppLogger<SavedReplyService>());
 
     // ── Create ──────────────────────────────────────────────────────────────────
 

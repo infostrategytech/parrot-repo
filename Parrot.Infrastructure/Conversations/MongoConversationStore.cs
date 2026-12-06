@@ -261,6 +261,7 @@ public sealed class MongoConversationStore : IConversationStore
         List<BsonDocument> nameRows = await _messages.Aggregate()
             .Match(nameFilter)
             .SortByDescending(x => x.Id)
+            .Limit(limit * 30)
             .AppendStage<BsonDocument>(groupName)
             .ToListAsync(ct);
 

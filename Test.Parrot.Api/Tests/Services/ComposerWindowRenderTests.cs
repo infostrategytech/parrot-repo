@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using Moq;
+using Parrot.SharedComponents.Features.Inbox;
 using Parrot.SharedComponents.Services;
 using Parrot.Web.Components.Pages.Dashboard.Conversations;
 
@@ -17,6 +18,7 @@ public class ComposerWindowRenderTests
         ServiceCollection services = new();
         services.AddSingleton(new AuroraInterop(Mock.Of<IJSRuntime>()));
         services.AddSingleton(Mock.Of<IJSRuntime>());
+        services.AddScoped<IInboxVoiceCapture>(_ => Mock.Of<IInboxVoiceCapture>());
         await using ServiceProvider provider = services.BuildServiceProvider();
         await using HtmlRenderer renderer = new(provider, NullLoggerFactory.Instance);
         return await renderer.Dispatcher.InvokeAsync(async () =>

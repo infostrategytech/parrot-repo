@@ -1,9 +1,10 @@
 using Parrot.Application.Contracts.SavedReplies;
+using Parrot.Application.Logging;
 using Parrot.Domain.Exceptions;
 
 namespace Parrot.Application.SavedReplies;
 
-public sealed class SavedReplyService(ISavedReplyRepository repository)
+public sealed class SavedReplyService(ISavedReplyRepository repository, IAppLogger<SavedReplyService> logger)
 {
     public const int MaxTitleLength = 100;
     public const int MaxBodyLength = 2000;
@@ -14,7 +15,9 @@ public sealed class SavedReplyService(ISavedReplyRepository repository)
     public async Task<SavedReplyResponse> CreateAsync(string businessId, string userId, SavedReplyRequest request, CancellationToken ct)
     {
         (string title, string body) = Validate(request);
-        return await repository.AddAsync(businessId, userId, title, body, ct);
+        SavedReplyResponse created = await repository.AddAsync(businessId, userId, title, body, ct);
+        logger.LogInformation("Saved reply created. BusinessId={BusinessId} UserId={UserId} SavedReplyId={SavedReplyId}", businessId, userId, created.Id);
+        return created;
     }
 
     public async Task<SavedReplyResponse> UpdateAsync(string businessId, string id, SavedReplyRequest request, CancellationToken ct)
@@ -29,6 +32,7 @@ public sealed class SavedReplyService(ISavedReplyRepository repository)
     {
         bool deleted = await repository.DeleteAsync(businessId, id, ct);
         if (!deleted) throw new NotFoundException("Saved reply not found.");
+        logger.LogInformation("Saved reply deleted. BusinessId={BusinessId} SavedReplyId={SavedReplyId}", businessId, id);
     }
 
     private static (string Title, string Body) Validate(SavedReplyRequest request)
