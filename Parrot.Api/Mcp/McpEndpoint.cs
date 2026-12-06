@@ -1,4 +1,5 @@
 using Parrot.Application.Auth;
+using Parrot.Application.Tools;
 
 namespace Parrot.Api.Mcp;
 
@@ -12,7 +13,8 @@ public static class McpEndpoint
     public const string Path = "/api/mcp";
 
     /// <summary>The MCP server and its tools. The caller registers <see cref="Parrot.Application.Agents.ICatalogToolsClient"/>,
-    /// <see cref="Parrot.Application.Payments.CheckoutService"/> and <see cref="Parrot.Application.Tools.CalendarEventService"/>.</summary>
+    /// <see cref="Parrot.Application.Payments.CheckoutService"/>, <see cref="Parrot.Application.Tools.CalendarEventService"/>,
+    /// <see cref="Parrot.Application.Tools.BookingLinkService"/>, and <see cref="IAgentSchedulingProvider"/>.</summary>
     public static IServiceCollection AddAgentTools(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
@@ -21,7 +23,7 @@ public static class McpEndpoint
             .WithTools<ProductTools>()
             .WithTools<PaymentTools>()
             .WithTools<TaskTools>()
-            .WithTools<CalendarTools>();
+            .WithTools<SchedulingTools>();
         return services;
     }
 

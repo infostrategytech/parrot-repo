@@ -23,27 +23,31 @@ using Test.Parrot.Api.Tests.Services.Tools;
 namespace Test.Parrot.Api.Tests.Mcp;
 
 /// <summary>
-/// The agent's Google Calendar tools end to end: a real MCP client calls them over HTTP with the agent's service
-/// token, as Omni does. The workspace comes from the token; another workspace's token sees nothing.
+/// The agent's scheduling tools end to end: a real MCP client calls them over HTTP with the agent's service
+/// token, as Omni does. The workspace comes from the token; routes to Google Calendar or Calendly based on
+/// what is connected; another workspace's token sees nothing.
 /// </summary>
-public sealed class CalendarToolsMcpTests : IAsyncLifetime
+public sealed class SchedulingToolsMcpTests : IAsyncLifetime
 {
     private const string Secret = "test-secret-that-is-long-enough-for-hmac-sha256-0123456789";
     private const string Workspace = "8f14e45f-ceea-467f-a0e6-2b9d1c7f3a21";
     private const string Other = "0b8e2c1d-5f3a-4e7b-9c2d-1a2b3c4d5e6f";
     private const string Customer = "2348012345678";
+    private const string CalendlyEventTypeUri = "https://api.calendly.com/event_types/et1";
 
     private readonly FakeToolConnectionRepository _toolConnections = new();
     private readonly FakeCalendarEventRepository _events = new();
     private readonly FakeConnectionDirectory _connections = new();
     private readonly FakeNoteStore _notes = new();
     private readonly FakeGoogleCalendarClient _calendar = new();
+    private readonly FakeCalendlyAccessTokens _calendlyTokens = new();
+    private readonly FakeCalendlyClient _calendlyClient = new();
     private readonly FakeGoogleAccessTokens _tokens;
     private Guid _connection;
     private WebApplication _app = null!;
     private Uri _endpoint = null!;
 
-    public CalendarToolsMcpTests()
+    public SchedulingToolsMcpTests()
     {
         _tokens = new FakeGoogleAccessTokens(new FakeToolCredentialProtector());
     }
@@ -53,9 +57,13 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         _connection = Guid.NewGuid();
         _connections.Channels[Workspace] = [_connection];
 
-        CalendarEventService service = new(
+        CalendarEventService calendarService = new(
             _toolConnections, _events, _connections, _notes, _tokens, _calendar,
             TimeProvider.System, new NullAppLogger<CalendarEventService>());
+        BookingLinkService bookingService = new(
+            _toolConnections, _calendlyTokens, _calendlyClient, new NullAppLogger<BookingLinkService>());
+        WorkspaceSchedulingProvider schedulingProvider = new(
+            _toolConnections, new NullAppLogger<WorkspaceSchedulingProvider>());
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -71,7 +79,9 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
             };
         });
         builder.Services.AddServiceScopePolicy();
-        builder.Services.AddSingleton(service);
+        builder.Services.AddSingleton(calendarService);
+        builder.Services.AddSingleton(bookingService);
+        builder.Services.AddSingleton<IAgentSchedulingProvider>(schedulingProvider);
         builder.Services.AddAgentTools();
 
         _app = builder.Build();
@@ -87,26 +97,30 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     public async Task DisposeAsync() => await _app.DisposeAsync();
 
     [Fact]
-    public async Task The_agent_sees_all_four_calendar_tools_with_their_arguments()
+    public async Task The_agent_sees_all_six_scheduling_tools_with_their_arguments()
     {
         await using McpClient client = await ConnectAsync(Workspace);
 
         IList<McpClientTool> tools = await client.ListToolsAsync();
 
         McpClientTool status = Assert.Single(tools, t => t.Name == "get_calendar_status");
+        McpClientTool eventTypes = Assert.Single(tools, t => t.Name == "get_calendly_event_types");
+        McpClientTool bookingLink = Assert.Single(tools, t => t.Name == "create_booking_link");
         McpClientTool create = Assert.Single(tools, t => t.Name == "create_calendar_event");
         McpClientTool cancel = Assert.Single(tools, t => t.Name == "cancel_calendar_event");
         McpClientTool reschedule = Assert.Single(tools, t => t.Name == "reschedule_calendar_event");
         Assert.True(status.ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.True(eventTypes.ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(cancel.ProtocolTool.Annotations?.DestructiveHint);
         Assert.True(cancel.ProtocolTool.Annotations?.IdempotentHint);
+        Assert.Equal(["event_type_uri"], Arguments(bookingLink));
         Assert.Equal(["agent_name", "connection_id", "duration_minutes", "notes", "request_id", "sender", "start_unix", "title"], Arguments(create));
         Assert.Equal(["agent_name", "event_id"], Arguments(cancel));
         Assert.Equal(["agent_name", "duration_minutes", "event_id", "new_start_unix"], Arguments(reschedule));
     }
 
     [Fact]
-    public async Task Get_calendar_status_returns_not_connected_when_there_is_no_calendar()
+    public async Task Get_calendar_status_returns_not_connected_when_there_is_no_scheduling_tool()
     {
         await using McpClient client = await ConnectAsync(Workspace);
 
@@ -117,7 +131,7 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_calendar_status_returns_connected_when_the_calendar_is_connected()
+    public async Task Get_calendar_status_returns_connected_with_google_calendar_provider()
     {
         ConnectCalendar(Workspace);
         await using McpClient client = await ConnectAsync(Workspace);
@@ -125,10 +139,23 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
 
         Assert.Equal("connected", Status(result));
+        Assert.Equal("google_calendar", Provider(result));
     }
 
     [Fact]
-    public async Task Get_calendar_status_returns_needs_attention_when_the_token_was_revoked()
+    public async Task Get_calendar_status_returns_connected_with_calendly_provider()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
+
+        Assert.Equal("connected", Status(result));
+        Assert.Equal("calendly", Provider(result));
+    }
+
+    [Fact]
+    public async Task Get_calendar_status_returns_needs_attention_when_the_google_token_was_revoked()
     {
         ToolConnection connection = ConnectCalendar(Workspace);
         connection.Status = ToolConnectionStatus.NeedsAttention;
@@ -137,6 +164,58 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
 
         Assert.Equal("needs_attention", Status(result));
+    }
+
+    [Fact]
+    public async Task Get_calendly_event_types_returns_the_visible_event_types()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_calendly_event_types", new Dictionary<string, object?>());
+
+        Assert.NotEqual(true, result.IsError);
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        JsonElement types = answer.GetProperty("event_types");
+        Assert.Equal(1, types.GetArrayLength()); // only the visible one (et1 is visible, et2 is hidden in ConnectCalendly)
+        Assert.Equal(CalendlyEventTypeUri, types[0].GetProperty("uri").GetString());
+        Assert.Equal("30 Minute Meeting", types[0].GetProperty("name").GetString());
+        Assert.Equal(30, types[0].GetProperty("duration_minutes").GetInt32());
+    }
+
+    [Fact]
+    public async Task Create_booking_link_returns_the_booking_url_for_the_event_type()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("create_booking_link", new Dictionary<string, object?>
+        {
+            ["event_type_uri"] = CalendlyEventTypeUri,
+        });
+
+        Assert.NotEqual(true, result.IsError);
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        Assert.Contains("calendly.com/d/link", answer.GetProperty("booking_url").GetString());
+        Assert.Equal("30 Minute Meeting", answer.GetProperty("event_type_name").GetString());
+        Assert.True(answer.GetProperty("is_one_time_link").GetBoolean());
+        Assert.Single(_calendlyClient.LinksCreated);
+    }
+
+    [Fact]
+    public async Task Create_booking_link_for_an_unknown_event_type_is_an_error()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("create_booking_link", new Dictionary<string, object?>
+        {
+            ["event_type_uri"] = "https://api.calendly.com/event_types/unknown",
+        });
+
+        Assert.True(result.IsError);
+        Assert.Contains("not found", Text(result), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(_calendlyClient.LinksCreated);
     }
 
     [Fact]
@@ -363,7 +442,7 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // Books an event and returns its id. Requires the calendar to be connected first.
+    // Books a Google Calendar event and returns its id. Requires the calendar to be connected first.
     private async Task<Guid> BookEvent()
     {
         long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
@@ -398,11 +477,61 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         return connection;
     }
 
+    private ToolConnection ConnectCalendly(string workspaceId)
+    {
+        CalendlyConnectionSettings settings = new()
+        {
+            UserUri = "https://api.calendly.com/users/test",
+            Pending = false,
+            BooksInChat = false,
+            EventTypes =
+            [
+                new CalendlyStoredEventType
+                {
+                    Uri = CalendlyEventTypeUri,
+                    Name = "30 Minute Meeting",
+                    SchedulingUrl = "https://calendly.com/owner/30min",
+                    DurationMinutes = 30,
+                    Active = true,
+                    Hidden = false,
+                    Paid = false,
+                },
+                new CalendlyStoredEventType
+                {
+                    Uri = "https://api.calendly.com/event_types/et2",
+                    Name = "60 Minute Meeting",
+                    SchedulingUrl = "https://calendly.com/owner/60min",
+                    DurationMinutes = 60,
+                    Active = true,
+                    Hidden = true, // hidden: should be excluded from get_calendly_event_types
+                    Paid = false,
+                },
+            ],
+        };
+        ToolConnection connection = new()
+        {
+            WorkspaceId = workspaceId,
+            ToolId = ToolCatalog.Calendly,
+            Status = ToolConnectionStatus.Connected,
+            AccountName = "calendly@example.test",
+            GrantedActions = ["check-availability", "create-bookings"],
+            RefreshTokenEncrypted = "enc:calendly-refresh",
+            SettingsJson = settings.ToJson(),
+            ConnectedAt = DateTime.UtcNow,
+            Revision = 1,
+        };
+        _toolConnections.Connections.Add(connection);
+        return connection;
+    }
+
     private static string[] Arguments(McpClientTool tool) =>
         [.. tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order()];
 
     private static string Status(CallToolResult result) =>
         JsonDocument.Parse(Text(result)).RootElement.GetProperty("status").GetString()!;
+
+    private static string Provider(CallToolResult result) =>
+        JsonDocument.Parse(Text(result)).RootElement.GetProperty("provider").GetString()!;
 
     private static string Text(CallToolResult result) =>
         string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text));
