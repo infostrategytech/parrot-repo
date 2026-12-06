@@ -136,6 +136,16 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     public async Task<IActionResult> Unread(CancellationToken cancellationToken) =>
         Ok(new UnreadSummary(await TotalUnreadAsync(cancellationToken)));
 
+    [HttpGet("search")]
+    [Monitor("conversations.search", SlowMs = 2000)]
+    public async Task<IActionResult> Search([FromQuery] string? q, [FromQuery] string? cursor,
+        [FromQuery] int limit = 20, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2)
+            throw new ValidationException("Enter at least 2 characters to search.");
+        return Ok(await store.SearchAsync(Owner, q.Trim(), Reach, Math.Clamp(limit, 1, 50), cursor, cancellationToken));
+    }
+
     // Marks the thread read up to the newest message the agent has seen. A POST, not a side effect of
     // reading it: the inbox re-reads the open thread on a timer, which must not read what nobody saw.
     // It also lifts a "mark as unread": the agent has now looked at the conversation.
@@ -291,6 +301,23 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         return Ok(mediaLinks.Sign(sent));
     }
 
+
+    // A voice note recorded by the teammate, sent to the customer. Same request-id-safe pattern as attachments.
+    [Monitor("conversations.send_voice", SlowMs = 5000)]
+    [HttpPost("{connectionId:guid}/voice")]
+    [RequestSizeLimit(ConversationService.MaxVoiceBytes + 1024 * 1024)]
+    [EnableRateLimiting(RateLimitPolicies.FileSend)]
+    [RequirePermission(WorkspacePermissions.ConversationsReply)]
+    public async Task<IActionResult> SendVoice(Guid connectionId, [FromQuery] string sender, [FromForm] SendVoiceForm form,
+        CancellationToken cancellationToken)
+    {
+        HttpContext.RequireReach(connectionId);
+        if (form.File is not { } upload) throw new ValidationException("Attach an audio file to send as a voice note.");
+        ConversationMessage sent = await service.SendVoiceAsync(Owner, connectionId, sender, form.RequestId,
+            new OutgoingFile(upload.FileName, upload.ContentType, upload.Length, upload.OpenReadStream), cancellationToken);
+        return Ok(mediaLinks.Sign(sent));
+    }
+
     // Human takes over from the AI for a fixed duration or until they hand back.
     [HttpPost("{connectionId:guid}/human-takeover")]
     [RequirePermission(WorkspacePermissions.ConversationsReply)]
@@ -366,4 +393,11 @@ public sealed class SendFileForm
 
     /// <summary>The id of the message this file replies to (quotes); empty for a plain reply.</summary>
     public string? ReplyToMessageId { get; set; }
+}
+
+/// <summary>The multipart body of a voice note reply.</summary>
+public sealed class SendVoiceForm
+{
+    public Guid RequestId { get; set; }
+    public IFormFile? File { get; set; }
 }

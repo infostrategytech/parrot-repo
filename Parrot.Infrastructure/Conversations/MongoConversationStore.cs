@@ -25,6 +25,12 @@ public sealed class MongoConversationStore : IConversationStore
         // MongoReplySendTimes finds a reply by Meta's wamid. Sparse: only sent replies have one.
         _messages.Indexes.CreateOne(new CreateIndexModel<MessageDocument>(
             Builders<MessageDocument>.IndexKeys.Ascending(x => x.ProviderMessageId), new CreateIndexOptions { Sparse = true }));
+
+        // Compound text index on TextBody, prefixed by OwnerUserId so full-text search is scoped per workspace.
+        // Built in the background at first connection: no downtime, but expect elevated Mongo I/O on a large collection.
+        _messages.Indexes.CreateOne(new CreateIndexModel<MessageDocument>(
+            Builders<MessageDocument>.IndexKeys.Ascending(x => x.OwnerUserId).Text(x => x.TextBody),
+            new CreateIndexOptions { Name = "messages_text_search", Background = true }));
     }
 
     public Task<IReadOnlyList<ConversationSummary>> ListAsync(string owner, int skip, int take, CancellationToken ct) =>
@@ -198,4 +204,108 @@ public sealed class MongoConversationStore : IConversationStore
     public async Task CompleteAsync(string id, string status, string? providerId, CancellationToken ct) =>
         await _messages.UpdateOneAsync(x => x.MessageId == id,
             Builders<MessageDocument>.Update.Set(x => x.SendStatus, status).Set(x => x.ProviderMessageId, providerId), cancellationToken: ct);
+
+    public async Task<ConversationSearchPage> SearchAsync(string owner, string query, IReadOnlySet<Guid>? reach, int limit, string? cursor, CancellationToken ct)
+    {
+        limit = Math.Clamp(limit, 1, 50);
+
+        // ── Message text search (text index on TextBody, scoped by OwnerUserId) ───────────────────────
+        FilterDefinition<MessageDocument> textFilter =
+            Builders<MessageDocument>.Filter.Text(query, new TextSearchOptions { CaseSensitive = false })
+            & Builders<MessageDocument>.Filter.Eq(x => x.OwnerUserId, owner)
+            & Builders<MessageDocument>.Filter.Ne(x => x.Type, "system")
+            & Builders<MessageDocument>.Filter.Ne(x => x.ConnectionId, null);
+
+        if (reach is not null)
+            textFilter &= Builders<MessageDocument>.Filter.In(x => x.ConnectionId, reach.Select(id => (Guid?)id));
+
+        if (cursor is not null && ObjectId.TryParse(cursor, out ObjectId cursorId))
+            textFilter &= Builders<MessageDocument>.Filter.Lt(x => x.Id, cursorId.ToString());
+
+        // Group by (ConnectionId, From), collect up to 2 message snippets per conversation from the best hits.
+        BsonDocument groupText = new BsonDocument("$group", new BsonDocument
+        {
+            { "_id", new BsonDocument { { "connection", "$ConnectionId" }, { "sender", "$From" } } },
+            { "snippets", new BsonDocument("$push", new BsonDocument
+                { { "text", "$TextBody" }, { "outgoing", "$Outgoing" }, { "at", "$ReceivedAt" } }) },
+            { "latest", new BsonDocument("$first", "$$ROOT") },
+        });
+
+        List<BsonDocument> textRows = await _messages.Aggregate()
+            .Match(textFilter)
+            .SortByDescending(x => x.Id)
+            .Limit(limit * 10)
+            .AppendStage<BsonDocument>(groupText)
+            .ToListAsync(ct);
+
+        // ── Customer name / phone regex search ──────────────────────────────────────────────────────
+        string escaped = System.Text.RegularExpressions.Regex.Escape(query);
+        FilterDefinition<MessageDocument> nameFilter =
+            Builders<MessageDocument>.Filter.Eq(x => x.OwnerUserId, owner)
+            & Builders<MessageDocument>.Filter.Ne(x => x.ConnectionId, null)
+            & Builders<MessageDocument>.Filter.Ne(x => x.Type, "system")
+            & Builders<MessageDocument>.Filter.Or(
+                Builders<MessageDocument>.Filter.Regex(x => x.ContactName, new BsonRegularExpression(escaped, "i")),
+                Builders<MessageDocument>.Filter.Regex(x => x.From, new BsonRegularExpression(escaped, "i")));
+
+        if (reach is not null)
+            nameFilter &= Builders<MessageDocument>.Filter.In(x => x.ConnectionId, reach.Select(id => (Guid?)id));
+
+        BsonDocument groupName = new BsonDocument("$group", new BsonDocument
+        {
+            { "_id", new BsonDocument { { "connection", "$ConnectionId" }, { "sender", "$From" } } },
+            { "name", new BsonDocument("$max", "$ContactName") },
+            { "latest", new BsonDocument("$first", "$$ROOT") },
+        });
+
+        List<BsonDocument> nameRows = await _messages.Aggregate()
+            .Match(nameFilter)
+            .SortByDescending(x => x.Id)
+            .AppendStage<BsonDocument>(groupName)
+            .ToListAsync(ct);
+
+        // ── Merge: de-duplicate by (ConnectionId, Sender); name hits first, then text hits ──────────
+        Dictionary<(Guid, string), ConversationSearchResult> seen = new();
+
+        foreach (BsonDocument row in nameRows)
+        {
+            (Guid connection, string sender) = KeyOf(row);
+            MessageDocument d = BsonSerializer.Deserialize<MessageDocument>(row["latest"].AsBsonDocument);
+            string name = row["name"].IsString ? row["name"].AsString : d.From;
+            seen[(connection, sender)] = new ConversationSearchResult(connection, sender, name,
+                d.Platform.ToString().ToLowerInvariant(), []);
+        }
+
+        foreach (BsonDocument row in textRows)
+        {
+            (Guid connection, string sender) = KeyOf(row);
+            MessageDocument d = BsonSerializer.Deserialize<MessageDocument>(row["latest"].AsBsonDocument);
+            string name = d.ContactName ?? d.From;
+            List<ConversationSnippet> snippets = row["snippets"].AsBsonArray
+                .Take(2)
+                .Select(s => new ConversationSnippet(
+                    s["text"].IsString ? s["text"].AsString : "",
+                    s["outgoing"].IsBoolean && s["outgoing"].AsBoolean,
+                    s["at"].ToUniversalTime()))
+                .ToList();
+            if (seen.TryGetValue((connection, sender), out ConversationSearchResult? existing))
+                seen[(connection, sender)] = existing with { Snippets = snippets };
+            else
+                seen[(connection, sender)] = new ConversationSearchResult(connection, sender, name,
+                    d.Platform.ToString().ToLowerInvariant(), snippets);
+        }
+
+        List<ConversationSearchResult> results = [.. seen.Values.Take(limit)];
+        // The cursor advances through text-search results; name-match results do not paginate.
+        string? nextCursor = textRows.Count > 0 && results.Count == limit
+            ? textRows[^1]["latest"]["_id"].AsObjectId.ToString() : null;
+        return new ConversationSearchPage(results, nextCursor);
+    }
+
+    private static (Guid Connection, string Sender) KeyOf(BsonDocument row)
+    {
+        BsonDocument id = row["_id"].AsBsonDocument;
+        return (Guid.Parse(id["connection"].AsString), id["sender"].AsString);
+    }
+
 }
