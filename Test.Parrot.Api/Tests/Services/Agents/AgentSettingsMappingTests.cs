@@ -25,6 +25,7 @@ public class AgentSettingsMappingTests
         AvoidPhrases = ["no wahala", "cheap"],
         CanRecommend = false,
         CanCheckOrders = true,
+        CanPlaceOrders = false,
         CanTakeDetails = false,
         HandOverWhenUpset = false,
         HandOverAfterMisses = false,
@@ -132,6 +133,7 @@ public class AgentSettingsMappingTests
         Assert.Equal([KnowledgeTopic.Prices, KnowledgeTopic.Returns], back.Settings.LeftOut);
         Assert.Equal(120000, back.Settings.BigOrderNaira);
         Assert.False(back.Settings.CanRecommend);
+        Assert.False(back.Settings.CanPlaceOrders);
         Assert.True(back.Settings.HandOverBigOrders);
         Assert.Equal("We close on Sundays.", back.Settings.Notes);
     }

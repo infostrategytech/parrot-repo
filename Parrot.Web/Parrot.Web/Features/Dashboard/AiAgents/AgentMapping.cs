@@ -57,6 +57,7 @@ public static class AgentMapping
         AvoidPhrases = [.. settings.AvoidPhrases],
         CanRecommend = settings.CanRecommend,
         CanCheckOrders = settings.CanCheckOrders,
+        CanPlaceOrders = settings.CanPlaceOrders,
         // Always on now: there is no switch, and not asking is said in the job (designer, 3 November 2026).
         CanTakeDetails = true,
         HandOverWhenUpset = settings.HandOverWhenUpset,
@@ -86,6 +87,7 @@ public static class AgentMapping
             AvoidPhrases = [.. dto.AvoidPhrases],
             CanRecommend = dto.CanRecommend,
             CanCheckOrders = dto.CanCheckOrders,
+            CanPlaceOrders = dto.CanPlaceOrders,
             CanTakeDetails = dto.CanTakeDetails,
             HandOverWhenUpset = dto.HandOverWhenUpset,
             HandOverAfterMisses = dto.HandOverAfterMisses,
