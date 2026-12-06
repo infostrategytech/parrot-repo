@@ -24,6 +24,7 @@ using Parrot.Web.Features.Auth.VerifyEmail.Services;
 using Parrot.Web.Features.Auth.VerifyEmail.State;
 using Parrot.Web.Services;
 using Parrot.Web.State;
+using Parrot.SharedComponents.Features.Inbox;
 using Parrot.SharedComponents.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -132,6 +133,8 @@ builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Customers.ICustomerL
 builder.Services.AddScoped<InboxUnreadState>();
 // The API has none of the extra inbox actions yet, so the inbox hides them.
 builder.Services.AddSingleton<IInboxFeatures, UnavailableInboxFeatures>();
+// Voice recording via the browser's MediaRecorder API.
+builder.Services.AddScoped<IInboxVoiceCapture, BrowserInboxVoiceCapture>();
 // Business knowledge: no API for it yet, so the screens hide what they cannot show. With voice
 // orientation on, "Teach your AI" is a voice conversation with the AI instead (it keeps what it learns).
 if (builder.Configuration.GetValue<bool>("OmniAi:OrientationVoice"))

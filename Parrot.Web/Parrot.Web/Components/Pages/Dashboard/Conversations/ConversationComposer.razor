@@ -1,6 +1,9 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.Conversations
 @using Parrot.Web.Services
+@using Parrot.SharedComponents.Features.Inbox
+@implements IAsyncDisposable
 @inject AuroraInterop Interop
+@inject IInboxVoiceCapture VoiceCapture
 
 @* React's composer. A reply goes through Parrot's send (SendReplyRequest:
    RequestId + Text), with the same request id kept for a safe retry. A picture
@@ -84,60 +87,115 @@
             </div>
         }
 
-        <TextArea @ref="_field"
-                  Value="@Text"
-                  ValueChanged="OnTextChanged"
-                  OnKeyDown="OnKeyDown"
-                  Variant="TextAreaVariant.Plain"
-                  TextStyle="TextStyle.BodyDefaultMedium"
-                  AriaLabel="@(Mode == ComposerMode.Note ? "Internal note" : "Reply")"
-                  Disabled="@InputDisabled"
-                  Placeholder="@Placeholder"
-                  MaxLength="4096"
-                  Rows="3"
-                  AutoGrow
-                  SubmitOnEnter
-                  FocusOnPush />
-
-        <footer>
-            <div class="conversation-composer__tools">
-                @if (Mode == ComposerMode.Reply)
+        @if (_voiceStarting || _voiceRecording is not null)
+        {
+            <div class="conversation-composer__voice" role="status">
+                @if (_voiceStarting)
                 {
-                    @* The browser opens its file picker only for a click on a real
-                       file input, so the button forwards one to this hidden input. *@
-                    <InputFile @key="_fileKey" @ref="_file" class="sr-only" tabindex="-1" aria-hidden="true" accept="@Accept" OnChange="OnFileSelected" />
-                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="conversation-composer__tool"
-                            aria-label="Attach a picture or file" title="@AttachTitle" disabled="@(InputDisabled || !CanAttach)" @onclick="PickFileAsync">
-                        <IconLeft><Icon Name="IconName.RiAttachment2" /></IconLeft>
+                    <span class="conversation-composer__voice-label">Starting microphone...</span>
+                }
+                else if (_voiceStatus is { } vs)
+                {
+                    <span class="conversation-composer__voice-timer @(vs.Paused ? "is-paused" : null)">@FormatVoiceTime(vs.Seconds)</span>
+                    @if (vs.Interrupted)
+                    {
+                        <span class="conversation-composer__voice-label">Recording interrupted</span>
+                    }
+                }
+                <div class="conversation-composer__voice-actions">
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Discard voice message" disabled="@_voiceBusy" @onclick="CancelVoiceAsync">
+                        <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" /></IconLeft>
+                    </Button>
+                    @if (!_voiceStarting && _voiceStatus is { Interrupted: false } status)
+                    {
+                        @if (status.Paused)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Resume recording" disabled="@_voiceBusy" @onclick="ToggleVoicePauseAsync">
+                                <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft>
+                            </Button>
+                        }
+                        else
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Pause recording" disabled="@_voiceBusy" @onclick="ToggleVoicePauseAsync">
+                                <IconLeft><Icon Name="IconName.RiPauseFill" /></IconLeft>
+                            </Button>
+                        }
+                    }
+                    <Button Size="ButtonSize.Small" Busy="@_voiceBusy"
+                            disabled="@(_voiceBusy || _voiceStarting || _voiceStatus?.Interrupted == true)"
+                            @onclick="SendVoiceAsync">
+                        <IconLeft><Icon Name="IconName.RiSendPlaneFill" /></IconLeft>
+                        <ChildContent>Send</ChildContent>
+                    </Button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <TextArea @ref="_field"
+                      Value="@Text"
+                      ValueChanged="OnTextChanged"
+                      OnKeyDown="OnKeyDown"
+                      Variant="TextAreaVariant.Plain"
+                      TextStyle="TextStyle.BodyDefaultMedium"
+                      AriaLabel="@(Mode == ComposerMode.Note ? "Internal note" : "Reply")"
+                      Disabled="@InputDisabled"
+                      Placeholder="@Placeholder"
+                      MaxLength="4096"
+                      Rows="3"
+                      AutoGrow
+                      SubmitOnEnter
+                      FocusOnPush />
+
+            <footer>
+                <div class="conversation-composer__tools">
+                    @if (Mode == ComposerMode.Reply)
+                    {
+                        @* The browser opens its file picker only for a click on a real
+                           file input, so the button forwards one to this hidden input. *@
+                        <InputFile @key="_fileKey" @ref="_file" class="sr-only" tabindex="-1" aria-hidden="true" accept="@Accept" OnChange="OnFileSelected" />
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="conversation-composer__tool"
+                                aria-label="Attach a picture or file" title="@AttachTitle" disabled="@(InputDisabled || !CanAttach)" @onclick="PickFileAsync">
+                            <IconLeft><Icon Name="IconName.RiAttachment2" /></IconLeft>
+                        </Button>
+                        @if (CanVoice)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="conversation-composer__tool"
+                                    aria-label="Record a voice message" title="Voice message"
+                                    disabled="@(InputDisabled || !string.IsNullOrWhiteSpace(Text) || Conversation.PendingFile is not null)"
+                                    @onclick="StartVoiceAsync">
+                                <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft>
+                            </Button>
+                        }
+                    }
+                    @if (CanSavedReplies)
+                    {
+                        <SavedRepliesMenu Disabled="@(InputDisabled || Mode == ComposerMode.Note)" OnSelect="SelectSavedReplyAsync" />
+                    }
+                    <EmojiPicker Class="conversation-composer__tool" Disabled="@InputDisabled" OnPick="InsertEmojiAsync" />
+                </div>
+
+                @if (CanDraft)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@Drafting" disabled="@Drafting" @onclick="OnDraft">
+                        <IconLeft><Icon Name="IconName.RiSparklingFill" /></IconLeft>
+                        <ChildContent>@(Drafting ? "Drafting" : Conversation.HasAgentTeam ? "Draft a reply" : $"Draft with {Conversation.AiAgent!.Name}")</ChildContent>
                     </Button>
                 }
-                @if (CanUseFeatures)
-                {
-                    <SavedRepliesMenu Disabled="@(InputDisabled || Mode == ComposerMode.Note)" OnSelect="SelectSavedReplyAsync" />
-                }
-                <EmojiPicker Class="conversation-composer__tool" Disabled="@InputDisabled" OnPick="InsertEmojiAsync" />
-            </div>
 
-            @if (CanDraft)
-            {
-                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@Drafting" disabled="@Drafting" @onclick="OnDraft">
-                    <IconLeft><Icon Name="IconName.RiSparklingFill" /></IconLeft>
-                    <ChildContent>@(Drafting ? "Drafting" : Conversation.HasAgentTeam ? "Draft a reply" : $"Draft with {Conversation.AiAgent!.Name}")</ChildContent>
+                <span class="conversation-composer__hint">
+                    <Typography TextStyle="TextStyle.Small10Regular" As="span">@(Text.Length > 0 ? $"{Text.Length} characters" : "")</Typography>
+                    @* As WhatsApp Web: Enter sends, so only the less obvious key is shown. *@
+                    <kbd class="@TextStyle.Small10Semibold.ToClassName()">Shift</kbd><kbd class="@TextStyle.Small10Semibold.ToClassName()">Enter</kbd>
+                    <Typography TextStyle="TextStyle.Small10Regular" As="span">new line</Typography>
+                </span>
+
+                <Button Size="ButtonSize.Small" Busy="@Sending" disabled="@(!CanSend)" @onclick="OnSend">
+                    <IconLeft><Icon Name="IconName.RiSendPlaneFill" /></IconLeft>
+                    <ChildContent>@SendLabel</ChildContent>
                 </Button>
-            }
-
-            <span class="conversation-composer__hint">
-                <Typography TextStyle="TextStyle.Small10Regular" As="span">@(Text.Length > 0 ? $"{Text.Length} characters" : "")</Typography>
-                @* As WhatsApp Web: Enter sends, so only the less obvious key is shown. *@
-                <kbd class="@TextStyle.Small10Semibold.ToClassName()">Shift</kbd><kbd class="@TextStyle.Small10Semibold.ToClassName()">Enter</kbd>
-                <Typography TextStyle="TextStyle.Small10Regular" As="span">new line</Typography>
-            </span>
-
-            <Button Size="ButtonSize.Small" Busy="@Sending" disabled="@(!CanSend)" @onclick="OnSend">
-                <IconLeft><Icon Name="IconName.RiSendPlaneFill" /></IconLeft>
-                <ChildContent>@SendLabel</ChildContent>
-            </Button>
-        </footer>
+            </footer>
+        }
     }
 </div>
 
@@ -150,8 +208,14 @@
     [Parameter] public bool Sending { get; set; }
     /// <summary>A previous send did not confirm: the same text and request id are kept for a safe retry.</summary>
     [Parameter] public bool Retry { get; set; }
-    /// <summary>Attachments, saved replies and AI drafts can be used.</summary>
+    /// <summary>Attachments and AI drafts can be used.</summary>
     [Parameter] public bool CanUseFeatures { get; set; }
+    /// <summary>Saved replies can be inserted from the bookmark menu.</summary>
+    [Parameter] public bool CanSavedReplies { get; set; }
+    /// <summary>Voice recording is available on this channel (WhatsApp and Facebook only).</summary>
+    [Parameter] public bool CanVoice { get; set; }
+    /// <summary>A finished voice recording, ready to send.</summary>
+    [Parameter] public EventCallback<InboxPendingAttachment> OnSendVoice { get; set; }
     /// <summary>Internal notes can be saved. They need no AI features: only the notes endpoints.</summary>
     [Parameter] public bool CanAddNotes { get; set; }
     [Parameter] public string? AttachmentName { get; set; }
@@ -177,6 +241,12 @@
 
     private InputFile? _file;
     private TextArea? _field;
+
+    private bool _voiceStarting;
+    private IInboxVoiceRecording? _voiceRecording;
+    private InboxVoiceStatus? _voiceStatus;
+    private bool _voiceBusy;
+    private CancellationTokenSource _voiceLifetime = new();
 
     // Whether this conversation's reply box was locked last render, so taking
     // over can put the caret in it: the reason to take over is to answer.
@@ -281,4 +351,106 @@
     private Task InsertEmojiAsync(string emoji) => _field?.InsertAsync(emoji) ?? Task.CompletedTask;
 
     private Task SelectSavedReplyAsync(string body) => TextChanged.InvokeAsync(body);
+
+    private async Task StartVoiceAsync()
+    {
+        if (_voiceStarting || _voiceRecording is not null) return;
+        _voiceStarting = true;
+        _voiceLifetime.Cancel();
+        _voiceLifetime.Dispose();
+        _voiceLifetime = new CancellationTokenSource();
+        try
+        {
+            IInboxVoiceRecording recording = await VoiceCapture.StartAsync(_voiceLifetime.Token);
+            if (_voiceLifetime.IsCancellationRequested)
+            {
+                await recording.DisposeAsync();
+                return;
+            }
+            _voiceRecording = recording;
+            _ = ObserveVoiceAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException)
+        {
+            await OnAttachmentRejected.InvokeAsync(ex is InvalidOperationException ? ex.Message : "Microphone access is unavailable. Allow access or type a reply.");
+        }
+        finally { _voiceStarting = false; }
+    }
+
+    private async Task ObserveVoiceAsync()
+    {
+        while (_voiceRecording is { } recording)
+        {
+            try
+            {
+                InboxVoiceStatus status = await recording.ReadAsync();
+                _voiceStatus = status;
+                await InvokeAsync(StateHasChanged);
+                if (status.Interrupted) { await CancelVoiceAsync(); return; }
+                await Task.Delay(150, _voiceLifetime.Token);
+            }
+            catch (OperationCanceledException) { return; }
+            catch { await CancelVoiceAsync(); return; }
+        }
+    }
+
+    private async Task ToggleVoicePauseAsync()
+    {
+        if (_voiceRecording is null || _voiceBusy) return;
+        _voiceBusy = true;
+        try
+        {
+            if (_voiceStatus?.Paused == true) await _voiceRecording.ResumeAsync();
+            else await _voiceRecording.PauseAsync();
+        }
+        catch { /* best effort */ }
+        finally { _voiceBusy = false; }
+    }
+
+    private async Task CancelVoiceAsync()
+    {
+        _voiceLifetime.Cancel();
+        _voiceStarting = false;
+        IInboxVoiceRecording? recording = _voiceRecording;
+        _voiceRecording = null;
+        _voiceStatus = null;
+        if (recording is not null) await recording.DisposeAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SendVoiceAsync()
+    {
+        if (_voiceRecording is null || _voiceBusy) return;
+        _voiceBusy = true;
+        try
+        {
+            InboxPendingAttachment voice = await _voiceRecording.StopAsync(CancellationToken.None);
+            IInboxVoiceRecording? recording = _voiceRecording;
+            _voiceRecording = null;
+            _voiceStatus = null;
+            if (recording is not null) await recording.DisposeAsync();
+            await OnSendVoice.InvokeAsync(voice);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException or JSDisconnectedException)
+        {
+            await OnAttachmentRejected.InvokeAsync(ex is InvalidOperationException ? ex.Message : "Could not prepare the voice message. Please try again.");
+            await CancelVoiceAsync();
+        }
+        finally { _voiceBusy = false; }
+    }
+
+    private static string FormatVoiceTime(int seconds) =>
+        $"{seconds / 60}:{seconds % 60:D2}";
+
+    public async ValueTask DisposeAsync()
+    {
+        _voiceLifetime.Cancel();
+        if (_voiceRecording is { } recording)
+        {
+            _voiceRecording = null;
+            await recording.DisposeAsync();
+        }
+        _voiceLifetime.Dispose();
+    }
 }

@@ -166,8 +166,49 @@
             }
         </div>
 
-        <div class="inbox-list" aria-busy="@(_busy && _initialLoad)">
-            @if (_initialLoad && ConversationsState.Conversations.Count == 0 && _error is null)
+        <div class="inbox-list" aria-busy="@(_busy && _initialLoad || _searchBusy)">
+            @if (_searchResults is { } results)
+            {
+                @* Server search is active: show results, not the regular list. *@
+                @if (_searchBusy)
+                {
+                    @for (var index = 0; index < 4; index++)
+                    {
+                        <div class="inbox-list__skeleton">
+                            <Skeleton Shape="SkeletonShape.Circle" Width="32px" Order="@(index * 3)" />
+                            <span><Skeleton Width="58%" Order="@(index * 3)" /><Skeleton Width="88%" Order="@(index * 3 + 1)" /></span>
+                        </div>
+                    }
+                }
+                else if (results.Count == 0)
+                {
+                    <EmptyState Size="EmptyStateSize.Panel" Title="No results found"
+                                Description="Try a different word or phrase." />
+                }
+                else
+                {
+                    @foreach (InboxSearchResultDto result in results)
+                    {
+                        string resultId = $"{result.ConnectionId}:{result.Sender}";
+                        <button type="button" class="inbox-search-result @(resultId == _selected?.Id ? "is-selected" : null)"
+                                @key="resultId" @onclick="() => OpenSearchResultAsync(result)">
+                            <span class="inbox-search-result__glyph">
+                                <ChannelGlyph Channel="@result.Channel" Tile Compact />
+                            </span>
+                            <span class="inbox-search-result__body">
+                                <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@result.Name</Typography>
+                                @foreach (InboxSearchSnippetDto snippet in result.Snippets)
+                                {
+                                    <Typography TextStyle="TextStyle.Small12Regular" As="p" Class="inbox-search-result__snippet">
+                                        @(snippet.Outgoing ? "You: " : "")@snippet.Text
+                                    </Typography>
+                                }
+                            </span>
+                        </button>
+                    }
+                }
+            }
+            else if (_initialLoad && ConversationsState.Conversations.Count == 0 && _error is null)
             {
                 @for (var index = 0; index < 6; index++)
                 {
@@ -404,6 +445,9 @@
     private bool _initialLoad = true;
     private bool _busy, _more, _disposed, _acting;
     private int _loaded = 50;
+    private IReadOnlyList<InboxSearchResultDto>? _searchResults;
+    private bool _searchBusy;
+    private CancellationTokenSource? _searchCancel;
     private DotNetObjectReference<Conversations>? _self;
     private IAsyncDisposable? _customerEscape;
     private IAsyncDisposable? _customerFocus;
@@ -1033,7 +1077,65 @@
         Toasts.Show("Starting a conversation is not available yet", ToastStatus.Info,
             "Customers start conversations by messaging your connected channels.");
 
-    private void OnSearchChanged(string? value) => _filters.Search = value ?? "";
+    private void OnSearchChanged(string? value)
+    {
+        _filters.Search = value ?? "";
+        _searchCancel?.Cancel();
+        _searchCancel = null;
+        string query = _filters.Search.Trim();
+        if (query.Length < 2)
+        {
+            _searchResults = null;
+            _searchBusy = false;
+            return;
+        }
+        // Debounce: start the server search after a short pause.
+        _searchBusy = true;
+        _searchResults = null;
+        CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _searchCancel = cancel;
+        _ = Task.Delay(350, cancel.Token).ContinueWith(async _ =>
+        {
+            if (cancel.IsCancellationRequested) return;
+            await InvokeAsync(() => RunServerSearchAsync(query, cancel.Token));
+        }, TaskContinuationOptions.OnlyOnRanToCompletion);
+    }
+
+    private async Task RunServerSearchAsync(string query, CancellationToken ct)
+    {
+        try
+        {
+            InboxSearchPageDto page = await Client.SearchAsync(query, null, 20, ct);
+            if (ct.IsCancellationRequested || _disposed) return;
+            _searchResults = page.Results;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException) { _searchResults = []; }
+        finally
+        {
+            if (!ct.IsCancellationRequested && !_disposed) { _searchBusy = false; StateHasChanged(); }
+        }
+    }
+
+    private async Task OpenSearchResultAsync(InboxSearchResultDto result)
+    {
+        string id = $"{result.ConnectionId}:{result.Sender}";
+        if (ConversationsState.GetConversation(id) is null)
+        {
+            // The conversation is not in the loaded list; add a minimal stub so SelectConversationAsync can open it.
+            ConversationItem stub = new()
+            {
+                Id = id,
+                ConnectionId = result.ConnectionId,
+                Sender = result.Sender,
+                CustomerName = result.Name,
+                Channel = result.Channel,
+                UpdatedAt = DateTime.UtcNow,
+            };
+            ConversationsState.Conversations.Add(stub);
+        }
+        await SelectConversationAsync(id);
+    }
 
     private void SetScope(InboxScope scope)
     {
@@ -1142,6 +1244,7 @@
         TaskQuestions.Changed -= QuestionsChanged; Tasks.Changed -= QuestionsChanged;
         _disposed = true; AuthState.OnChange -= AuthChanged;
         Realtime.MessageReceived -= OnMessagePushed; Realtime.ReceiptsChanged -= OnReceiptsChanged; Realtime.MediaChanged -= OnMediaChanged; _mediaRefresh?.Cancel(); Realtime.Reconnected -= OnRealtimeReconnected; Realtime.AgentActivityReceived -= OnAgentActivityPushed;
+        _searchCancel?.Cancel(); _searchCancel?.Dispose();
         _lifetime.Cancel(); _lifetime.Dispose();
         if (_customerFocus is not null) _ = _customerFocus.DisposeAsync();
         if (_customerEscape is not null) _ = _customerEscape.DisposeAsync().AsTask().ContinueWith(_ => _self?.Dispose());

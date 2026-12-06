@@ -153,6 +153,15 @@ public sealed record InboxPendingFile(string Name, string ContentType, byte[] By
     public const long MaxBytes = 16 * 1024 * 1024;
 }
 
+/// <summary>One message snippet in a search result.</summary>
+public sealed record InboxSearchSnippetDto(string Text, bool Outgoing, DateTime SentAt);
+
+/// <summary>One conversation that matched a search query, with up to two message snippets.</summary>
+public sealed record InboxSearchResultDto(Guid ConnectionId, string Sender, string Name, string Channel, IReadOnlyList<InboxSearchSnippetDto> Snippets);
+
+/// <summary>A page of search results with an optional cursor for the next page.</summary>
+public sealed record InboxSearchPageDto(IReadOnlyList<InboxSearchResultDto> Results, string? NextCursor);
+
 /// <summary>Customer 360: who the customer is, beyond the conversation.</summary>
 public sealed record InboxCustomerDto
 {

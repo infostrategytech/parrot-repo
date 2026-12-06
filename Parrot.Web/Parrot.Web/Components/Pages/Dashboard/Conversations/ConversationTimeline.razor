@@ -258,9 +258,10 @@
                                   Text="@Conversation.Draft" TextChanged="OnComposerTextChanged"
                                   Sending="@Conversation.Sending" Retry="@Conversation.DraftRequestId.HasValue"
                                   CanUseFeatures="@Features.Available" CanAddNotes
+                                  CanSavedReplies CanVoice="@(Conversation.Channel is "whatsapp" or "facebook")"
                                   AttachmentName="@Conversation.PendingFile?.Name" OnAttachmentChanged="OnAttachmentChosen" OnAttachmentRejected="message => Conversation.SendError = message"
                                   DraftedBy="@_draftedBy" Drafting="@_drafting"
-                                  OnSend="SendAsync" OnDraft="DraftAsync"
+                                  OnSend="SendAsync" OnDraft="DraftAsync" OnSendVoice="SendVoiceNoteAsync"
                                   ReplyingTo="@(Conversation.ReplyingTo is { } replying ? QuoteLabels.From(replying) : null)"
                                   OnCancelReply="CancelReply" />
         </footer>
@@ -724,6 +725,31 @@
         }
         catch (Exception ex) when (ex is OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         { item.SendError = "Could not confirm this send. Check / retry uses the same request and will not send it twice."; }
+        finally { item.Sending = false; }
+    }
+
+    private async Task SendVoiceNoteAsync(Parrot.SharedComponents.Features.Inbox.InboxPendingAttachment voice)
+    {
+        ConversationItem item = Conversation;
+        item.Sending = true;
+        item.SendError = null;
+        try
+        {
+            InboxMessageDto result = await Client.SendVoiceAsync(item.ConnectionId, item.Sender, Guid.NewGuid(), voice, CancellationToken.None);
+            ConversationsState.Merge(item, new[] { result });
+            ConversationsState.SettleReplyNeed(item, result);
+            ConversationsState.SettleAgentQuestions(item, result);
+            Feedback.Play(Parrot.Web.Services.FeedbackSound.Send);
+            _scrollPending = true;
+            await OnSent.InvokeAsync();
+        }
+        catch (HttpRequestException ex)
+        {
+            Feedback.Play(Parrot.Web.Services.FeedbackSound.Error);
+            item.SendError = ex.Message;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        { item.SendError = "Could not send the voice message. Please try again."; }
         finally { item.Sending = false; }
     }
 
