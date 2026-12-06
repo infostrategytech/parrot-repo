@@ -311,3 +311,358 @@ public sealed class CalendarEventServiceTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 }
+
+// Cancelling and rescheduling events that the team already added to Google Calendar.
+public sealed class CalendarEventCancelTests
+{
+    private const string Mine = "ws-mine";
+    private const string Theirs = "ws-theirs";
+    private const string Lagos = "Africa/Lagos";
+
+    // 1 December 2026, 09:00 UTC (10:00 in Lagos).
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeToolConnectionRepository _connections = new();
+    private readonly FakeCalendarEventRepository _events = new();
+    private readonly FakeConnectionDirectory _channels = new();
+    private readonly FakeNoteStore _notes = new();
+    private readonly FakeGoogleAccessTokens _tokens = new(new FakeToolCredentialProtector());
+    private readonly FakeGoogleCalendarClient _calendar = new();
+    private readonly ToolConnection _connection;
+    private readonly CalendarEvent _event;
+
+    public CalendarEventCancelTests()
+    {
+        _channels.Channels[Mine] = [Guid.NewGuid()];
+        _connection = new ToolConnection
+        {
+            WorkspaceId = Mine,
+            ToolId = ToolCatalog.GoogleCalendar,
+            Status = ToolConnectionStatus.Connected,
+            AccountName = "owner@business.test",
+            GrantedActions = ["create-events"],
+            RefreshTokenEncrypted = "enc:refresh-1",
+            Revision = 4,
+        };
+        _connections.Connections.Add(_connection);
+
+        // An event already in Google Calendar (created 30 Nov, starts 2 Dec 10:00 Lagos = 09:00 UTC).
+        _event = new CalendarEvent
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = Mine,
+            ToolConnectionId = _connection.Id,
+            ChannelConnectionId = Guid.NewGuid(),
+            CustomerSender = "2348012345678",
+            Title = "Appointment with Ada",
+            StartsAt = new DateTime(2026, 12, 2, 9, 0, 0),  // UTC
+            EndsAt = new DateTime(2026, 12, 2, 10, 0, 0),   // UTC
+            TimeZone = Lagos,
+            Link = "https://www.google.com/calendar/event?eid=test",
+            CreatedBy = "user-1",
+        };
+        _events.Events.Add(_event);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenConnected_DeletesItFromGoogleMarksItCancelledAndNotesTheConversation()
+    {
+        await Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default);
+
+        (string accessToken, string eventId) = Assert.Single(_calendar.Deleted);
+        Assert.Equal("access-refresh-1-1", accessToken);
+        Assert.Equal(_event.Id.ToString("N"), eventId);
+        Assert.NotNull(_events.Events.Single().CancelledAt);
+        (string Owner, Guid Connection, string Sender, string Text, string AuthorName) note = Assert.Single(_notes.Added);
+        Assert.Equal((Mine, _event.ChannelConnectionId, "2348012345678", "ada@business.test"), (note.Owner, note.Connection, note.Sender, note.AuthorName));
+        Assert.StartsWith("Cancelled appointment: Appointment with Ada", note.Text);
+    }
+
+    [Fact]
+    public async Task CancelAsync_CalledAgainOnAlreadyCancelledEvent_ReturnsWithoutTouchingGoogle()
+    {
+        _event.CancelledAt = Now.UtcDateTime.AddMinutes(-5);
+
+        await Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default);
+
+        Assert.Empty(_calendar.Deleted);
+        Assert.Equal(0, _tokens.Asked);
+        Assert.Empty(_notes.Added);
+    }
+
+    [Fact]
+    public async Task CancelAsync_ForAnotherWorkspacesEvent_ThrowsSameNotFoundAsARandomId()
+    {
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().CancelAsync(Theirs, "user-1", "ada@business.test", _event.Id, default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().CancelAsync(Mine, "user-1", "ada@business.test", Guid.NewGuid(), default));
+
+        Assert.Equal(random.Message, foreign.Message);
+        Assert.Equal(CalendarEventService.EventNotFound, foreign.Message);
+        Assert.Empty(_calendar.Deleted);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenItNeedsReconnecting_SaysSoWithoutAskingGoogle()
+    {
+        _connection.Status = ToolConnectionStatus.NeedsAttention;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default));
+
+        Assert.Equal(CalendarEventService.Reconnect, error.Message);
+        Assert.Equal(0, _tokens.Asked);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenGoogleNoLongerAllowsIt_MarksItForReconnecting()
+    {
+        _calendar.Fails = GoogleCalendarFailure.AccessLost;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default));
+
+        Assert.Equal(CalendarEventService.Reconnect, error.Message);
+        Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
+        Assert.Null(_events.Events.Single().CancelledAt);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenGoogleRefusesAHeldToken_TriesOnceMoreWithAFreshOne()
+    {
+        _calendar.Fails = GoogleCalendarFailure.TokenRejected;
+        _calendar.FailFirst = 1;
+
+        await Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default);
+
+        Assert.Equal(1, _tokens.Forgotten);
+        Assert.Equal("access-refresh-1-2", Assert.Single(_calendar.Deleted).AccessToken);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenGoogleIsBusy_ThrowsServiceUnavailableAndLeavesEventActive()
+    {
+        _calendar.Fails = GoogleCalendarFailure.Busy;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default));
+
+        Assert.Equal(CalendarEventService.Busy, error.Message);
+        Assert.Null(_events.Events.Single().CancelledAt);
+        Assert.Empty(_notes.Added);
+    }
+
+    [Fact]
+    public async Task CancelAsync_WhenTheNoteFails_StillMarksItCancelled()
+    {
+        _notes.Fails = true;
+
+        await Service().CancelAsync(Mine, "user-1", "ada@business.test", _event.Id, default);
+
+        Assert.NotNull(_events.Events.Single().CancelledAt);
+    }
+
+    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>());
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}
+
+// Rescheduling an existing Google Calendar event to a new time.
+public sealed class CalendarEventRescheduleTests
+{
+    private const string Mine = "ws-mine";
+    private const string Theirs = "ws-theirs";
+    private const string Lagos = "Africa/Lagos";
+
+    // 1 December 2026, 09:00 UTC (10:00 in Lagos).
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeToolConnectionRepository _connections = new();
+    private readonly FakeCalendarEventRepository _events = new();
+    private readonly FakeConnectionDirectory _channels = new();
+    private readonly FakeNoteStore _notes = new();
+    private readonly FakeGoogleAccessTokens _tokens = new(new FakeToolCredentialProtector());
+    private readonly FakeGoogleCalendarClient _calendar = new();
+    private readonly ToolConnection _connection;
+    private readonly CalendarEvent _event;
+
+    public CalendarEventRescheduleTests()
+    {
+        _channels.Channels[Mine] = [Guid.NewGuid()];
+        _connection = new ToolConnection
+        {
+            WorkspaceId = Mine,
+            ToolId = ToolCatalog.GoogleCalendar,
+            Status = ToolConnectionStatus.Connected,
+            AccountName = "owner@business.test",
+            GrantedActions = ["create-events"],
+            RefreshTokenEncrypted = "enc:refresh-1",
+            Revision = 4,
+        };
+        _connections.Connections.Add(_connection);
+
+        _event = new CalendarEvent
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = Mine,
+            ToolConnectionId = _connection.Id,
+            ChannelConnectionId = Guid.NewGuid(),
+            CustomerSender = "2348012345678",
+            Title = "Appointment with Ada",
+            StartsAt = new DateTime(2026, 12, 2, 9, 0, 0),  // UTC
+            EndsAt = new DateTime(2026, 12, 2, 10, 0, 0),   // UTC
+            TimeZone = Lagos,
+            Link = "https://www.google.com/calendar/event?eid=test",
+            CreatedBy = "user-1",
+        };
+        _events.Events.Add(_event);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenConnected_UpdatesGoogleAndDBAndNotesTheConversation()
+    {
+        // Move to 3 Dec 2026, 14:00 Lagos (13:00 UTC), 90 minutes.
+        RescheduleCalendarEventRequest request = new(new DateTime(2026, 12, 3, 14, 0, 0), 90, Lagos);
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, request, default);
+
+        (string accessToken, string eventId, DateTime start, DateTime end, string zone) = Assert.Single(_calendar.Updated);
+        Assert.Equal("access-refresh-1-1", accessToken);
+        Assert.Equal(_event.Id.ToString("N"), eventId);
+        Assert.Equal((new DateTime(2026, 12, 3, 14, 0, 0), new DateTime(2026, 12, 3, 15, 30, 0), Lagos), (start, end, zone));
+        Assert.Equal((new DateTime(2026, 12, 3, 13, 0, 0), new DateTime(2026, 12, 3, 14, 30, 0)), (result.StartsAt, result.EndsAt));
+        CalendarEvent saved = _events.Events.Single();
+        Assert.Equal(new DateTime(2026, 12, 3, 13, 0, 0), saved.StartsAt);
+        (string Owner, Guid Connection, string Sender, string Text, string AuthorName) note = Assert.Single(_notes.Added);
+        Assert.Equal((Mine, _event.ChannelConnectionId, "2348012345678", "ada@business.test"), (note.Owner, note.Connection, note.Sender, note.AuthorName));
+        Assert.StartsWith("Rescheduled: Appointment with Ada, moved to Thu 3 Dec 2026, 14:00–15:30", note.Text);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenAlreadyCancelled_SaysSoWithoutTouchingGoogle()
+    {
+        _event.CancelledAt = Now.UtcDateTime.AddMinutes(-5);
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.AlreadyCancelled, error.Message);
+        Assert.Empty(_calendar.Updated);
+        Assert.Equal(0, _tokens.Asked);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_ForAnotherWorkspacesEvent_ThrowsSameNotFoundAsARandomId()
+    {
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().RescheduleAsync(Theirs, "user-1", "ada@business.test", _event.Id, NewTime(), default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", Guid.NewGuid(), NewTime(), default));
+
+        Assert.Equal(random.Message, foreign.Message);
+        Assert.Equal(CalendarEventService.EventNotFound, foreign.Message);
+        Assert.Empty(_calendar.Updated);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenGoogleNoLongerAllowsIt_MarksItForReconnecting()
+    {
+        _calendar.Fails = GoogleCalendarFailure.AccessLost;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.Reconnect, error.Message);
+        Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
+        Assert.Equal(new DateTime(2026, 12, 2, 9, 0, 0), _events.Events.Single().StartsAt); // unchanged
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenGoogleRefusesAHeldToken_TriesOnceMoreWithAFreshOne()
+    {
+        _calendar.Fails = GoogleCalendarFailure.TokenRejected;
+        _calendar.FailFirst = 1;
+
+        await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default);
+
+        Assert.Equal(1, _tokens.Forgotten);
+        Assert.Equal("access-refresh-1-2", Assert.Single(_calendar.Updated).AccessToken);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenGoogleIsBusy_ThrowsServiceUnavailableAndLeavesTimesUnchanged()
+    {
+        _calendar.Fails = GoogleCalendarFailure.Busy;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.Busy, error.Message);
+        Assert.Equal(new DateTime(2026, 12, 2, 9, 0, 0), _events.Events.Single().StartsAt);
+        Assert.Empty(_notes.Added);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenGoogleRefusesTheUpdate_SaysCheckTheTime()
+    {
+        _calendar.Fails = GoogleCalendarFailure.Failed;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.UpdateRefused, error.Message);
+    }
+
+    [Theory]
+    [InlineData("too-short", "Choose how long it lasts, from 5 minutes to 12 hours.")]
+    [InlineData("too-long", "Choose how long it lasts, from 5 minutes to 12 hours.")]
+    [InlineData("bad-zone", "Your time zone couldn't be read. Refresh the page and try again.")]
+    [InlineData("past", "Choose a time from now on.")]
+    [InlineData("far", "Choose a time within the next two years.")]
+    public async Task RescheduleAsync_WithAnInvalidNewTime_SaysWhatAndSendsNothing(string what, string message)
+    {
+        RescheduleCalendarEventRequest request = what switch
+        {
+            "too-short" => NewTime() with { DurationMinutes = 4 },
+            "too-long" => NewTime() with { DurationMinutes = 721 },
+            "bad-zone" => NewTime() with { TimeZone = "Lagos/Nowhere" },
+            "past" => NewTime() with { NewStartsAt = new DateTime(2026, 12, 1, 8, 0, 0) },
+            _ => NewTime() with { NewStartsAt = new DateTime(2029, 1, 1, 10, 0, 0) },
+        };
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, request, default));
+
+        Assert.Equal(message, error.Message);
+        Assert.Equal(0, _tokens.Asked);
+        Assert.Empty(_calendar.Updated);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenTheNoteFails_StillReturnsTheUpdatedEvent()
+    {
+        _notes.Fails = true;
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default);
+
+        Assert.Equal(_event.Id, result.Id);
+        Assert.Single(_calendar.Updated);
+    }
+
+    // 3 Dec 2026, 14:00 Lagos (13:00 UTC), 60 minutes — a valid future slot.
+    private static RescheduleCalendarEventRequest NewTime() =>
+        new(new DateTime(2026, 12, 3, 14, 0, 0), 60, Lagos);
+
+    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>());
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

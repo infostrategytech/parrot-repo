@@ -9,4 +9,10 @@ public interface ICalendarEventRepository
 
     /// <summary>False when the workspace already has an event with this id (the same request, sent twice at once).</summary>
     Task<bool> TryAddAsync(CalendarEvent calendarEvent, CancellationToken ct);
+
+    /// <summary>Marks the event cancelled. False when nothing matched (already cancelled or not found).</summary>
+    Task<bool> TryCancelAsync(string workspaceId, Guid id, DateTime cancelledAt, CancellationToken ct);
+
+    /// <summary>Updates start, end and time zone. False when the event wasn't found or is cancelled.</summary>
+    Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct);
 }

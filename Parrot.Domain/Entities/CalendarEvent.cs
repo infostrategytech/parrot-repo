@@ -34,4 +34,7 @@ public class CalendarEvent
     public string? CreatedBy { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Set when the event has been cancelled. Null means it is still active.</summary>
+    public DateTime? CancelledAt { get; set; }
 }

@@ -190,6 +190,8 @@ internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     public int Calls { get; private set; }
 
     public List<(string AccessToken, GoogleCalendarEvent Event)> Inserted { get; } = [];
+    public List<(string AccessToken, string EventId)> Deleted { get; } = [];
+    public List<(string AccessToken, string EventId, DateTime Start, DateTime End, string TimeZone)> Updated { get; } = [];
 
     public Task<string?> InsertEventAsync(string accessToken, GoogleCalendarEvent calendarEvent, CancellationToken ct)
     {
@@ -201,6 +203,30 @@ internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
 
         Inserted.Add((accessToken, calendarEvent));
         return Task.FromResult<string?>($"https://www.google.com/calendar/event?eid={calendarEvent.Id}");
+    }
+
+    public Task DeleteEventAsync(string accessToken, string eventId, CancellationToken ct)
+    {
+        Calls++;
+        if (Fails is { } failure && (FailFirst is null || Calls <= FailFirst))
+        {
+            return Task.FromException(new GoogleCalendarException(failure, $"Google Calendar refused: {failure}."));
+        }
+
+        Deleted.Add((accessToken, eventId));
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateEventTimesAsync(string accessToken, string eventId, DateTime start, DateTime end, string timeZone, CancellationToken ct)
+    {
+        Calls++;
+        if (Fails is { } failure && (FailFirst is null || Calls <= FailFirst))
+        {
+            return Task.FromException(new GoogleCalendarException(failure, $"Google Calendar refused: {failure}."));
+        }
+
+        Updated.Add((accessToken, eventId, start, end, timeZone));
+        return Task.CompletedTask;
     }
 }
 
@@ -297,6 +323,32 @@ internal sealed class FakeCalendarEventRepository : ICalendarEventRepository
         }
 
         Events.Add(calendarEvent);
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TryCancelAsync(string workspaceId, Guid id, DateTime cancelledAt, CancellationToken ct)
+    {
+        CalendarEvent? ev = Events.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null);
+        if (ev is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        ev.CancelledAt = cancelledAt;
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct)
+    {
+        CalendarEvent? ev = Events.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null);
+        if (ev is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        ev.StartsAt = startsAt;
+        ev.EndsAt = endsAt;
+        ev.TimeZone = timeZone;
         return Task.FromResult(true);
     }
 }

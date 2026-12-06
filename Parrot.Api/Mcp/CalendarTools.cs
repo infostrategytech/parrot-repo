@@ -78,6 +78,69 @@ public sealed class CalendarTools(CalendarEventService events, IHttpContextAcces
         }
     }
 
+    [McpServerTool(Name = "cancel_calendar_event", Title = "Cancel an appointment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Cancels an appointment that was previously booked with create_calendar_event. "
+        + "Removes it from Google Calendar and leaves a cancellation note in the original conversation. "
+        + "Safe to call more than once on the same event_id — calling it on an already-cancelled event does nothing. "
+        + "Call get_calendar_status first; don't call this when status isn't \"connected\". "
+        + "On a 503 (Google busy), wait a moment and retry.")]
+    public async Task<JsonElement> CancelCalendarEvent(
+        [Description("The event_id returned by create_calendar_event.")] Guid event_id,
+        [Description("Your name as the business sees it, for the team's note. Leave out if you don't have it.")] string? agent_name = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await events.CancelAsync(Workspace(), null, agent_name ?? "Agent", event_id, ct);
+            return JsonSerializer.SerializeToElement(new { cancelled = true, event_id }, Json);
+        }
+        catch (Exception ex) when (ex is NotFoundException or ValidationException)
+        {
+            throw new McpException(ex.Message);
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
+    [McpServerTool(Name = "reschedule_calendar_event", Title = "Reschedule an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description(
+        "Moves an existing appointment to a new time. "
+        + "Updates Google Calendar and leaves a rescheduling note in the original conversation. "
+        + "Call get_calendar_status first; don't call this when status isn't \"connected\". "
+        + "new_start_unix is the new start time as a Unix timestamp (whole seconds, UTC). "
+        + "Returns the updated event details; share the link with the customer when they'd find it useful. "
+        + "On a 503 (Google busy), wait a moment and retry.")]
+    public async Task<JsonElement> RescheduleCalendarEvent(
+        [Description("The event_id returned by create_calendar_event.")] Guid event_id,
+        [Description("The new start time, as a Unix timestamp (whole seconds, UTC).")] long new_start_unix,
+        [Description("How long it lasts in minutes, 5 to 720. Defaults to 60.")] int duration_minutes = 60,
+        [Description("Your name as the business sees it, for the team's note. Leave out if you don't have it.")] string? agent_name = null,
+        CancellationToken ct = default)
+    {
+        DateTime newStartsAt = DateTime.UnixEpoch.AddSeconds(new_start_unix);
+        RescheduleCalendarEventRequest request = new(newStartsAt, duration_minutes, "UTC");
+        try
+        {
+            CalendarEventResponse updated = await events.RescheduleAsync(Workspace(), null, agent_name ?? "Agent", event_id, request, ct);
+            long startsAtUnix = new DateTimeOffset(updated.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds();
+            long endsAtUnix = new DateTimeOffset(updated.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds();
+            return JsonSerializer.SerializeToElement(
+                new { event_id = updated.Id, title = updated.Title, starts_at_unix = startsAtUnix, ends_at_unix = endsAtUnix, link = updated.Link },
+                Json);
+        }
+        catch (Exception ex) when (ex is NotFoundException or ValidationException)
+        {
+            throw new McpException(ex.Message);
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
     private string Workspace() =>
         http.HttpContext?.User.FindFirstValue(ServiceScopes.TenantClaim) is { Length: > 0 } tenant
             ? tenant
