@@ -3,6 +3,7 @@
 @inject TokenStorageService TokenStorage
 @inject PasswordResetSignOut ResetSignOut
 @inject SessionRenewal Renewal
+@inject BrowserDevice Browser
 @implements IDisposable
 
 <WorkspaceCurrencyProvider>
@@ -68,8 +69,12 @@
             || path.TrimEnd('/').Equals("/payment/complete", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>The browser's User-Agent, from the request that opened the app (App).</summary>
+    [Parameter] public string? UserAgent { get; set; }
+
     protected override void OnInitialized()
     {
+        Browser.UserAgent ??= UserAgent;
         AuthState.OnChange += AuthChanged;
         AuthState.SessionExpired += SessionExpired;
         Nav.LocationChanged += LocationChanged;

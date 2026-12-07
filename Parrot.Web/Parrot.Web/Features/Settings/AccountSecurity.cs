@@ -34,6 +34,10 @@ public sealed class SecurityOperationException(string message, SecurityField fie
 public interface IAccountSecurity
 {
     bool Available { get; }
+
+    /// <summary>Whether two-factor can be read and changed. False while only the sessions are connected: two-factor
+    /// is then neither shown as on nor off, and can't be set up.</summary>
+    bool TwoFactorAvailable => Available;
     Task<AccountSecurityInfo> ReadAsync(CancellationToken ct = default);
     Task<AuthenticatorSetup> BeginSetupAsync(string currentPassword, CancellationToken ct = default);
     /// <summary>Checks the password and emails a 6-digit code to the account's address; nothing is on yet.</summary>

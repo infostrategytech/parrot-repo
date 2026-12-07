@@ -33,7 +33,7 @@
                 <div class="security__words">
                     <div class="security__heading">
                         <Typography TextStyle="TextStyle.BodySmallSemibold" As="p">Two-factor authentication</Typography>
-                        @if (_account is not null && !_loading)
+                        @if (_account is not null && !_loading && Security.TwoFactorAvailable)
                         {
                             <StatusBadge Tone="@(_account.TwoFactorEnabled ? StatusTone.Success : StatusTone.Neutral)">@(_account.TwoFactorEnabled ? "On" : "Off")</StatusBadge>
                         }
@@ -41,7 +41,7 @@
                     <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@TwoFactorDescription</Typography>
                 </div>
                 @if (_loading) { <Skeleton Shape="SkeletonShape.Line" /> }
-                else if (_account is not null)
+                else if (_account is not null && Security.TwoFactorAvailable)
                 {
                     <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_account.HasPassword is not true)" @onclick="OpenTwoFactor">@(_account.TwoFactorEnabled ? "Turn off" : "Set up")</Button>
                 }
@@ -181,7 +181,7 @@
         : $"You use it with {Email} to sign in.";
     // Off: what it does. On: when it asks (the ways are the lines under it). A browser that's been through is remembered
     // for 30 days, so "a new device".
-    private string TwoFactorDescription => !Security.Available ? "Two-factor authentication isn't available yet."
+    private string TwoFactorDescription => !Security.TwoFactorAvailable ? "Two-factor authentication isn't available yet."
         : _account is { HasPassword: false } ? "Not available yet for accounts that sign in with Google or Facebook."
         : _account is { TwoFactorEnabled: true } ? "We ask for a code when you sign in on a new device."
         : "Ask for a code as well as your password when you sign in.";
@@ -210,7 +210,7 @@
         _loading = true; _loadError = null;
         try { _account = await Security.ReadAsync(); }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or SecurityOperationException)
-        { _account = null; _loadError = "We couldn't load two-factor authentication and sessions. Try again before making changes."; }
+        { _account = null; _loadError = Security.TwoFactorAvailable ? "We couldn't load two-factor authentication and sessions. Try again before making changes." : "We couldn't load where you're signed in. Try again."; }
         finally { _loading = false; }
     }
     private TwoFactorMethod? _factorMethod;

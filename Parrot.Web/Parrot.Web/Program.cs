@@ -59,13 +59,14 @@ void ToApi(HttpClient c)
 {
     c.BaseAddress = new Uri(apiBaseUrl);
     c.DefaultRequestHeaders.Add("X-Yara-Client", "web");
-    c.DefaultRequestHeaders.Add("X-Yara-Device", "Web browser");
 }
-builder.Services.AddHttpClient<ILoginService, LoginService>(ToApi);
-builder.Services.AddHttpClient<IRegisterService, RegisterService>(ToApi);
+// Signing in goes through the circuit's own client (below), which names the browser to the API (BrowserDevice).
+builder.Services.AddScoped<ILoginService>(sp => new LoginService(sp.GetRequiredService<HttpClient>()));
+builder.Services.AddScoped<IRegisterService>(sp => new RegisterService(sp.GetRequiredService<HttpClient>()));
 builder.Services.AddHttpClient<IForgotPasswordService, ForgotPasswordService>(ToApi);
 builder.Services.AddHttpClient<IResetPasswordService, ResetPasswordService>(ToApi);
-builder.Services.AddHttpClient<IVerifyEmailService, VerifyEmailService>(ToApi);
+builder.Services.AddScoped<IVerifyEmailService>(sp => new VerifyEmailService(sp.GetRequiredService<HttpClient>()));
+builder.Services.AddScoped<BrowserDevice>();
 // Renewing the session token with the refresh token before it runs out, and signing out on the API.
 builder.Services.AddHttpClient(SessionRenewal.ApiClient, ToApi);
 builder.Services.AddScoped<SessionRenewal>();
@@ -77,9 +78,9 @@ builder.Services.AddScoped<HttpClient>(sp => new HttpClient(new ActivityHandler(
 {
     InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>())
     {
-        InnerHandler = new HttpClientHandler(),
+        InnerHandler = new BrowserDeviceHandler(sp.GetRequiredService<BrowserDevice>()) { InnerHandler = new HttpClientHandler() },
     },
-}) { BaseAddress = new Uri(apiBaseUrl), DefaultRequestHeaders = { { "X-Yara-Client", "web" }, { "X-Yara-Device", "Web browser" } } });
+}) { BaseAddress = new Uri(apiBaseUrl), DefaultRequestHeaders = { { "X-Yara-Client", "web" } } });
 builder.Services.AddScoped<IIntegrationsService, IntegrationsService>();
 // What the real API can connect today; the Channels screens offer only that.
 builder.Services.AddSingleton<IChannelCapabilities, LiveChannelCapabilities>();
@@ -271,7 +272,8 @@ builder.Services.AddScoped<Parrot.Web.Features.Notifications.NotificationPopups>
 builder.Services.AddSingleton<Parrot.Web.Features.Notifications.INotificationFeed, Parrot.Web.Features.Notifications.UnavailableNotificationFeed>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.INotificationSettingsStore, Parrot.Web.Features.Settings.UnavailableNotificationSettings>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.IActivityLog, Parrot.Web.Features.Settings.UnavailableActivityLog>();
-builder.Services.AddSingleton<Parrot.Web.Features.Settings.IAccountSecurity, Parrot.Web.Features.Settings.UnavailableAccountSecurity>();
+// Sign-in & security: where the person is signed in, from the API's sessions. Two-factor has no API yet.
+builder.Services.AddScoped<Parrot.Web.Features.Settings.IAccountSecurity, Parrot.Web.Features.Settings.ApiAccountSecurity>();
 builder.Services.AddSingleton<Parrot.Web.Features.Profile.IEmailChange, Parrot.Web.Features.Profile.UnavailableEmailChange>();
 builder.Services.AddSingleton<Parrot.Web.Features.Profile.IProfilePhoto, Parrot.Web.Features.Profile.UnavailableProfilePhoto>();
 // A person brought in by an agent: the API creates and assigns that task (tasks- and agents-backend-requests).
