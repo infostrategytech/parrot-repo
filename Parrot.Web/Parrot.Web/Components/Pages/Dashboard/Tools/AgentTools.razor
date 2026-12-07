@@ -198,7 +198,7 @@ else if (Store.SupportsAgentAccess && !SummaryOnly)
         _loading = true; _error = null;
         try
         {
-            var snapshot = await Store.ReadAsync(ct);
+            var snapshot = await Store.ReadAsync(AgentId, ct);
             if (!ct.IsCancellationRequested && !_disposed) { _snapshot = snapshot; Picks?.Suggest(UseCase, Usable); }
         }
         catch (OperationCanceledException) { }

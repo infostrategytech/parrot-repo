@@ -287,6 +287,93 @@ public sealed class AgentOrchestratorClient(
         [property: JsonPropertyName("enabled")] bool Enabled,
         [property: JsonPropertyName("connection_id")] Guid? ConnectionId = null);
 
+    public async Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default)
+    {
+        if (!settings.Value.Enabled || http.BaseAddress is null)
+            return [];
+
+        try
+        {
+            SpecialistListWire result = await SendAsync<SpecialistListWire>(
+                HttpMethod.Get, $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists", ownerUserId, null, cancellationToken);
+            return [.. result.Items.Select(item => item.SpecialistId)];
+        }
+        catch (NotFoundException)
+        {
+            // Agent not known to orchestrator yet; treat as no specialists.
+            return [];
+        }
+    }
+
+    public async Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
+    {
+        await SendAsync<SpecialistItemWire>(
+            HttpMethod.Put,
+            $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists/{Uri.EscapeDataString(specialistId)}",
+            ownerUserId,
+            new { },
+            cancellationToken);
+    }
+
+    public async Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await SendNoContentAsync(
+                HttpMethod.Delete,
+                $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists/{Uri.EscapeDataString(specialistId)}",
+                ownerUserId,
+                cancellationToken);
+        }
+        catch (NotFoundException)
+        {
+            // Already disconnected; that's the goal.
+        }
+    }
+
+    private async Task SendNoContentAsync(HttpMethod method, string path, string ownerUserId, CancellationToken cancellationToken)
+    {
+        if (!settings.Value.Enabled || http.BaseAddress is null)
+        {
+            throw new ServiceUnavailableException(
+                "The AI service is not enabled on this deployment.",
+                new InvalidOperationException("OmniAi:Enabled is false or OmniAi:BaseUrl is not an absolute URL."));
+        }
+
+        using HttpRequestMessage request = new(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.MintForAiService(ownerUserId));
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "orchestrator.unreachable Method={Method} Path={Path}", method, path);
+            throw new ServiceUnavailableException(Unavailable, ex);
+        }
+
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new NotFoundException("The AI service has no record of that.");
+            if (!response.IsSuccessStatusCode)
+            {
+                string detail = await response.Content.ReadAsStringAsync(cancellationToken);
+                logger.LogWarning("orchestrator.failed Method={Method} Path={Path} Status={Status}", method, path, (int)response.StatusCode);
+                logger.LogDebug("orchestrator.failed_body Path={Path} Body={Body}", path, detail);
+                throw new ServiceUnavailableException(Unavailable, new HttpRequestException($"Orchestrator answered {(int)response.StatusCode}.", null, response.StatusCode));
+            }
+        }
+    }
+
+    private sealed record SpecialistListWire(
+        [property: JsonPropertyName("items")] List<SpecialistItemWire> Items);
+
+    private sealed record SpecialistItemWire(
+        [property: JsonPropertyName("specialist_id")] string SpecialistId);
+
     private sealed record PageWire<T>(
         [property: JsonPropertyName("items")] List<T> Items,
         [property: JsonPropertyName("next_cursor")] string? NextCursor);

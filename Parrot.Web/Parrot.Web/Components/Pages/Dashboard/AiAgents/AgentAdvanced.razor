@@ -117,7 +117,7 @@
                             <span class="agent-advanced__icon"><Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Md" /></span>
                             <span class="agent-advanced__text">
                                 <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h3" id="@($"{_id}-can")">What it can do</Typography>
-                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-advanced__muted">Recommending, order status and taking details.</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-advanced__muted">Recommending, placing orders and order status.</Typography>
                             </span>
                             <span class="agent-advanced__chevron"><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Md" /></span>
                         </RowButton>
@@ -156,7 +156,9 @@
                             }
                             @if (ShowOrderStatus)
                             {
-                                @Switch("Checks order status", "Tells customers where their order is.", Form.Settings.CanCheckOrders, v => Form.Settings.CanCheckOrders = v)
+                                var orderLocked = Capabilities.CanManageCatalogAccess && !Form.Settings.CanAccessProductsAndServices;
+                                @Switch("Checks order status", orderLocked ? "Turn on Products & Services to allow order status." : "Tells customers where their order is.", Form.Settings.CanCheckOrders, v => Form.Settings.CanCheckOrders = v, disabled: orderLocked)
+                                @Switch("Can place order", orderLocked ? "Turn on Products & Services to allow placing orders." : "Builds the customer's cart and sends the payment link.", Form.Settings.CanPlaceOrders, v => Form.Settings.CanPlaceOrders = v, disabled: orderLocked)
                             }
                             @* No switch for taking customer details (designer, 3 November 2026): every agent asks when it needs them, for an
                                order, a booking or a hand-over, and saves them to Customers. Not wanting it is said in the job. *@
