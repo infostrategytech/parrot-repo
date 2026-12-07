@@ -95,7 +95,8 @@ public class AuthServiceTests
             Options.Create(new AuthSettings { DevelopmentVerificationCode = "222222", CheckBreachedPasswords = false }),
             _loggerMock.Object,
             _envMock.Object,
-            AuthSessionFixture.Sessions(_sessions));
+            AuthSessionFixture.Sessions(_sessions),
+            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object));
 
     // ---------------------------------------------------------------------------
     // LoginAsync
@@ -219,7 +220,82 @@ public class AuthServiceTests
         Assert.Equal(user.Id, response.UserId);
         Assert.Equal(user.Email, response.Email);
         Assert.Equal(user.BusinessName, response.BusinessName);
+        Assert.False(response.TwoFactorEnabled);
         _userManagerMock.Verify(m => m.ResetAccessFailedCountAsync(user), Times.Once);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Two-factor at sign-in
+    // ---------------------------------------------------------------------------
+
+    private ApplicationUser TwoFactorUser(string? emailedPurpose = null)
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        user.TwoFactorEnabled = true;
+        string? purpose = emailedPurpose;
+        _userManagerMock.Setup(m => m.FindByEmailAsync(user.Email!)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(false);
+        _userManagerMock.Setup(m => m.CheckPasswordAsync(user, "correct")).ReturnsAsync(true);
+        _userManagerMock.Setup(m => m.ResetAccessFailedCountAsync(user)).ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider, It.IsAny<string>()))
+            .Callback((ApplicationUser _, string _, string sent) => purpose = sent)
+            .ReturnsAsync("482913");
+        _userManagerMock.Setup(m => m.VerifyUserTokenAsync(user, TokenOptions.DefaultEmailProvider, It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((ApplicationUser _, string _, string asked, string code) => asked == purpose && code == "482913");
+        return user;
+    }
+
+    [Fact]
+    public async Task LoginAsync_WithTwoFactorOn_EmailsACodeInsteadOfASession_AndKeepsTheFailedCount()
+    {
+        ApplicationUser user = TwoFactorUser();
+
+        TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+            _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" }));
+
+        Assert.Equal(user.Email, required.Challenge.Email);
+        Assert.Empty(_sessions.Sessions);
+        _emailServiceMock.Verify(e => e.SendEmailAsync(user.Email!, "Your Parrot sign-in code", It.Is<string>(body => body.Contains("482913"))), Times.Once);
+        // Only the right code clears failed attempts, or signing in again would buy fresh guesses at it.
+        _userManagerMock.Verify(m => m.ResetAccessFailedCountAsync(user), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoginAsync_WithTwoFactorOn_AndAWrongPassword_SendsNoCode()
+    {
+        ApplicationUser user = TwoFactorUser();
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() =>
+            _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "wrong" }));
+
+        _emailServiceMock.Verify(e => e.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CompleteTwoFactorSignInAsync_WithTheEmailedCode_IssuesTheSession()
+    {
+        ApplicationUser user = TwoFactorUser();
+        TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+            _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" }));
+
+        AuthResponse response = await _sut.CompleteTwoFactorSignInAsync(new TwoFactorVerifyRequest(required.Challenge.Id, "482913"));
+
+        Assert.Equal(("test-jwt-token", user.Id, true), (response.Token, response.UserId, response.TwoFactorEnabled));
+        Assert.Single(_sessions.Sessions);
+        _userManagerMock.Verify(m => m.ResetAccessFailedCountAsync(user), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExternalLoginAsync_WithTwoFactorOn_StillAsksForTheEmailedCode()
+    {
+        ApplicationUser user = TwoFactorUser();
+
+        TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+            _sut.ExternalLoginAsync(user.Email!, "Google", "google-key", handoff: true));
+
+        Assert.Equal("email", required.Challenge.Method);
+        Assert.Empty(_sessions.Sessions);
     }
 
     [Fact]

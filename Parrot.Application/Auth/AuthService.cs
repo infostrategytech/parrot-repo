@@ -41,6 +41,7 @@ public class AuthService : IAuthService
     private readonly IAppLogger<AuthService> _logger;
     private readonly IWebHostEnvironment _env;
     private readonly AuthSessions _sessions;
+    private readonly TwoFactorService _twoFactor;
 
     /// <summary>The claim naming the session (AuthSession) an access token belongs to.</summary>
     public const string SessionClaim = "sid";
@@ -56,8 +57,10 @@ public class AuthService : IAuthService
         IOptions<AuthSettings> authSettings,
         IAppLogger<AuthService> logger,
         IWebHostEnvironment env,
-        AuthSessions sessions)
+        AuthSessions sessions,
+        TwoFactorService twoFactor)
     {
+        _twoFactor = twoFactor;
         _userManager = userManager;
         _passwordHasher = passwordHasher;
         _jwtHelper = jwtHelper;
@@ -122,6 +125,13 @@ public class AuthService : IAuthService
             // Verification is switched off: let them in, but the address stays
             // unconfirmed. EmailConfirmed means the address was proved (a code,
             // Google or Facebook, an invite link), which an invite relies on.
+        }
+
+        if (user.TwoFactorEnabled)
+        {
+            // The emailed code comes next. Failed attempts are left as they are: only a right code clears them, or
+            // signing in again would buy fresh guesses at the code.
+            throw new TwoFactorRequiredException(await _twoFactor.StartSignInAsync(user));
         }
 
         await _userManager.ResetAccessFailedCountAsync(user);
@@ -430,6 +440,11 @@ public class AuthService : IAuthService
         {
             throw new UnauthorizedException(AuthMessages.AccountLocked);
         }
+        else if (user.TwoFactorEnabled)
+        {
+            // Google or Facebook stands in for the password; the emailed code is still asked for.
+            throw new TwoFactorRequiredException(await _twoFactor.StartSignInAsync(user));
+        }
 
         using (_logger.BeginEntityScope("User", user.Id))
         {
@@ -577,6 +592,12 @@ public class AuthService : IAuthService
         return BuildAuthResponse(user, access, session.Id, next, session.ExpiresAt);
     }
 
+    public async Task<AuthResponse> CompleteTwoFactorSignInAsync(TwoFactorVerifyRequest request)
+    {
+        ApplicationUser user = await _twoFactor.VerifySignInAsync(request.ChallengeId, request.Code);
+        return await BuildAuthResponseAsync(user);
+    }
+
     private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, bool handoff = false)
     {
         WorkspaceAccess access = await _workspaces.ResolveForSignInAsync(user);
@@ -639,7 +660,8 @@ public class AuthService : IAuthService
             WorkspacePermissions.Effective(access),
             refreshToken,
             refreshExpires,
-            sessionId);
+            sessionId,
+            user.TwoFactorEnabled);
     }
 
     // People type "222 222" as readily as "222222"; only the digits matter.

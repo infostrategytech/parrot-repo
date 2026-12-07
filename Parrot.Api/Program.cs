@@ -400,6 +400,13 @@ builder.Services.AddRateLimiter(options =>
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => PerIp(5, 15)));
 
+    // Turning two-factor on and off: setting it up is two or three calls (password, a mistyped code, the code), so
+    // 15 per IP per 15 minutes. Wrong passwords and codes are held back by the account's lockout as well.
+    options.AddPolicy(RateLimitPolicies.TwoFactorSettings, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => PerIp(15, 15)));
+
     // Uploads write to object storage, so they are capped. The limiter runs before authentication, so the
     // partition is the IP: 60 files per minute leaves room for an office behind one address.
     options.AddPolicy(RateLimitPolicies.FileSend, ctx =>
@@ -646,6 +653,7 @@ builder.Services.AddHttpClient<IOrientationClient, OrientationClient>(client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
 }).AddHttpMessageHandler(sp => new ThirdPartyCallLogger("Omni-AI orientation", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()));
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<TwoFactorService>();
 // Signed-in devices and their refresh tokens (AuthSessions); the client says what it is in X-Yara-Client / X-Yara-Device.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IAuthSessionRepository, Parrot.Infrastructure.Auth.EfAuthSessionRepository>();

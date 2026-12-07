@@ -199,7 +199,8 @@
                     Nav.NavigateTo(MobileRoutes.VerifyEmail);
                     return;
                 case MobileSignInProblem.TwoFactorRequired when TwoFactor?.Available == true:
-                    SignInDraft.Email = email;
+                    // Where the code went: the account's address, even when a phone number was typed.
+                    SignInDraft.Email = result.Email ?? email;
                     _password = null;
                     Nav.NavigateTo(MobileRoutes.ConfirmSignIn);
                     return;

@@ -46,17 +46,24 @@ public class AuthController : ControllerBase
     [Monitor("auth.login", SlowMs = 1500)] // password hashing by design
     [HttpPost("login")]
     [EndpointSummary("Sign in with an email address or a phone number")]
-    [EndpointDescription("Accepts either credential in the same field. Returns a session token plus the profile as it stands; a token is also what the profile endpoints expect as a Bearer header.")]
+    [EndpointDescription("Accepts either credential in the same field. Returns a session token plus the profile as it stands; a token is also what the profile endpoints expect as a Bearer header. When the account has two-factor authentication on, the 200 carries { twoFactor } instead of a session: a code has been emailed, and POST /api/auth/two-factor/verify finishes the sign-in.")]
     [EnableRateLimiting(RateLimitPolicies.Login)]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(TwoFactorRequiredResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<AuthResponse>> LoginAsync([FromBody] LoginRequest request)
     {
-        AuthResponse response = await _authService.LoginAsync(request);
-        return Ok(response);
+        try
+        {
+            return Ok(await _authService.LoginAsync(request));
+        }
+        catch (TwoFactorRequiredException required)
+        {
+            return Ok(new TwoFactorRequiredResponse(required.Challenge));
+        }
     }
 
     [HttpPost("verify-email")]

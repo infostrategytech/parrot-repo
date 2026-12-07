@@ -22,14 +22,7 @@
         <div class="factor">
             @if (_phase == Phase.Password)
             {
-                @if (Action == TwoFactorAction.Enable)
-                {
-                    @* How the codes should come: the app's dropdown with a line on each, as New task's type and Team's role. *@
-                    <SelectField FloatingLabel="Get codes by" Value="@MethodName(_method)" Open="_methodOpen" OpenChanged="open => _methodOpen = open">
-                        <PopoverOption Label="Email" Active="@(_method == TwoFactorMethod.Email)" OnSelect="() => PickMethod(TwoFactorMethod.Email)" />
-                        <PopoverOption Label="Authenticator app" Active="@(_method == TwoFactorMethod.App)" OnSelect="() => PickMethod(TwoFactorMethod.App)" />
-                    </SelectField>
-                }
+                @* Codes come by email only for now (December 2026): no choice of how, so no "Get codes by" dropdown. *@
                 <PasswordInput Id="factor-password" FloatingLabel="Current password" ShowIcon="false" Value="@_password" ValueChanged="value => { _password = value ?? string.Empty; ClearErrors(); }" ErrorText="@_passwordError" HelperTextStyle="TextStyle.Small12Medium" />
                 @if (NeedsAppCode)
                 {
@@ -123,14 +116,12 @@
     private IReadOnlyList<string> _codes = [];
     private string _password = "", _code = "";
     private string? _passwordError, _codeError, _error, _copyStatus, _navigationTarget;
-    private bool _busy, _saved, _restartRequired, _manual, _confirmLeaveCodes, _allowNavigation, _methodOpen;
+    private bool _busy, _saved, _restartRequired, _manual, _confirmLeaveCodes, _allowNavigation;
     private string _focusId = "factor-password";
     private int _focusRevision;
     // The warning mark, only where protection is lowered or codes would be lost.
     private static readonly RenderFragment Warning = @<Icon Name="IconName.RiErrorWarningFill" Size="IconSize.Md" />;
     private string Email => AuthState.CurrentUser?.Email is { Length: > 0 } email ? email : "your email address";
-    private static string MethodName(TwoFactorMethod method) => method == TwoFactorMethod.Email ? "Email" : "Authenticator app";
-    private void PickMethod(TwoFactorMethod method) { _method = method; _methodOpen = false; }
 
     // Turning off or replacing codes with the app on asks for its code (or a recovery code) as well as the password.
     private bool NeedsAppCode => Action is TwoFactorAction.Disable or TwoFactorAction.ReplaceCodes && Methods?.Contains(TwoFactorMethod.App) == true;
