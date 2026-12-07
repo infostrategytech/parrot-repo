@@ -25,6 +25,11 @@ public sealed class OrientationController(IOrientationClient orientation) : Cont
 
     [HttpPost("voice/session")]
     [RequirePermission(WorkspacePermissions.WorkspaceManage)]
-    public async Task<ActionResult<OrientationVoiceSession>> StartVoice(CancellationToken cancellationToken) =>
-        Ok(await orientation.StartVoiceSessionAsync(Owner, cancellationToken));
+    public async Task<ActionResult<OrientationVoiceSession>> StartVoice(CancellationToken cancellationToken)
+    {
+        // The orientation service identifies tenants by the owner's user id (same reason as ConversationsController):
+        // for accounts created after multi-business, workspace_id differs from the owner's user_id.
+        string aiTenant = User.AiTenantId() ?? Owner;
+        return Ok(await orientation.StartVoiceSessionAsync(aiTenant, cancellationToken));
+    }
 }

@@ -24,6 +24,16 @@ public static class SessionClaims
     public static string? WorkspaceId(this ClaimsPrincipal principal) =>
         principal.FindFirstValue(WorkspaceClaims.WorkspaceId) ?? principal.UserId();
 
+    /// <summary>
+    /// The workspace owner's user ID, for identifying this workspace's tenant in the
+    /// AI service. The AI service identifies tenants by the sub claim, which is the
+    /// user id the workspace owner used when setting up their agents. For old accounts
+    /// owner_id equals workspace_id; for newer accounts they differ, and using owner_id
+    /// is what finds the right tenant.
+    /// </summary>
+    public static string? AiTenantId(this ClaimsPrincipal principal) =>
+        principal.FindFirstValue(WorkspaceClaims.OwnerId) ?? principal.WorkspaceId();
+
     /// <summary>The signed-in device or browser (AuthSession) the token belongs to; null for a token from before sessions.</summary>
     public static Guid? SessionId(this ClaimsPrincipal principal) =>
         Guid.TryParse(principal.FindFirstValue(Parrot.Application.Auth.AuthService.SessionClaim), out Guid id) ? id : null;
