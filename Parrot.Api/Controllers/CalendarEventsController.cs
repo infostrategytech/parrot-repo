@@ -63,4 +63,34 @@ public sealed class CalendarEventsController(CalendarEventService events, Bookin
         string author = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email") ?? "Team member";
         return Ok(await events.CreateAsync(WorkspaceId, User.UserId(), author, connectionId, sender, request, ct));
     }
+
+    [HttpDelete("calendar-events/{eventId:guid}")]
+    [Monitor(Area = "tools.calendar", SlowMs = 3000)]
+    [EndpointSummary("Cancel a Google Calendar event from a conversation")]
+    [EndpointDescription("Removes the event from Google Calendar and adds a cancellation note to the original conversation. The workspace must own the event. Calling it on an already-cancelled event is a no-op. Google not answering is a 503.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> CancelEvent(Guid eventId, CancellationToken ct)
+    {
+        string author = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email") ?? "Team member";
+        await events.CancelAsync(WorkspaceId, User.UserId(), author, eventId, ct);
+        return NoContent();
+    }
+
+    [HttpPatch("calendar-events/{eventId:guid}")]
+    [Monitor(Area = "tools.calendar", SlowMs = 3000)]
+    [EndpointSummary("Reschedule a Google Calendar event to a new time")]
+    [EndpointDescription("Updates the event's start and end time in Google Calendar and adds a rescheduling note to the original conversation. newStartsAt is the wall-clock time in timeZone (IANA). The workspace must own the event and it must not be cancelled. Google not answering is a 503.")]
+    [ProducesResponseType(typeof(CalendarEventResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CalendarEventResponse>> RescheduleEvent(
+        Guid eventId, [FromBody] RescheduleCalendarEventRequest request, CancellationToken ct)
+    {
+        string author = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email") ?? "Team member";
+        return Ok(await events.RescheduleAsync(WorkspaceId, User.UserId(), author, eventId, request, ct));
+    }
 }

@@ -48,6 +48,47 @@ public sealed class GoogleCalendarClient(HttpClient http) : IGoogleCalendarClien
         }
     }
 
+    public async Task DeleteEventAsync(string accessToken, string eventId, CancellationToken ct)
+    {
+        string url = $"{Events}/{Uri.EscapeDataString(eventId)}";
+        using HttpRequestMessage delete = new(HttpMethod.Delete, url);
+        delete.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        (HttpStatusCode status, JsonDocument answer) = await SendAsync(delete, ct);
+        using (answer)
+        {
+            // 404 means already gone — treat as success (idempotent).
+            if (status == HttpStatusCode.NotFound)
+            {
+                return;
+            }
+
+            // 204 No Content on success; SendAsync gives "{}" for empty bodies.
+            if (status == HttpStatusCode.NoContent || (int)status is >= 200 and < 300)
+            {
+                return;
+            }
+
+            ThrowIfFailed(status, answer);
+        }
+    }
+
+    public async Task UpdateEventTimesAsync(string accessToken, string eventId, DateTime start, DateTime end, string timeZone, CancellationToken ct)
+    {
+        string url = $"{Events}/{Uri.EscapeDataString(eventId)}";
+        object body = new
+        {
+            start = new { dateTime = WallClock(start), timeZone },
+            end = new { dateTime = WallClock(end), timeZone },
+        };
+        using HttpRequestMessage patch = new(HttpMethod.Patch, url) { Content = JsonContent.Create(body) };
+        patch.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        (HttpStatusCode status, JsonDocument answer) = await SendAsync(patch, ct);
+        using (answer)
+        {
+            ThrowIfFailed(status, answer);
+        }
+    }
+
     // Google reads a dateTime without an offset as a time in the event's timeZone.
     private static string WallClock(DateTime time) => time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
 

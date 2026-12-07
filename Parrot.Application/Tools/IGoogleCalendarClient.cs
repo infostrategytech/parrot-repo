@@ -34,4 +34,10 @@ public interface IGoogleCalendarClient
     /// <summary>Adds the event and returns its link in Google Calendar. An event with this id already there is
     /// taken as this one (a retry), and its link returned. Throws GoogleCalendarException.</summary>
     Task<string?> InsertEventAsync(string accessToken, GoogleCalendarEvent calendarEvent, CancellationToken ct);
+
+    /// <summary>Removes the event. A 404 (already gone or never existed) is treated as success. Throws GoogleCalendarException.</summary>
+    Task DeleteEventAsync(string accessToken, string eventId, CancellationToken ct);
+
+    /// <summary>Replaces the start, end and time zone of an existing event. Throws GoogleCalendarException.</summary>
+    Task UpdateEventTimesAsync(string accessToken, string eventId, DateTime start, DateTime end, string timeZone, CancellationToken ct);
 }

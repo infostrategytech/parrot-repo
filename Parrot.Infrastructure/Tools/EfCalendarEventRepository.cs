@@ -29,4 +29,25 @@ public sealed class EfCalendarEventRepository(IDbContextFactory<ApplicationDbCon
             return false;
         }
     }
+
+    public async Task<bool> TryCancelAsync(string workspaceId, Guid id, DateTime cancelledAt, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        int rows = await db.CalendarEvents
+            .Where(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.CancelledAt, cancelledAt), ct);
+        return rows > 0;
+    }
+
+    public async Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        int rows = await db.CalendarEvents
+            .Where(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.StartsAt, startsAt)
+                .SetProperty(e => e.EndsAt, endsAt)
+                .SetProperty(e => e.TimeZone, timeZone), ct);
+        return rows > 0;
+    }
 }

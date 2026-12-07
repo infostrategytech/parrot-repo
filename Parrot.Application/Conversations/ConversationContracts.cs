@@ -184,6 +184,20 @@ public interface IConversationFlagStore
     Task SetMarkedUnreadAsync(string reader, Guid connection, string sender, bool markedUnread, CancellationToken ct);
 }
 
+/// <summary>A single message excerpt from a search result, to show in the rail alongside the customer name.</summary>
+public sealed record ConversationSnippet(string Text, bool Outgoing, DateTime SentAt);
+
+/// <summary>
+/// One matching conversation from a workspace-scoped search. <see cref="Snippets"/> holds up to two message
+/// excerpts that contain the search term; they come from the message text search. A result whose match was on
+/// the customer name or phone number may have no snippets.
+/// </summary>
+public sealed record ConversationSearchResult(
+    Guid ConnectionId, string Sender, string Name, string Channel,
+    IReadOnlyList<ConversationSnippet> Snippets);
+
+public sealed record ConversationSearchPage(IReadOnlyList<ConversationSearchResult> Results, string? NextCursor);
+
 public interface IConversationStore
 {
     Task<IReadOnlyList<ConversationSummary>> ListAsync(string owner, int skip, int take, CancellationToken ct);
@@ -236,6 +250,15 @@ public interface IConversationStore
     /// <summary>Keeps the agents that helped write the owner's AI reply sent under this request id, with that reply.</summary>
     Task SetContributorsAsync(string owner, Guid request, IReadOnlyList<ReplyContributor> contributors, CancellationToken ct) =>
         Task.CompletedTask;
+
+    /// <summary>
+    /// Full-text search across the workspace's messages and conversation headers.
+    /// Scoped to <paramref name="owner"/>; restricted to <paramref name="reach"/> when the caller's
+    /// grant does not cover every channel. Never returns results from another workspace.
+    /// </summary>
+    Task<ConversationSearchPage> SearchAsync(string owner, string query, IReadOnlySet<Guid>? reach, int limit, string? cursor, CancellationToken ct) =>
+        Task.FromResult(new ConversationSearchPage([], null));
+
 }
 
 // When a reply was sent, found by the wamid Meta gave it: for delivery latency

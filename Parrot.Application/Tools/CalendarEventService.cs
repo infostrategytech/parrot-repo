@@ -32,6 +32,10 @@ public sealed class CalendarEventService(
 
     // Same words as the inbox's own check, so a conversation that isn't the workspace's reads like one that doesn't exist.
     public const string ConversationNotFound = "Conversation not found.";
+    public const string EventNotFound = "Calendar event not found.";
+    public const string AlreadyCancelled = "This appointment has already been cancelled.";
+    public const string CancelRefused = "Google Calendar couldn't remove this event. Try again.";
+    public const string UpdateRefused = "Google Calendar couldn't update this event. Check the new time and try again.";
     public const string NotConnected = "Google Calendar isn't connected. The owner can connect it on the Tools page.";
     public const string Reconnect = "Google Calendar needs reconnecting. The owner can reconnect it on the Tools page.";
     public const string Busy = "Google Calendar didn't answer. Try again in a moment.";
@@ -184,7 +188,7 @@ public sealed class CalendarEventService(
         }
         catch (GoogleOAuthException ex)
         {
-            logger.LogWarning(ex, "Calendar event not added: Google's token endpoint failed. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+            logger.LogWarning(ex, "Google Calendar token request failed. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
             ToolMetrics.CalendarEvent("google_busy");
             throw new ServiceUnavailableException(Busy, ex);
         }
@@ -202,6 +206,247 @@ public sealed class CalendarEventService(
         {
             ToolMetrics.NeedsAttention.Add(1);
         }
+    }
+
+    public async Task CancelAsync(string workspaceId, string? userId, string authorName, Guid eventId, CancellationToken ct)
+    {
+        logger.LogInformation("Calendar event cancel requested. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
+
+        CalendarEvent? ev = await events.FindAsync(workspaceId, eventId, ct);
+        if (ev is null)
+        {
+            throw new NotFoundException(EventNotFound);
+        }
+
+        // Idempotent: already cancelled; no need to touch Google again.
+        if (ev.CancelledAt is not null)
+        {
+            logger.LogInformation("Calendar event already cancelled, skipping. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+            return;
+        }
+
+        ToolConnection? found = await FindCalendarAsync(workspaceId, ct);
+        if (found?.Status == ToolConnectionStatus.NeedsAttention)
+        {
+            throw new ValidationException(Reconnect);
+        }
+
+        if (found is not { Status: ToolConnectionStatus.Connected, RefreshTokenEncrypted: not null } connection)
+        {
+            throw new ValidationException(NotConnected);
+        }
+
+        try
+        {
+            await DeleteWithRetryAsync(workspaceId, connection, ev.Id.ToString("N"), ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        {
+            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+            throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.Failed)
+        {
+            logger.LogWarning(ex, "Calendar event not cancelled: Google refused. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+            ToolMetrics.CalendarEvent("cancel_refused");
+            throw new ValidationException(CancelRefused);
+        }
+        catch (GoogleCalendarException ex)
+        {
+            logger.LogWarning(ex, "Calendar event not cancelled: Google busy. WorkspaceId={WorkspaceId} EventId={EventId} Failure={Failure}", workspaceId, eventId, ex.Failure);
+            ToolMetrics.CalendarEvent("cancel_busy");
+            throw new ServiceUnavailableException(Busy, ex);
+        }
+
+        await events.TryCancelAsync(workspaceId, eventId, Now, ct);
+        ToolMetrics.CalendarEvent("cancelled");
+        logger.LogInformation("Calendar event cancelled. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
+        await AddCancelNoteAsync(workspaceId, ev, userId, authorName, ct);
+    }
+
+    public async Task<CalendarEventResponse> RescheduleAsync(
+        string workspaceId, string? userId, string authorName, Guid eventId, RescheduleCalendarEventRequest request, CancellationToken ct)
+    {
+        logger.LogInformation("Calendar event reschedule requested. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
+
+        CalendarEvent? ev = await events.FindAsync(workspaceId, eventId, ct);
+        if (ev is null)
+        {
+            throw new NotFoundException(EventNotFound);
+        }
+
+        if (ev.CancelledAt is not null)
+        {
+            throw new ValidationException(AlreadyCancelled);
+        }
+
+        Event newTime = ValidateNewTime(request);
+
+        ToolConnection? found = await FindCalendarAsync(workspaceId, ct);
+        if (found?.Status == ToolConnectionStatus.NeedsAttention)
+        {
+            throw new ValidationException(Reconnect);
+        }
+
+        if (found is not { Status: ToolConnectionStatus.Connected, RefreshTokenEncrypted: not null } connection)
+        {
+            throw new ValidationException(NotConnected);
+        }
+
+        try
+        {
+            await UpdateWithRetryAsync(workspaceId, connection, ev.Id.ToString("N"), newTime.Start, newTime.End, newTime.Zone.Id, ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        {
+            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+            throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.Failed)
+        {
+            logger.LogWarning(ex, "Calendar event not rescheduled: Google refused. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+            ToolMetrics.CalendarEvent("reschedule_refused");
+            throw new ValidationException(UpdateRefused);
+        }
+        catch (GoogleCalendarException ex)
+        {
+            logger.LogWarning(ex, "Calendar event not rescheduled: Google busy. WorkspaceId={WorkspaceId} EventId={EventId} Failure={Failure}", workspaceId, eventId, ex.Failure);
+            ToolMetrics.CalendarEvent("reschedule_busy");
+            throw new ServiceUnavailableException(Busy, ex);
+        }
+
+        // If a concurrent cancel won the race between our load and this update, treat it as already cancelled.
+        if (!await events.TryUpdateTimesAsync(workspaceId, eventId, newTime.StartUtc, newTime.EndUtc, newTime.Zone.Id, ct))
+        {
+            throw new ValidationException(AlreadyCancelled);
+        }
+
+        ev.StartsAt = newTime.StartUtc;
+        ev.EndsAt = newTime.EndUtc;
+        ev.TimeZone = newTime.Zone.Id;
+
+        ToolMetrics.CalendarEvent("rescheduled");
+        logger.LogInformation("Calendar event rescheduled. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
+        await AddRescheduleNoteAsync(workspaceId, ev, newTime, userId, authorName, ct);
+        return ToResponse(ev);
+    }
+
+    private async Task AddCancelNoteAsync(string workspaceId, CalendarEvent ev, string? userId, string authorName, CancellationToken ct)
+    {
+        string when = FormatEventWhen(ev);
+        string text = $"Cancelled appointment: {ev.Title}, {when} ({ev.TimeZone})";
+        try
+        {
+            await notes.AddAsync(workspaceId, ev.ChannelConnectionId, ev.CustomerSender, text, userId ?? string.Empty, authorName, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Calendar event cancelled but its note wasn't. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, ev.Id);
+        }
+    }
+
+    private async Task AddRescheduleNoteAsync(string workspaceId, CalendarEvent ev, Event newTime, string? userId, string authorName, CancellationToken ct)
+    {
+        string when = string.Create(CultureInfo.InvariantCulture, $"{newTime.Start:ddd d MMM yyyy, HH:mm}–{newTime.End:HH:mm}");
+        string text = $"Rescheduled: {ev.Title}, moved to {when} ({ev.TimeZone})";
+        try
+        {
+            await notes.AddAsync(workspaceId, ev.ChannelConnectionId, ev.CustomerSender, text, userId ?? string.Empty, authorName, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Calendar event rescheduled but its note wasn't. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, ev.Id);
+        }
+    }
+
+    // The cancel note shows the original time in the event's zone. Falls back to UTC labels if the zone is gone.
+    private static string FormatEventWhen(CalendarEvent ev)
+    {
+        try
+        {
+            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(ev.TimeZone);
+            DateTime start = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(ev.StartsAt, DateTimeKind.Utc), zone);
+            DateTime end = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(ev.EndsAt, DateTimeKind.Utc), zone);
+            return string.Create(CultureInfo.InvariantCulture, $"{start:ddd d MMM yyyy, HH:mm}–{end:HH:mm}");
+        }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{ev.StartsAt:ddd d MMM yyyy, HH:mm}–{ev.EndsAt:HH:mm} UTC");
+        }
+    }
+
+    private async Task DeleteWithRetryAsync(string workspaceId, ToolConnection connection, string eventId, CancellationToken ct)
+    {
+        try
+        {
+            await calendar.DeleteEventAsync(await AccessTokenAsync(workspaceId, connection, ct), eventId, ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
+        {
+            tokens.Forget(connection);
+            await calendar.DeleteEventAsync(await AccessTokenAsync(workspaceId, connection, ct), eventId, ct);
+        }
+    }
+
+    private async Task UpdateWithRetryAsync(string workspaceId, ToolConnection connection, string eventId, DateTime start, DateTime end, string timeZone, CancellationToken ct)
+    {
+        try
+        {
+            await calendar.UpdateEventTimesAsync(await AccessTokenAsync(workspaceId, connection, ct), eventId, start, end, timeZone, ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
+        {
+            tokens.Forget(connection);
+            await calendar.UpdateEventTimesAsync(await AccessTokenAsync(workspaceId, connection, ct), eventId, start, end, timeZone, ct);
+        }
+    }
+
+    private Event ValidateNewTime(RescheduleCalendarEventRequest request)
+    {
+        List<string> errors = [];
+
+        if (request.DurationMinutes is < MinMinutes or > MaxMinutes)
+        {
+            errors.Add("Choose how long it lasts, from 5 minutes to 12 hours.");
+        }
+
+        TimeZoneInfo? zone = null;
+        if (string.IsNullOrWhiteSpace(request.TimeZone) || !TimeZoneInfo.TryFindSystemTimeZoneById(request.TimeZone, out zone))
+        {
+            errors.Add("Your time zone couldn't be read. Refresh the page and try again.");
+        }
+
+        DateTime start = DateTime.SpecifyKind(request.NewStartsAt, DateTimeKind.Unspecified);
+        DateTime end = start.AddMinutes(request.DurationMinutes is >= MinMinutes and <= MaxMinutes ? request.DurationMinutes : MinMinutes);
+        DateTime startUtc = default, endUtc = default;
+        if (zone is not null)
+        {
+            if (zone.IsInvalidTime(start) || zone.IsInvalidTime(end))
+            {
+                errors.Add(NoSuchTime);
+            }
+            else
+            {
+                startUtc = TimeZoneInfo.ConvertTimeToUtc(start, zone);
+                endUtc = TimeZoneInfo.ConvertTimeToUtc(end, zone);
+
+                if (startUtc < Now.AddMinutes(-5))
+                {
+                    errors.Add("Choose a time from now on.");
+                }
+                else if (startUtc > Now.AddYears(2))
+                {
+                    errors.Add("Choose a time within the next two years.");
+                }
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw errors.Count == 1 ? new ValidationException(errors[0]) : new ValidationException(errors);
+        }
+
+        return new Event(string.Empty, null, start, end, startUtc, endUtc, zone!);
     }
 
     private async Task<ToolConnection?> FindCalendarAsync(string workspaceId, CancellationToken ct) =>

@@ -715,6 +715,148 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         return ToMessage(doc);
     }
 
+
+    // MIME types the browser's MediaRecorder produces; WhatsApp and Messenger accept all of them.
+    private static readonly IReadOnlySet<string> AllowedVoiceMimeTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "audio/webm", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "audio/amr", "audio/mp3",
+    };
+
+    public const long MaxVoiceBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Sends an audio recording as a voice note. Supported on WhatsApp and Messenger only.
+    /// The file is stored in the private media bucket with Kind="voice" so the inbox plays it;
+    /// it is sent to the channel as an audio attachment.
+    /// </summary>
+    public async Task<ConversationMessage> SendVoiceAsync(string owner, Guid connectionId, string recipient,
+        Guid requestId, OutgoingFile file, CancellationToken ct)
+    {
+        if (mediaStorage is null) throw new ConflictException("Sending files is not set up on this server.");
+        if (file.Length <= 0) throw new ValidationException("That audio file is empty.");
+        if (file.Length > MaxVoiceBytes) throw new ValidationException($"Voice notes can be up to {MaxVoiceBytes / 1024 / 1024} MB.");
+
+        string mimeType = (file.ContentType ?? "").Split(';')[0].Trim();
+        if (!AllowedVoiceMimeTypes.Contains(mimeType))
+            throw new ValidationException("Attach an audio file to send as a voice note (webm, ogg, mp3 or mp4).");
+
+        // TikTok has no outbound audio API; check before the numeric recipient guard so the message is helpful.
+        if (tikTok is not null && await tikTok.FindConnectionAsync(owner, connectionId, ct) is not null)
+            throw new ValidationException("Voice notes cannot be sent on TikTok.");
+
+        if ((await instagramConnections.GetByOwnerAsync(owner, ct))?.Id == connectionId)
+            throw new ValidationException("Voice notes cannot be sent on Instagram yet.");
+
+        if (requestId == Guid.Empty || recipient.Length is < 1 or > 32 || !recipient.All(char.IsAsciiDigit))
+            throw new ValidationException("Supply a request ID and a numeric recipient.");
+
+        WhatsAppConnection? whatsApp = await connections.GetByOwnerAndIdAsync(owner, connectionId);
+        if (whatsApp is not null)
+        {
+            if (whatsApp.DisabledAt.HasValue || whatsApp.WebhookVerifiedAt is null)
+                throw new ConflictException("This connection is disabled or unverified.");
+            if (string.IsNullOrWhiteSpace(whatsApp.AccessTokenEncrypted)
+                || string.IsNullOrWhiteSpace(whatsApp.PhoneNumberId) || string.IsNullOrWhiteSpace(whatsApp.WhatsAppBusinessAccountId))
+                throw new ConflictException("Save the account IDs and access token in this WhatsApp connection's setup before sending.");
+            ConversationMessage result = await SendWhatsAppVoiceAsync(owner, whatsApp, recipient, requestId, file, ct);
+            await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
+            return result;
+        }
+
+        FacebookConnection? page = await facebookConnections.GetByOwnerAsync(owner, ct);
+        if (page is not null && page.Id == connectionId)
+        {
+            if (page.DisabledAt.HasValue || page.WebhookVerifiedAt is null)
+                throw new ConflictException("This connection is disabled or unverified.");
+            if (string.IsNullOrWhiteSpace(page.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(page.PageId))
+                throw new ConflictException("Save the Page and its access token in this Facebook connection's setup before sending.");
+            ConversationMessage result = await SendFacebookVoiceAsync(owner, page, recipient, requestId, file, ct);
+            await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
+            return result;
+        }
+
+        throw new NotFoundException("Connection not found.");
+    }
+
+    private async Task<ConversationMessage> SendWhatsAppVoiceAsync(string owner, WhatsAppConnection connection,
+        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct)
+    {
+        MessageDocument? existing = await store.FindRequestAsync(owner, requestId, ct);
+        if (existing is not null) return MatchVoice(existing, connection.Id, recipient);
+
+        string accessToken = Unprotect(() => protector.Unprotect(connection.AccessTokenEncrypted!));
+        (MessageDocument latest, string? conversationKey, long? replySequence) = await PrepareAsync(owner, connection.Id, recipient, ct);
+        // Stored with Kind="voice" so the inbox renders a playback control; sent as "audio" which WhatsApp expects.
+        MessageAttachment attachment = AttachmentFor(owner, requestId, MediaKinds.Voice, file, null);
+
+        DateTime now = DateTime.UtcNow;
+        WhatsAppMessageDocument doc = new WhatsAppMessageDocument
+        {
+            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            Platform = MessagingPlatform.WhatsApp, ExternalAccountId = connection.WhatsAppBusinessAccountId!,
+            ChannelId = connection.PhoneNumberId!, ChannelDisplayName = connection.DisplayPhoneNumber ?? "",
+            From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeSeconds().ToString(), SentAt = now,
+            Type = MediaKinds.Audio, Attachments = [attachment], ReceivedAt = now, StoredAt = now,
+            Outgoing = true, SendStatus = "pending",
+            ConversationKey = conversationKey, Sequence = replySequence, Receiver = latest.Receiver,
+        };
+
+        return await ReserveAndSendAsync(owner, doc, new SendReplyRequest(requestId, ""), latest, async timeout =>
+        {
+            try
+            {
+                if (!await KeepAsync(attachment, file, timeout)) return (null, "storage");
+                await using Stream content = file.Open();
+                return (await sender.SendMediaAsync(connection.PhoneNumberId!, accessToken, recipient,
+                    MediaKinds.Audio, file.ContentType, file.FileName ?? "voice.ogg", content, null, timeout), null);
+            }
+            catch (WhatsAppRejectedException ex) { return (null, ex.MetaErrorCode ?? "unknown"); }
+        }, ct, MediaSendBudget);
+    }
+
+    private async Task<ConversationMessage> SendFacebookVoiceAsync(string owner, FacebookConnection page,
+        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct)
+    {
+        MessageDocument? existing = await store.FindRequestAsync(owner, requestId, ct);
+        if (existing is not null) return MatchVoice(existing, page.Id, recipient);
+
+        string pageToken = Unprotect(() => facebookProtector.Unprotect(page.AccessTokenEncrypted!));
+        (MessageDocument latest, string? conversationKey, long? replySequence) = await PrepareAsync(owner, page.Id, recipient, ct);
+        MessageAttachment attachment = AttachmentFor(owner, requestId, MediaKinds.Voice, file, null);
+
+        DateTime now = DateTime.UtcNow;
+        FacebookMessageDocument doc = new FacebookMessageDocument
+        {
+            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, ConnectionId = page.Id,
+            Platform = MessagingPlatform.Facebook, ExternalAccountId = page.PageId!,
+            ChannelId = page.PageId!, ChannelDisplayName = page.PageName ?? "",
+            From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeMilliseconds().ToString(), SentAt = now,
+            Type = MediaKinds.Audio, Attachments = [attachment], ReceivedAt = now, StoredAt = now,
+            Outgoing = true, SendStatus = "pending",
+            ConversationKey = conversationKey, Sequence = replySequence, Receiver = latest.Receiver ?? page.PageId,
+        };
+
+        return await ReserveAndSendAsync(owner, doc, new SendReplyRequest(requestId, ""), latest, async timeout =>
+        {
+            try
+            {
+                if (!await KeepAsync(attachment, file, timeout)) return (null, "storage");
+                await using Stream content = file.Open();
+                return (await facebookSender.SendMediaAsync(page.PageId!, pageToken, recipient,
+                    MediaKinds.Audio, file.ContentType, file.FileName ?? "voice.ogg", content, timeout), null);
+            }
+            catch (FacebookRejectedException ex) { return (null, ex.MetaErrorCode ?? "unknown"); }
+        }, ct, MediaSendBudget);
+    }
+
+    // A retry of a voice send: matches on connection + recipient only (no text to compare).
+    private static ConversationMessage MatchVoice(MessageDocument doc, Guid connection, string recipient)
+    {
+        if (doc.ConnectionId != connection || doc.From != recipient)
+            throw new ConflictException("This request ID has already been used for a different message.");
+        return ToMessage(doc);
+    }
+
     private static string Unprotect(Func<string> unprotect)
     {
         string token;

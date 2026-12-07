@@ -1,6 +1,6 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.Conversations
 @using Parrot.Web.Services
-@inject IInboxFeatures Features
+@inject ConversationClient Client
 
 @* Reusable replies: insert one into the composer, save a new one, or edit or
    delete one. The API has no saved-replies endpoint yet, so the composer
@@ -157,10 +157,10 @@
         _error = null;
         try
         {
-            _items = await Features.GetSavedRepliesAsync();
+            _items = await Client.ListSavedRepliesAsync(default);
             _loaded = true;
         }
-        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException) { _error = exception.Message; }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException) { _error = exception.Message; }
         finally { _loading = false; }
     }
 
@@ -186,17 +186,17 @@
         {
             if (_editingId is null)
             {
-                var created = await Features.CreateSavedReplyAsync(_title!, _body);
+                var created = await Client.CreateSavedReplyAsync(_title!, _body, default);
                 _items = [created, .. _items];
             }
             else
             {
-                var updated = await Features.UpdateSavedReplyAsync(_editingId, _title!, _body);
+                var updated = await Client.UpdateSavedReplyAsync(_editingId, _title!, _body, default);
                 _items = _items.Select(r => r.Id == updated.Id ? updated : r).ToList();
             }
             StopEditing();
         }
-        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException) { _error = exception.Message; }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException) { _error = exception.Message; }
         finally { _saving = false; }
     }
 
@@ -206,11 +206,11 @@
         _error = null;
         try
         {
-            await Features.DeleteSavedReplyAsync(reply.Id);
+            await Client.DeleteSavedReplyAsync(reply.Id, default);
             _items = _items.Where(r => r.Id != reply.Id).ToList();
             _confirmDeleteId = null;
         }
-        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException) { _error = exception.Message; }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException) { _error = exception.Message; }
         finally { _saving = false; }
     }
 

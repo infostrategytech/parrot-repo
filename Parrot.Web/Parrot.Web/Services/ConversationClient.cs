@@ -51,6 +51,41 @@ public sealed class ConversationClient(HttpClient http, AuthState auth, IConfigu
             ?? throw new HttpRequestException("The server returned an empty response.");
         return message.Attachments is { Count: > 0 } files ? message with { Attachments = [.. files.Select(Resolve)] } : message;
     }
+    /// <summary>Sends a voice note. The same request id makes a retry safe.</summary>
+    public async Task<InboxMessageDto> SendVoiceAsync(Guid connection, string sender, Guid requestId,
+        Parrot.SharedComponents.Features.Inbox.InboxPendingAttachment voice, CancellationToken ct)
+    {
+        MultipartFormDataContent form = new() { { new StringContent(requestId.ToString()), "RequestId" } };
+        form.Add(new ByteArrayContent(voice.Content.ToArray()), "File", voice.Name);
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Post,
+            $"api/conversations/{connection}/voice?sender={Uri.EscapeDataString(sender)}", form, ct);
+        return await response.Content.ReadFromJsonAsync<InboxMessageDto>(cancellationToken: ct)
+            ?? throw new HttpRequestException("The server returned an empty response.");
+    }
+
+    /// <summary>Full-text search across conversations and messages. Query must be at least 2 characters.</summary>
+    public Task<InboxSearchPageDto> SearchAsync(string q, string? cursor, int limit, CancellationToken ct) =>
+        RequestAsync<InboxSearchPageDto>(HttpMethod.Get,
+            $"api/conversations/search?q={Uri.EscapeDataString(q)}&limit={limit}{(cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}")}", null, ct);
+
+    /// <summary>Lists all workspace saved replies, optionally filtered by keyword.</summary>
+    public Task<IReadOnlyList<InboxSavedReply>> ListSavedRepliesAsync(CancellationToken ct) =>
+        RequestAsync<IReadOnlyList<InboxSavedReply>>(HttpMethod.Get, "api/saved-replies", null, ct);
+
+    /// <summary>Creates a workspace saved reply.</summary>
+    public Task<InboxSavedReply> CreateSavedReplyAsync(string title, string body, CancellationToken ct) =>
+        RequestAsync<InboxSavedReply>(HttpMethod.Post, "api/saved-replies",
+            new { Title = title, Body = body }, ct);
+
+    /// <summary>Updates a workspace saved reply.</summary>
+    public Task<InboxSavedReply> UpdateSavedReplyAsync(string id, string title, string body, CancellationToken ct) =>
+        RequestAsync<InboxSavedReply>(HttpMethod.Put, $"api/saved-replies/{Uri.EscapeDataString(id)}",
+            new { Title = title, Body = body }, ct);
+
+    /// <summary>Deletes a workspace saved reply.</summary>
+    public async Task DeleteSavedReplyAsync(string id, CancellationToken ct) =>
+        await SendAsync(HttpMethod.Delete, $"api/saved-replies/{Uri.EscapeDataString(id)}", null, ct);
+
     public Task<InboxUnreadDto> UnreadAsync(CancellationToken ct) =>
         RequestAsync<InboxUnreadDto>(HttpMethod.Get, "api/conversations/unread", null, ct);
     public Task<InboxMarkReadResultDto> MarkReadAsync(Guid connection, string sender, string upToMessageId, CancellationToken ct) =>
