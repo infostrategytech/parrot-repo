@@ -56,7 +56,9 @@ public sealed class ConversationClient(HttpClient http, AuthState auth, IConfigu
         Parrot.SharedComponents.Features.Inbox.InboxPendingAttachment voice, CancellationToken ct)
     {
         MultipartFormDataContent form = new() { { new StringContent(requestId.ToString()), "RequestId" } };
-        form.Add(new ByteArrayContent(voice.Content.ToArray()), "File", voice.Name);
+        ByteArrayContent fileContent = new(voice.Content.ToArray());
+        fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(voice.ContentType);
+        form.Add(fileContent, "File", voice.Name);
         using HttpResponseMessage response = await SendAsync(HttpMethod.Post,
             $"api/conversations/{connection}/voice?sender={Uri.EscapeDataString(sender)}", form, ct);
         return await response.Content.ReadFromJsonAsync<InboxMessageDto>(cancellationToken: ct)

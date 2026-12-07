@@ -1,0 +1,113 @@
+.settings-saved-replies {
+  display: grid;
+  gap: var(--spacing-xl);
+}
+
+/* ── Create / edit form ───────────────────────────────────────────────────── */
+
+.settings-saved-replies__form {
+  display: grid;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-xl);
+}
+
+.settings-saved-replies__form-footer {
+  display: flex;
+  gap: var(--spacing-sm);
+  align-items: center;
+  margin-top: var(--spacing-xs);
+}
+
+/* ── Header row (new button) ──────────────────────────────────────────────── */
+
+.settings-saved-replies__header {
+  display: flex;
+  align-items: center;
+}
+
+/* ── Loading skeletons ────────────────────────────────────────────────────── */
+
+.settings-saved-replies__loading {
+  display: grid;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl) 0;
+}
+
+/* ── Replies list ─────────────────────────────────────────────────────────── */
+
+.settings-saved-replies__list {
+  display: grid;
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-xl);
+  overflow: hidden;
+}
+
+.settings-saved-replies__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--spacing-md);
+  align-items: center;
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-top: var(--ds-hairline) solid var(--colors-surface-border);
+}
+
+.settings-saved-replies__item:first-child {
+  border-top: none;
+}
+
+.settings-saved-replies__item-body {
+  display: grid;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.settings-saved-replies__item-body ::deep strong {
+  color: var(--colors-text-primary);
+}
+
+.settings-saved-replies__item-body ::deep p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--colors-text-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.settings-saved-replies__item-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--spacing-2xs);
+}
+
+/* ── Delete confirmation (replaces the row) ───────────────────────────────── */
+
+.settings-saved-replies__confirm {
+  display: grid;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--colors-feedback-destructive-subtle);
+  border-top: var(--ds-hairline) solid var(--colors-surface-border);
+}
+
+.settings-saved-replies__item:first-child .settings-saved-replies__confirm {
+  border-top: none;
+}
+
+.settings-saved-replies__confirm ::deep strong {
+  color: var(--colors-text-primary);
+}
+
+.settings-saved-replies__confirm ::deep span {
+  color: var(--colors-text-muted);
+}
+
+.settings-saved-replies__confirm > div {
+  display: flex;
+  gap: var(--spacing-xs);
+  justify-content: flex-end;
+  margin-top: var(--spacing-xs);
+}
