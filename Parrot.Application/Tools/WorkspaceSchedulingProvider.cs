@@ -1,31 +1,53 @@
+using Parrot.Application.Agents;
 using Parrot.Application.Logging;
 using Parrot.Domain.Entities;
+using Parrot.Domain.Exceptions;
 
 namespace Parrot.Application.Tools;
 
 /// <summary>
-/// Resolves the scheduling provider from the workspace's tool connections. Used as the fallback implementation
-/// when the agent's service token does not carry an agent id; once it does, replace this with an agent-specialist
-/// cache lookup so each agent uses only the scheduling tool it has connected.
+/// Resolves which scheduling tool to use for an agent. When the token carries an agent id, asks the orchestrator
+/// which specialist is registered for that agent and verifies it is connected in this workspace. Falls back to
+/// whichever scheduling tool the workspace has connected when no agent id is present or the agent has no
+/// specialist registered.
 /// </summary>
 public sealed class WorkspaceSchedulingProvider(
     IToolConnectionRepository connections,
+    IAgentOrchestratorClient orchestrator,
     IAppLogger<WorkspaceSchedulingProvider> logger) : IAgentSchedulingProvider
 {
     private static readonly string[] Scheduling = [ToolCatalog.GoogleCalendar, ToolCatalog.Calendly];
 
     public async Task<string?> GetAsync(string workspaceId, string? agentId, CancellationToken ct)
     {
+        IReadOnlyList<ToolConnection> all = await connections.GetByWorkspaceAsync(workspaceId, ct);
+
         if (agentId is not null)
         {
-            // The token carries an agent id but per-agent routing is not yet wired; fall through to workspace routing.
-            // Once agent.specialist.* events are cached here, return the agent's connected specialist instead.
-            logger.LogDebug(
-                "Agent-level scheduling routing not yet wired; using workspace fallback. WorkspaceId={WorkspaceId} AgentId={AgentId}",
-                workspaceId, agentId);
+            try
+            {
+                IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);
+                // Use the first specialist that is actually connected in this workspace.
+                foreach (string specialistId in specialists)
+                {
+                    ToolConnection? match = all.FirstOrDefault(c =>
+                        c.ToolId == specialistId &&
+                        c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention);
+                    if (match is not null)
+                    {
+                        return match.ToolId;
+                    }
+                }
+                // Agent has no specialist connected in this workspace; fall through to workspace routing.
+            }
+            catch (ServiceUnavailableException)
+            {
+                logger.LogWarning(
+                    "Orchestrator unavailable during agent specialist lookup; using workspace fallback. WorkspaceId={WorkspaceId} AgentId={AgentId}",
+                    workspaceId, agentId);
+            }
         }
 
-        IReadOnlyList<ToolConnection> all = await connections.GetByWorkspaceAsync(workspaceId, ct);
         // Include NeedsAttention so the tool can report "needs_attention" rather than "not_connected".
         return all.FirstOrDefault(c => Scheduling.Contains(c.ToolId) &&
             c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention)?.ToolId;
