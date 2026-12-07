@@ -63,7 +63,7 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
         BookingLinkService bookingService = new(
             _toolConnections, _calendlyTokens, _calendlyClient, new NullAppLogger<BookingLinkService>());
         WorkspaceSchedulingProvider schedulingProvider = new(
-            _toolConnections, new NullAppLogger<WorkspaceSchedulingProvider>());
+            _toolConnections, new FakeAgentOrchestratorClient(), new NullAppLogger<WorkspaceSchedulingProvider>());
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");

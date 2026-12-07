@@ -296,7 +296,8 @@ public sealed class AgentOrchestratorClient(
         {
             SpecialistListWire result = await SendAsync<SpecialistListWire>(
                 HttpMethod.Get, $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists", ownerUserId, null, cancellationToken);
-            return [.. result.Items.Select(item => item.SpecialistId)];
+            // Map external IDs (google_calendar) back to our internal tool IDs (google-calendar).
+            return [.. result.Items.Select(item => FromExternalId(item.SpecialistId))];
         }
         catch (NotFoundException)
         {
@@ -309,7 +310,7 @@ public sealed class AgentOrchestratorClient(
     {
         await SendAsync<SpecialistItemWire>(
             HttpMethod.Put,
-            $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists/{Uri.EscapeDataString(specialistId)}",
+            $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists/{Uri.EscapeDataString(ToExternalId(specialistId))}",
             ownerUserId,
             new { },
             cancellationToken);
@@ -319,10 +320,12 @@ public sealed class AgentOrchestratorClient(
     {
         try
         {
-            await SendNoContentAsync(
+            // The orchestrator returns 200 with a body on delete, not 204.
+            await SendAsync<SpecialistDeleteWire>(
                 HttpMethod.Delete,
-                $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists/{Uri.EscapeDataString(specialistId)}",
+                $"api/v1/agents/{Uri.EscapeDataString(agentId)}/specialists/{Uri.EscapeDataString(ToExternalId(specialistId))}",
                 ownerUserId,
+                null,
                 cancellationToken);
         }
         catch (NotFoundException)
@@ -331,48 +334,19 @@ public sealed class AgentOrchestratorClient(
         }
     }
 
-    private async Task SendNoContentAsync(HttpMethod method, string path, string ownerUserId, CancellationToken cancellationToken)
-    {
-        if (!settings.Value.Enabled || http.BaseAddress is null)
-        {
-            throw new ServiceUnavailableException(
-                "The AI service is not enabled on this deployment.",
-                new InvalidOperationException("OmniAi:Enabled is false or OmniAi:BaseUrl is not an absolute URL."));
-        }
-
-        using HttpRequestMessage request = new(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.MintForAiService(ownerUserId));
-
-        HttpResponseMessage response;
-        try
-        {
-            response = await http.SendAsync(request, cancellationToken);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "orchestrator.unreachable Method={Method} Path={Path}", method, path);
-            throw new ServiceUnavailableException(Unavailable, ex);
-        }
-
-        using (response)
-        {
-            if (response.StatusCode == HttpStatusCode.NotFound)
-                throw new NotFoundException("The AI service has no record of that.");
-            if (!response.IsSuccessStatusCode)
-            {
-                string detail = await response.Content.ReadAsStringAsync(cancellationToken);
-                logger.LogWarning("orchestrator.failed Method={Method} Path={Path} Status={Status}", method, path, (int)response.StatusCode);
-                logger.LogDebug("orchestrator.failed_body Path={Path} Body={Body}", path, detail);
-                throw new ServiceUnavailableException(Unavailable, new HttpRequestException($"Orchestrator answered {(int)response.StatusCode}.", null, response.StatusCode));
-            }
-        }
-    }
+    // The orchestrator allows only lowercase letters, digits and underscores in specialist IDs.
+    private static string ToExternalId(string toolId) => toolId.Replace('-', '_');
+    private static string FromExternalId(string externalId) => externalId.Replace('_', '-');
 
     private sealed record SpecialistListWire(
         [property: JsonPropertyName("items")] List<SpecialistItemWire> Items);
 
     private sealed record SpecialistItemWire(
         [property: JsonPropertyName("specialist_id")] string SpecialistId);
+
+    private sealed record SpecialistDeleteWire(
+        [property: JsonPropertyName("specialist_id")] string SpecialistId,
+        [property: JsonPropertyName("deleted")] bool Deleted);
 
     private sealed record PageWire<T>(
         [property: JsonPropertyName("items")] List<T> Items,
