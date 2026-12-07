@@ -62,14 +62,19 @@ public sealed class ApiWorkspaceToolsTests
     }
 
     [Fact]
-    public async Task SetAccessAsync_WhileToolsArePeopleOnly_FailsAndSendsNothing()
+    public async Task SetAccessAsync_PutsTheAgentActionsAndReturnsTheAccess()
     {
         (ApiWorkspaceTools store, ControlledHandler handler) = Store(new { });
+        handler.Status = System.Net.HttpStatusCode.OK;
 
-        Assert.False(store.SupportsAgentAccess);
-        await Assert.ThrowsAnyAsync<HttpRequestException>(() =>
-            store.SetAccessAsync(new ToolAgentAccess("agt_1", ConnectionId, ["create-events"], ToolActionMode.Automatic, 0)));
-        Assert.Null(handler.Path);
+        Assert.True(store.SupportsAgentAccess);
+        ToolAgentAccess access = new("agt_1", ConnectionId, ["create-events"], ToolActionMode.AskFirst, 0);
+        ToolAgentAccess result = await store.SetAccessAsync(access);
+
+        Assert.Equal((HttpMethod.Put, $"/api/tools/agents/agt_1/{ConnectionId}"), (handler.Method, handler.Path));
+        Assert.Contains("\"actions\":[\"create-events\"]", handler.Body);
+        Assert.Contains("\"mode\":\"AskFirst\"", handler.Body);
+        Assert.Equal(access, result);
     }
 
     [Fact]
