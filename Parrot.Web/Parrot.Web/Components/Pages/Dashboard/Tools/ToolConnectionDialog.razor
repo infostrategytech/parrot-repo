@@ -448,7 +448,7 @@
     private async Task BeginCoreAsync(bool signInAgain, bool anotherAccount, CancellationToken ct)
     {
         _setup = await Store.BeginAsync(Tool.Id, _current?.Id, signInAgain, ct);
-        _current ??= (await Store.ReadAsync(ct)).Connections.FirstOrDefault(connection => connection.Id == _setup.ConnectionId);
+        _current ??= (await Store.ReadAsync(ct: ct)).Connections.FirstOrDefault(connection => connection.Id == _setup.ConnectionId);
         if (Tool.SignIn == ToolSignIn.Keys) { _publicKey = _secretKey = ""; Go(Step.Keys); return; }
         if (_setup.Authorized) { await EnterConfigureAsync(_setup, ct); return; }
         if (anotherAccount && Store is IToolProviderPreview preview) preview.UseAnotherAccount(_setup.Id);
@@ -518,7 +518,7 @@
         if (ReturnedSetup is not { } id) return;
         _setup = new(id, Guid.Empty, Tool.Id, null, null, false, [], [], false, DateTimeOffset.MaxValue, 0);
         await LoadBackAsync(ct);
-        _current ??= (await Store.ReadAsync(ct)).Connections.FirstOrDefault(connection => connection.Id == _setup?.ConnectionId);
+        _current ??= (await Store.ReadAsync(ct: ct)).Connections.FirstOrDefault(connection => connection.Id == _setup?.ConnectionId);
     }
     // Nothing half-made is left behind: a connection started here and refused is removed, so the card stays as it was.
     private async Task NotConnectedAsync(string? message, CancellationToken ct)

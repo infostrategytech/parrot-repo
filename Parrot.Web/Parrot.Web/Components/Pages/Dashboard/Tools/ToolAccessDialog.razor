@@ -124,7 +124,7 @@
         try
         {
             var ct = _request?.Token ?? CancellationToken.None;
-            var latest = await Store.ReadAsync(ct);
+            var latest = await Store.ReadAsync(ct: ct);
             var mode = Definition.Actions.Any(action => action.CanAskFirst) ? _mode : ToolActionMode.Automatic;
             foreach (var agent in Rows)
             {

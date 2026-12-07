@@ -50,4 +50,15 @@ public interface IAgentOrchestratorClient
     /// switched off since still raised what it raised). Empty when OmniAi is not enabled.
     /// </summary>
     Task<IReadOnlyList<ConversationAgentRef>> ListAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>The specialist tool ids currently connected to an agent (e.g. "google-calendar"). Empty when the agent
+    /// has none, or when OmniAi is not enabled.</summary>
+    Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default);
+
+    /// <summary>Registers a specialist with an agent in the orchestrator so it routes scheduling tool calls to the right
+    /// provider for that agent.</summary>
+    Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a specialist from an agent. Safe to call when the specialist isn't connected.</summary>
+    Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default);
 }

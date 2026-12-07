@@ -205,7 +205,7 @@
         StateHasChanged();
         try
         {
-            var snapshot = await Store.ReadAsync(ct);
+            var snapshot = await Store.ReadAsync(ct: ct);
             // Agents are only needed where they can be given a tool.
             if (Store.SupportsAgentAccess) await AgentsState.LoadAsync();
             if (!ct.IsCancellationRequested && !_disposed)
