@@ -126,13 +126,16 @@ AnthropicSettings anthropicSettings = builder.Configuration.GetSection(Anthropic
 // The options are a singleton so the singleton factory below can share them;
 // the context itself stays one per request. With scoped options, Development's
 // startup validation refuses the factory and the API does not start.
+// Both registrations use the same (capped) connection string, so they share one pool.
+string apiPostgres = Parrot.Infrastructure.Data.PostgresConnections.Harden(
+    builder.Configuration.GetConnectionString("DefaultConnection"), "parrot-api", Parrot.Infrastructure.Data.PostgresConnections.ApiPoolSize);
 builder.Services.AddDbContext<ApplicationDbContext>(
-    options => options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")),
+    options => options.UseNpgsql(apiPostgres),
     contextLifetime: ServiceLifetime.Scoped,
     optionsLifetime: ServiceLifetime.Singleton);
 // Factory for singleton services (e.g. EfCustomerRepository) that create short-lived contexts.
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")),
+    options.UseNpgsql(apiPostgres),
     ServiceLifetime.Singleton);
 
 // Identity
