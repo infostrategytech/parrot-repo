@@ -245,6 +245,7 @@ public sealed class ToolSetupService(
             ("client_id", cs.ClientId!),
             ("redirect_uri", cs.RedirectUri),
             ("response_type", "code"),
+            ("state", state),
         }.Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}"));
 
         logger.LogInformation("Calendly sign-in started. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
