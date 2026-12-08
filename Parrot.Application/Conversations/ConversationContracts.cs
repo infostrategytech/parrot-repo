@@ -322,6 +322,10 @@ public interface IInstagramSender
 {
     Task<string> SendAsync(string accountId, string accessToken, string recipient, string text, CancellationToken ct);
 
+    /// <summary>Uploads the file and sends it as an audio attachment.</summary>
+    Task<string> SendMediaAsync(string accountId, string accessToken, string recipient, string kind, string contentType,
+        string fileName, Stream content, CancellationToken ct);
+
     /// <summary>As <see cref="SendAsync"/>, quoting the message Instagram knows by <paramref name="replyTo"/> (its mid).</summary>
     Task<string> SendReplyAsync(string accountId, string accessToken, string recipient, string text, string replyTo, CancellationToken ct);
 

@@ -105,16 +105,20 @@ public sealed class WhatsAppSender(HttpClient http, IOptions<WhatsAppSettings> o
         }
 
         // Step two: the message that points at it.
+        // Audio kinds must be sent as type="audio" with voice=true so WhatsApp renders the green
+        // waveform voice note; any other type (including "document") arrives as a file attachment.
         bool image = kind == "image";
-        object media = image
-            ? new { id = mediaId, caption }
+        bool audio = kind is MediaKinds.Audio or MediaKinds.Voice;
+        object media = image ? new { id = mediaId, caption }
+            : audio ? (object)new { id = mediaId, voice = true }
             : new { id = mediaId, caption, filename = fileName };
+        string messageType = image ? "image" : audio ? "audio" : "document";
         using HttpRequestMessage send = new(HttpMethod.Post, messages);
         send.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         send.Content = JsonContent.Create(Quoting(new Dictionary<string, object?>
         {
             ["messaging_product"] = "whatsapp", ["recipient_type"] = "individual", ["to"] = recipient,
-            ["type"] = image ? "image" : "document", [image ? "image" : "document"] = media,
+            ["type"] = messageType, [messageType] = media,
         }, replyTo), options: IgnoreNulls);
         using HttpResponseMessage response = await SendTimedAsync(send, "messages", ct);
         if ((int)response.StatusCode >= 500) throw new HttpRequestException("WhatsApp send outcome is uncertain.");

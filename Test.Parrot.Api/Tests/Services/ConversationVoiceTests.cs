@@ -83,6 +83,14 @@ public class ConversationVoiceTests
         ConversationKey = $"facebook:{PageId}:{Psid}", Sequence = 1, Receiver = PageId,
     };
 
+    private static MessageDocument InstagramIncoming(DateTime sentAt) => new InstagramMessageDocument
+    {
+        MessageId = "ig:incoming", OwnerUserId = Owner, Platform = MessagingPlatform.Instagram,
+        ExternalAccountId = "ig123", ChannelId = "ig123", ChannelDisplayName = "", From = Psid,
+        Timestamp = "0", Type = "text", SentAt = sentAt, ReceivedAt = sentAt,
+        ConversationKey = $"instagram:ig123:{Psid}", Sequence = 1, Receiver = "ig123",
+    };
+
     private static OutgoingFile AudioFile(string contentType = "audio/ogg") =>
         new("voice.ogg", contentType, 4096, () => new MemoryStream(new byte[4096]));
 
@@ -139,14 +147,26 @@ public class ConversationVoiceTests
     }
 
     [Fact]
-    public async Task AVoiceSend_WhenTheChannelIsInstagram_IsRefused()
+    public async Task AVoiceNote_ForAnInstagramCustomer_IsStoredAsVoiceKind_AndSentAsAudio()
     {
-        InstagramConnection account = new() { WorkspaceId = Owner, AccountId = "ig123", WebhookVerifiedAt = DateTime.UtcNow, VerifyTokenEncrypted = "encrypted" };
+        InstagramConnection account = new()
+        {
+            WorkspaceId = Owner, AccountId = "ig123", WebhookVerifiedAt = DateTime.UtcNow,
+            VerifyTokenEncrypted = "encrypted", AccessTokenEncrypted = "enc:ig-token",
+        };
         _instagramAccounts.Setup(x => x.GetByOwnerAsync(Owner, It.IsAny<CancellationToken>())).ReturnsAsync(account);
         _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, account.Id)).ReturnsAsync((WhatsAppConnection?)null);
+        _instagramSender.Setup(x => x.SendMediaAsync("ig123", "ig-token", Psid, "audio",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Stream>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("m_ig_voice1");
+        _store.LastIncoming = InstagramIncoming(DateTime.UtcNow);
 
-        await Assert.ThrowsAsync<ValidationException>(() =>
-            Create().SendVoiceAsync(Owner, account.Id, Psid, Guid.NewGuid(), AudioFile(), default));
+        ConversationMessage sent = await Create().SendVoiceAsync(Owner, account.Id, Psid, Guid.NewGuid(), AudioFile(), default);
+
+        Assert.Equal("accepted", sent.Status);
+        MessageAttachment kept = Assert.Single(_store.Messages[sent.Id].Attachments!);
+        Assert.Equal("voice", kept.Kind);
+        Assert.Equal("audio", _store.Messages[sent.Id].Type);
     }
 
     [Fact]

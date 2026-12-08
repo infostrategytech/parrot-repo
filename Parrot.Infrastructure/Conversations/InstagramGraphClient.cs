@@ -173,6 +173,50 @@ public sealed class InstagramSender(HttpClient http, IOptions<InstagramSettings>
         return id.GetString()!;
     }
 
+    public Task<string> SendMediaAsync(string accountId, string accessToken, string recipient, string kind, string contentType,
+        string fileName, Stream content, CancellationToken ct) =>
+        SendFileAsync(accountId, accessToken, recipient, kind, contentType, fileName, content, ct);
+
+    private async Task<string> SendFileAsync(string accountId, string accessToken, string recipient, string kind,
+        string contentType, string fileName, Stream content, CancellationToken ct)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, InstagramGraph.Url(options, $"{Uri.EscapeDataString(accountId)}/messages"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        StreamContent file = new(content);
+        file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        // Instagram's Messaging API accepts the same multipart upload format as Messenger.
+        // Audio always sends as type="audio"; other kinds fall back to "file".
+        string attachmentType = kind is MediaKinds.Audio or MediaKinds.Voice ? "audio" : "file";
+        MultipartFormDataContent form = new()
+        {
+            { new StringContent(JsonSerializer.Serialize(new { id = recipient })), "recipient" },
+            { new StringContent(JsonSerializer.Serialize(new { attachment = new { type = attachmentType, payload = new { is_reusable = false } } })), "message" },
+        };
+        form.Add(file, "filedata", fileName);
+        request.Content = form;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, ct);
+        }
+        finally
+        {
+            MessageMetrics.MetaApiDuration.Record(
+                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds,
+                new KeyValuePair<string, object?>("endpoint", "instagram_messages"));
+        }
+
+        using HttpResponseMessage disposeResponse = response;
+        if ((int)response.StatusCode >= 500) throw new HttpRequestException("Instagram send outcome is uncertain.");
+        if (!response.IsSuccessStatusCode) throw new InstagramRejectedException(await InstagramGraph.ErrorCodeAsync(response, ct));
+        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        if (!json.RootElement.TryGetProperty("message_id", out JsonElement id) || id.ValueKind != JsonValueKind.String
+            || string.IsNullOrEmpty(id.GetString()))
+            throw new JsonException("Instagram returned no message ID.");
+        return id.GetString()!;
+    }
+
     public async Task MarkSeenAsync(string accountId, string accessToken, string recipient, CancellationToken ct)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, InstagramGraph.Url(options, $"{Uri.EscapeDataString(accountId)}/messages"));
