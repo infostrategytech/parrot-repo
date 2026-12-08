@@ -748,9 +748,6 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         if (tikTok is not null && await tikTok.FindConnectionAsync(owner, connectionId, ct) is not null)
             throw new ValidationException("Voice notes cannot be sent on TikTok.");
 
-        if ((await instagramConnections.GetByOwnerAsync(owner, ct))?.Id == connectionId)
-            throw new ValidationException("Voice notes cannot be sent on Instagram yet.");
-
         if (requestId == Guid.Empty || recipient.Length is < 1 or > 32 || !recipient.All(char.IsAsciiDigit))
             throw new ValidationException("Supply a request ID and a numeric recipient.");
 
@@ -775,6 +772,18 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
             if (string.IsNullOrWhiteSpace(page.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(page.PageId))
                 throw new ConflictException("Save the Page and its access token in this Facebook connection's setup before sending.");
             ConversationMessage result = await SendFacebookVoiceAsync(owner, page, recipient, requestId, file, ct);
+            await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
+            return result;
+        }
+
+        InstagramConnection? instagram = await instagramConnections.GetByOwnerAsync(owner, ct);
+        if (instagram is not null && instagram.Id == connectionId)
+        {
+            if (instagram.DisabledAt.HasValue || instagram.WebhookVerifiedAt is null)
+                throw new ConflictException("This connection is disabled or unverified.");
+            if (string.IsNullOrWhiteSpace(instagram.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(instagram.AccountId))
+                throw new ConflictException("Save the account and access token in this Instagram connection's setup before sending.");
+            ConversationMessage result = await SendInstagramVoiceAsync(owner, instagram, recipient, requestId, file, ct);
             await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
             return result;
         }
@@ -856,6 +865,41 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
                     MediaKinds.Audio, file.ContentType, file.FileName ?? "voice.ogg", content, timeout), null);
             }
             catch (FacebookRejectedException ex) { return (null, ex.MetaErrorCode ?? "unknown"); }
+        }, ct, MediaSendBudget);
+    }
+
+    private async Task<ConversationMessage> SendInstagramVoiceAsync(string owner, InstagramConnection connection,
+        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct)
+    {
+        MessageDocument? existing = await store.FindRequestAsync(owner, requestId, ct);
+        if (existing is not null) return MatchVoice(existing, connection.Id, recipient);
+
+        string accessToken = Unprotect(() => instagramProtector.Unprotect(connection.AccessTokenEncrypted!));
+        (MessageDocument latest, string? conversationKey, long? replySequence) = await PrepareAsync(owner, connection.Id, recipient, ct);
+        MessageAttachment attachment = AttachmentFor(owner, requestId, MediaKinds.Voice, file, null);
+
+        DateTime now = DateTime.UtcNow;
+        InstagramMessageDocument doc = new InstagramMessageDocument
+        {
+            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            Platform = MessagingPlatform.Instagram, ExternalAccountId = connection.AccountId!,
+            ChannelId = connection.AccountId!, ChannelDisplayName = connection.Username ?? "",
+            From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeMilliseconds().ToString(), SentAt = now,
+            Type = MediaKinds.Audio, Attachments = [attachment], ReceivedAt = now, StoredAt = now,
+            Outgoing = true, SendStatus = "pending",
+            ConversationKey = conversationKey, Sequence = replySequence, Receiver = latest.Receiver,
+        };
+
+        return await ReserveAndSendAsync(owner, doc, new SendReplyRequest(requestId, ""), latest, async timeout =>
+        {
+            try
+            {
+                if (!await KeepAsync(attachment, file, timeout)) return (null, "storage");
+                await using Stream content = file.Open();
+                return (await instagramSender.SendMediaAsync(connection.AccountId!, accessToken, recipient,
+                    MediaKinds.Audio, file.ContentType, file.FileName ?? "voice.m4a", content, timeout), null);
+            }
+            catch (InstagramRejectedException ex) { return (null, ex.MetaErrorCode ?? "unknown"); }
         }, ct, MediaSendBudget);
     }
 
