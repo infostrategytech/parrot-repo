@@ -109,10 +109,9 @@ public interface IAiOperationsService
     /// in the workspace, on a channel the caller reaches, can be decided; anything else is
     /// <see cref="Domain.Exceptions.NotFoundException"/>, the same whatever the reason. The response's Status is one of
     /// <see cref="ApprovalDecisionStatus"/> when someone decided it first, no turn was waiting on it, or the agent will
-    /// act on it shortly. <paramref name="aiTenantId"/> overrides the tenant sent to the orchestrator when it differs
-    /// from <paramref name="ownerUserId"/> (new accounts where workspace_id ≠ owner user_id).
+    /// act on it shortly.
     /// </summary>
     Task<ApprovalDecisionResponse> DecideApprovalAsync(
         string ownerUserId, string userToken, IReadOnlySet<Guid>? reach, string decidedBy, string approvalId, ApprovalDecisionRequest request,
-        CancellationToken cancellationToken = default, string? aiTenantId = null);
+        CancellationToken cancellationToken = default);
 }

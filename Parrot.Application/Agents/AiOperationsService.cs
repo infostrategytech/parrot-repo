@@ -366,7 +366,7 @@ public sealed class AiOperationsService(
 
     public async Task<ApprovalDecisionResponse> DecideApprovalAsync(
         string ownerUserId, string userToken, IReadOnlySet<Guid>? reach, string decidedBy, string approvalId, ApprovalDecisionRequest request,
-        CancellationToken cancellationToken = default, string? aiTenantId = null)
+        CancellationToken cancellationToken = default)
     {
         string decision = request.Decision?.Trim().ToLowerInvariant() ?? string.Empty;
         if (decision is not (AgentActivityTypes.Resolution.Approved or AgentActivityTypes.Resolution.Denied))
@@ -380,14 +380,11 @@ public sealed class AiOperationsService(
         if (!await IsApprovalWaitingAsync(ownerUserId, userToken, reach, approvalId, cancellationToken))
             throw new NotFoundException(ApprovalNotFound);
 
-        // Use the AI tenant id (owner's user id) for the orchestrator call. For accounts created after multi-business,
-        // workspace_id differs from the owner's user_id, and the orchestrator identifies tenants by user_id.
-        string orchestratorTenant = aiTenantId ?? ownerUserId;
         ApprovalDecisionResult result;
         try
         {
             result = await orchestrator.DecideApprovalAsync(
-                orchestratorTenant, approvalId, new ApprovalDecision(decision, decidedBy, instruction), cancellationToken);
+                ownerUserId, approvalId, new ApprovalDecision(decision, decidedBy, instruction), cancellationToken);
         }
         catch (NotFoundException)
         {

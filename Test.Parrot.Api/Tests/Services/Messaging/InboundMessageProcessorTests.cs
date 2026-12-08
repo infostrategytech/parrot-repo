@@ -749,22 +749,6 @@ public class InboundMessageProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_UsesResolvedOwnerIdForAgentLookup()
-    {
-        // The message's OwnerUserId is a workspace GUID (new account: workspace_id ≠ owner user_id).
-        // The agent lookup must use the resolved owner user_id so the AI service finds the right tenant.
-        FakeAgentChannelLookup lookup = new(isLive: true);
-
-        await Processor(
-                agentChannelLookup: lookup,
-                tenantIdLookup: new FakeTenantIdLookup("owner-user-id"))
-            .ProcessAsync(Inbound(), CancellationToken.None);
-
-        Assert.Equal("owner-user-id", lookup.Asked.Single().WorkspaceId);
-        Assert.Equal(CommsType.UserToAgent, _publisher.Published.Single().Data.CommsType);
-    }
-
-    [Fact]
     public async Task ProcessAsync_InboundWithNoLiveAgent_PublishesUserToTenant()
     {
         await Processor(agentChannelLookup: new FakeAgentChannelLookup(isLive: false))
