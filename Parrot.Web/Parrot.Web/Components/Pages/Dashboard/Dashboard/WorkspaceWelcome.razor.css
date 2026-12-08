@@ -426,3 +426,25 @@
   .workspace-channel-token > ::deep svg { animation: none; opacity: 1; }
   .workspace-orbit-signal { display: none; }
 }
+
+/* Your Name (designer, 7 December 2026): slides in under the business name once it has words, as Confirm Password does
+   on sign-up, and the card eases to its new height. A heading row like Business Logo's, then the two fields. */
+.workspace-person-reveal {
+  /* Missing from the token set: the reveal's length, the sign-up's. */
+  --ds-workspace-reveal: 360ms;
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: workspace-reveal var(--ds-workspace-reveal) cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* Clipped while it opens; a little room inside so the fields' focus rings aren't cut. */
+.workspace-person-reveal__inner { min-height: 0; overflow: hidden; margin: calc(var(--spacing-2xs) * -1); padding: var(--spacing-2xs); }
+@keyframes workspace-reveal {
+  from { grid-template-rows: 0fr; margin-top: calc(var(--spacing-lg) * -1); opacity: 0; }
+  to { grid-template-rows: 1fr; margin-top: 0; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .workspace-person-reveal { animation: none; } }
+.workspace-person { display: grid; gap: var(--spacing-sm); padding-top: var(--spacing-xs); }
+.workspace-person__heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
+.workspace-person__heading > ::deep span:last-child { color: var(--colors-text-muted); }
+.workspace-person__fields { display: grid; gap: var(--spacing-lg); }
+

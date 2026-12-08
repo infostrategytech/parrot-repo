@@ -1,0 +1,20 @@
+/* The agents in a gentle arc, the middle one largest and highest, in a stage only as tall as they are. The outer ones
+   sit a little lower; the stage's foot leaves room for that and for their shadows. */
+.agent-greeting {
+  /* Gap in the token set: the agents' sizes, largest in the middle, and how far the outer ones sit lower. */
+  --ds-agent-greeting-lg: 96px;
+  --ds-agent-greeting-md: 72px;
+  --ds-agent-greeting-sm: 52px;
+  --ds-agent-greeting-drop: 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  padding-bottom: var(--ds-agent-greeting-drop);
+}
+.agent-greeting__agent { flex: none; display: block; }
+.agent-greeting__agent.agent-2 { width: var(--ds-agent-greeting-lg); height: var(--ds-agent-greeting-lg); }
+.agent-greeting__agent.agent-1,
+.agent-greeting__agent.agent-3 { width: var(--ds-agent-greeting-md); height: var(--ds-agent-greeting-md); margin-bottom: calc(var(--ds-agent-greeting-drop) * -0.5); }
+.agent-greeting__agent.agent-0,
+.agent-greeting__agent.agent-4 { width: var(--ds-agent-greeting-sm); height: var(--ds-agent-greeting-sm); margin-bottom: calc(var(--ds-agent-greeting-drop) * -1); }
