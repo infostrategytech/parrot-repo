@@ -31,8 +31,7 @@ public class AgentController : ControllerBase
     public async Task<IActionResult> CreateAgent([FromBody] AgentInfo agentInfo)
     {
         RequireChannels(agentInfo.Channels);
-        string userId = Owner();
-        AgentResponse agent = await _agentService.CreateAsync(userId, agentInfo);
+        AgentResponse agent = await _agentService.CreateAsync(Owner(), OwnerUserId(), agentInfo);
         return CreatedAtAction(nameof(GetAgent), new { id = agent.Id }, agent);
     }
 
@@ -64,8 +63,7 @@ public class AgentController : ControllerBase
     {
         await ReachableAgentAsync(id);
         RequireChannels(agentInfo.Channels);
-        string userId = Owner();
-        AgentResponse agent = await _agentService.UpdateAsync(userId, id, agentInfo);
+        AgentResponse agent = await _agentService.UpdateAsync(Owner(), OwnerUserId(), id, agentInfo);
         return Ok(agent);
     }
 
@@ -75,8 +73,7 @@ public class AgentController : ControllerBase
     public async Task<IActionResult> SetLive(Guid id, [FromBody] AgentLiveRequest request)
     {
         await ReachableAgentAsync(id);
-        string userId = Owner();
-        AgentResponse agent = await _agentService.SetLiveAsync(userId, id, request.On);
+        AgentResponse agent = await _agentService.SetLiveAsync(Owner(), OwnerUserId(), id, request.On);
         return Ok(agent);
     }
 
@@ -85,8 +82,7 @@ public class AgentController : ControllerBase
     public async Task<IActionResult> DeleteAgent(Guid id)
     {
         await ReachableAgentAsync(id);
-        string userId = Owner();
-        await _agentService.DeleteAsync(userId, id);
+        await _agentService.DeleteAsync(Owner(), OwnerUserId(), id);
         return NoContent();
     }
 
@@ -116,5 +112,11 @@ public class AgentController : ControllerBase
 
     private string Owner() =>
         User.WorkspaceId()
-            ?? throw new InvalidOperationException("User ID claim not found.");
+            ?? throw new InvalidOperationException("workspace_id claim not found.");
+
+    // The workspace owner's actual user id (sub claim). For accounts predating multi-business
+    // this equals Owner(); for newer accounts workspace.Id is a GUID that differs from the userId.
+    private string OwnerUserId() =>
+        User.AiTenantId()
+            ?? throw new InvalidOperationException("owner_id and workspace_id claims not found.");
 }
