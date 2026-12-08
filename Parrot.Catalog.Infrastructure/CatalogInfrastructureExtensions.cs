@@ -35,11 +35,13 @@ public static class CatalogInfrastructureExtensions
         services.TryAddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
         services.AddScoped<TenantConnectionInterceptor>();
 
+        string writer = CatalogConnections.Harden(options.ConnectionStrings.Writer, "catalog-api:writer", CatalogConnections.WriterPoolSize);
+        string reader = CatalogConnections.Harden(options.ConnectionStrings.Reader, "catalog-api:reader", CatalogConnections.ReaderPoolSize);
         services.AddDbContext<CatalogDbContext>((sp, o) => o
-            .UseNpgsql(options.ConnectionStrings.Writer, n => n.MigrationsHistoryTable("__ef_migrations_history", ModelConventions.Schema))
+            .UseNpgsql(writer, n => n.MigrationsHistoryTable("__ef_migrations_history", ModelConventions.Schema))
             .AddInterceptors(sp.GetRequiredService<TenantConnectionInterceptor>()));
         services.AddDbContext<CatalogReadDbContext>((sp, o) => o
-            .UseNpgsql(options.ConnectionStrings.Reader)
+            .UseNpgsql(reader)
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
             .AddInterceptors(sp.GetRequiredService<TenantConnectionInterceptor>()));
 
@@ -79,7 +81,8 @@ public static class CatalogInfrastructureExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<CatalogMetrics>();
         services.AddMemoryCache();
-        services.AddDbContext<RelayDbContext>(o => o.UseNpgsql(options.ConnectionStrings.Relay));
+        string relay = CatalogConnections.Harden(options.ConnectionStrings.Relay, "catalog-relay", CatalogConnections.RelayPoolSize);
+        services.AddDbContext<RelayDbContext>(o => o.UseNpgsql(relay));
 
         if (string.Equals(options.Relay.Bus, "Null", StringComparison.OrdinalIgnoreCase))
         {

@@ -49,7 +49,7 @@ builder.Services.AddSingleton<IMongoClient>(sp =>
     new MongoClient(sp.GetRequiredService<IOptions<MongoDbSettings>>().Value.ConnectionString));
 
 string postgresConnection = builder.Configuration.GetConnectionString("DefaultConnection") is { Length: > 0 } connection
-    ? connection
+    ? PostgresConnections.Harden(connection, $"parrot-worker:{builder.Configuration["Worker:Roles"] ?? "all"}", PostgresConnections.WorkerPoolSize)
     : throw new InvalidOperationException("ConnectionStrings__DefaultConnection is required to record connection receipts. Use the same PostgreSQL database as the API.");
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options => options.UseNpgsql(postgresConnection));
 builder.Services.AddSingleton<IConnectionMessageReceipt, ConnectionMessageReceipt>();
