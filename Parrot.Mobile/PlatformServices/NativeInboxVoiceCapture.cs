@@ -63,7 +63,9 @@ public sealed class NativeInboxVoiceCapture : IInboxVoiceCapture
             if (!_finished && !_paused)
             {
 #if ANDROID
-                try { level = Math.Clamp((_recorder?.MaxAmplitude ?? 0) / 32767d, 0, 1); } catch { _failed = true; }
+                // The loudest moment since the last reading, on a decibel scale (-48 dB to -6 dB), so speech fills the wave as it
+                // sounds rather than sitting low; silence stays near 0.
+                try { var peak = _recorder?.MaxAmplitude ?? 0; level = peak <= 0 ? 0 : Math.Clamp((20 * Math.Log10(peak / 32767d) + 48) / 42, 0, 1); } catch { _failed = true; }
 #elif IOS
                 if (_recorder?.Recording != true) _failed = true;
                 _recorder?.UpdateMeters(); level = Math.Clamp(Math.Pow(10, (_recorder?.AveragePower(0) ?? -80) / 30), 0, 1);

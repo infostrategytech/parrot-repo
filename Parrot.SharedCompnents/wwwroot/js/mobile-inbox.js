@@ -82,10 +82,15 @@ export function bindThread(timeline, dotnet = null) {
         settle(); holdCancel();
         const bubble = dotnet && event.target.closest?.('.mobile-message__bubble');
         const message = bubble?.closest('[data-message-id]');
-        if (!message || event.target.closest('button, a')) return;
-        startX = event.clientX; startY = event.clientY; held = bubble;
+        if (!message) return;
+        // A swipe can start anywhere on the bubble, its play button or photo too, as WhatsApp's (designer, 7 December
+        // 2026: a voice message couldn't be swiped from its play button). Holding a button stays the button's.
+        const onControl = !!event.target.closest('button, a');
+        startX = event.clientX; startY = event.clientY;
         // Leave the OS edge-back area alone. Scroll retains ownership until horizontal intent is clear.
         if (message.dataset.canReply !== 'false' && event.isPrimary !== false && startX > 24 && startX < (globalThis.innerWidth ?? Infinity) - 24) swipe = { bubble, message, id: event.pointerId, at: event.timeStamp || Date.now(), dx: 0, active: false };
+        if (onControl) return;
+        held = bubble;
         hold = setTimeout(() => { swipe = null; guardGhostClick(); bubble.classList.add('is-held'); navigator.vibrate?.(10); dotnet.invokeMethodAsync('MessageHeld', message.dataset.messageId); setTimeout(holdCancel, 200); }, 450);
     };
     const holdMove = event => {
@@ -107,6 +112,8 @@ export function bindThread(timeline, dotnet = null) {
         const elapsed = current ? Math.max(1, (event.timeStamp || Date.now()) - current.at) : 1;
         const reply = current?.active && (current.dx >= 48 || current.dx >= 24 && current.dx / elapsed > .45);
         settle(); holdCancel();
+        // A swipe that moved the bubble isn't a tap on what it started on (play, a photo).
+        if (current?.active) guardGhostClick();
         if (reply) { navigator.vibrate?.(8); dotnet.invokeMethodAsync('MessageReplyRequested', current.message.dataset.messageId); }
     };
     const cancelGesture = () => { settle(); holdCancel(); };

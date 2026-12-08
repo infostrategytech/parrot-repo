@@ -86,22 +86,6 @@
 
 /* ── Today ── its four tiles are AgentTodayTiles (shared with the Agents list). */
 
-/* ── Last 7 days ── as the web's: each day's number, its bar, its name; today in the brand colour, the days before in
-   the brand's muted tint, a day with nothing in the no-data colour. */
-.agent-page__week { --ds-agent-week: 72px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--spacing-xs); }
-.agent-page__day { display: grid; grid-template-rows: auto var(--ds-agent-week) auto; justify-items: center; gap: var(--spacing-xs); }
-.agent-page__day ::deep .agent-page__day-value { color: var(--colors-text-secondary); }
-.agent-page__day ::deep .agent-page__day-name { color: var(--colors-text-muted); }
-.agent-page__day.is-today ::deep .agent-page__day-value, .agent-page__day.is-today ::deep .agent-page__day-name { color: var(--colors-text-primary); }
-/* Bars grow from the baseline with transform only, in one wave (shrinking gaps), never from nothing. */
-.agent-page__bar {
-    align-self: end; width: 100%; height: calc(var(--ds-agent-week) * var(--ds-bar)); border-radius: var(--radius-radius-sm) var(--radius-radius-sm) 0 0;
-    background: var(--colors-accent-brand-muted); transform-origin: bottom;
-    animation: agent-page-bar 320ms var(--ds-agent-out) calc(120ms + var(--ds-bar-delay, 0ms)) both;
-}
-.agent-page__day.is-today .agent-page__bar { background: var(--colors-chart-chart-1); }
-.agent-page__day.is-empty .agent-page__bar { background: var(--colors-chart-no-data); }
-
 /* ── Recent conversations ── a MobileGroup, as the web's card: each chat a row, its outcome under its name. */
 .agent-page ::deep .agent-page__chat {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-2xs) var(--spacing-md);
@@ -141,7 +125,6 @@
 
 @keyframes agent-page-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes agent-page-swap { from { opacity: 0; filter: blur(2px); } }
-@keyframes agent-page-bar { from { transform: scaleY(.2); opacity: 0; } }
 @keyframes agent-page-done { from { transform: scale(.7); } }
 @keyframes agent-page-lit {
     0% { box-shadow: 0 0 0 0 var(--colors-accent-brand-subtle); }
@@ -151,7 +134,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .agent-page__body, .agent-page__live { animation: agent-page-swap 160ms ease both; }
-    .agent-page__bar, .agent-ready__step.is-done .agent-ready__mark, .agent-ready__step.is-lit .agent-ready__mark { animation: none; }
+    .agent-ready__step.is-done .agent-ready__mark, .agent-ready__step.is-lit .agent-ready__mark { animation: none; }
     .agent-page ::deep .agent-page__face:active, .agent-page ::deep .agent-page__needs:active, .agent-page ::deep .agent-page__delete:active,
     .agent-page ::deep .agent-page__press:active:not(:disabled), .agent-page__footer ::deep .agent-page__press:active:not(:disabled) { transform: none; }
 }

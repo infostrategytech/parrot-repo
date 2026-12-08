@@ -131,7 +131,8 @@ export function bindSheet(surface, dotnet) {
         const first = recent[0], last = recent.at(-1);
         const velocity = last && first && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
         const far = offset > Math.min(120, (surface.offsetHeight || 0) * 0.25);
-        if (offset > 0 && (far || velocity > flick)) {
+        // A sheet that must be finished (data-sheet-locked) only stretches and settles back.
+        if (offset > 0 && (far || velocity > flick) && surface.dataset.sheetLocked !== 'true') {
             // Carry on downwards from the finger, then let the page close it (which waits for this same exit).
             closeSheet(surface);
             dotnet.invokeMethodAsync('OnEscapeAsync');

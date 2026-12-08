@@ -7,6 +7,7 @@
 @inject MobileAuthSession Session
 @inject IServiceProvider Services
 @inject MobileHostState Host
+@inject MobileLastPlace LastPlace
 
 @* Creating an account, one thing at a time (designer, 24 November 2026: as an AI app does it): the email, then a
    password on its own screen (with the eye to check it, no second box to type it again, as Google, Instagram and
@@ -14,20 +15,16 @@
    suggestion, then the business. Signing in with an email that was never verified comes straight to the code. *@
 <PageTitle>@MobileBrand.PageTitle(Verify ? "Check your email" : "Create your account")</PageTitle>
 
-<AuthScreen OnBack="Back" BackLabel="@(Verify || _step == Step.Password ? "Change email" : "Back")" Busy="_busy">
-    <Title>@(Verify ? "Check your email" : _step == Step.Email ? "Create your account" : "Create a password")</Title>
+<AuthScreen OnBack="Back" BackLabel="@(Verify ? "Change email" : "Back")" Busy="_busy">
+    <Title>@(Verify ? "Check your email" : "Create your account")</Title>
     <Description>
         @if (Verify && !string.IsNullOrEmpty(_email))
         {
             <text>Enter the 6-digit code we sent to <strong>@_email</strong>.</text>
         }
-        else if (!Verify && _step == Step.Email)
-        {
-            <text>Start with your email. You’ll name your business next.</text>
-        }
         else if (!Verify)
         {
-            <text>For <strong>@_email</strong></text>
+            <text>Get started now. You can tell us about your business once you’re inside.</text>
         }
     </Description>
     <ChildContent>
@@ -51,20 +48,25 @@
         }
         else
         {
+            @* One screen, as the web's sign-up (designer, 7 December 2026: not split): the email and a password together;
+               Confirm password slides in once a password is being typed, and away again if it's deleted. *@
             <form id="mobile-register" class="auth-form" novalidate @onsubmit="RegisterAsync" @onsubmit:preventDefault="true">
-                <div class="@(_step == Step.Password ? "auth-form__kept" : null)" aria-hidden="@(_step == Step.Password ? "true" : null)">
-                    <Input @ref="_emailField" Id="mobile-register-email" FloatingLabel="Email address" Type="email" Value="@_email" ValueChanged="ChangeEmail"
-                           Disabled="@_busy" Error="@(_emailError is not null)" HelperText="@_emailError" HelperTextStyle="TextStyle.Small12Medium"
-                           autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="next"
-                           tabindex="@(_step == Step.Password ? "-1" : null)" />
-                </div>
-                @if (_step == Step.Password)
+                <Input @ref="_emailField" Id="mobile-register-email" FloatingLabel="Email address" Type="email" Value="@_email" ValueChanged="ChangeEmail"
+                       Disabled="@_busy" Error="@(_emailError is not null)" HelperText="@_emailError" HelperTextStyle="TextStyle.Small12Medium"
+                       autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="next" />
+                <PasswordInput Id="mobile-register-password" FloatingLabel="Password" IsNew MaxLength="128" Value="@_password"
+                               ValueChanged="ChangePassword" Disabled="@_busy" ErrorText="@_passwordError" HelperTextStyle="TextStyle.Small12Medium" ShowIcon="false" />
+                @if (_confirmShown)
                 {
-                    <PasswordInput @ref="_passwordField" Id="mobile-register-password" FloatingLabel="Password" IsNew MaxLength="128" Value="@_password"
-                                   ValueChanged="ChangePassword" Disabled="@_busy" ErrorText="@_passwordError" HelperTextStyle="TextStyle.Small12Medium" ShowIcon="false" />
+                    <div class="auth-enroll__reveal @(_confirmLeaving ? "is-leaving" : null)" inert="@_confirmLeaving">
+                        <div class="auth-enroll__reveal-inner">
+                            <PasswordInput Id="mobile-register-confirm" FloatingLabel="Confirm password" IsNew ShowStrength="false" MaxLength="128" Value="@_confirm"
+                                           ValueChanged="ChangeConfirm" Disabled="@_busy" ErrorText="@_confirmError" HelperTextStyle="TextStyle.Small12Medium" ShowIcon="false" />
+                        </div>
+                    </div>
                 }
                 @if (_error is not null) { <InlineError Message="@_error" /> }
-                @if (Demo is not null && _step == Step.Email)
+                @if (Demo is not null)
                 {
                     <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="auth-screen__note">Preview: use an address ending in @@yara.test. No email is sent.</Typography>
                 }
@@ -74,30 +76,24 @@
     <Footer>
         @if (Enrollment.Available && !Verify)
         {
-            @if (_step == Step.Password)
-            {
-                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="auth-screen__note">By creating an account, you agree to yára’s Terms and Privacy Policy.</Typography>
-            }
-            <Button Size="ButtonSize.Large" Type="ButtonType.Submit" form="mobile-register" Busy="_busy" disabled="@_busy">@(_step == Step.Email ? "Continue" : "Create account")</Button>
-            @if (_step == Step.Email)
-            {
-                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="LogIn">Already have an account? Log in</Button>
-            }
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="auth-screen__note">By creating an account, you agree to yára’s Terms and Privacy Policy.</Typography>
+            <Button Size="ButtonSize.Large" Type="ButtonType.Submit" form="mobile-register" Busy="_busy" disabled="@_busy">Create account</Button>
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="LogIn">Already have an account? Log in</Button>
         }
     </Footer>
 </AuthScreen>
 
 @code {
-    private enum Step { Email, Password }
-
     [Parameter] public bool Verify { get; set; }
 
     private readonly CancellationTokenSource _lifetime = new();
-    private Step _step;
-    private string? _email, _password, _emailError, _passwordError, _error;
+    private string? _email, _password, _confirm, _emailError, _passwordError, _confirmError, _error;
     private bool _busy, _focusNext = true;
+    // Confirm password: shown while a password is typed; _confirmLeaving holds it for its slide away.
+    private bool _confirmShown, _confirmLeaving;
+    private int _confirmTurn;
+    private static readonly TimeSpan ConfirmSlide = TimeSpan.FromMilliseconds(360);
     private Input? _emailField;
-    private PasswordInput? _passwordField;
     private IMobileDemoVerification? Demo => Services.GetService(typeof(IMobileDemoVerification)) as IMobileDemoVerification;
     private IMobileEmailApp? Mail => Services.GetService(typeof(IMobileEmailApp)) as IMobileEmailApp;
 
@@ -108,36 +104,49 @@
     }
 
 
-    // The cursor goes where the step wants typing: the email, or the password once it shows (the keyboard stays up).
+    // The cursor starts in the email, with the keyboard up.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!_focusNext || Verify) return;
         _focusNext = false;
         try
         {
-            if (_step == Step.Password && _passwordField is not null) await _passwordField.FocusAsync();
-            else if (_step == Step.Email && _emailField is not null) await _emailField.FocusAsync();
+            if (_emailField is not null) await _emailField.FocusAsync();
         }
         catch (Microsoft.JSInterop.JSException) { }
         catch (Microsoft.JSInterop.JSDisconnectedException) { }
     }
 
     private void ChangeEmail(string? value) { _email = value; _emailError = _error = null; }
-    private void ChangePassword(string? value) { _password = value; _passwordError = _error = null; }
+    private void ChangePassword(string? value)
+    {
+        _password = value; _passwordError = _error = null;
+        if (!string.IsNullOrEmpty(value)) { _confirmShown = true; _confirmLeaving = false; _confirmTurn++; }
+        else if (_confirmShown && !_confirmLeaving) _ = HideConfirmAsync(++_confirmTurn);
+    }
+
+    private void ChangeConfirm(string? value) { _confirm = value; _confirmError = _error = null; }
+
+    private async Task HideConfirmAsync(int turn)
+    {
+        _confirmLeaving = true;
+        await Task.Delay(ConfirmSlide);
+        if (turn != _confirmTurn) return;   // Typing again: it stays.
+        _confirmShown = _confirmLeaving = false;
+        _confirm = _confirmError = null;
+        await InvokeAsync(StateHasChanged);
+    }
 
     private void Back()
     {
         if (Verify) { EditEmail(); return; }
-        if (_step == Step.Password) { _step = Step.Email; _password = _passwordError = _error = null; _focusNext = true; return; }
         Draft.Email = null;
         Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
     }
 
     private bool BackRequested()
     {
-        if (Verify || _step != Step.Password || _busy) return false;
-        _ = InvokeAsync(() => { Back(); StateHasChanged(); });
-        return true;
+        return false;
     }
 
     private void LogIn()
@@ -152,21 +161,20 @@
         var email = _email?.Trim() ?? "";
         _emailError = email.Length == 0 ? "Enter your email address." :
             !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email) ? "Enter a valid email address." : null;
-        if (_emailError is not null) { _step = Step.Email; _focusNext = true; return; }
-        if (_step == Step.Email) { _email = email; _step = Step.Password; _focusNext = true; return; }
         _passwordError = string.IsNullOrEmpty(_password) ? "Create a password." :
             _password.Length > 128 || !PasswordRules.MeetsAll(_password) ? "Use at least 8 characters with uppercase, lowercase and a number." : null;
-        if (_passwordError is not null) return;
+        _confirmError = _passwordError is not null ? null : string.IsNullOrEmpty(_confirm) ? "Enter your password again." :
+            _confirm != _password ? "The passwords don’t match." : null;
+        if (_emailError is not null || _passwordError is not null || _confirmError is not null) return;
 
         _busy = true;
         _error = null;
         try
         {
-            // One box on the phone: the API's confirmation is the same password.
-            var result = await Enrollment.RegisterAsync(email, _password!, _password!, _lifetime.Token);
+            var result = await Enrollment.RegisterAsync(email, _password!, _confirm!, _lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
             if (result.Problem != MobileEnrollmentProblem.None) { _error = ProblemText(result.Problem); return; }
-            _password = null;
+            _password = _confirm = null;
             if (result.Session is not null) { Finish(result.Session); return; }
             Draft.Email = email;
             Draft.FromSignIn = false;
@@ -219,8 +227,11 @@
         Draft.Email = null;
         Draft.FromSignIn = false;
         if (session is null || !Session.Start(session)) { Nav.NavigateTo(MobileRoutes.SignIn, replace: true); return CodeEntry.Outcome.Ok; }
-        var needsSetup = session.NeedsWorkspaceSetup ?? !fromSignIn;
-        Nav.NavigateTo(needsSetup ? MobileRoutes.SetUpBusiness : MobileRoutes.Overview, replace: true);
+        // A new account opens on Overview with Welcome to yára over it, as the web's dashboard does.
+        Host.WelcomePending = session.NeedsWorkspaceSetup ?? !fromSignIn;
+        // A new account starts on Overview, not where someone last was on this phone.
+        if (Host.WelcomePending) LastPlace.Forget();
+        Nav.NavigateTo(MobileRoutes.Overview, replace: true);
         return CodeEntry.Outcome.Ok;
     }
 

@@ -1,156 +1,18 @@
 @namespace Parrot.Mobile.Components.Features.Auth
 @attribute [Route(MobileRoutes.SetUpBusiness)]
+@attribute [Route(MobileRoutes.AddWorkspace)]
 @layout BareLayout
-@implements IDisposable
 @inject NavigationManager Nav
-@inject IMobileWorkspaceSetup Setup
-@inject IInboxAttachmentDevice Device
 @inject MobileHostState Host
-@inject IMobilePush Push
-@inject MobileAuthSession Session
 
-@* The last step of a new account (the web's "Welcome to yára"): the business's name, which is what the team and
-   the AI call it, and its logo if it's to hand, from the camera or the gallery. Then the app opens on Overview. *@
-<PageTitle>@MobileBrand.PageTitle("Name your business")</PageTitle>
-
-<AuthScreen>
-    <Title>Name your business</Title>
-    <Description>It’s what your team and your AI call it. You can change it later.</Description>
-    <ChildContent>
-        @if (!Setup.Available)
-        {
-            <InlineError Tone="InlineErrorTone.Info" Message="Setting up a business isn’t available in this build." />
-        }
-        else
-        {
-            <form id="mobile-business" class="auth-form" novalidate @onsubmit="CreateAsync" @onsubmit:preventDefault="true">
-                <RowButton Class="auth-business__logo" Disabled="_busy" aria-label="@(_logo is null ? "Add your logo" : "Change your logo")" OnClick="@(() => _choosing = true)">
-                    <span class="auth-business__mark" aria-hidden="true">
-                        @if (_logo is { } logo)
-                        {
-                            <img src="@logo" alt="" />
-                        }
-                        else if (Initial is { } initial)
-                        {
-                            <Typography TextStyle="TextStyle.HeadingH3Semibold">@initial</Typography>
-                        }
-                        else
-                        {
-                            <Icon Name="IconName.RiStore2Fill" Size="IconSize.Lg" />
-                        }
-                        <span class="auth-business__camera"><Icon Name="IconName.RiCameraFill" Size="IconSize.Sm" /></span>
-                    </span>
-                    <span class="auth-business__copy">
-                        <Typography TextStyle="TextStyle.BodyDefaultSemibold">@(_logo is null ? "Add your logo" : "Your logo")</Typography>
-                        <Typography TextStyle="TextStyle.Small12Medium" Class="auth-business__muted">@(_logo is null ? "Optional. You can add it later." : "Tap to change it.")</Typography>
-                    </span>
-                </RowButton>
-                <Input Id="mobile-business-name" FloatingLabel="Business name" Value="@_name" ValueChanged="ChangeName" maxlength="80"
-                       Error="@(_nameError is not null)" HelperText="@_nameError" HelperTextStyle="TextStyle.Small12Medium" Disabled="@_busy"
-                       autocomplete="organization" autocapitalize="words" enterkeyhint="done" />
-                @if (_error is not null) { <InlineError Message="@_error" /> }
-            </form>
-        }
-    </ChildContent>
-    <Footer>
-        @if (Setup.Available)
-        {
-            <Button Size="ButtonSize.Large" Type="ButtonType.Submit" form="mobile-business" Busy="_busy" disabled="@_busy">Continue</Button>
-        }
-        @if (Session.NeedsWorkspaceSetup)
-        {
-            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_busy" @onclick="SignOut">Sign out</Button>
-        }
-    </Footer>
-</AuthScreen>
-
-<MobileSheet Open="_choosing" Title="Your logo" OnClose="@(() => _choosing = false)">
-    <div class="auth-business__ways">
-        <MobileMenuRow Label="Take a photo" Glyph="IconName.RiCameraFill" OnClick="@(() => PickAsync(InboxFileSource.Camera))" />
-        <MobileMenuRow Label="Choose from gallery" Glyph="IconName.RiImageFill" OnClick="@(() => PickAsync(InboxFileSource.Photos))" />
-        @if (_logo is not null)
-        {
-            <MobileMenuRow Label="Remove logo" Glyph="IconName.RiDeleteBin6Fill" OnClick="RemoveLogo" />
-        }
-    </div>
-</MobileSheet>
+@* The old screens for naming a business. Both are modals over Overview now (designer, 7 December 2026: as the web):
+   Welcome to yára and Add another workspace (WorkspaceWelcomeSheet). An old address leads to Overview; the first
+   step's opens the welcome there. *@
 
 @code {
-    private readonly CancellationTokenSource _life = new();
-    private string? _name, _nameError, _error, _logo, _logoType;
-    private ReadOnlyMemory<byte>? _logoBytes;
-    private bool _busy, _choosing;
-
-    private string? Initial => _name?.Trim() is { Length: > 0 } name ? name[..1].ToUpperInvariant() : null;
-
-    protected override void OnInitialized() => Host.BackRequested += BackRequested;
-
-    private void ChangeName(string? value) { _name = value; _nameError = _error = null; }
-
-    private async Task PickAsync(InboxFileSource source)
+    protected override void OnInitialized()
     {
-        _choosing = false;
-        try
-        {
-            if (await Device.PickAsync(source, _life.Token) is not { IsImage: true } photo) return;
-            if (photo.Content.Length > 2 * 1024 * 1024) { _error = "That photo is too big. Choose one under 2 MB."; return; }
-            _logoBytes = photo.Content;
-            _logoType = photo.ContentType;
-            _logo = $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.Content.Span)}";
-            _error = null;
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error) when (error is InvalidOperationException or NotSupportedException or IOException) { _error = "We couldn’t use that photo. Try another one."; }
-    }
-
-    private void RemoveLogo() { _choosing = false; _logo = _logoType = null; _logoBytes = null; }
-
-    private async Task CreateAsync()
-    {
-        if (_busy || !Setup.Available) return;
-        var name = _name?.Trim() ?? "";
-        _nameError = name.Length == 0 ? "Enter your business name." : null;
-        if (_nameError is not null) return;
-        _busy = true;
-        _error = null;
-        var completingLiveSetup = Session.NeedsWorkspaceSetup;
-        try
-        {
-            var problem = await Setup.CreateAsync(name, _logoBytes, _logoType, _life.Token);
-            // Made: whether the phone may notify comes next, once, while there's a reason to say why.
-            if (problem == MobileWorkspaceSetupProblem.None)
-            {
-                var ask = !completingLiveSetup && Push.Available && await Push.PermissionAsync() == MobilePushPermission.NotAsked;
-                Nav.NavigateTo(ask ? MobileRoutes.AllowNotifications : MobileRoutes.Overview, replace: true);
-                return;
-            }
-            if (problem == MobileWorkspaceSetupProblem.NameRequired) _nameError = "Enter your business name.";
-            else if (problem == MobileWorkspaceSetupProblem.LogoNotSaved) _error = "We couldn’t save your logo. Try another image or remove it and continue.";
-            else _error = problem == MobileWorkspaceSetupProblem.Offline ? "We couldn’t reach yára. Check your connection and try again." : "We couldn’t save that. Try again in a moment.";
-        }
-        catch (OperationCanceledException) { }
-        catch (HttpRequestException) { _error = "We couldn’t reach yára. Check your connection and try again."; }
-        finally { _busy = false; }
-    }
-
-    private void SignOut()
-    {
-        Session.End();
-        Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
-    }
-
-    // Back has nowhere to go: the account is made, and the business is the last step. It closes the logo sheet.
-    private bool BackRequested()
-    {
-        if (!_choosing) return true;
-        _ = InvokeAsync(() => { _choosing = false; StateHasChanged(); });
-        return true;
-    }
-
-    public void Dispose()
-    {
-        Host.BackRequested -= BackRequested;
-        _life.Cancel();
-        _life.Dispose();
+        if (MobileNavigationMap.PathOnly(Nav.ToBaseRelativePath(Nav.Uri)) == MobileRoutes.SetUpBusiness) Host.WelcomePending = true;
+        Nav.NavigateTo(MobileRoutes.Overview, replace: true);
     }
 }

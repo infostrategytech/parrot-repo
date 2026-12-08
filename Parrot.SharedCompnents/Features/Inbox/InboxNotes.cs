@@ -30,13 +30,26 @@ public sealed class UnavailableInboxNotes : IInboxNotes
     public Task<InboxNote> AddAsync(string workspace, InboxConversationKey key, string text, string? about, CancellationToken cancellationToken) => throw Unavailable();
 }
 
-/// <summary>A reply the business reuses (delivery fees, bank details, a price list). No backend service exists yet.</summary>
-public sealed record InboxSavedReply(string Id, string Title, string Text);
+/// <summary>A reply the business reuses (delivery fees, bank details, a price list), shared by the whole workspace.</summary>
+public sealed record InboxSavedReply(string Id, string Title, string Text)
+{
+    public const int MaxTitle = 100;
+    public const int MaxText = 2000;
+}
 
 public interface IInboxSavedReplies
 {
     bool Available => true;
     Task<IReadOnlyList<InboxSavedReply>> ListAsync(string workspace, CancellationToken cancellationToken);
+
+    /// <summary>Whether this person may add, change and delete the workspace's saved replies (the reply permission).</summary>
+    bool CanManage => false;
+    Task<InboxSavedReply> CreateAsync(string workspace, string title, string text, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Saved replies can’t be added here yet.");
+    Task<InboxSavedReply> UpdateAsync(string workspace, string id, string title, string text, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Saved replies can’t be changed here yet.");
+    Task DeleteAsync(string workspace, string id, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Saved replies can’t be deleted here yet.");
 }
 
 public sealed class UnavailableInboxSavedReplies : IInboxSavedReplies

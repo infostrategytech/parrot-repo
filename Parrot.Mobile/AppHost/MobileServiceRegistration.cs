@@ -22,7 +22,8 @@ public static class MobileServiceRegistration
         services.AddScoped<MobileSignInDraft>();
         services.AddScoped<IMobileTwoFactorSignIn, UnavailableMobileTwoFactorSignIn>();
         services.AddScoped<IMobileWorkspaceSetup, UnavailableMobileWorkspaceSetup>();
-        // Settings › Business profile: the open business's name, logo and details (demo only until the API keeps them).
+        services.AddScoped<IMobileWorkspaceCreation, UnavailableMobileWorkspaceCreation>();
+        // Settings › Business profile: live registration adds the workspace name and logo; extra details are demo only.
         services.AddScoped<IMobileBusinessProfile, UnavailableMobileBusinessProfile>();
         services.AddScoped<Parrot.SharedComponents.Features.Billing.IWorkspaceBilling, Parrot.SharedComponents.Features.Billing.UnavailableWorkspaceBilling>();
         services.AddScoped<IMobileEnrollment, UnavailableMobileEnrollment>();
@@ -48,6 +49,12 @@ public static class MobileServiceRegistration
         // Agents: the list and an agent's page share one view of them; which agents have been tested as a customer.
         services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.AgentReadiness>();
         services.AddScoped<MobileAgents>();
+        // Telling an agent its job through the AI service: the real app connects it (MobileLiveBackend).
+        services.AddScoped<IMobileOrientation, UnavailableMobileOrientation>();
+        // The live voice call with the AI (the web's ai-voice.js, in the app's page).
+        services.AddScoped<Parrot.SharedComponents.Services.AiVoiceInterop>();
+        services.AddScoped<IMobileAiActivity, UnavailableMobileAiActivity>();
+        services.AddScoped<IMobileAgentDirectory, UnavailableMobileAgentDirectory>();
         // With sample data the phone posts its own notifications; in the real app the API sends them.
         services.AddScoped(provider => new MobileNotificationDelivery(
             provider.GetRequiredService<Parrot.Web.Features.Notifications.INotificationFeed>(),

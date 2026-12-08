@@ -38,8 +38,14 @@ await UseRole("Member", "conversations.view", "conversations.reply", "conversati
 var list = await inbox.ListAsync(workspace, 0, ct);
 Check(list.Items.Single().AgentHint?.State == InboxAgentQueueState.NeedsAnswer, "The API's pending question should appear in Needs you.");
 var thread = await inbox.ReadAsync(workspace, key, null, ct);
-Check(thread.Messages.Count == 1 && thread.Messages[0].AgentsInvolved.Select(agent => agent.Id).SequenceEqual(["one", "two"]),
+Check(thread.Messages.Count == 2 && thread.Messages[0].AgentsInvolved.Select(agent => agent.Id).SequenceEqual(["one", "two"]),
     "Only the customer-facing reply and its confirmed contributors should be shown.");
+Check(thread.Messages[0].ReplyAgents is [{ Question: "Has it been paid?", Answer: "Yes, in full." }, { Question: "Where is the order?", Answer: "In transit." }],
+    "Each agent's question and answer for the reply should be kept, answered agents only.");
+Check(thread.Messages[1].Identity is { Name: "Kora", Kind: InboxAuthorKind.Agent } && thread.Messages[0].Identity?.Name == "Kora",
+    "An AI reply without an author should be the conversation's agent, and one with agents the first that answered.");
+Check(thread.Messages[0].ReplyAgents[1].Agent is { AvatarStyle: "dash", AvatarTone: "Sky" } && thread.Messages[0].ReplyAgents[0].Agent.AvatarStyle is { Length: > 0 },
+    "Agents should wear the look the AI service named, else one picked from their name.");
 Check(thread.AgentControl is { Question.Id: "question-1", CanSaveAnswer: false, CanCorrectMessages: false, MaxAnswerLength: 1000 },
     "Question or permission was not mapped.");
 await Blocked(() => inbox.SendAsync(workspace, key, new InboxTextReply(Guid.NewGuid(), "Test reply"), ct), "A human reply was allowed while the agent owned replies.");
@@ -80,8 +86,12 @@ Check(thread is { CanReply: true, CanQuote: false, CanAttach: false, CanRecordVo
 await Blocked(() => inbox.SendAsync(workspace, key, new InboxTextReply(Guid.NewGuid(), "Quoted reply") { ReplyToMessageId = "message-1" }, ct),
     "An unsupported quote was submitted.");
 transport.Expired = true;
+// A send trusts the conversation as read in the last 30 seconds (live updates keep it current); once the phone has read
+// that the window closed, the send is refused before it reaches the API.
+await inbox.ListAsync(workspace, 0, ct);
 await Blocked(() => inbox.SendAsync(workspace, key, new InboxTextReply(Guid.NewGuid(), "Test reply"), ct), "An expired reply window was ignored.");
 transport.Expired = false;
+await inbox.ListAsync(workspace, 0, ct); // the customer wrote again: the next read opens the window
 var sent = await inbox.SendAsync(workspace, key, new InboxTextReply(Guid.NewGuid(), "Approved reply"), ct);
 Check(sent.Id == "message-1" && transport.LastBody?.GetProperty("requestId").GetGuid() != Guid.Empty,
     "A permitted reply was not submitted through the existing message route.");
@@ -114,6 +124,13 @@ await Blocked(() => inbox.DownloadAsync(workspace, key with { Sender = "someone 
 Console.WriteLine("Passed: permissions, workspace/media isolation, questions, approval, channel limits, reply-window checks, private note deletion and customer details.");
 await LinkedTaskChecks.RunAsync();
 await RealtimeChecks.RunAsync();
+await ChannelConnectionChecks.RunAsync();
+await MobileAiActivityChecks.RunAsync();
+await MobileAiOperationsFeedChecks.RunAsync();
+await MobileOrientationChecks.RunAsync();
+await MobileAgentQuestionChecks.RunAsync();
+await MobileAgentDirectoryChecks.RunAsync();
+await MobileAgentManagementChecks.RunAsync();
 
 sealed class FakeInbox : HttpMessageHandler
 {
@@ -138,8 +155,9 @@ sealed class FakeInbox : HttpMessageHandler
         var path = request.RequestUri!.AbsolutePath;
         var now = DateTime.UtcNow;
         var message = new { id = "message-1", text = "Reply", outgoing = true, status = "sent", receivedAt = now, kind = "ai",
-            agents = new[] { new { id = "one", name = "Kora", status = "answered" }, new { id = "two", name = "Tobi", status = "answered" },
-                new { id = "three", name = "Nia", status = "skipped" } } };
+            agents = new[] { new { id = "one", name = "Kora", status = "answered", avatar = (string?)null, question = "Has it been paid?", answer = "Yes, in full." },
+                new { id = "two", name = "Tobi", status = "answered", avatar = (string?)"look-dash-sky", question = "Where is the order?", answer = "In transit." },
+                new { id = "three", name = "Nia", status = "skipped", avatar = (string?)null, question = "How was it packed?", answer = "" } } };
         if (request.Method != HttpMethod.Get)
         {
             LastWrite = path;
@@ -155,7 +173,9 @@ sealed class FakeInbox : HttpMessageHandler
         if (path.EndsWith("/messages"))
         {
             if (request.Method == HttpMethod.Post) return Reply(message);
-            var entries = new List<object> { message, new { id = "event-1", text = "Agent asked", kind = "system", receivedAt = now } };
+            var entries = new List<object> { message, new { id = "event-1", text = "Agent asked", kind = "system", receivedAt = now },
+                // As the live API sends an AI reply from before its agents were kept: kind "ai", no author, no agents.
+                new { id = "legacy-1", text = "Earlier reply", outgoing = true, status = "read", receivedAt = now.AddMinutes(-5), kind = "ai" } };
             if (Question) entries.Add(new { id = "question-1", text = "Is it available?", kind = "ai_question", status = "open", receivedAt = now });
             return Reply(new { messages = entries });
         }
@@ -195,13 +215,3 @@ static class SecureStorage
     }
 }
 
-static class DeviceInfo
-{
-    public static DeviceInfoStub Current { get; } = new();
-    public sealed class DeviceInfoStub
-    {
-        public string Manufacturer => "Contract";
-        public string Model => "Check";
-        public string Platform => "Test";
-    }
-}

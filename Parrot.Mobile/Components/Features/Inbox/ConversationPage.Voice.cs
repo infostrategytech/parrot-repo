@@ -4,6 +4,7 @@ namespace Parrot.Mobile.Components.Features.Inbox;
 
 public partial class ConversationPage
 {
+
     private bool _voiceStarting;
     private IInboxVoiceRecording? _voice;
     private CancellationTokenSource? _voiceStart;

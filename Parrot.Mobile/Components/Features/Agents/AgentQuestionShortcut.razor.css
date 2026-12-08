@@ -1,0 +1,6 @@
+.agent-questions__icon {
+    display: grid; flex: none; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl);
+    color: var(--colors-feedback-warning-text); background: var(--colors-feedback-warning-subtle); border-radius: var(--radius-radius-lg);
+}
+.agent-questions__copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); overflow-wrap: anywhere; }
+.agent-questions__copy ::deep span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

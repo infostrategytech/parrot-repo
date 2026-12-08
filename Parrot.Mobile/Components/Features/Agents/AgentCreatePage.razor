@@ -22,6 +22,8 @@
 
 <NavigationLock OnBeforeInternalNavigation="GoingAway" />
 
+@if (Agents.CanCreate)
+{
 <section class="agent-create" aria-label="Create an agent">
 
     @if (!Agents.Available)
@@ -108,6 +110,17 @@
     </MobileSheet>
 </SectionContent>
 
+}
+else if (!Agents.Loaded && !Agents.Failed && Agents.Available)
+{
+    <LoadingState Glyph="IconName.RiRobot3Fill" Title="Getting your workspace" />
+}
+else
+{
+    <EmptyState Glyph="IconName.RiLock2Fill" Title="Creating an agent isn’t available"
+                Description="Check your connection or ask a workspace administrator about your access." />
+}
+
 @code {
     // ── What's been chosen ───────────────────────────────────────────────────────────────────────────────────
     private const string PreviewId = "new-agent";
@@ -142,8 +155,9 @@
         Host.BackRequested += BackRequested;
         if (!Agents.Available) return;
         await Agents.LoadAsync();
+        if (!Agents.CanCreate) return;
         _offered = await Agents.ChannelsAsync();
-        if (Tools.Available)
+        if (Tools.SupportsAgentAccess)
         {
             try { _tools = await Tools.ReadAsync(); }
             catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { _tools = null; }
@@ -317,7 +331,7 @@
     // Saved now that it exists. The agent is made either way: tools that didn't save are said so, and chosen on its page.
     private async Task SaveToolsAsync(string agentId, string name)
     {
-        if (!Tools.Available || _toolPicks.All.Count == 0) return;
+        if (!Tools.SupportsAgentAccess || _toolPicks.All.Count == 0) return;
         try { foreach (var (connection, pick) in _toolPicks.All) await Tools.SetAccessAsync(new(agentId, connection, pick.Actions, pick.Mode, 0)); }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
         { Toasts.ShowError($"{name} was created, but its tools weren't saved. Choose them on its page."); }
@@ -387,7 +401,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            Toasts.ShowError($"We couldn't create {_form.DisplayName}. Check your connection and try again.");
+            Toasts.ShowError(ex is MobileAgentSaveException ? ex.Message : $"We couldn't confirm that {_form.DisplayName} was created. Check Agents before trying again.");
         }
         finally { _creating = false; }
     }

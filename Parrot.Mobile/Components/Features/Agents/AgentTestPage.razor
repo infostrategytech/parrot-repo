@@ -24,7 +24,8 @@
 <section class="agent-test" aria-label="Test as a customer">
     @if (!Agents.Available || !Briefing.CanTry)
     {
-        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Testing isn't on the phone yet" Description="For now, test your agent on the web." />
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Test chat isn’t available yet"
+                    Description="An agent test needs its own chat, separate from customer conversations." />
     }
     else if (!Agents.Loaded)
     {
@@ -153,12 +154,15 @@
     @if (_agent is not null && Agents.Available && Briefing.CanTry)
     {
         <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty" Placeholder="Write as a customer would…" AriaLabel="Your message, as a customer"
-                              SendLabel="Send" Busy="_waiting" OnSend="SendAsync" OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening"
+                              SendLabel="Send" Busy="_waiting" OnSend="SendAsync" Primary="MicGlyph" PrimaryLabel="Say it instead" OnPrimary="Listen" PrimaryBusy="_listenStarting" ListenStarting="_listenStarting" Listening="_listening"
                               OnHeard="HeardAsync" OnListenCancel="() => _listening = null" OnListenError="ListenFailed" />
     }
 </SectionContent>
 
 @code {
+    // The round button while the box is empty: say it instead (the Inbox's composer, designer 7 December 2026).
+    private static readonly RenderFragment MicGlyph = @<Icon Name="IconName.RiMicFill" />;
+
     [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
 
     private sealed record Turn(int Key, string Text, AgentTryReply? Reply);

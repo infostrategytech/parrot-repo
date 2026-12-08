@@ -1,0 +1,72 @@
+@implements IDisposable
+@inject IMobileAiActivity Activity
+
+@if (_loading)
+{
+    <MobileRowSkeleton Label="Getting your agents’ activity" Mark="MobileRowSkeletonMark.Tile" Count="2" Lines="2" />
+}
+else if (!_snapshot.OwnerOnly && _snapshot.Today is { } today)
+{
+    <MobileGroup Title="Today" Note="@(today.Conversations == 0 && today.TasksCreated == 0 && today.PassedToTeam == 0 && today.AnsweredAlone == 0 ? "No activity recorded yet" : null)" Padded>
+        <AgentTodayTiles Today="today" Label="@(AgentId is null ? "Today across this workspace" : "This agent today")"
+                         AnsweredLabel="@(AgentId is null ? "Answered by your agents" : "Answered on its own")" PassedLabel="Passed to the team" />
+    </MobileGroup>
+}
+
+@ChildContent
+
+@if (!_loading && _snapshot.OwnerOnly && ChildContent is null)
+{
+    <EmptyState Glyph="IconName.RiLock2Fill" Title="Activity is visible to the workspace owner"
+                Description="These figures include every channel in the workspace." />
+}
+else if (!_loading && !_snapshot.OwnerOnly)
+{
+    @if (AgentId is not null && _snapshot is { Week: { } week, WeekEndingOn: { } ending })
+    {
+        <MobileGroup Title="Last 7 days" Note="Conversations per day" Footnote="Dates use UTC." Padded>
+            <AgentWeekChart Counts="week" EndingOn="ending" />
+        </MobileGroup>
+    }
+    @if (_snapshot.Today is null || (AgentId is not null && _snapshot.Week is null))
+    {
+        <EmptyState Glyph="IconName.RiErrorWarningFill" Title="@ErrorTitle" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+        </EmptyState>
+    }
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? AgentId { get; set; }
+    [Parameter] public string? Channel { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private MobileAiActivitySnapshot _snapshot = new();
+    private bool _loading;
+    private bool _disposed;
+
+    private string ErrorTitle => AgentId is null ? "We couldn’t load today’s figures"
+        : _snapshot.Today is null && _snapshot.Week is null ? "We couldn’t load activity"
+        : _snapshot.Today is null ? "We couldn’t load today’s figures" : "We couldn’t load the last 7 days";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (_loading || _disposed) return;
+        _loading = true;
+        try
+        {
+            _snapshot = AgentId is null ? await Activity.ReadTodayAsync(_lifetime.Token) : await Activity.ReadAgentAsync(AgentId, Channel, _lifetime.Token);
+        }
+        catch (OperationCanceledException) { _snapshot = new(); }
+        finally { _loading = false; }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

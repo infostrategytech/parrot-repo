@@ -43,7 +43,8 @@
     [Parameter] public bool Open { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     /// <summary>A file chosen to send with the words: its name and size.</summary>
-    [Parameter] public EventCallback<(string Name, long Size)> OnFile { get; set; }
+    /// <summary>A file chosen: its name, size and type, and its contents where the phone's picker read them.</summary>
+    [Parameter] public EventCallback<(string Name, long Size, string Type, byte[]? Content)> OnFile { get; set; }
     /// <summary>A link was read: how many details it found to check.</summary>
     [Parameter] public EventCallback<int> OnLinkRead { get; set; }
 
@@ -90,19 +91,19 @@
         if (!Device.UsesNativePicker) { _fileKey++; _clickPending = true; StateHasChanged(); return; }
         try
         {
-            if (await Device.PickAsync(InboxFileSource.Files, _life.Token) is { } picked) await ChosenAsync(picked.Name, picked.Content.Length);
+            if (await Device.PickAsync(InboxFileSource.Files, _life.Token) is { } picked) await ChosenAsync(picked.Name, picked.Content.Length, picked.ContentType, picked.Content.ToArray());
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException)
         { Toasts.ShowError(error is InvalidOperationException ? error.Message : "That file couldn't be opened. Try another."); }
     }
 
-    private Task BrowserFile(InputFileChangeEventArgs args) => ChosenAsync(args.File.Name, args.File.Size);
+    private Task BrowserFile(InputFileChangeEventArgs args) => ChosenAsync(args.File.Name, args.File.Size, args.File.ContentType, null);
 
-    private Task ChosenAsync(string name, long size)
+    private Task ChosenAsync(string name, long size, string type, byte[]? content)
     {
         if (size > MaxFileBytes) { Toasts.ShowError($"{name} is over 10 MB. Try a smaller file."); return Task.CompletedTask; }
-        return OnFile.InvokeAsync((name, size));
+        return OnFile.InvokeAsync((name, size, type, content));
     }
 
     private async Task ReadLinkAsync()

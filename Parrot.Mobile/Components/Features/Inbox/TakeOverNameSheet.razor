@@ -1,0 +1,61 @@
+@namespace Parrot.Mobile.Components.Features.Inbox
+@implements IDisposable
+@inject IMobileProfile Profile
+
+@* Asked once, when someone whose account has no name takes over from the AI (designer, 7 December 2026): the team sees
+   who is replying by name, and without one they'd see an email address. The web's name card on the phone's sheet: the
+   same happy agents, words and fields. Saved to the profile, as Settings › Profile does; then the take-over carries
+   on. Closing the sheet takes nothing over. *@
+<MobileSheet Open="Open" Title="What should your team call you?" OnClose="Close">
+    <ChildContent>
+        <form id="take-over-name" class="take-over-name" novalidate @onsubmit="SaveAsync" @onsubmit:preventDefault="true">
+            <div class="take-over-name__agents"><AgentGreeting /></div>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="take-over-name__lede">Your team sees your name when you reply to customers, instead of your email. You can change it later in Settings.</Typography>
+            <Input Id="take-over-first-name" FloatingLabel="First name" Value="@_first" ValueChanged="@(v => { _first = v ?? ""; _firstError = _error = null; })" maxlength="80"
+                   Error="@(_firstError is not null)" HelperText="@_firstError" HelperTextStyle="TextStyle.Small12Medium" autocomplete="given-name" autocapitalize="words" enterkeyhint="next" />
+            <Input Id="take-over-last-name" FloatingLabel="Last name" Value="@_last" ValueChanged="@(v => { _last = v ?? ""; _error = null; })" maxlength="80"
+                   autocomplete="family-name" autocapitalize="words" enterkeyhint="done" />
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+        </form>
+    </ChildContent>
+    <Footer>
+        <Button FullWidth Type="ButtonType.Submit" form="take-over-name" Busy="_saving" disabled="@(!_saving && _first.Trim().Length == 0)">Save and take over</Button>
+    </Footer>
+</MobileSheet>
+
+@code {
+    [Parameter, EditorRequired] public bool Open { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnSaved { get; set; }
+
+    private readonly CancellationTokenSource _life = new();
+    private string _first = "", _last = "";
+    private string? _firstError, _error;
+    private bool _saving;
+
+    private Task Close() => _saving ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        var first = _first.Trim();
+        _firstError = first.Length == 0 ? "Enter your first name." : null;
+        if (_firstError is not null) return;
+        _saving = true; _error = null;
+        try
+        {
+            // The profile is read first, as Settings does, so the save goes to the signed-in account.
+            await Profile.ReadAsync(_life.Token);
+            var last = _last.Trim();
+            await Profile.SaveAsync(new MobileProfileUpdate(first, last.Length > 0 ? last : null, null), _life.Token);
+            _saving = false;
+            await OnSaved.InvokeAsync();
+        }
+        catch (OperationCanceledException) when (_life.IsCancellationRequested) { }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException or NotSupportedException)
+        { _error = error is HttpRequestException { StatusCode: null } ? "We couldn’t reach yára. Check your connection and try again." : "We couldn’t save your name. Try again."; }
+        finally { _saving = false; }
+    }
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

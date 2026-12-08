@@ -7,6 +7,7 @@ public static class MobileRoutes
     public const string Welcome = "/welcome";
     /// <summary>The last step of a new account: the business's name and logo.</summary>
     public const string SetUpBusiness = "/welcome/business";
+    public const string AddWorkspace = "/dashboard/workspaces/add";
     /// <summary>After naming the business: whether the phone may notify, with why, before Android asks.</summary>
     public const string AllowNotifications = "/welcome/notifications";
     public const string AllowFingerprint = "/welcome/fingerprint";

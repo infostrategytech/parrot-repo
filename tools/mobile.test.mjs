@@ -77,7 +77,8 @@ test('every shared navigation destination has a native placeholder route', () =>
   // The app has more pages than the menu (sign-in, details, imports), so check the menu is covered, not that they match.
   const routePaths = new Set(routeValues.map(match => match[2]));
   // Tools are connected on the web only; the phone switches them per agent and has no Tools page.
-  const webOnly = new Map([['Tools', '/dashboard/tools']]);
+  // The Wallet is web-only too until the phone has its own (it came with the web's checkout, 4 December 2026).
+  const webOnly = new Map([['Tools', '/dashboard/tools'], ['Wallet', '/dashboard/wallet']]);
   assert.deepEqual(navPaths.filter(path => !routePaths.has(path) && ![...webOnly.values()].includes(path)), []);
   const featureRoot = join(repoRoot, 'Parrot.Mobile/Components/Features');
   const pages = readdirSync(featureRoot).flatMap(feature => readdirSync(join(featureRoot, feature))

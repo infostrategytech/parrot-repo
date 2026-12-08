@@ -1,0 +1,28 @@
+@using System.Globalization
+
+@if (Counts.Count == 7)
+{
+    var most = Math.Max(1, Counts.Max());
+    <div class="agent-week" role="img" aria-label="@ChartLabel">
+        @for (var index = 0; index < 7; index++)
+        {
+            var count = Counts[index];
+            var isToday = index == 6;
+            var dayName = isToday ? "Today" : EndingOn.AddDays(index - 6).ToString("ddd");
+            var height = Math.Max(.04, count / (double)most).ToString("0.###", CultureInfo.InvariantCulture);
+            <span class="@($"agent-week__day{(isToday ? " is-today" : "")}{(count == 0 ? " is-empty" : "")}")"
+                  style="@($"--ds-bar: {height}; --ds-bar-delay: {BarDelays[index]}ms")">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="agent-week__value">@count</Typography>
+                <span class="agent-week__bar"></span>
+                <Typography TextStyle="@(isToday ? TextStyle.Small12Semibold : TextStyle.Small12Medium)" As="span" Class="agent-week__name">@dayName</Typography>
+            </span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<int> Counts { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly EndingOn { get; set; }
+    private static readonly int[] BarDelays = [0, 30, 55, 75, 90, 100, 105];
+    private string ChartLabel => $"Conversations per day: {string.Join(", ", Counts.Select((count, index) => $"{EndingOn.AddDays(index - 6):dddd}: {count}"))}";
+}

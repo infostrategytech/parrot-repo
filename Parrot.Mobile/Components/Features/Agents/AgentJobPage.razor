@@ -37,6 +37,13 @@
                     <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-settings__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, context.Id)))">Change</Button>
                 </div>
             }
+            else if (Agents.Told(context))
+            {
+                @* Taught by the AI service, which writes no summary of its job yet (agents-backend-requests, 6 December
+                   2026): it knows its job, and the way to teach it more. The summary shows above once there is one. *@
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@($"{context.Name} knows its job.")</Typography>
+                <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-settings__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, context.Id)))">Teach more</Button>
+            }
             else
             {
                 <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@($"{context.Name} hasn't been told its job yet: what it does, what it never does, and when it brings you in.")</Typography>
@@ -64,13 +71,13 @@
                 </div>
             </div>
         }
-        @if (Capabilities.CanManageCatalogAccess || AgentStates.Told(context))
+        @if (Capabilities.CanManageCatalogAccess || Agents.Told(context))
         {
             var locked = Capabilities.CanManageCatalogAccess && !context.Settings.CanAccessProductsAndServices;
             <Toggle Stretch Checked="context.Settings.CanRecommend" Disabled="@locked" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanRecommend = on)"
                     Label="Recommend products" Description="@(locked ? "Turn on Products & Services to allow recommendations." : "Suggest products to customers.")" />
         }
-        @if (AgentStates.Told(context))
+        @if (Agents.Told(context))
         {
             <Toggle Stretch Checked="context.Settings.CanCheckOrders" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanCheckOrders = on)"
                     Label="Checks order status" Description="Tells customers where their order is." />
@@ -79,7 +86,7 @@
 
     @* With your tools (designer, 1 December 2026): the tools the business connected on the web, each with one switch for
        this agent, as the web's Job tab. Connecting a tool stays on the web. Hidden while tools aren't available. *@
-    @if (Tools.Available)
+    @if (Tools.SupportsAgentAccess)
     {
         <MobileGroup Title="With your tools" Divided>
             @if (_toolsError is not null)
@@ -159,7 +166,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (Tools.Available) await LoadToolsAsync();
+        if (Tools.SupportsAgentAccess) await LoadToolsAsync();
     }
 
     private async Task LoadToolsAsync()

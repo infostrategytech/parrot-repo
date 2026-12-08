@@ -20,9 +20,10 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject MobileHostState Host
+@inject IMobileProfile Profile
 
 <PageTitle>@MobileBrand.PageTitle(_thread?.Conversation.Name ?? "Conversation")</PageTitle>
-<SectionContent SectionName="mobile-header"><MobileConversationHeader Conversation="_thread?.Conversation" Loading="@(_thread is null && _error is null)" OnBack="BackAsync" BackLabel="@(FromOverviewConcept ? "Back to Overview" : "Back to Inbox")" OnDetails="@(() => OpenDetails())" NoteCount="_notes.Count" /></SectionContent>
+<SectionContent SectionName="mobile-header"><MobileConversationHeader Conversation="@(_thread?.Conversation ?? _row)" Loading="@(_thread is null && _row is null && _error is null)" OnBack="BackAsync" BackLabel="@(FromOverviewConcept ? "Back to Overview" : "Back to Inbox")" OnDetails="@(() => OpenDetails())" NoteCount="_notes.Count" /></SectionContent>
 <SectionContent SectionName="mobile-footer">
     @if (_thread is not null && _draft is not null)
     {
@@ -39,7 +40,7 @@
         @if (_agent?.Control is { } control)
         {
             <MobileReplyControl Control="control" NeedsRefresh="_agent.NeedsRefresh" Busy="@(_agent.Busy || _checkingControl || _draft.Sending || _voice is not null || _voiceStarting)"
-                TakeOverExpanded="_takeoverOpen" TakingOver="@(_agent.Busy && _agent.Pending?.Action == InboxAgentAction.TakeOver)" PendingMinutes="_agent.Pending?.Minutes" Error="@_agent.Error"
+                TakeOverExpanded="_takeoverOpen" TakingOver="@((_agent.Busy && _agent.Pending?.Action == InboxAgentAction.TakeOver) || _checkingName)" PendingMinutes="@(_checkingName ? _namingMinutes : _agent.Pending?.Minutes)" Error="@_agent.Error"
                 OnTakeOver="ToggleTakeOver" OnDuration="TakeOverAsync" OnReturn="ToggleReturn" OnRefresh="RefreshControlAsync"
                 ReturnExpanded="_returnOpen" Returning="@(_agent.Busy && _agent.Pending?.Action == InboxAgentAction.ReturnToAgent)"
                 KeepsDraft="@(!string.IsNullOrWhiteSpace(_draft.Text) || _draft.Attachment is not null)" OnConfirmReturn="@(() => RunAgentActionAsync(InboxAgentAction.ReturnToAgent))" />
@@ -74,7 +75,12 @@
 }
 else if (_thread is null)
 {
-    <div class="mobile-thread__loading" role="status" aria-label="Loading conversation"><Skeleton Width="70%" Height="96px" /><Skeleton Width="80%" Height="112px" /><Skeleton Width="65%" Height="80px" /></div>
+    @* Shaped like the chat it stands for (designer, 7 December 2026): the customer's bubbles on the left and replies on
+       the right, one and two lines, from the top. *@
+    <div class="mobile-thread__loading" role="status" aria-label="Loading conversation">
+        @foreach (var (own, width, tall, order) in LoadingBubbles)
+        { <div class="mobile-thread__ghost @(own ? "is-own" : null)"><Skeleton Shape="SkeletonShape.Block" Width="@width" Height="@(tall ? "var(--spacing-5xl)" : "var(--spacing-4xl)")" Order="order" /></div> }
+    </div>
 }
 else
 {
@@ -92,7 +98,7 @@ else
             {
                 @if (item.Message is { } message)
                 {
-                    <MobileMessageBubble @key="message.Id" Message="message" CurrentUserId="@_userId" ShowAuthor="@InboxMessageAuthors.StartsGroup(previousMessage, message)" CustomerName="@_thread.Conversation.Name" OnOpen="@(file => OpenAttachmentAsync(message, file))" OnJump="JumpToQuoteAsync" OnReply="SelectReplyAsync" CanReply="@(_thread.CanReply && _thread.CanQuote && !ReplyWindowClosed && _draft?.Sending != true)" OnAgents="ShowInvolved" />
+                    <MobileMessageBubble @key="message.Id" Message="message" CurrentUserId="@_userId" ShowAuthor="@InboxMessageAuthors.StartsGroup(previousMessage, message)" CustomerName="@_thread.Conversation.Name" OnOpen="@(file => OpenAttachmentAsync(message, file))" OnJump="JumpToQuoteAsync" OnReply="SelectReplyAsync" CanReply="@(_thread.CanReply && _thread.CanQuote && !ReplyWindowClosed && _draft?.Sending != true)" OnAgents="ShowAgents" />
                     previousMessage = message;
                 }
                 else if (item.Note is { } note)
@@ -118,11 +124,58 @@ else
         <div class="mobile-thread__sheet-content">
             @if (_sheetMode == "involved" && _involved is { } involved)
             {
-                @* Who worked on a reply from several agents (the web's list on a click; designer, 23 November 2026). *@
+                @* The agents whose answers made the reply, in the AI service's order (the web's "Agents involved";
+                   designer, 6 December 2026). See ConversationPage.Agents.cs. *@
                 <ul class="mobile-thread__agents">
-                    @foreach (var agent in involved.AgentsInvolved)
+                    @if (involved.ReplyAgents.Count > 0)
                     {
-                        <li class="mobile-thread__agent"><MobileMessageAuthor Identity="agent" AvatarOnly /><Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@agent.Name</Typography></li>
+                        @foreach (var used in involved.ReplyAgents)
+                        {
+                            var known = KnownAgent(used.Agent);
+                            var folded = used.Answer.Length > FoldAt && !_unfolded.Contains(used.Agent.Id);
+                            <li class="mobile-thread__agent">
+                                <div class="mobile-thread__agent-head">
+                                    <span class="mobile-thread__agent-face"><MobileMessageAuthor Identity="used.Agent" AvatarOnly /></span>
+                                    <span class="mobile-thread__agent-who">
+                                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@used.Agent.Name</Typography>
+                                        @if (known is not null) { <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="mobile-thread__agent-job">@Parrot.Web.Features.Dashboard.AiAgents.AgentStates.JobName(known)</Typography> }
+                                    </span>
+                                </div>
+                                @if (used.Question.Length > 0)
+                                {
+                                    <div class="mobile-thread__agent-asked">
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-thread__agent-label">Asked</Typography>
+                                        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@used.Question</Typography>
+                                    </div>
+                                }
+                                @if (used.Answer.Length > 0)
+                                {
+                                    <div class="mobile-thread__agent-answer">
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-thread__agent-label">Answered</Typography>
+                                        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="@(folded ? "is-folded" : null)">@used.Answer</Typography>
+                                        @if (used.Answer.Length > FoldAt)
+                                        {
+                                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-thread__agent-more" aria-expanded="@(folded ? "false" : "true")"
+                                                    @onclick="@(() => ToggleAnswer(used.Agent.Id))">@(folded ? "Show more" : "Show less")</Button>
+                                        }
+                                    </div>
+                                }
+                                @if (known is not null)
+                                {
+                                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-thread__agent-open" @onclick="@(() => OpenAgent(known))">
+                                        <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+                                        <ChildContent>@($"Open {used.Agent.Name}")</ChildContent>
+                                    </Button>
+                                }
+                            </li>
+                        }
+                    }
+                    else
+                    {
+                        @foreach (var agent in involved.AgentsInvolved)
+                        {
+                            <li class="mobile-thread__agent mobile-thread__agent--name"><MobileMessageAuthor Identity="agent" AvatarOnly /><Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@agent.Name</Typography></li>
+                        }
                     }
                 </ul>
             }
@@ -200,7 +253,7 @@ else
                 else if (_sheetMode == "answer")
                 {
                     <Button FullWidth Busy="_agent.Busy" disabled="@(_agent.Control?.CanAnswer != true || string.IsNullOrWhiteSpace(_agent.Answer) || _agent.Answer.Length > _agent.Control.MaxAnswerLength)" @onclick="@(() => RunAgentActionAsync(InboxAgentAction.Answer))">
-                        @(_agent.Control?.CanSaveAnswer is not null ? "Send to agent" : !FromOverviewConcept ? "Save answer" : _agent.Control?.Owner == InboxReplyOwner.Agent ? $"Let {_agent.Control.AgentName} reply" : "Prepare a reply draft")
+                        @(_agent.Control?.CanSaveAnswer is not null ? $"Send to {_agent.Control.AgentName}" : !FromOverviewConcept ? "Save answer" : _agent.Control?.Owner == InboxReplyOwner.Agent ? $"Let {_agent.Control.AgentName} reply" : "Prepare a reply draft")
                     </Button>
                 }
                 else if (_sheetMode == "correct")
@@ -219,17 +272,19 @@ else
     </Footer>
 </MobileSheet>
 
+<TakeOverNameSheet Open="_naming" OnClose="@(() => _naming = false)" OnSaved="NamedAsync" />
+
 @* One sheet for the conversation's own content (Sheet Lab, Glass; designer, 15 November 2026): customer details with
    the team's notes, saved replies, and a message's long-press actions. Moving from one to another reshapes the same
    card instead of closing one sheet and opening another; Back returns to where you came from. *@
 <MobileSheet Open="@(_panel != ThreadSheet.None)" Title="@PanelTitle" View="@_panel.ToString()" OnClose="ClosePanel" OnClosed="PanelClosedAsync"
              OnBack="@(_panelFrom == ThreadSheet.None ? default : EventCallback.Factory.Create(this, PanelBack))"
-             Footer="@(_panel switch { ThreadSheet.TaskQuestion => WorkFooter, ThreadSheet.NewNote => NewNoteFooter, ThreadSheet.DeleteNote => DeleteNoteFooter, _ => null })">
+             Footer="@(_panel switch { ThreadSheet.TaskQuestion => WorkFooter, ThreadSheet.NewNote => NewNoteFooter, ThreadSheet.DeleteNote => DeleteNoteFooter, ThreadSheet.SavedEdit => SavedEditFooter, ThreadSheet.SavedDelete => SavedDeleteFooter, _ => null })">
     @if (_panel == ThreadSheet.Customer)
     {
         @if (_thread is not null)
         {
-            <MobileCustomerDetails Conversation="_thread.Conversation" Details="_customer" Loading="_customerLoading" Error="@_customerError" OnRetry="LoadCustomerAsync"
+            <MobileCustomerDetails Conversation="_thread.Conversation" Details="_customer" Loading="@(_customerLoading && _customer is null)" Error="@_customerError" OnRetry="LoadCustomerAsync"
                 Notes="_notes" NotesLoading="_notesLoading" NotesError="@_notesError" OnRetryNotes="@(() => LoadNotesAsync(_generation))" OnNotes="@(() => CustomerView(ThreadSheet.Notes))" OnAddNote="@(Notes.CanAddNote ? EventCallback.Factory.Create(this, OpenNote) : default)"
                 OnDeleteNote="@(Notes.CanDeleteNote ? EventCallback.Factory.Create<InboxNote>(this, OpenDeleteNote) : default)"
                 OnTasks="@(() => CustomerView(ThreadSheet.Tasks))" OnTask="OpenCustomerTask" OnCopy="CopyCustomerValueAsync" OnPlatform="OpenPlatformAsync" OnAddTask="OpenNewTaskAsync"
@@ -238,9 +293,11 @@ else
     }
     else if (_panel == ThreadSheet.Notes)
     {
+        @* As in customer details: the add row across the sheet, then the notes, with the sheet's own spacing (designer, 7 December 2026). *@
+        <div class="mobile-thread__sheet-content">
         @if (Notes.CanAddNote)
         {
-            <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="OpenNote">Add internal note</Button>
+            <Button Variant="ButtonVariant.Ghost" FullWidth Class="mobile-thread__add-note" @onclick="OpenNote"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Add internal note</ChildContent></Button>
         }
         @if (_notesLoading) { <Skeleton Width="100%" Height="64px" /> }
         else if (_notesError is not null) { <InlineError Message="@_notesError"><Action><Button Variant="ButtonVariant.Ghost" @onclick="@(() => LoadNotesAsync(_generation))">Try again</Button></Action></InlineError> }
@@ -250,6 +307,7 @@ else
             {
                 <MobileNoteCard @key="note.Id" Note="note" OnDelete="@(Notes.CanDeleteNote ? EventCallback.Factory.Create(this, () => OpenDeleteNote(note)) : default)" />
             }
+        </div>
         </div>
     }
     else if (_panel == ThreadSheet.NewNote)
@@ -284,12 +342,66 @@ else
     }
     else if (_panel == ThreadSheet.SavedReplies)
     {
-        <div class="mobile-saved">
-            <SearchField Value="@_savedSearch" ValueChanged="@((string? value) => _savedSearch = value ?? "")" Placeholder="Search saved replies" AriaLabel="Search saved replies" Class="mobile-saved__search" />
+        @* Saved replies, managed here too (designer, 7 December 2026): tap to use, hold to edit or delete. *@
+        <div class="mobile-saved" @ref="_savedList">
+            <div class="mobile-saved__top">
+                <SearchField Value="@_savedSearch" ValueChanged="@((string? value) => _savedSearch = value ?? "")" Placeholder="Search saved replies" AriaLabel="Search saved replies" Class="mobile-saved__search" />
+            </div>
+            @if (CanManageSaved)
+            {
+                <Button Variant="ButtonVariant.Ghost" FullWidth Class="mobile-thread__add-note" @onclick="@(() => OpenSavedEdit(null))"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>New saved reply</ChildContent></Button>
+            }
             @if (_savedError is not null) { <InlineError Message="@_savedError" /> }
             else if (_saved is null) { <Skeleton Width="100%" Height="64px" /><Skeleton Width="100%" Height="64px" /> }
+            else if (_saved.Count == 0) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-saved__muted">No saved replies yet. Save the answers you send often, like delivery fees or bank details.</Typography> }
             else if (!SavedMatches.Any()) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>No saved reply matches “@_savedSearch”.</Typography> }
-            else { @foreach (var reply in SavedMatches) { <MobileMenuRow @key="reply.Id" Label="@reply.Title" Description="@reply.Text" Glyph="IconName.RiBookmarkFill" OnClick="@(() => UseSavedReplyAsync(reply))" /> } }
+            else
+            {
+                <div class="mobile-saved__list">
+                @foreach (var reply in SavedMatches)
+                {
+                    var current = reply;
+                    <div @key="current.Id" id="@SavedAnchor(current.Id)" class="mobile-saved__row" data-queue-key="@(CanManageSaved ? current.Id : null)">
+                        <MobileMenuRow Label="@current.Title" Description="@current.Text" Glyph="IconName.RiBookmarkFill"
+                                       AriaLabel="@(CanManageSaved ? $"Use {current.Title}. Hold to edit or delete." : $"Use {current.Title}")" OnClick="@(() => UseSavedReplyAsync(current))" />
+                    </div>
+                }
+                </div>
+                @if (CanManageSaved)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-saved__muted mobile-saved__hint">Hold a reply to edit or delete it.</Typography>
+                    @* The held reply's menu, beside it, as a held message's (the shared popover and its items). *@
+                    <div class="mobile-saved__menu">
+                        <Popover Title="Saved reply actions" Role="menu" Open="_savedMenuOpen" OpenChanged="@(open => _savedMenuOpen = open)" AnchorId="@(_savedPicked is { } heldReply ? SavedAnchor(heldReply.Id) : null)" FocusMenu>
+                            <Anchor><span aria-hidden="true"></span></Anchor>
+                            <ChildContent>
+                                <ActionMenuItem Label="Edit" Glyph="IconName.RiPencilFill" OnClick="@(() => SavedMenu(OpenSavedEdit))" />
+                                <ActionMenuItem Label="Delete" Glyph="IconName.RiDeleteBin6Fill" OnClick="@(() => SavedMenu(OpenSavedDelete))" />
+                            </ChildContent>
+                        </Popover>
+                    </div>
+                }
+            }
+        </div>
+    }
+    else if (_panel == ThreadSheet.SavedEdit)
+    {
+        <div class="mobile-thread__sheet-content">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-saved__muted">Your whole team can use it, on the phone and on the web.</Typography>
+            <Input Label="Title" Value="@_savedTitle" ValueChanged="SetSavedTitle" Disabled="_savedBusy" maxlength="@InboxSavedReply.MaxTitle" />
+            <div class="mobile-saved__field">
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Id="saved-reply-text">Reply</Typography>
+                <TextArea Value="@_savedText" ValueChanged="SetSavedText" AriaLabel="Reply" aria-labelledby="saved-reply-text" Placeholder="The message to send" Rows="5" AutoGrow StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" MaxLength="InboxSavedReply.MaxText" Disabled="_savedBusy" />
+            </div>
+            @if (_savedFormError is not null) { <InlineError Message="@_savedFormError" /> }
+        </div>
+    }
+    else if (_panel == ThreadSheet.SavedDelete && _savedPicked is { } deleting)
+    {
+        <div class="mobile-thread__sheet-content">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>This removes it for your whole team. Messages already sent aren’t changed.</Typography>
+            <div class="mobile-saved__card"><Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@deleting.Title</Typography><Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-saved__muted">@deleting.Text</Typography></div>
+            @if (_savedFormError is not null) { <InlineError Message="@_savedFormError" /> }
         </div>
     }
 </MobileSheet>
@@ -316,6 +428,8 @@ else
         <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@(_agent?.Busy == true && _agent.Pending?.Action == InboxAgentAction.MarkDone)" disabled="@(_agent?.Busy == true || _draft?.Sending == true)" @onclick="MarkQuestionDoneAsync">Done</Button>
     </text>;
     private RenderFragment NewNoteFooter => @<div class="mobile-thread__sheet-actions"><Button Variant="ButtonVariant.Secondary" disabled="_addingNote" @onclick="ClosePanel">Cancel</Button><Button Busy="_addingNote" disabled="@string.IsNullOrWhiteSpace(_noteText)" @onclick="AddNoteAsync">Add note</Button></div>;
+    private RenderFragment SavedEditFooter => @<div class="mobile-thread__sheet-actions"><Button Variant="ButtonVariant.Secondary" disabled="_savedBusy" @onclick="ReturnToSaved">Cancel</Button><Button Busy="_savedBusy" disabled="@(!SavedFormReady)" @onclick="SaveSavedAsync">@(_savedPicked is null ? "Add reply" : "Save changes")</Button></div>;
+    private RenderFragment SavedDeleteFooter => @<div class="mobile-thread__sheet-actions"><Button Variant="ButtonVariant.Secondary" disabled="_savedBusy" @onclick="ReturnToSaved">Cancel</Button><Button Variant="ButtonVariant.Destructive" Busy="_savedBusy" @onclick="DeleteSavedAsync">Delete</Button></div>;
     private RenderFragment DeleteNoteFooter => @<div class="mobile-thread__sheet-actions"><Button Variant="ButtonVariant.Secondary" disabled="_deletingNote" @onclick="ClosePanel">Cancel</Button><Button Variant="ButtonVariant.Destructive" Busy="_deletingNote" @onclick="DeleteNoteAsync">Delete note</Button></div>;
     [SupplyParameterFromQuery(Name = "connection")] public string? Connection { get; set; }
     [SupplyParameterFromQuery(Name = "sender")] public string? Sender { get; set; }
@@ -328,6 +442,10 @@ else
     private CancellationTokenSource? _read;
     private IJSObjectReference? _module, _binding;
     private InboxThreadPage? _thread;
+    // The list's row, so the name and channel show while the conversation opens.
+    private InboxQueueItem? _row;
+    private static readonly (bool Own, string Width, bool Tall, int Order)[] LoadingBubbles =
+        [(false, "58%", false, 0), (true, "72%", true, 1), (false, "40%", false, 2), (true, "64%", false, 3), (false, "66%", true, 4), (true, "46%", false, 5)];
     private InboxConversationKey _key;
     private InboxDraft? _draft;
     private InboxAgentInteraction? _agent;
@@ -348,6 +466,8 @@ else
         Host.AppSuspended += OnAppSuspended;
         TaskWork.Changed += WorkChanged;
         _ = ObserveControlExpiryAsync();
+        // Known before Take over is tapped, so the name sheet (or the take-over) never waits for it.
+        _needsName = NeedsNameAsync();
     }
     private async Task ObserveControlExpiryAsync()
     {
@@ -374,6 +494,7 @@ else
     private async Task LoadAsync()
     {
         var generation = ++_generation;
+        KeepThread();
         ResetCustomerContext();
         ResetWork();
         StopLive();
@@ -384,27 +505,44 @@ else
         await ReleaseBindingAsync();
         _agentSheetOpen = false; _takeoverOpen = false; _returnOpen = false; _preparedReply = null; _agent = null;
         _toolsOpen = false; _composerGrows = false; CloseViewer();
-        _thread = null; _error = null; _olderError = null; _messages.Clear();
+        _thread = null; _row = null; _error = null; _olderError = null; _messages.Clear();
         if (!Guid.TryParse(Connection, out var connection) || connection == Guid.Empty || string.IsNullOrWhiteSpace(Sender))
         { _error = "This conversation link is incomplete. Go back to Inbox and open it again."; return; }
         try
         {
-            var context = await ShellData.ReadAsync(token);
+            // Opens at once, like WhatsApp (designer, 6 December 2026): who and where from the session rather than the
+            // network, the conversation as last seen (read ahead from the list, or left a moment ago), then the server's.
+            var context = await ShellData.ReadWorkspaceIdentityAsync(token);
             var key = new InboxConversationKey(connection, Sender);
-            var thread = await Data.ReadAsync(context.WorkspaceId, key, null, token);
-            if (_disposed || generation != _generation) return;
-            _workspace = context.WorkspaceId; _userId = context.UserId; _key = key; _thread = thread;
-            _ = LoadNotesAsync(generation);
-            _draft = Session.Draft(_workspace, _key);
-            _agent = AgentSession.For(_workspace, _key);
-            _agent.Apply(thread.AgentControl);
-            Session.ApplyAgentControl(_workspace, _key, thread.AgentControl);
+            _workspace = context.WorkspaceId; _userId = context.UserId; _key = key;
+            _row = Session.Row(_workspace, key);
+            // Notes are read alongside the messages and shown with them, so one never pushes the chat a moment later
+            // (designer, 7 December 2026). If they're slow, the chat doesn't wait more than a moment for them.
+            var notesRead = StartNotes(generation);
+            // The chat's event lines (taken over, handed back) too: they sit between the messages, so they come with them.
             await ReadWorkAsync();
             if (_disposed || generation != _generation) return;
+            if (Session.KeptThread(_workspace, key) is { } kept)
+            {
+                if (Session.KeptNotes(_workspace, key) is { } keptNotes) _notes.AddRange(keptNotes);
+                Show(kept);
+            }
+            var newestKept = _messages.LastOrDefault()?.Id;
+            var thread = await Data.ReadAsync(context.WorkspaceId, key, null, token);
+            if (_disposed || generation != _generation) return;
+            if (await Task.WhenAny(notesRead, Task.Delay(NotesWait, token)) == notesRead) ApplyNotes(await notesRead);
+            else _ = LateNotesAsync(notesRead, generation);
+            await ReadWorkAsync();
+            if (_disposed || generation != _generation) return;
+            Show(thread);
+            Session.KeepThread(_workspace, _key, thread);
+            if (newestKept is not null && _messages.LastOrDefault()?.Id != newestKept) _latest = true;
+            Session.ApplyAgentControl(_workspace, _key, thread.AgentControl);
+            // The agents' jobs and pages, ready before a reply's faces are tapped (once a session).
+            if (!Agents.Loaded) _ = Agents.LoadAsync();
+            // Customer details and shared media, ready before the header is tapped (designer, 7 December 2026).
+            _ = LoadCustomerAsync(); _ = LoadCustomerMediaAsync(true);
             if (!string.IsNullOrEmpty(TaskId) && _work.For(_key).FirstOrDefault(item => item.Task.Id == TaskId) is { } linked) OpenCustomerTask(linked.Task);
-            _messages.AddRange(thread.Messages.OrderBy(message => message.ReceivedAt));
-            _before = thread.NextBefore;
-            _bindNeeded = true; _latest = true;
             _markRead = !FromOverviewConcept && thread.Conversation.UnreadCount > 0;
             if (FromOverviewConcept)
             {
@@ -421,12 +559,40 @@ else
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
         { if (!_disposed && generation == _generation) _error = "We couldn’t open this conversation. Check your connection or return to Inbox."; }
     }
+    // A conversation's messages on screen: the kept copy first, then the server's in its place. Anything sent from here
+    // in between stays. The first showing scrolls to the newest message and starts the scroller.
+    private void Show(InboxThreadPage thread)
+    {
+        var first = _thread is null;
+        var newest = thread.Messages.Count > 0 ? thread.Messages.Max(message => message.ReceivedAt) : DateTimeOffset.MinValue;
+        List<InboxChatMessage> sentMeanwhile = first ? [] : [.. _messages.Where(message => message.ReceivedAt > newest && thread.Messages.All(other => other.Id != message.Id))];
+        _thread = thread;
+        _draft = Session.Draft(_workspace, _key);
+        _agent ??= AgentSession.For(_workspace, _key);
+        _agent.Apply(thread.AgentControl);
+        _messages.Clear();
+        _messages.AddRange(thread.Messages.Concat(sentMeanwhile).OrderBy(message => message.ReceivedAt));
+        _before = thread.NextBefore;
+        if (first) { _bindNeeded = true; _latest = true; }
+    }
+
+    // The conversation being left, as it was on screen, so going back to it is instant too.
+    private void KeepThread()
+    {
+        if (_thread is { } thread && !string.IsNullOrEmpty(_workspace) && _messages.Count > 0)
+        {
+            Session.KeepThread(_workspace, _key, thread with { Messages = [.. _messages], NextBefore = _before });
+            if (!_notesLoading && _notesError is null) Session.KeepNotes(_workspace, _key, [.. _notes]);
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_thread is null || _disposed) return;
         var generation = _generation;
         _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/mobile-inbox.js");
         if (_disposed || generation != _generation) return;
+        await SyncSavedHoldAsync(_module);
         if (_bindNeeded)
         {
             _bindNeeded = false;
@@ -462,9 +628,9 @@ else
     {
         if (_thread?.CanReply != true || ReplyWindowClosed || _draft is null || _draft.Sending || _checkingControl || _workBusy || _agent?.Busy == true) return;
         var key = _key; var generation = _generation;
-        // Recheck ownership before a customer send. The real send endpoint must
-        // also enforce this atomically; a frontend check alone cannot arbitrate replies.
-        if (_agent?.Control is not null || _agent?.NeedsRefresh == true)
+        // Who replies is kept current by live updates; it's read again first only when it couldn't be confirmed (designer,
+        // 7 December 2026: sending waited on two extra reads). The send itself checks it on the server's side.
+        if (_agent?.NeedsRefresh == true)
         {
             await RefreshControlAsync();
             if (_disposed || generation != _generation || _agent?.NeedsRefresh == true || _agent?.Control is { HumanReplyAllowed: false }) return;
@@ -472,8 +638,16 @@ else
         if (_draft.Attachment is { } attachment && (attachment.IsVoice ? !_thread.CanRecordVoice : !_thread.CanAttach)) { Toasts.ShowError(attachment.IsVoice ? _thread.VoiceRestriction ?? "Voice replies aren’t available here." : _thread.AttachmentRestriction ?? "File replies aren’t available here."); return; }
         if (_draft.Attachment is null)
         {
-            var message = await Session.SendAsync(Data, _workspace, key, _read!.Token);
-            if (_disposed || generation != _generation || message is null) return;
+            // The message shows at once with "Sending", as WhatsApp does; the server's copy takes its place.
+            var message = await Session.SendAsync(Data, _workspace, key, _read!.Token, (request, quote) =>
+            {
+                _messages.Add(new InboxChatMessage($"sending:{request.RequestId}", request.Text, true, "pending", DateTimeOffset.UtcNow, "You", ReplyTo: quote));
+                _latest = true;
+                StateHasChanged();
+            });
+            if (_disposed || generation != _generation) return;
+            _messages.RemoveAll(existing => existing.Id.StartsWith("sending:", StringComparison.Ordinal));
+            if (message is null) return;
             if (_messages.All(existing => existing.Id != message.Id)) _messages.Add(message);
             _latest = true;
             return;
@@ -490,7 +664,7 @@ else
     }
     private string ChannelName => _thread?.Conversation.Channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Facebook", "tiktok" => "TikTok", _ => "Messages" };
     private string AgentSheetTitle => _sheetMode switch {
-        "involved" => "Agents on this reply",
+        "involved" => "Agents involved",
         "return" => _agent?.Control?.Shared == true ? "Return to your agents?" : $"Return to {_agent?.Control?.AgentName}?",
         "answer" => _preparedReply is null ? $"Answer {_agent?.Control?.AgentName}" : "Answer saved", "correct" => "Correct for next time", _ => "Review action"
     };
@@ -505,13 +679,57 @@ else
             InboxReplyOwner.You or InboxReplyOwner.Teammate => $"This goes to {control.AgentName}. Your team still needs to reply to {CustomerName}.",
             _ => "This goes to the agent. Who sends the customer reply depends on who’s in control.",
         };
-    private void OpenAgentSheet(string mode) { _takeoverOpen = false; _returnOpen = false; _sheetMode = mode; _preparedReply = null; _saveForNextTime = false; _agentSheetOpen = true; }
+    // Save for next time starts ticked, as on the web (25 November 2026): the AI service writes it up from the question.
+    private void OpenAgentSheet(string mode) { _takeoverOpen = false; _returnOpen = false; _sheetMode = mode; _preparedReply = null; _saveForNextTime = true; _agentSheetOpen = true; }
     // The reply whose agents are listed; kept while the sheet closes, so its list doesn't empty mid-motion.
     private InboxChatMessage? _involved;
     private void ShowInvolved(InboxChatMessage message) { _involved = message; OpenAgentSheet("involved"); }
-    private void ToggleTakeOver() { if (_agent?.Busy != true) { _takeoverOpen = !_takeoverOpen; _returnOpen = false; _composerGrows = true; } }
+    private void ToggleTakeOver()
+    {
+        if (_agent?.Busy == true) return;
+        _takeoverOpen = !_takeoverOpen; _returnOpen = false; _composerGrows = true;
+        // Read ahead while the length is being picked, so taking over doesn't wait for it.
+        if (_takeoverOpen) _needsName ??= NeedsNameAsync();
+    }
     private void ToggleReturn() { if (_agent?.Busy != true) { _returnOpen = !_returnOpen; _takeoverOpen = false; } }
-    private Task TakeOverAsync(int? minutes) => RunAgentActionAsync(InboxAgentAction.TakeOver, minutes);
+
+    // The team sees who took over by name (designer, 7 December 2026). An account made without one gives it here,
+    // once, at the moment it matters; then the take-over carries on with the length picked.
+    private Task<bool>? _needsName;
+    private bool _naming;
+    private int? _namingMinutes;
+    // While the answer is still coming, the chosen length shows its spinner, so the tap is never left without a sign.
+    private bool _checkingName;
+    private async Task TakeOverAsync(int? minutes)
+    {
+        var check = _needsName ??= NeedsNameAsync();
+        if (!check.IsCompleted) { _checkingName = true; _namingMinutes = minutes; StateHasChanged(); }
+        bool needs;
+        try { needs = await check; }
+        finally { _checkingName = false; }
+        if (needs) { _namingMinutes = minutes; _naming = true; return; }
+        await RunAgentActionAsync(InboxAgentAction.TakeOver, minutes);
+    }
+    private async Task<bool> NeedsNameAsync()
+    {
+        if (Profile is UnavailableMobileProfile) return false;
+        try
+        {
+            // Known for the session once read (or once a name is saved anywhere); one profile read otherwise.
+            if (Host.HasName is { } known) return !known;
+            var me = await Profile.ReadAsync();
+            if (me is null) return false;
+            Host.HasName = me.FirstName.Trim().Length > 0;
+            return Host.HasName == false;
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { _needsName = null; return false; }
+    }
+    private async Task NamedAsync()
+    {
+        _naming = false;
+        _needsName = Task.FromResult(false);
+        await RunAgentActionAsync(InboxAgentAction.TakeOver, _namingMinutes);
+    }
     private void CloseAgentSheet()
     {
         if (_agent?.Busy == true || _checkingControl) return;
@@ -524,7 +742,9 @@ else
     }
     private bool CloseSheetOnBack()
     {
+        if (_naming) { _ = InvokeAsync(() => { _naming = false; StateHasChanged(); }); return true; }
         if (_messageActionsOpen) { _ = InvokeAsync(() => { _messageActionsOpen = false; StateHasChanged(); }); return true; }
+        if (_savedMenuOpen) { _ = InvokeAsync(() => { _savedMenuOpen = false; StateHasChanged(); }); return true; }
         if (_viewer is not null) { _ = InvokeAsync(() => { CloseViewer(); StateHasChanged(); }); return true; }
         if (_toolsOpen) { _ = InvokeAsync(() => { _toolsOpen = false; StateHasChanged(); }); return true; }
         if (_panel != ThreadSheet.None) { _ = InvokeAsync(() => { if (_panelFrom != ThreadSheet.None) PanelBack(); else ClosePanel(); StateHasChanged(); }); return true; }
@@ -645,6 +865,7 @@ else
     }
     public async ValueTask DisposeAsync()
     {
+        KeepThread();
         _disposed = true; _generation++;
         StopLive();
         _self?.Dispose();
@@ -655,6 +876,7 @@ else
         _lifetime.Cancel(); _read?.Cancel();
         _voiceStart?.Dispose(); _voiceStart = null;
         await ReleaseBindingAsync();
+        await ReleaseSavedHoldAsync();
         if (_module is not null) { try { await _module.DisposeAsync(); } catch (JSDisconnectedException) { } }
         _read?.Dispose(); _lifetime.Dispose();
     }

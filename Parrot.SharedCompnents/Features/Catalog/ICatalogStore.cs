@@ -36,6 +36,12 @@ public interface ICatalogStore
 
     /// <summary>Saves the categories and their order. Moving items between them is done item by item.</summary>
     Task SaveCategoriesAsync(IReadOnlyList<string> categories, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The items and categories as last read on this device, shown at once while they're read again (the phone,
+    /// designer 7 December 2026: Products opens like a chat app); null before the first read.
+    /// </summary>
+    (IReadOnlyList<CatalogEntry> Items, IReadOnlyList<string> Categories)? Kept() => null;
 }
 
 /// <summary>

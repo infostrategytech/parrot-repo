@@ -153,7 +153,7 @@ else if (Knowledge.Available && !_loading && _error is null)
 {
     <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty" Placeholder="@(_forQuestion is not null ? "Write the answer in your own words" : "Tell your AI something…")" AriaLabel="@(_forQuestion is not null ? "Your answer" : "Tell your AI something")"
                           SendLabel="Save to what your AI knows" ToolsLabel="Add from a link or a file" HasMore="@(_files.Count > 0)" Busy="_saving" OnSend="SaveAsync" OnTools="() => _more = true"
-                          OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening" OnHeard="HeardAsync" OnListenCancel="StopListeningAsync" OnListenError="ListenFailedAsync">
+                          Primary="MicGlyph" PrimaryLabel="Say it instead" OnPrimary="Listen" PrimaryBusy="_listenStarting" ListenStarting="_listenStarting" Listening="_listening" OnHeard="HeardAsync" OnListenCancel="StopListeningAsync" OnListenError="ListenFailedAsync">
         <Above>
             @if (_forQuestion is { } asked)
             {
@@ -186,6 +186,9 @@ else if (Knowledge.Available && !_loading && _error is null)
 </SectionContent>
 
 @code {
+    // The round button while the box is empty: say it instead (the Inbox's composer, designer 7 December 2026).
+    private static readonly RenderFragment MicGlyph = @<Icon Name="IconName.RiMicFill" />;
+
     /// <summary>Come from Test as a customer to teach the answer: the question it couldn't answer.</summary>
     [SupplyParameterFromQuery(Name = "ask")] public string? Ask { get; set; }
 
@@ -194,7 +197,7 @@ else if (Knowledge.Available && !_loading && _error is null)
     private KnowledgeSnapshot _snapshot = new([], [], []);
     private bool _loading = true, _more, _saving, _disposed;
     private string _draft = "";
-    private readonly List<(string Name, long Size)> _files = [];
+    private readonly List<(string Name, long Size, string Type, byte[]? Content)> _files = [];
     private MobileComposer? _composer;
     private IDictationSession? _listening;
     // The mic shows only where the phone can turn speech into words.
@@ -273,10 +276,19 @@ else if (Knowledge.Available && !_loading && _error is null)
             }
             if (_files.Count > 0)
             {
-                // Attach a file shows only when files can be read (CanReadFiles). The API now takes the file itself, and the
-                // phone keeps only its name, so sending it waits for phone uploads (knowledge-backend-requests).
-                _files.Clear();
-                Toasts.ShowError("Files can't be read from the phone yet. Add them on the web.");
+                var where = _files.Count == 1 ? "your file" : "your files";
+                // The real app uploads them and the AI service reads them in the background (designer, 7 December 2026).
+                if (Knowledge is ApiMobileKnowledge real)
+                {
+                    await real.ReadFilesAsync([.. _files.Where(file => file.Content is not null).Select(file => (file.Name, file.Type, file.Content!))], _life.Token);
+                    _files.Clear();
+                    Toasts.Show($"Reading {where}. What your AI finds will show here to check.");
+                }
+                else
+                {
+                    _files.Clear();
+                    Toasts.ShowError("Files can't be read from the phone yet. Add them on the web.");
+                }
             }
             await LoadAsync();
         }
@@ -287,7 +299,7 @@ else if (Knowledge.Available && !_loading && _error is null)
         finally { _saving = false; }
     }
 
-    private async Task Attach((string Name, long Size) file)
+    private async Task Attach((string Name, long Size, string Type, byte[]? Content) file)
     {
         _more = false;
         if (_files.Count >= MaxFiles) { Toasts.ShowError($"You can attach up to {MaxFiles} files at a time."); return; }
@@ -330,7 +342,8 @@ else if (Knowledge.Available && !_loading && _error is null)
         if (_focusEdit && _editBox is not null)
         {
             _focusEdit = false;
-            try { await _editBox.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { }
+            // The caret after the last word, to carry on writing (designer, 7 December 2026).
+            try { await _editBox.FocusAtEndAsync(); } catch (Microsoft.JSInterop.JSException) { }
         }
     }
 
@@ -339,18 +352,58 @@ else if (Knowledge.Available && !_loading && _error is null)
     // One section open at a time; tapping it again closes it.
     private void Toggle(string label) { if (_editing is null) _open = _open == label ? null : label; }
 
-    // Read fresh, so the save knows which version it changes.
-    private async Task StartEditAsync(string label)
+    // Edit opens at once with what the page already shows (designer, 7 December 2026: it waited on the AI service); the
+    // section is read fresh meanwhile, so the save knows which version it changes, and its words replace the box's if
+    // nothing was typed yet.
+    private Task<KnowledgeSectionDraft?>? _sectionRead;
+    private string _editStart = "";
+
+    private Task StartEditAsync(string label)
     {
-        if (_opening || _editing is not null) return;
+        if (_opening || _editing is not null) return Task.CompletedTask;
+        var shown = (_snapshot?.Facts ?? []).Where(fact => fact.State == FactState.Known && fact.Label == label).Select(fact => fact.Text);
+        _section = null;
+        _editText = _editStart = Paragraph(string.Join('\n', shown));
+        _focusEdit = true;
+        _stale = false;
+        _open = _editing = label;
+        _sectionRead = ReadSectionAsync(label);
+        return Task.CompletedTask;
+    }
+
+    private async Task<KnowledgeSectionDraft?> ReadSectionAsync(string label)
+    {
+        try
+        {
+            var section = await Knowledge.OpenSectionAsync(label, _life.Token);
+            if (_editing != label) return section;
+            _section = section;
+            var fresh = Paragraph(section.Text);
+            if (_editText == _editStart && fresh != _editStart) { _editText = _editStart = fresh; StateHasChanged(); }
+            return section;
+        }
+        catch (OperationCanceledException) { return null; }
+        catch (KnowledgeSaveRefusedException refused) { if (_editing == label) { CloseEdit(); Toasts.ShowError(refused.Message); StateHasChanged(); } return null; }
+        catch (Exception error) when (error is HttpRequestException or NotSupportedException)
+        {
+            if (_editing == label) { CloseEdit(); Toasts.ShowError("We couldn't open that section. Check your connection and try again."); StateHasChanged(); }
+            return null;
+        }
+    }
+
+    // Someone else saved first: their version replaces the box, read before it opens.
+    private async Task LoadLatestAsync()
+    {
+        if (_editing is not { } label || _opening) return;
         _opening = true;
         try
         {
-            _section = await Knowledge.OpenSectionAsync(label, _life.Token);
-            _editText = Paragraph(_section.Text);
-            _focusEdit = true;
+            var section = await Knowledge.OpenSectionAsync(label, _life.Token);
+            _section = section;
+            _sectionRead = Task.FromResult<KnowledgeSectionDraft?>(section);
+            _editText = _editStart = Paragraph(section.Text);
             _stale = false;
-            _open = _editing = label;
+            _focusEdit = true;
         }
         catch (OperationCanceledException) { }
         catch (KnowledgeSaveRefusedException refused) { Toasts.ShowError(refused.Message); }
@@ -359,25 +412,19 @@ else if (Knowledge.Available && !_loading && _error is null)
         finally { _opening = false; }
     }
 
-    // Someone else saved first: their version replaces the boxes, to edit again.
-    private async Task LoadLatestAsync()
-    {
-        if (_editing is not { } label) return;
-        _editing = null;
-        await StartEditAsync(label);
-    }
-
-    private void CloseEdit() { if (_savingEdit) return; _editing = null; _stale = false; _section = null; _editText = ""; }
+    private void CloseEdit() { if (_savingEdit) return; _editing = null; _stale = false; _section = null; _sectionRead = null; _editText = ""; }
 
     // Saved: details kept stay, new ones are added, ones taken out go. Undo saves the details as they were.
     private async Task SaveEditAsync()
     {
         var text = _editText.Trim();
-        if (text.Length == 0 || _savingEdit || _section is not { } opened || _editing is not { } label) return;
-        if (Paragraph(text) == Paragraph(opened.Text)) { CloseEdit(); return; }
+        if (text.Length == 0 || _savingEdit || _editing is not { } label) return;
         _savingEdit = true;
         try
         {
+            // The section as read for this edit (still arriving if Save came quickly).
+            if ((_section ?? (_sectionRead is { } reading ? await reading : null)) is not { } opened || _editing != label) return;
+            if (Paragraph(text) == Paragraph(opened.Text)) { _savingEdit = false; CloseEdit(); return; }
             await Knowledge.SaveSectionAsync(opened, text, _life.Token);
             var before = opened.Text;
             _savingEdit = false;
@@ -412,6 +459,8 @@ else if (Knowledge.Available && !_loading && _error is null)
     {
         _more = false;
         await LoadAsync();
+        // The AI service reads a link in the background: what it finds comes back here to check.
+        if (Knowledge.ReadLinkIsAsync) { Toasts.Show("Reading the link. What your AI finds will show here to check."); return; }
         Toasts.Show(found == 0 ? "Nothing new in the link." : found == 1 ? "Found 1 detail in the link to check." : $"Found {found} details in the link to check.");
     }
 

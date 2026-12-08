@@ -152,6 +152,8 @@ public partial class ProductsPage
     {
         Host.ScreenActionRequested += AddRequested;
         Host.BackRequested += BackRequested;
+        // As last read, at once (designer, 7 December 2026); then read again.
+        if (Connected && Store.Kept() is { } kept) { _items = [.. kept.Items]; _categories = [.. kept.Categories]; }
         await ReadAsync();
         await FindNewPostsAsync();
     }
@@ -161,8 +163,11 @@ public partial class ProductsPage
         if (!Connected) return;
         try
         {
-            var items = await Store.ListAsync(_life.Token);
-            var categories = await Store.ListCategoriesAsync(_life.Token);
+            // Items and categories side by side.
+            var itemsRead = Store.ListAsync(_life.Token);
+            var categoriesRead = Store.ListCategoriesAsync(_life.Token);
+            var items = await itemsRead;
+            var categories = await categoriesRead;
             if (_disposed) return;
             _items = [.. items]; _categories = [.. categories]; _error = null;
             if (_category is not null && !_categories.Contains(_category, StringComparer.CurrentCultureIgnoreCase)) _category = null;

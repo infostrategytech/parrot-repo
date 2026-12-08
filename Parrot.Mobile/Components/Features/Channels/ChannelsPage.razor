@@ -18,7 +18,7 @@
 <section class="mobile-channels" aria-label="Channels">
     <header class="mobile-channels__intro">
         <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Channels</Typography>
-        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">Connect and manage the places your customers message you.</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">@(Connections.CanSetUp ? "Connect and manage the places your customers message you." : "View your workspace’s channels. Connect new channels on the web for now.")</Typography>
     </header>
 
     @if (!Connections.Available)
@@ -36,20 +36,28 @@
             <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
         </EmptyState>
     }
+    else if (_channels.Count == 0)
+    {
+        <EmptyState Glyph="IconName.RiLinksFill" Title="No channels to show" Description="Channels you have access to will appear here. To connect one, open Channels on the web." />
+    }
     else
     {
         <ul class="mobile-channels__list" aria-label="Your channels">
             @foreach (var channel in _channels)
             {
                 var current = channel;
-                <li @key="current.Id">
+                <li @key="(current.Id, current.ConnectionId)">
                     <RowButton Class="mobile-channels__row" OnClick="() => Open(current)">
                         @* Connected is said once, by its badge (the tick is for the moment it connects). *@
                         <ChannelTile Channel="@current.Id.ToString()" />
                         <span class="mobile-channels__copy">
                             <span class="mobile-channels__name">
                                 <Typography TextStyle="TextStyle.BodyDefaultSemibold">@current.Name</Typography>
-                                @if (current.Status == ChannelStatus.Connected)
+                                @if (!Connections.CanSetUp)
+                                {
+                                    <StatusBadge Tone="@LiveTone(current)">@LiveStatus(current)</StatusBadge>
+                                }
+                                else if (current.Status == ChannelStatus.Connected)
                                 {
                                     <StatusBadge Tone="StatusTone.Success">Connected</StatusBadge>
                                 }
@@ -75,7 +83,7 @@
 
 <SectionContent SectionName="mobile-overlay">
     <MobileSheet Open="_open" View="@_view" Title="@SheetTitle" OnClose="CloseSheet" OnClosed="SheetClosed"
-                 OnBack="@(_view == "disconnect" ? EventCallback.Factory.Create(this, () => _view = "manage") : default)" Footer="@SheetFooter">
+                 OnBack="@(_view == "disconnect" && _disconnectError is null ? EventCallback.Factory.Create(this, CancelDisconnect) : default)" Footer="@SheetFooter">
         @if (_sheet is { } chosen)
         {
             @switch (_view)
@@ -117,16 +125,28 @@
                             <ChannelTile Channel="@chosen.Id.ToString()" />
                             <span class="mobile-channels__copy">
                                 <Typography TextStyle="TextStyle.BodyDefaultSemibold" Prose>@ChannelRoutes.KeepTogether(chosen.AccountName ?? chosen.Name)</Typography>
-                                <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-channels__muted">@Since(chosen)</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-channels__muted">@(Connections.CanSetUp ? Since(chosen) : LiveStatus(chosen))</Typography>
                             </span>
                         </div>
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">New messages sent here come into your inbox, and your agents can reply to them.</Typography>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">@(Connections.CanSetUp ? "New messages sent here come into your inbox, and your agents can reply to them." : LiveDescription(chosen))</Typography>
                     </div>
                     break;
 
                 case "disconnect":
                     <div class="mobile-channels__sheet">
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">New messages stop arriving and your agents stop replying there. You can reconnect anytime.</Typography>
+                        @if (!string.IsNullOrWhiteSpace(chosen.AccountName))
+                        {
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="p" Prose>@chosen.AccountName</Typography>
+                        }
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">New messages from this account will stop coming into yára, and your team and agents won’t be able to reply here.</Typography>
+                        @if (!Connections.CanSetUp)
+                        {
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-channels__muted">To reconnect later, use Channels on the web.</Typography>
+                        }
+                        @if (_disconnectError is { } error)
+                        {
+                            <InlineError Message="@error" />
+                        }
                     </div>
                     break;
             }
@@ -139,7 +159,7 @@
     private IReadOnlyList<BusinessChannel> _channels = [];
     private bool _loading = true, _error, _busy, _open;
     private BusinessChannel? _sheet;
-    private string? _view;
+    private string? _view, _disconnectError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -151,9 +171,10 @@
     {
         if (!Connections.Available) { _loading = false; return; }
         _error = false;
+        _loading = true;
         try { _channels = await Connections.ListAsync(_life.Token); }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (error is HttpRequestException or InvalidOperationException) { _error = true; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException) { _error = true; }
         finally { _loading = false; }
     }
 
@@ -161,8 +182,9 @@
         channel.Status != ChannelStatus.Connected && channel.Setup.Stage == EmbeddedStage.ReadyToTest;
 
     /// <summary>The one most useful line: which account is live, what's left, or what the channel does.</summary>
-    private static string Line(BusinessChannel channel) =>
-        channel.Status == ChannelStatus.Connected ? ChannelRoutes.KeepTogether(channel.AccountName ?? "Connected")
+    private string Line(BusinessChannel channel) =>
+        !Connections.CanSetUp ? channel.AccountName ?? channel.Description
+        : channel.Status == ChannelStatus.Connected ? ChannelRoutes.KeepTogether(channel.AccountName ?? "Connected")
         : Waiting(channel) ? "Only the test message is left"
         // Not connected: what it does, in the web card's words (designer, 24 November 2026). What it needs is said on
         // Before you continue, once someone has chosen it.
@@ -176,6 +198,31 @@
         channel.ConnectedAt is not { } at ? "Connected"
         : at.Date == DateTimeOffset.Now.Date ? "Connected today"
         : $"Connected on {at:d MMMM}";
+
+    private static string LiveStatus(BusinessChannel channel) => channel.Status switch
+    {
+        ChannelStatus.Connected => "Connected",
+        ChannelStatus.NeedsAttention => "Needs attention",
+        ChannelStatus.NotConnected => "Setup incomplete",
+        ChannelStatus.Disconnected => "Disconnected",
+        _ => "Status unavailable",
+    };
+
+    private static StatusTone LiveTone(BusinessChannel channel) => channel.Status switch
+    {
+        ChannelStatus.Connected => StatusTone.Success,
+        ChannelStatus.NeedsAttention => StatusTone.Warning,
+        _ => StatusTone.Neutral,
+    };
+
+    private static string LiveDescription(BusinessChannel channel) => channel.Status switch
+    {
+        ChannelStatus.Connected => "This account is connected to your workspace.",
+        ChannelStatus.NeedsAttention => "Open Channels on the web to reconnect this account.",
+        ChannelStatus.NotConnected => "Open Channels on the web to finish setting up this account.",
+        ChannelStatus.Disconnected => "This account is no longer connected. To reconnect, open Channels on the web.",
+        _ => "We can’t verify this account’s status here. To check or disconnect it, open Channels on the web.",
+    };
 
     private string SheetTitle => (_sheet, _view) switch
     {
@@ -192,9 +239,12 @@
             <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="StartOverAsync">Start over</Button>
             <Button @onclick="Resume">Continue setup</Button>
         </div>,
-        "manage" => @<Button Variant="ButtonVariant.Secondary" FullWidth @onclick="@(() => _view = "disconnect")">Disconnect</Button>,
+        "manage" when _sheet is { } managing && Connections.CanDisconnect(managing) =>
+            @<Button Variant="ButtonVariant.Secondary" FullWidth @onclick="AskToDisconnect">Disconnect</Button>,
+        "disconnect" when _disconnectError is not null =>
+            @<Button Variant="ButtonVariant.Secondary" FullWidth @onclick="RefreshAfterDisconnect">Check status</Button>,
         "disconnect" => @<div class="mobile-channels__footer">
-            <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="@(() => _view = "manage")">Cancel</Button>
+            <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="CancelDisconnect">Cancel</Button>
             <Button Variant="ButtonVariant.Destructive" Busy="_busy" @onclick="DisconnectAsync">Disconnect</Button>
         </div>,
         _ => null,
@@ -202,14 +252,14 @@
 
     private void Open(BusinessChannel channel)
     {
-        if (channel.Status == ChannelStatus.Connected) { Show(channel, "manage"); return; }
+        if (!Connections.CanSetUp || channel.Status == ChannelStatus.Connected) { Show(channel, "manage"); return; }
         if (Waiting(channel)) { Show(channel, "resume"); return; }
         var routes = ChannelRoutes.For(channel.Id);
         if (routes.Count > 1) { Show(channel, "choose"); return; }
         if (routes.Count == 1) Start(channel, routes[0].Id);
     }
 
-    private void Show(BusinessChannel channel, string view) { _sheet = channel; _view = view; _open = true; }
+    private void Show(BusinessChannel channel, string view) { _sheet = channel; _view = view; _open = true; _disconnectError = null; }
 
     /// <summary>?for=agent: sent here by "Connect a channel first" (creating an agent); the setup keeps it, so its
     /// connected screen leads back to setting the agent up, as the web's.</summary>
@@ -220,13 +270,13 @@
 
     private void Resume()
     {
-        if (_sheet is not { } channel) return;
+        if (!Connections.CanSetUp || _sheet is not { } channel) return;
         Start(channel, channel.Setup.Path ?? ChannelRoutes.For(channel.Id)[0].Id);
     }
 
     private async Task StartOverAsync()
     {
-        if (_sheet is not { } channel) return;
+        if (!Connections.CanSetUp || _sheet is not { } channel) return;
         _busy = true;
         try
         {
@@ -241,30 +291,56 @@
         finally { _busy = false; }
     }
 
+    private void AskToDisconnect()
+    {
+        if (_sheet is { } channel && Connections.CanDisconnect(channel)) _view = "disconnect";
+    }
+
+    private void CancelDisconnect() { if (!_busy) _view = "manage"; }
+
+    private async Task RefreshAfterDisconnect()
+    {
+        CloseSheet();
+        await LoadAsync();
+    }
+
     private async Task DisconnectAsync()
     {
-        if (_sheet is not { } channel || _busy) return;
+        if (_view != "disconnect" || _sheet is not { } channel || _busy || _disconnectError is not null) return;
         _busy = true;
         try
         {
-            await Connections.DisconnectAsync(channel.Id, _life.Token);
-            CloseSheet();
-            await LoadAsync();
+            await Connections.DisconnectAsync(channel, _life.Token);
+            _open = false;
+            if (Connections.CanSetUp) await LoadAsync();
+            else _channels = _channels.Select(item => ReferenceEquals(item, channel) ? item with { Status = ChannelStatus.Disconnected } : item).ToList();
             Toasts.Show($"{channel.Name} is disconnected.");
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException) { Toasts.ShowError($"We couldn't disconnect {channel.Name}. Try again."); }
+        catch (HttpRequestException error)
+        {
+            _disconnectError = error.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Forbidden => "You don’t have permission to disconnect this account.",
+                System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Conflict => "We couldn’t verify this connection. Check its current status before trying again.",
+                _ => "We couldn’t confirm the disconnect. Check its status before trying again.",
+            };
+        }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException or UnauthorizedAccessException)
+        {
+            _disconnectError = "This account can’t be disconnected from here. Check its current status.";
+        }
         finally { _busy = false; }
     }
 
     // The sheet keeps what it showed while it slides away; it's forgotten once it has gone.
-    private void CloseSheet() => _open = false;
-    private void SheetClosed() { if (!_open) { _sheet = null; _view = null; } }
+    private void CloseSheet() { if (!_busy) _open = false; }
+    private void SheetClosed() { if (!_open) { _sheet = null; _view = null; _disconnectError = null; } }
 
     private bool BackRequested()
     {
         if (!_open) return false;
-        _ = InvokeAsync(() => { if (_view == "disconnect" && !_busy) _view = "manage"; else CloseSheet(); StateHasChanged(); });
+        _ = InvokeAsync(() => { if (_view == "disconnect" && _disconnectError is null) CancelDisconnect(); else CloseSheet(); StateHasChanged(); });
         return true;
     }
 

@@ -25,8 +25,72 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
         var tasks = await ReadWithDeadlineAsync(readToken => RequestAsync<List<TaskDto>>(session, HttpMethod.Get, "api/tasks", null, readToken), token);
         // Older deployments return only the broad state. Don't expose extended status edits on those servers.
         if (tasks.Any(task => !string.IsNullOrWhiteSpace(task.Stage))) _stageSession = session;
-        return tasks.Select(Map).ToArray();
+        var items = tasks.Select(Map).ToArray();
+        if (ReferenceEquals(api.Current, session)) { _kept = (session, workspace, DateTimeOffset.UtcNow, items); _lines = ChatLines(tasks); }
+        return items;
     }
+
+    // What was done to a conversation's tasks, as lines in its chat (designer, 7 December 2026: "Cunha raised a task",
+    // as the demo shows). The API keeps these only in each task's history, so the phone words them, for the task's
+    // exact conversation. Status and owner only, as the demo: urgency, dates and notes stay in the task.
+    private IReadOnlyList<InboxChatEvent> _lines = [];
+    public IReadOnlyList<InboxChatEvent> ChatLines(string workspace) => Kept(workspace) is null ? [] : _lines;
+
+    private IReadOnlyList<InboxChatEvent> ChatLines(IEnumerable<TaskDto> tasks)
+    {
+        var lines = new List<InboxChatEvent>();
+        var me = api.Current?.Email;
+        foreach (var task in tasks)
+        {
+            if (task.Customer is not { ConnectionId: { } connection, Sender: { Length: > 0 } sender } || connection == Guid.Empty) continue;
+            var key = new InboxConversationKey(connection, sender);
+            var (thing, aThing) = task.Kind switch
+            {
+                "Order" => ("the order", "an order"), "Quote" => ("the quote", "a quote"), "Booking" => ("the booking", "a booking"),
+                "Issue" => ("the issue", "an issue"), "CallBack" => ("the call-back", "a call-back"), _ => ("the task", "a task"),
+            };
+            string? was = null;
+            var history = task.History ?? [];
+            for (var index = 0; index < history.Count; index++)
+            {
+                var entry = history[index];
+                // The API gives a person with no name as their email: never shown in the chat. "You" for the person reading.
+                var who = string.IsNullOrWhiteSpace(entry.Who) ? "A team member" : entry.Who.Trim();
+                if (who.Contains('@')) who = string.Equals(who, me, StringComparison.OrdinalIgnoreCase) ? "You" : "A team member";
+                string? text = entry.Action switch
+                {
+                    "raised" => $"{who} raised {aThing} from this conversation.",
+                    "added" => $"{who} added {aThing}.",
+                    "assigned" when entry.Value is { Length: > 0 } name => string.Equals(name.Trim(), entry.Who?.Trim(), StringComparison.OrdinalIgnoreCase)
+                        ? $"{who} took on {thing}." : $"{who} passed {thing} to {(name.Contains('@') ? string.Equals(name.Trim(), me, StringComparison.OrdinalIgnoreCase) ? "you" : "a teammate" : name.Trim())}.",
+                    "unassigned" => $"{who} left {thing} for anyone.",
+                    "state" when entry.Value is { Length: > 0 } code => State(code) switch
+                    {
+                        "Done" => $"{who} marked {thing} as done.",
+                        "Cancelled" => $"{who} cancelled {thing}.",
+                        "Open" when was is "Done" or "Cancelled" => $"{who} reopened {thing}.",
+                        var state => TaskBoardWords.State(task.Kind, state) is var label && label != "Status unavailable" ? $"{who} moved {thing} to {label}." : null,
+                    },
+                    _ => null,
+                };
+                if (entry.Action == "state" && entry.Value is { Length: > 0 } now) was = State(now);
+                if (text is not null) lines.Add(new($"task:{task.Number}:{entry.At.Ticks}:{index}", key, text, Utc(entry.At)));
+            }
+        }
+        return lines;
+    }
+
+    // The tasks as last read (designer, 7 December 2026: a task opens at once, as WhatsApp opens a chat). Only for the
+    // same session and workspace, so a switch or a sign-out never shows another's tasks.
+    private (MobileApiSessionData Session, string Workspace, DateTimeOffset At, IReadOnlyList<TaskBoardItem> Items)? _kept;
+    private static readonly TimeSpan RecentFor = TimeSpan.FromMinutes(1);
+    public IReadOnlyList<TaskBoardItem>? Kept(string workspace) =>
+        _kept is { } kept && api.Current?.Account == kept.Session.Account && kept.Workspace == workspace ? kept.Items : null;
+
+    /// <summary>The tasks, read again only when the last read is over a minute old.</summary>
+    public async Task<IReadOnlyList<TaskBoardItem>> RecentAsync(string workspace, CancellationToken token) =>
+        _kept is { } kept && api.Current?.Account == kept.Session.Account && kept.Workspace == workspace && DateTimeOffset.UtcNow - kept.At < RecentFor
+            ? kept.Items : await ListAsync(workspace, token);
 
     public async Task<bool?> ChatPaymentsAsync(string workspace, CancellationToken token)
     {

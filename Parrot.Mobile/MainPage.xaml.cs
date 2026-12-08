@@ -33,6 +33,9 @@
                 // and stops the keyboard's frames from reaching anything below it.
                 if (blazorWebView.Handler?.PlatformView is Android.Webkit.WebView web && Platform.CurrentActivity?.Window?.DecorView is { } decor)
                     AndroidX.Core.View.ViewCompat.SetWindowInsetsAnimationCallback(decor, new KeyboardFollower(web));
+                // The live voice call with the AI needs the microphone in the page; everything else stays the web view's.
+                if (blazorWebView.Handler?.PlatformView is Android.Webkit.WebView view && view.WebChromeClient is { } chrome && chrome is not MicrophoneWebChromeClient)
+                    view.SetWebChromeClient(new MicrophoneWebChromeClient(chrome));
 #endif
             };
         }

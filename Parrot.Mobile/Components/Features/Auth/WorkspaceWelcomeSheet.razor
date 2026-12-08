@@ -1,0 +1,269 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+@implements IDisposable
+@inject MobileAuthSession Session
+@inject MobileHostState Host
+@inject IMobileWorkspaceSetup Setup
+@inject IMobileProfile Profile
+@inject IInboxAttachmentDevice Device
+@inject IMobilePush Push
+@inject NavigationManager Nav
+@inject IMobileWorkspaceCreation Workspaces
+
+@* Welcome to yára on the phone (designer, 7 December 2026): a modal over Overview, as the web's card is over its
+   dashboard, in the phone's own modal, the glass sheet. It must be finished, so it has no close, and neither a swipe
+   down nor Back closes it. The web card's content and order: the happy agents; Business name; once that has words,
+   Your name (first name required, last name) slides in, and stays; the optional logo, chosen on the sheet's next
+   view (camera or gallery). The name is saved to the profile before the business and isn't asked when the profile
+   already has one. Shown while a live account still needs its business (also after a restart) or straight after a
+   new account's sign-up. Add another workspace (from the workspace menu) is the same modal for the business only, as
+   the web's Create a workspace card: it can be closed (the corner, Cancel, a swipe down or Back), and making it opens
+   the new workspace. Both blur the screen behind, as the web's dialogs do. *@
+<MobileSheet Open="Showing" Title="@(_view == "logo" ? "Your logo" : Heading)" View="@_view" Dismissible="Adding" TitleHidden="true" Blur="true"
+             OnClose="CloseAsync" OnBack="@(_view == "logo" ? EventCallback.Factory.Create(this, BackToWelcome) : default)">
+    <ChildContent>
+        @if (_view == "logo")
+        {
+            <div class="welcome-sheet__ways">
+                <MobileMenuRow Label="Take a photo" Glyph="IconName.RiCameraFill" OnClick="@(() => PickAsync(InboxFileSource.Camera))" />
+                <MobileMenuRow Label="Choose from gallery" Glyph="IconName.RiImageFill" OnClick="@(() => PickAsync(InboxFileSource.Photos))" />
+                @if (_logo is not null)
+                {
+                    <MobileMenuRow Label="Remove logo" Glyph="IconName.RiDeleteBin6Fill" OnClick="RemoveLogo" />
+                }
+            </div>
+        }
+        else
+        {
+            <div class="welcome-sheet">
+                <div class="welcome-sheet__agents"><AgentGreeting /></div>
+                <div class="welcome-sheet__intro">
+                    <Typography TextStyle="TextStyle.HeadingH2Semibold" As="p" Prose aria-hidden="true">@Heading</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="welcome-sheet__lede">@(Adding ? "Each workspace is its own business, with its own channels, agents and conversations." : "Start with your business name. You can add your logo now or later.")</Typography>
+                </div>
+                <form id="mobile-welcome" class="welcome-sheet__form" novalidate @onsubmit="CreateAsync" @onsubmit:preventDefault="true">
+                    <Input Id="mobile-business-name" FloatingLabel="Business name" Value="@_name" ValueChanged="ChangeName" maxlength="80"
+                           Error="@(_nameError is not null)" HelperText="@_nameError" HelperTextStyle="TextStyle.Small12Medium" Disabled="@_busy"
+                           autocomplete="organization" autocapitalize="words" enterkeyhint="@(_personShown && !Adding ? "next" : "done")" />
+                    @if (_personShown && !Adding)
+                    {
+                        <div class="welcome-sheet__reveal">
+                            <div class="welcome-sheet__reveal-inner">
+                                <div class="welcome-sheet__section">
+                                    <div class="welcome-sheet__heading">
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">Your name</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="welcome-sheet__muted">Your team sees it when you reply</Typography>
+                                    </div>
+                                    <div class="welcome-sheet__fields">
+                                        <Input Id="mobile-first-name" FloatingLabel="First name" Value="@_first" ValueChanged="ChangeFirst" maxlength="80"
+                                               Error="@(_firstError is not null)" HelperText="@_firstError" HelperTextStyle="TextStyle.Small12Medium" Disabled="@_busy"
+                                               autocomplete="given-name" autocapitalize="words" enterkeyhint="next" />
+                                        <Input Id="mobile-last-name" FloatingLabel="Last name" Value="@_last" ValueChanged="@(v => { _last = v ?? ""; _error = null; })" maxlength="80"
+                                               Disabled="@_busy" autocomplete="family-name" autocapitalize="words" enterkeyhint="done" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    <div class="welcome-sheet__section">
+                        <div class="welcome-sheet__heading">
+                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">Business logo</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="welcome-sheet__muted">Optional</Typography>
+                        </div>
+                        <RowButton Class="welcome-sheet__logo" Disabled="@_busy" aria-label="@(_logo is null ? "Add your logo" : "Change your logo")" OnClick="@(() => _view = "logo")">
+                            <span class="welcome-sheet__mark" aria-hidden="true">
+                                @if (_logo is { } logo) { <img src="@logo" alt="" /> }
+                                else { <Icon Name="IconName.RiUploadCloud2Fill" Size="IconSize.Md" /> }
+                            </span>
+                            <span class="welcome-sheet__copy">
+                                <Typography TextStyle="TextStyle.BodySmallSemibold">@(_logo is null ? "Add your logo" : "Logo added")</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" Class="welcome-sheet__muted">@(_logo is null ? "PNG, JPG or WebP up to 2 MB" : "Tap to change it.")</Typography>
+                            </span>
+                        </RowButton>
+                    </div>
+                    @if (_error is not null) { <InlineError Message="@_error" /> }
+                </form>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        @if (_view != "logo")
+        {
+            <Button FullWidth Type="ButtonType.Submit" form="mobile-welcome" Busy="_busy" disabled="@(!_busy && !CanCreate)">Create workspace</Button>
+            @if (Adding)
+            {
+                <Button Variant="ButtonVariant.Secondary" FullWidth disabled="@_busy" @onclick="CloseAsync">Cancel</Button>
+            }
+            else if (Session.NeedsWorkspaceSetup)
+            {
+                <Button Variant="ButtonVariant.Ghost" FullWidth disabled="@_busy" @onclick="SignOut">Sign out</Button>
+            }
+        }
+    </Footer>
+</MobileSheet>
+
+@code {
+    /// <summary>Add another workspace, opened from the workspace menu.</summary>
+    [Parameter] public bool Adding { get; set; }
+    [Parameter] public EventCallback OnAddClosed { get; set; }
+    /// <summary>A new workspace was made: its id, to open it.</summary>
+    [Parameter] public EventCallback<string> OnCreated { get; set; }
+    private bool _wasAdding;
+    private string Heading => Adding ? "Add another workspace" : "Welcome to yára";
+
+    // Each time Add another workspace opens, it starts empty.
+    protected override void OnParametersSet()
+    {
+        if (Adding && !_wasAdding) { _name = _nameError = _error = _logo = _logoType = _firstError = null; _logoBytes = null; _view = "welcome"; _personShown = false; }
+        _wasAdding = Adding;
+    }
+
+    private Task CloseAsync() => Adding && !_busy ? OnAddClosed.InvokeAsync() : Task.CompletedTask;
+
+    private readonly CancellationTokenSource _life = new();
+    private string _view = "welcome";
+    private string? _name, _nameError, _error, _logo, _logoType, _firstError;
+    private string _first = "", _last = "";
+    private ReadOnlyMemory<byte>? _logoBytes;
+    private bool _busy, _done, _asksName, _personShown, _nameSaved, _profileRead;
+
+    private bool Showing => Adding ? Workspaces.Available : !_done && Setup.Available && (Session.NeedsWorkspaceSetup || Host.WelcomePending);
+    private bool HasBusinessName => !string.IsNullOrWhiteSpace(_name);
+    // As the web: Create workspace waits for the business name, and the first name once it's asked.
+    private bool CanCreate => HasBusinessName && (Adding || !_personShown || _first.Trim().Length > 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += SessionChanged;
+        Host.BackRequested += BackRequested;
+        if (!Showing || Profile is UnavailableMobileProfile) return;
+        // A new account has no name, so it asks unless the profile says otherwise. Read while the business name is
+        // typed, so it's known before Your name would slide in; the sheet never waits for it.
+        _asksName = true;
+        try
+        {
+            var me = await Profile.ReadAsync(_life.Token);
+            _profileRead = true;
+            if (me is { } known && known.FirstName.Trim().Length > 0 && !_personShown) _asksName = false;
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { }
+    }
+
+    private void SessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void ChangeName(string? value)
+    {
+        _name = value; _nameError = _error = null;
+        if (!Adding && _asksName && HasBusinessName) _personShown = true;
+    }
+
+    private void ChangeFirst(string? value) { _first = value ?? ""; _firstError = _error = null; }
+
+    private void BackToWelcome() => _view = "welcome";
+
+    private async Task PickAsync(InboxFileSource source)
+    {
+        _view = "welcome";
+        try
+        {
+            if (await Device.PickAsync(source, _life.Token) is not { IsImage: true } photo) return;
+            if (photo.Content.Length > 2 * 1024 * 1024) { _error = "That photo is too big. Choose one under 2 MB."; return; }
+            _logoBytes = photo.Content;
+            _logoType = photo.ContentType;
+            _logo = $"data:{photo.ContentType};base64,{Convert.ToBase64String(photo.Content.Span)}";
+            _error = null;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException or IOException) { _error = "We couldn’t use that photo. Try another one."; }
+    }
+
+    private void RemoveLogo() { _view = "welcome"; _logo = _logoType = null; _logoBytes = null; }
+
+    private async Task CreateAsync()
+    {
+        if (_busy) return;
+        var name = _name?.Trim() ?? "";
+        _nameError = name.Length == 0 ? "Enter your business name." : null;
+        _firstError = !Adding && _personShown && _first.Trim().Length == 0 ? "Enter your first name." : null;
+        if (_nameError is not null || _firstError is not null) return;
+        _busy = true;
+        _error = null;
+        var completingLiveSetup = Session.NeedsWorkspaceSetup;
+        try
+        {
+            if (Adding) { await CreateAnotherAsync(name); return; }
+            if (!await SaveNameAsync()) return;
+            var problem = await Setup.CreateAsync(name, _logoBytes, _logoType, _life.Token);
+            if (problem == MobileWorkspaceSetupProblem.None)
+            {
+                _done = true;
+                Host.WelcomePending = false;
+                Host.WelcomeFinished(name);
+                // Made: whether the phone may notify comes next, once, while there's a reason to say why.
+                if (!completingLiveSetup && Push.Available && await Push.PermissionAsync() == MobilePushPermission.NotAsked)
+                    Nav.NavigateTo(MobileRoutes.AllowNotifications, replace: true);
+                return;
+            }
+            if (problem == MobileWorkspaceSetupProblem.NameRequired) _nameError = "Enter your business name.";
+            else if (problem == MobileWorkspaceSetupProblem.LogoNotSaved) _error = "We couldn’t save your logo. Try another image or remove it and continue.";
+            else _error = problem == MobileWorkspaceSetupProblem.Offline ? "We couldn’t reach yára. Check your connection and try again." : "We couldn’t save that. Try again in a moment.";
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { _error = "We couldn’t reach yára. Check your connection and try again."; }
+        finally { _busy = false; }
+    }
+
+    // Another workspace: made, then opened, as the web's Create a workspace card does.
+    private async Task CreateAnotherAsync(string name)
+    {
+        var creation = await Workspaces.CreateWorkspaceAsync(name, _logoBytes, _logoType, _life.Token);
+        if (creation.WorkspaceId is { } id && creation.Problem == MobileWorkspaceCreationProblem.None) { await OnCreated.InvokeAsync(id); return; }
+        if (creation.Problem == MobileWorkspaceCreationProblem.NameRequired) _nameError = "Use a business name between 1 and 80 characters.";
+        else if (creation.Problem == MobileWorkspaceCreationProblem.LogoNotSaved) _error = "We couldn’t save your logo. Try another image or remove it and continue.";
+        else if (creation.Problem == MobileWorkspaceCreationProblem.Rejected) _error = "We couldn’t create this workspace. Check your details and try again.";
+        else _error = "We couldn’t confirm whether the workspace was created. Check your workspace list before trying again.";
+    }
+
+    // Saved to the profile before the business, so a retry after a failed business save doesn't send it again.
+    private async Task<bool> SaveNameAsync()
+    {
+        if (_nameSaved || !_personShown) return true;
+        try
+        {
+            if (!_profileRead) { await Profile.ReadAsync(_life.Token); _profileRead = true; }
+            var last = _last.Trim();
+            await Profile.SaveAsync(new MobileProfileUpdate(_first.Trim(), last.Length > 0 ? last : null, null), _life.Token);
+            _nameSaved = true;
+            return true;
+        }
+        catch (OperationCanceledException) when (_life.IsCancellationRequested) { return false; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException or NotSupportedException)
+        {
+            _error = error is HttpRequestException { StatusCode: null } ? "We couldn’t reach yára. Check your connection and try again." : "We couldn’t save your name. Try again.";
+            return false;
+        }
+    }
+
+    private void SignOut()
+    {
+        Host.WelcomePending = false;
+        Session.End();
+        Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
+    }
+
+    // Back steps out of the logo choice; otherwise it closes Add another workspace, and does nothing while the welcome
+    // must be finished.
+    private bool BackRequested()
+    {
+        if (!Showing) return false;
+        _ = InvokeAsync(async () => { if (_view == "logo") { _view = "welcome"; StateHasChanged(); } else await CloseAsync(); });
+        return true;
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= SessionChanged;
+        Host.BackRequested -= BackRequested;
+        _life.Cancel();
+        _life.Dispose();
+    }
+}
