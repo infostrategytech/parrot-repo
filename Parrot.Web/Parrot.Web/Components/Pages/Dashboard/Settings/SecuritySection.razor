@@ -24,10 +24,8 @@
             }
         </div>
 
-        @* Two-factor and its parts, one line (designer, 9 November 2026: the ways belong to two-factor, not beside it).
-           With it on, a quiet card under it holds each way of getting codes (both can be on, so one that can't be
-           reached never locks anyone out) and the recovery codes that come with either. Add what's off; Remove what's on
-           while the other is on too (the last one goes with Turn off, above). *@
+        @* Two-factor, one line. Codes come by email only for now (December 2026), with no recovery codes, so there are
+           no ways to add or remove under it: Set up and Turn off are all there is. *@
         <div class="security__line security__line--group">
             <div class="security__row">
                 <div class="security__words">
@@ -46,43 +44,6 @@
                     <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_account.HasPassword is not true)" @onclick="OpenTwoFactor">@(_account.TwoFactorEnabled ? "Turn off" : "Set up")</Button>
                 }
             </div>
-
-            @if (_account is { TwoFactorEnabled: true } account)
-            {
-                <div class="security__ways" role="group" aria-label="Ways to get your code">
-                    @foreach (var method in new[] { TwoFactorMethod.App, TwoFactorMethod.Email })
-                    {
-                        var current = method;
-                        var on = account.Has(current);
-                        <div class="security__way">
-                            <Icon Name="@(current == TwoFactorMethod.App ? IconName.RiSmartphoneFill : IconName.RiMailFill)" Size="IconSize.Md" />
-                            <div class="security__words">
-                                <div class="security__heading">
-                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p">@(current == TwoFactorMethod.Email ? "Email codes" : "Authenticator app")</Typography>
-                                    @if (on) { <StatusBadge Tone="StatusTone.Success">On</StatusBadge> }
-                                </div>
-                                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@MethodLine(current, on)</Typography>
-                            </div>
-                            @if (!on)
-                            {
-                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_loading || account.HasPassword is not true)" @onclick="() => OpenWay(TwoFactorAction.Add, current)">Add</Button>
-                            }
-                            else if (account.Methods?.Count > 1)
-                            {
-                                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_loading || account.HasPassword is not true)" @onclick="() => OpenWay(TwoFactorAction.Remove, current)">Remove</Button>
-                            }
-                        </div>
-                    }
-                    <div class="security__way">
-                        <Icon Name="IconName.RiLock2Fill" Size="IconSize.Md" />
-                        <div class="security__words">
-                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="p">Recovery codes</Typography>
-                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@account.RecoveryCodesRemaining unused. Use one if you can't get a code any other way.</Typography>
-                        </div>
-                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_loading || account.HasPassword is not true)" @onclick="() => OpenFactor(TwoFactorAction.ReplaceCodes)">Get new codes</Button>
-                    </div>
-                </div>
-            }
         </div>
     </div>
     @if (_loadError is not null)
@@ -179,16 +140,11 @@
     private string PasswordDescription => _account?.HasPassword is false
         ? $"You sign in with {string.Join(" or ", _account.SignInProviders)}. Manage your password there."
         : $"You use it with {Email} to sign in.";
-    // Off: what it does. On: when it asks (the ways are the lines under it). A browser that's been through is remembered
-    // for 30 days, so "a new device".
+    // Off: what it does. On: when it asks and where the code goes. No browser is remembered, so it's every sign-in.
     private string TwoFactorDescription => !Security.Available ? "Two-factor authentication isn't available yet."
         : _account is { HasPassword: false } ? "Not available yet for accounts that sign in with Google or Facebook."
-        : _account is { TwoFactorEnabled: true } ? "We ask for a code when you sign in on a new device."
-        : "Ask for a code as well as your password when you sign in.";
-    // A way that's on: where its codes come from. Off: why add it.
-    private string MethodLine(TwoFactorMethod method, bool on) => method == TwoFactorMethod.Email
-        ? (on ? $"Sent to {Email}." : "A way in if you can't get to your authenticator app.")
-        : (on ? "Codes from the app on your phone." : "A way in if you can't get to your email.");
+        : _account is { TwoFactorEnabled: true } ? $"Each time you sign in, we email a code to {Email}."
+        : "Ask for a code, sent to your email, as well as your password when you sign in.";
     private string SessionLine(AccountSession session) =>
         $"Last active {SecurityText.SessionWhen(session.LastActiveAt, DateTimeOffset.UtcNow, Clock.Zone)}"
         + (string.IsNullOrWhiteSpace(session.ApproximateLocation) ? "" : $" · Around {session.ApproximateLocation}");

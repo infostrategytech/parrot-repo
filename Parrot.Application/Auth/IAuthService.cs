@@ -7,7 +7,11 @@ public interface IAuthService
     /// <summary>A session when verification is switched off; null when a code is on its way.</summary>
     Task<AuthResponse?> RegisterAsync(RegisterRequest request);
 
+    /// <summary>A session, or <see cref="TwoFactorRequiredException"/> when the account has two-factor on.</summary>
     Task<AuthResponse> LoginAsync(LoginRequest request);
+
+    /// <summary>The emailed code that finishes a sign-in <see cref="LoginAsync"/> or Google/Facebook started.</summary>
+    Task<AuthResponse> CompleteTwoFactorSignInAsync(TwoFactorVerifyRequest request);
 
     Task<AuthResponse> VerifyEmailAsync(VerifyEmailRequest request);
 

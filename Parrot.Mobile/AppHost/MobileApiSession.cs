@@ -24,8 +24,10 @@ public sealed class MobileApiSessionData
     public string? LogoUrl { get; set; }
     public string Role { get; set; } = "Owner";
     public List<string> Permissions { get; set; } = [];
-    /// <summary>Sent instead of a session when the account has two-factor on (the API doesn't send it yet).</summary>
+    /// <summary>Sent instead of a session when the account has two-factor on: { id, email, … }, the code emailed.</summary>
     public JsonElement? TwoFactor { get; set; }
+    /// <summary>Whether signing in asks for an emailed code, as when the session was issued (kept in step by Settings).</summary>
+    public bool TwoFactorEnabled { get; set; }
 
     /// <summary>A session from before workspaces has none: the user's own id is their first workspace (as the web reads it).</summary>
     [JsonIgnore] public string CurrentWorkspaceId => string.IsNullOrEmpty(WorkspaceId) ? UserId : WorkspaceId;
@@ -77,11 +79,30 @@ public sealed class MobileApiSession
     public event Action? Refused;
     public event Action? Changed;
 
+    /// <summary>A sign-in waiting for its emailed code: the challenge to finish it with, and where the code went.</summary>
+    public sealed record TwoFactorChallenge(string Id, string Email);
+
+    private TwoFactorChallenge? _pendingTwoFactor;
+
+    /// <summary>The last sign-in that answered with a two-factor challenge, until it's finished or another starts.</summary>
+    public TwoFactorChallenge? PendingTwoFactor { get { lock (_gate) return _pendingTwoFactor; } }
+
+    public void ClearPendingTwoFactor() { lock (_gate) _pendingTwoFactor = null; }
+
     internal async Task<MobileSignInResult> AcceptSignInAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var session = await response.Content.ReadFromJsonAsync<MobileApiSessionData>(cancellationToken);
+        if (session?.TwoFactor is { ValueKind: JsonValueKind.Object } challenge)
+        {
+            var id = challenge.TryGetProperty("id", out var idValue) && idValue.ValueKind == JsonValueKind.String ? idValue.GetString() : null;
+            var email = challenge.TryGetProperty("email", out var emailValue) && emailValue.ValueKind == JsonValueKind.String ? emailValue.GetString() : null;
+            if (string.IsNullOrEmpty(id)) return new(null, MobileSignInProblem.Unexpected);
+            lock (_gate) _pendingTwoFactor = new(id, email ?? "");
+            return new(null, MobileSignInProblem.TwoFactorRequired, Email: email);
+        }
         if (session?.TwoFactor is { ValueKind: not JsonValueKind.Null })
-            return new(null, MobileSignInProblem.TwoFactorRequired);
+            return new(null, MobileSignInProblem.Unexpected);
+        lock (_gate) _pendingTwoFactor = null;
         if (session is not { Token.Length: > 0, UserId.Length: > 0, Email.Length: > 0 } || session.SignedInUntil <= DateTimeOffset.UtcNow)
             return new(null, MobileSignInProblem.Unexpected);
         cancellationToken.ThrowIfCancellationRequested();

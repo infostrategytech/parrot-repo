@@ -111,7 +111,24 @@ public class SsoController : ControllerBase
         _logger.LogInformation("{Provider} SSO callback — calling ExternalLoginAsync. Email={Email}", provider, email);
         // The session goes to the frontend in this redirect's address, so its refresh token is a short-lived one the
         // page trades at once (POST /api/auth/refresh): left in a log or the browser's history, it's soon worthless.
-        AuthResponse authResponse = await _authService.ExternalLoginAsync(email, provider, providerKey, handoff: true);
+        AuthResponse authResponse;
+        try
+        {
+            authResponse = await _authService.ExternalLoginAsync(email, provider, providerKey, handoff: true);
+        }
+        catch (TwoFactorRequiredException required)
+        {
+            // Two-factor is on: no session in this address, only the challenge; /verify-sign-in takes the code.
+            TwoFactorChallengeResponse waiting = required.Challenge;
+            _logger.LogInformation("{Provider} SSO callback — two-factor code sent; handing the challenge to the frontend. Email={Email}", provider, email);
+            return Redirect(string.Format(
+                "{0}/sso-callback?twoFactor={1}&email={2}&method={3}&methods={4}",
+                _frontendSettings.BaseUrl,
+                Uri.EscapeDataString(waiting.Id),
+                Uri.EscapeDataString(waiting.Email),
+                Uri.EscapeDataString(waiting.Method),
+                Uri.EscapeDataString(string.Join(',', waiting.Methods))));
+        }
 
         _logger.LogInformation("{Provider} SSO callback — session issued. UserId={UserId} WorkspaceId={WorkspaceId}", provider, authResponse.UserId, authResponse.WorkspaceId);
 

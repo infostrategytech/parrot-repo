@@ -22,13 +22,9 @@
     }
     else if (_phase == Phase.Methods)
     {
+        @* Codes come by email only for now (December 2026): no authenticator app and no recovery codes to offer. *@
         <div class="factor-page__methods">
             <MobileMenuRow Label="Email codes" Description="@(Factor.Enabled ? "On" : "Off")" Glyph="IconName.RiMailFill" OnClick="() => Choose(false)" />
-            <MobileMenuRow Label="Authenticator app" Description="@(Factor.AppEnabled ? "On" : "Off")" Glyph="IconName.RiShieldCheckFill" OnClick="() => Choose(true)" />
-            @if (Factor.Enabled || Factor.AppEnabled)
-            {
-                <MobileMenuRow Label="Recovery codes" Description="@($"{Factor.RecoveryCodesRemaining} unused · Get new codes")" Glyph="IconName.RiLock2Fill" OnClick="ReplaceCodes" />
-            }
         </div>
     }
     else if (_phase == Phase.Code && _app && _setup is not null)
@@ -121,7 +117,7 @@
     private bool SelectedEnabled => (_app ? Factor?.AppEnabled : Factor?.Enabled) == true;
     private string Title => _phase switch { Phase.Codes => "Save your recovery codes", Phase.Code => _app ? "Connect your authenticator" : "Check your email", Phase.Password when _replace => "Get new recovery codes", Phase.Password => _app ? "Authenticator app" : "Email codes", _ => "Two-factor authentication" };
     private string Description => _phase switch {
-        Phase.Methods => "Choose how to verify it’s you when you sign in.",
+        Phase.Methods => Factor?.Enabled == true ? "Each time you sign in, we email you a code to enter." : "Add a second step at sign-in: a code we email you.",
         Phase.Codes when _replace => "Your old codes no longer work. Save these somewhere private. Each works once.",
         Phase.Codes => "Keep these somewhere safe in case you can’t get a sign-in code. Each works once.",
         Phase.Code => _app ? "Set up the account in your authenticator, then come back to verify it." : $"Enter the 6-digit code for {_email ?? "your sign-in email"}.",
@@ -131,7 +127,8 @@
             : "This is your only method. Removing it turns off two-factor authentication.",
         _ when _app => "Confirm your password to connect an authenticator app.",
         _ => "Add a second step at sign-in. Confirm your password, then verify a code sent to your email." };
-    protected override async Task OnInitializedAsync() => _email = (await Profile.ReadAsync())?.Email;
+    // The signed-in address is where codes go; the profile has it too where the profile is connected.
+    protected override async Task OnInitializedAsync() => _email = (await Profile.ReadAsync())?.Email ?? Session.Email;
     private void Choose(bool app) { _replace = false; _app = app; _phase = Phase.Password; }
     private void ReplaceCodes() { _replace = true; _phase = Phase.Password; }
     private async Task SubmitAsync()

@@ -38,6 +38,11 @@ public static class MobileLiveBackend
             return session;
         });
         services.AddScoped<IMobileSignIn, ApiMobileSignIn>();
+        // Email two-factor: the code that finishes a sign-in, and turning it on and off in Settings › Security.
+        services.AddScoped<ApiMobileTwoFactor>();
+        services.AddScoped<IMobileTwoFactorSignIn>(provider => provider.GetRequiredService<ApiMobileTwoFactor>());
+        services.AddScoped<IMobileEmailChallenge>(provider => provider.GetRequiredService<ApiMobileTwoFactor>());
+        services.AddScoped<IMobileEmailFactor>(provider => provider.GetRequiredService<ApiMobileTwoFactor>());
         services.AddScoped<IMobileEnrollment, ApiMobileEnrollment>();
         services.AddScoped<IMobilePasswordRecovery, ApiMobilePasswordRecovery>();
         services.AddScoped<IMobileWorkspaceSetup, ApiMobileWorkspaceSetup>();
