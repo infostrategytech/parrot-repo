@@ -268,7 +268,9 @@ builder.Services.AddAuthentication(options =>
             context.Request.Query["error"].ToString(),
             context.Request.Query["error_description"].ToString(),
             context.Failure?.Message ?? "(none)");
-        context.Response.Redirect($"{frontend}/login?error=sso_failed");
+        context.Response.Redirect(Parrot.Api.Security.MobileSsoCodes.ChallengeOf(context.Properties) is null
+            ? $"{frontend}/login?error=sso_failed"
+            : Parrot.Api.Security.MobileSsoCodes.ErrorRedirect("sso_failed"));
         context.HandleResponse();
         return Task.CompletedTask;
     };
@@ -296,7 +298,10 @@ if (!string.IsNullOrWhiteSpace(facebookAppId) && !string.IsNullOrWhiteSpace(face
         {
             string frontend = context.HttpContext.RequestServices
                 .GetRequiredService<Microsoft.Extensions.Options.IOptions<Parrot.Application.Auth.FrontendSettings>>().Value.BaseUrl;
-            context.Response.Redirect($"{frontend}/login?error=facebook_failed");
+            // Started in the phone app: back to the app, not the web's login page.
+            context.Response.Redirect(Parrot.Api.Security.MobileSsoCodes.ChallengeOf(context.Properties) is null
+                ? $"{frontend}/login?error=facebook_failed"
+                : Parrot.Api.Security.MobileSsoCodes.ErrorRedirect("facebook_failed"));
             context.HandleResponse();
             return Task.CompletedTask;
         };
@@ -662,6 +667,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IAuthSessionRepository, Parrot.Infrastructure.Auth.EfAuthSessionRepository>();
 builder.Services.AddScoped<IAuthClientContext, Parrot.Api.Security.HttpAuthClientContext>();
 builder.Services.AddScoped<AuthSessions>();
+// Google and Facebook sign-in from the phone app: the one-time code it trades for its session.
+builder.Services.AddSingleton<Parrot.Api.Security.MobileSsoCodes>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
 builder.Services.AddScoped<Parrot.Application.Wallets.IWalletRepository, Parrot.Infrastructure.Wallets.EfWalletRepository>();

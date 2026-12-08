@@ -34,7 +34,7 @@ public class GoogleSsoTests
         ServiceProvider services = new ServiceCollection().AddSingleton(_authentication.Object).BuildServiceProvider();
         Mock<IUrlHelper> url = new();
         url.Setup(u => u.Action(It.IsAny<UrlActionContext>())).Returns("/api/auth/sso/google/callback");
-        return new SsoController(_auth.Object, Options.Create(new FrontendSettings { BaseUrl = Frontend }), _schemes.Object, _logger.Object)
+        return new SsoController(_auth.Object, Options.Create(new FrontendSettings { BaseUrl = Frontend }), _schemes.Object, _logger.Object, MobileSsoTests.Codes())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = services } },
             Url = url.Object,

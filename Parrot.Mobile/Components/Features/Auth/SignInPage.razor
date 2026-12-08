@@ -66,6 +66,8 @@
                 </div>
                 @if (_message is not null) { <InlineError Message="@_message" /> }
             </form>
+            @* Also for someone greeted by name: an account made with Google or Facebook has no password to type. *@
+            <MobileSocialOptions Intent="MobileSocialIntent.SignIn" Disabled="@_busy" BusyChanged="SetSocialBusy" />
         }
     </ChildContent>
     <Footer>
@@ -146,6 +148,9 @@
     private void ChangePassword(string? value) { _password = value; _passwordError = _message = null; }
 
     private void Back() => Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
+
+    // While Google or Facebook is open, the email log-in waits.
+    private void SetSocialBusy(bool busy) => _busy = busy;
 
     private void CreateAccount()
     {
