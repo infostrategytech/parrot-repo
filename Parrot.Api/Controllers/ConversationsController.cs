@@ -85,20 +85,17 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         // One call to the AI service returns every live agent switched on for each number (several can share one).
         // The result is cached per workspace for 30 s; agents rarely change and the cache stays fresh enough.
         // If the AI service is unreachable the inbox degrades gracefully: no channel agent shown.
-        // Use the workspace owner's user id as the AI service tenant. The AI service identifies
-        // tenants by the sub claim, which the owner used when they set up their agents. For accounts
-        // created after multi-business was deployed, workspace_id differs from the owner's user_id;
-        // owner_id is always the right identifier regardless of account age.
-        string aiTenant = User.AiTenantId() ?? Owner;
         IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>> agentsByConnection = new Dictionary<Guid, IReadOnlyList<ConversationAgentRef>>();
         try
         {
-            agentsByConnection = await CachedAsync($"connection_agents:{aiTenant}", () => orchestrator.GetConnectionAgentsAsync(aiTenant, cancellationToken));
+            agentsByConnection = await CachedAsync($"connection_agents:{Owner}", () => orchestrator.GetConnectionAgentsAsync(Owner, cancellationToken));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "channel_agents.unavailable OwnerId={OwnerId} AiTenant={AiTenant} — inbox degrades: no channel agent shown", Owner, aiTenant);
+            logger.LogWarning(ex, "channel_agents.unavailable OwnerId={OwnerId} — inbox degrades: no channel agent shown", Owner);
         }
+        if (agentsByConnection.Count == 0)
+            logger.LogInformation("channel_agents.empty OwnerId={OwnerId} — orchestrator returned no live agents for this workspace; inbox shows Manual replies", Owner);
 
         // The orchestrator names its live agents; Parrot's own agent list may not know the one that asked.
         Dictionary<string, ConversationAgentRef> liveAgents = agentsByConnection.Values.SelectMany(agents => agents)

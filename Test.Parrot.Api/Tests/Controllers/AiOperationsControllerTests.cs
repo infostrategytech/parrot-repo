@@ -40,15 +40,14 @@ public sealed class AiOperationsControllerTests
         HashSet<Guid> reach = [WhatsApp];
         WorkspaceAccess teammate = new(new Workspace { Id = Owner, OwnerId = "user-0" }, "Member",
             new HashSet<string> { WorkspacePermissions.ConversationsTakeOver }, new HashSet<string>(), reach);
-        // No owner_id claim in the JWT: AiTenantId() falls back to WorkspaceId() = Owner.
         _operations.Setup(o => o.DecideApprovalAsync(Owner, Token, It.IsAny<IReadOnlySet<Guid>?>(), "user-ngozi", "apr_1",
-                It.IsAny<ApprovalDecisionRequest>(), It.IsAny<CancellationToken>(), Owner))
+                It.IsAny<ApprovalDecisionRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ApprovalDecisionResponse("apr_1", "approved", "t1", "completed", null));
 
         IActionResult result = await Controller(teammate).Decide(" apr_1 ", new ApprovalDecisionRequest("approved", null), default);
 
         Assert.IsType<OkObjectResult>(result);
         _operations.Verify(o => o.DecideApprovalAsync(Owner, Token, It.Is<IReadOnlySet<Guid>?>(r => r != null && r.SetEquals(reach)), "user-ngozi",
-            "apr_1", It.IsAny<ApprovalDecisionRequest>(), It.IsAny<CancellationToken>(), Owner), Times.Once);
+            "apr_1", It.IsAny<ApprovalDecisionRequest>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }
