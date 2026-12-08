@@ -62,7 +62,7 @@ public class AgentServiceTests
         Agent? added = null;
         _repository.Setup(r => r.AddAsync(It.IsAny<Agent>())).Callback<Agent>(a => added = a).Returns(Task.CompletedTask);
 
-        AgentResponse response = await _sut.CreateAsync(Owner, request);
+        AgentResponse response = await _sut.CreateAsync(Owner, Owner, request);
 
         Assert.NotNull(added);
         Assert.True(added!.IsDraft);
@@ -80,7 +80,7 @@ public class AgentServiceTests
     [Fact]
     public async Task CreateAsync_WithNoName_ThrowsValidationAndSavesNothing()
     {
-        await Assert.ThrowsAsync<ValidationException>(() => _sut.CreateAsync(Owner, Info(name: "  ")));
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.CreateAsync(Owner, Owner, Info(name: "  ")));
 
         _repository.Verify(r => r.AddAsync(It.IsAny<Agent>()), Times.Never);
         Assert.Empty(_announced);
@@ -92,7 +92,7 @@ public class AgentServiceTests
         Agent agent = Existing();
         Holds(agent);
 
-        AgentResponse response = await _sut.UpdateAsync(Owner, agent.Id, Info());
+        AgentResponse response = await _sut.UpdateAsync(Owner, Owner, agent.Id, Info());
 
         _repository.Verify(r => r.UpdateAsync(agent), Times.Once);
         Assert.Equal("Atlas", agent.Name);
@@ -117,7 +117,7 @@ public class AgentServiceTests
         Agent agent = Existing(draft: true, active: false);
         Holds(agent);
 
-        await _sut.UpdateAsync(Owner, agent.Id, Info());
+        await _sut.UpdateAsync(Owner, Owner, agent.Id, Info());
 
         Assert.True(agent.IsDraft);
         Assert.False(agent.IsActive);
@@ -130,7 +130,7 @@ public class AgentServiceTests
         Agent agent = Existing(owner: "someone-else");
         Holds(agent);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _sut.UpdateAsync(Owner, agent.Id, Info()));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _sut.UpdateAsync(Owner, Owner, agent.Id, Info()));
 
         _repository.Verify(r => r.UpdateAsync(It.IsAny<Agent>()), Times.Never);
         Assert.Equal("Nova", agent.Name);
@@ -142,7 +142,7 @@ public class AgentServiceTests
     {
         _repository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>())).ReturnsAsync((Agent?)null);
 
-        await Assert.ThrowsAsync<NotFoundException>(() => _sut.UpdateAsync(Owner, Guid.NewGuid(), Info()));
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.UpdateAsync(Owner, Owner, Guid.NewGuid(), Info()));
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public class AgentServiceTests
         Agent agent = Existing(deletedAt: DateTime.UtcNow);
         Holds(agent);
 
-        await Assert.ThrowsAsync<NotFoundException>(() => _sut.UpdateAsync(Owner, agent.Id, Info()));
+        await Assert.ThrowsAsync<NotFoundException>(() => _sut.UpdateAsync(Owner, Owner, agent.Id, Info()));
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class AgentServiceTests
         AgentInfo request = Info();
         request.Channels = ["whats app"];
 
-        await Assert.ThrowsAsync<ValidationException>(() => _sut.UpdateAsync(Owner, agent.Id, request));
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.UpdateAsync(Owner, Owner, agent.Id, request));
 
         _repository.Verify(r => r.UpdateAsync(It.IsAny<Agent>()), Times.Never);
     }
@@ -173,7 +173,7 @@ public class AgentServiceTests
         Agent agent = Existing(draft: true, active: false);
         Holds(agent);
 
-        AgentResponse response = await _sut.SetLiveAsync(Owner, agent.Id, on: true);
+        AgentResponse response = await _sut.SetLiveAsync(Owner, Owner, agent.Id, on: true);
 
         Assert.True(agent.IsActive);
         Assert.False(agent.IsDraft);
@@ -189,7 +189,7 @@ public class AgentServiceTests
         Agent agent = Existing();
         Holds(agent);
 
-        await _sut.SetLiveAsync(Owner, agent.Id, on: false);
+        await _sut.SetLiveAsync(Owner, Owner, agent.Id, on: false);
 
         Assert.False(agent.IsActive);
         Assert.False(Assert.Single(_announced).Payload.IsLive);
@@ -201,7 +201,7 @@ public class AgentServiceTests
         Agent agent = Existing();
         Holds(agent);
 
-        await _sut.DeleteAsync(Owner, agent.Id);
+        await _sut.DeleteAsync(Owner, Owner, agent.Id);
 
         Assert.NotNull(agent.DeletedAt);
         Assert.False(agent.IsActive);
@@ -217,7 +217,7 @@ public class AgentServiceTests
         Agent agent = Existing(owner: "someone-else");
         Holds(agent);
 
-        await Assert.ThrowsAsync<ForbiddenException>(() => _sut.DeleteAsync(Owner, agent.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(() => _sut.DeleteAsync(Owner, Owner, agent.Id));
 
         Assert.Null(agent.DeletedAt);
     }
@@ -261,7 +261,7 @@ public class AgentServiceTests
         _bus.Setup(b => b.PublishAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<AgentConfigChangedEvent>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException("Kafka is down"));
 
-        AgentResponse response = await _sut.UpdateAsync(Owner, agent.Id, Info());
+        AgentResponse response = await _sut.UpdateAsync(Owner, Owner, agent.Id, Info());
 
         Assert.Equal("Atlas", response.Name);
         _repository.Verify(r => r.UpdateAsync(agent), Times.Once);

@@ -35,15 +35,21 @@ public sealed class WorkspaceSchedulingProvider(
                         c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention);
                     if (match is not null)
                     {
+                        logger.LogInformation(
+                            "scheduling.provider.resolved Source=specialist WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
+                            workspaceId, agentId, match.ToolId);
                         return match.ToolId;
                     }
                 }
-                // Agent has no specialist connected in this workspace; fall through to workspace routing.
+                // Agent has specialists registered but none are connected in this workspace; fall through.
+                logger.LogInformation(
+                    "scheduling.provider.fallback Reason=no_specialist_connected WorkspaceId={WorkspaceId} AgentId={AgentId} RegisteredSpecialists={Count}",
+                    workspaceId, agentId, specialists.Count);
             }
             catch (ServiceUnavailableException)
             {
                 logger.LogWarning(
-                    "Orchestrator unavailable during agent specialist lookup; using workspace fallback. WorkspaceId={WorkspaceId} AgentId={AgentId}",
+                    "scheduling.provider.fallback Reason=orchestrator_unavailable WorkspaceId={WorkspaceId} AgentId={AgentId}",
                     workspaceId, agentId);
             }
         }
