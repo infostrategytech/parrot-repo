@@ -22,7 +22,8 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     IOutboundJobPublisher? outboundJobs = null, IOptions<OutboundSettings>? outboundSettings = null,
     IHumanTakeoverStore? humanTakeover = null, IAppLogger<ConversationService>? logger = null,
     IMessagePersistedPublisher? publisher = null, ITenantIdLookup? tenantLookup = null,
-    IMediaLinkSigner? mediaLinks = null, ChannelReadReceipts? channelReads = null)
+    IMediaLinkSigner? mediaLinks = null, ChannelReadReceipts? channelReads = null,
+    IVoiceTranscoder? voiceTranscoder = null)
 {
     // A picture or file is queued for the send worker instead of being sent before the request answers.
     private bool DeferFileSends => outboundJobs is not null && outboundSettings?.Value.DeferFileSends == true;
@@ -809,9 +810,15 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
             try
             {
                 if (!await KeepAsync(attachment, file, timeout)) return (null, "storage");
-                await using Stream content = file.Open();
+                await using Stream raw = file.Open();
+                // Transcode to OGG/Opus so WhatsApp renders a voice note (green waveform) rather than
+                // a file attachment. The original is already stored above for inbox playback.
+                await using Stream content = voiceTranscoder is not null
+                    ? await voiceTranscoder.ToOggOpusAsync(raw, timeout)
+                    : raw;
+                string contentType = voiceTranscoder is not null ? "audio/ogg" : file.ContentType;
                 return (await sender.SendMediaAsync(connection.PhoneNumberId!, accessToken, recipient,
-                    MediaKinds.Audio, file.ContentType, file.FileName ?? "voice.ogg", content, null, timeout), null);
+                    MediaKinds.Audio, contentType, "voice.ogg", content, null, timeout), null);
             }
             catch (WhatsAppRejectedException ex) { return (null, ex.MetaErrorCode ?? "unknown"); }
         }, ct, MediaSendBudget);
