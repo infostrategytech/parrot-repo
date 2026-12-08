@@ -19,6 +19,8 @@
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <!-- Agents: an agent says its questions aloud with the phone's own voice (Android 11+ must be able to see it). -->
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <!-- Continue with Google or Facebook opens in the phone's browser screen (Custom Tabs); Android 11+ must be able to see it. -->
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
     </queries>
     <!-- Only the legacy gallery fallback needs this. Modern Android uses the system photo picker. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />

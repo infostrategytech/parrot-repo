@@ -93,6 +93,7 @@
         _running = true;
         _problem = null;
         var signedIn = false;
+        var needsSetup = false;
         try
         {
             await BusyChanged.InvokeAsync(true);
@@ -104,12 +105,18 @@
             }
             if (Session.Start(result))
             {
+                // A first Google or Facebook sign-in makes the account: the business is named next.
+                needsSetup = result.NeedsWorkspaceSetup == true;
                 await OnSignedIn.InvokeAsync();
                 signedIn = true;
             }
-            else _problem = result.Problem == MobileSignInProblem.Offline
-                ? "You’re offline. Check your connection and try again."
-                : $"Couldn’t continue with {ProviderName}. Try again or use email.";
+            else _problem = result.Problem switch
+            {
+                MobileSignInProblem.Offline => "You’re offline. Check your connection and try again.",
+                MobileSignInProblem.Unavailable => $"{ProviderName} sign-in isn’t available right now. Use email instead.",
+                MobileSignInProblem.TooManyAttempts => "Too many tries. Wait a few minutes, then try again.",
+                _ => $"Couldn’t continue with {ProviderName}. Try again or use email.",
+            };
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (HttpRequestException) { _problem = "We couldn’t connect. Try again or use email."; }
@@ -118,7 +125,8 @@
             _running = false;
             if (!token.IsCancellationRequested) await BusyChanged.InvokeAsync(false);
         }
-        if (signedIn && !token.IsCancellationRequested) Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+        if (signedIn && !token.IsCancellationRequested)
+            Nav.NavigateTo(needsSetup ? MobileRoutes.SetUpBusiness : MobileRoutes.Overview, replace: true);
     }
 
     private void Close()
