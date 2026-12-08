@@ -704,6 +704,9 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
             1,
             new KeyValuePair<string, object?>("status", status),
             new KeyValuePair<string, object?>("meta_error_code", metaErrorCode));
+        if (status is "failed" or "unknown")
+            logger?.LogWarning("reply.send_failed OwnerId={OwnerId} ConnectionId={ConnectionId} Status={Status} MetaErrorCode={MetaErrorCode}",
+                owner, doc.ConnectionId, status, metaErrorCode);
         using CancellationTokenSource persistTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await store.CompleteAsync(doc.MessageId, status, providerId, persistTimeout.Token);
         doc.SendStatus = status;

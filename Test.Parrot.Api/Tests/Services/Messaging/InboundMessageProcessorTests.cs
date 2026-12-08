@@ -179,11 +179,11 @@ public class InboundMessageProcessorTests
 
     private sealed class FakeAgentChannelLookup(bool isLive) : IAgentChannelLookup
     {
-        public List<(string Channel, Guid? ConnectionId)> Asked { get; } = [];
+        public List<(string WorkspaceId, string Channel, Guid? ConnectionId)> Asked { get; } = [];
 
         public Task<bool> IsAgentLiveAsync(string workspaceId, string channel, Guid? connectionId, CancellationToken ct)
         {
-            Asked.Add((channel, connectionId));
+            Asked.Add((workspaceId, channel, connectionId));
             return Task.FromResult(isLive);
         }
     }
@@ -745,7 +745,23 @@ public class InboundMessageProcessorTests
 
         await Processor(agentChannelLookup: lookup).ProcessAsync(Inbound(), CancellationToken.None);
 
-        Assert.Equal([("whatsapp", (Guid?)Connection)], lookup.Asked);
+        Assert.Equal([("user-1", "whatsapp", (Guid?)Connection)], lookup.Asked);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_UsesResolvedOwnerIdForAgentLookup()
+    {
+        // The message's OwnerUserId is a workspace GUID (new account: workspace_id ≠ owner user_id).
+        // The agent lookup must use the resolved owner user_id so the AI service finds the right tenant.
+        FakeAgentChannelLookup lookup = new(isLive: true);
+
+        await Processor(
+                agentChannelLookup: lookup,
+                tenantIdLookup: new FakeTenantIdLookup("owner-user-id"))
+            .ProcessAsync(Inbound(), CancellationToken.None);
+
+        Assert.Equal("owner-user-id", lookup.Asked.Single().WorkspaceId);
+        Assert.Equal(CommsType.UserToAgent, _publisher.Published.Single().Data.CommsType);
     }
 
     [Fact]

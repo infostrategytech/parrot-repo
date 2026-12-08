@@ -329,7 +329,11 @@ public sealed class InboundMessageProcessor(
         if (stored.Outgoing) return CommsType.TenantToUser;
         if (agentChannelLookup is null || stored.OwnerUserId is null) return CommsType.UserToTenant;
         string channel = stored.Platform.ToString().ToLowerInvariant();
-        bool isLive = await agentChannelLookup.IsAgentLiveAsync(stored.OwnerUserId, channel, stored.ConnectionId, ct);
+        // Resolve workspace id to the owner's user id for the AI service lookup. The AI service
+        // identifies tenants by the owner's user id; for accounts where workspace_id ≠ owner user_id
+        // (created after multi-business), passing workspace_id would find nothing.
+        string aiTenant = await ResolveTenantIdAsync(stored, ct) ?? stored.OwnerUserId;
+        bool isLive = await agentChannelLookup.IsAgentLiveAsync(aiTenant, channel, stored.ConnectionId, ct);
         if (!isLive) return CommsType.UserToTenant;
         // Agent is live: if a human has taken over this conversation, the message still goes to a human.
         if (humanTakeover is not null && stored.ConnectionId.HasValue && stored.From is not null)

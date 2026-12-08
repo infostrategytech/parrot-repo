@@ -74,10 +74,6 @@
                                     </ul>
                                 }
                             </div>
-                            @if (Store.SupportsAgentAccess && current.Status == ToolConnectionStatus.Connected && agents == 0)
-                            {
-                                <Button Variant="ButtonVariant.Primary" Size="ButtonSize.Small" disabled="@(!snapshot.CanManage)" aria-label="@($"Choose an agent for {tool.Name}")" @onclick="() => OpenAccess(current)">Choose an agent</Button>
-                            }
                             <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(!snapshot.CanManage)"
                                     aria-label="@($"{Action(current.Status)} {tool.Name}")" @onclick="() => Open(tool, current)">@Action(current.Status)</Button>
                         </article>
@@ -121,6 +117,11 @@
                     }
                 </div>
             </section>
+        }
+        @if (Store.SupportsAgentAccess && snapshot.Connections.Any(c => c.Status == ToolConnectionStatus.Connected))
+        {
+            <div class="workspace-tools__footnote"><Icon Name="IconName.RiInformationFill" Size="IconSize.Sm" />
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>To give an agent access to a tool, go to the agent's page and open its <strong>Job</strong> tab.</Typography></div>
         }
         <div class="workspace-tools__footnote"><Icon Name="IconName.RiShieldCheckFill" Size="IconSize.Sm" />
             <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>You choose what each agent can do. Nothing gets access automatically.</Typography></div>
