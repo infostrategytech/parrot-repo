@@ -58,9 +58,11 @@ public sealed class MongoConversationReadStore : IConversationReadStore
         if (result.UpsertedId is null && result.ModifiedCount == 0) return null;
 
         // The customer's newest message at or before the one seen: what their channel is told was read.
+        // System events have Outgoing=false but are not real customer messages, so exclude them.
         MessageDocument? newest = await _messages
             .Find(Builders<MessageDocument>.Filter.Where(x => x.OwnerUserId == owner && x.ConnectionId == connection && x.From == sender)
                 & Builders<MessageDocument>.Filter.Ne(x => x.Outgoing, true)
+                & Builders<MessageDocument>.Filter.Ne(x => x.Type, "system")
                 & Builders<MessageDocument>.Filter.Lte(x => x.Id, message.Id))
             .SortByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         return newest is null ? null : new ReadAdvance(connection, sender, newest.Platform, newest.MessageId);
@@ -105,10 +107,12 @@ public sealed class MongoConversationReadStore : IConversationReadStore
         return (await CountAfterAsync(owner, behind, ct)).Values.Sum();
     }
 
-    // Incoming (not the agent's own) messages of this owner's conversations, after the baseline.
+    // Incoming customer messages of this owner's conversations, after the baseline.
+    // System events (Type="system") are stored with Outgoing=false but are not customer messages.
     private FilterDefinition<MessageDocument> IncomingSince(string owner) =>
         Builders<MessageDocument>.Filter.Where(x => x.OwnerUserId == owner && x.ConnectionId != null)
         & Builders<MessageDocument>.Filter.Ne(x => x.Outgoing, true)
+        & Builders<MessageDocument>.Filter.Ne(x => x.Type, "system")
         & Builders<MessageDocument>.Filter.Gt(x => x.Id, _baseline.ToString());
 
     private async Task<Dictionary<(Guid, string), int>> CountAfterAsync(
@@ -122,7 +126,8 @@ public sealed class MongoConversationReadStore : IConversationReadStore
                 & Builders<MessageDocument>.Filter.Gt(x => x.Id, c.After.ToString())));
             List<BsonDocument> rows = await _messages.Aggregate()
                 .Match(Builders<MessageDocument>.Filter.Where(x => x.OwnerUserId == owner)
-                    & Builders<MessageDocument>.Filter.Ne(x => x.Outgoing, true) & inConversation)
+                    & Builders<MessageDocument>.Filter.Ne(x => x.Outgoing, true)
+                    & Builders<MessageDocument>.Filter.Ne(x => x.Type, "system") & inConversation)
                 .AppendStage<BsonDocument>(new BsonDocument("$group", new BsonDocument
                 {
                     { "_id", new BsonDocument { { "connection", "$ConnectionId" }, { "sender", "$From" } } },

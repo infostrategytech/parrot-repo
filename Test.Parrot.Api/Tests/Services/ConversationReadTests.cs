@@ -277,4 +277,58 @@ public class ConversationReadTests
         Assert.NotNull(await store.MarkReadAsync(Owner, "agent-a", connection, "2348012345678", message.MessageId, default));
         Assert.NotNull(await store.MarkReadAsync(Owner, "agent-b", connection, "2348012345678", message.MessageId, default));
     }
+
+    [MongoFact]
+    public async Task SystemEventsAreNotCountedAsUnread()
+    {
+        await using Harness h = new();
+        Guid connection = Guid.NewGuid();
+        MessageDocument customer = Message(MessagingPlatform.WhatsApp, connection, "2348012345678");
+        SystemEventDocument sysEvent = SystemEventDocument.Create(Owner, connection, "2348012345678",
+            MessagingPlatform.WhatsApp, "ext-acct", "channel-id", "Channel", "A team member took over.");
+        sysEvent.Id = ObjectId.GenerateNewId().ToString();
+        await h.AddAsync(customer, sysEvent);
+        MongoConversationReadStore store = h.Store();
+
+        Assert.Equal(1, await store.TotalUnreadAsync(Owner, Owner, default));
+        Assert.Equal(1, (await store.CountUnreadAsync(Owner, Owner, [(connection, "2348012345678")], default))[(connection, "2348012345678")]);
+    }
+
+    [MongoFact]
+    public async Task MarkingReadUpToASystemEventClearsTheCustomerMessages()
+    {
+        // The mark-read position can be a system event's id — the watermark advances past it,
+        // which clears the unread customer messages that came before.
+        await using Harness h = new();
+        Guid connection = Guid.NewGuid();
+        MessageDocument customer = Message(MessagingPlatform.WhatsApp, connection, "2348012345678");
+        SystemEventDocument sysEvent = SystemEventDocument.Create(Owner, connection, "2348012345678",
+            MessagingPlatform.WhatsApp, "ext-acct", "channel-id", "Channel", "A team member took over.");
+        sysEvent.Id = ObjectId.GenerateNewId().ToString();
+        await h.AddAsync(customer, sysEvent);
+        MongoConversationReadStore store = h.Store();
+
+        await store.MarkReadAsync(Owner, Owner, connection, "2348012345678", sysEvent.MessageId, default);
+
+        Assert.Equal(0, await store.TotalUnreadAsync(Owner, Owner, default));
+    }
+
+    [MongoFact]
+    public async Task ReadAdvanceSkipsSystemEventsAndReturnsTheNewestCustomerMessage()
+    {
+        await using Harness h = new();
+        Guid connection = Guid.NewGuid();
+        MessageDocument customer = Message(MessagingPlatform.WhatsApp, connection, "2348012345678");
+        SystemEventDocument sysEvent = SystemEventDocument.Create(Owner, connection, "2348012345678",
+            MessagingPlatform.WhatsApp, "ext-acct", "channel-id", "Channel", "A team member took over.");
+        sysEvent.Id = ObjectId.GenerateNewId().ToString();
+        await h.AddAsync(customer, sysEvent);
+        MongoConversationReadStore store = h.Store();
+
+        // Marking up to the system event: ReadAdvance should name the customer message, not the system event.
+        ReadAdvance? advance = await store.MarkReadAsync(Owner, Owner, connection, "2348012345678", sysEvent.MessageId, default);
+
+        Assert.NotNull(advance);
+        Assert.Equal(customer.MessageId, advance.MessageId);
+    }
 }
