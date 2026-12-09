@@ -5,6 +5,7 @@
 @inject NavigationManager Nav
 @inject MobileAuthSession Session
 @inject MobileSignInDraft Draft
+@inject MobileReturningSignIn Returning
 @inject IServiceProvider Services
 
 @* Two-factor at sign-in (the web's "Confirm it's you", designer 9 November 2026): the password was right, and the
@@ -118,6 +119,8 @@
             var result = await twoFactor.ConfirmAsync(code, token);
             if (Session.Start(result))
             {
+                // Remembered on this phone, as a password log-in is: "Welcome back", and fingerprint log-in in Settings.
+                Returning.Remember(result.Email ?? Draft.Email);
                 Draft.Email = null;
                 Nav.NavigateTo(MobileRoutes.Overview, replace: true);
                 return CodeEntry.Outcome.Ok;

@@ -25,3 +25,16 @@ public sealed record SessionResponse(
 
 /// <summary>How many sessions were signed out.</summary>
 public sealed record SignedOutResponse(int SignedOut);
+
+/// <summary>POST /api/auth/device-login and POST /api/auth/devices/forget.</summary>
+public sealed record DeviceTokenRequest(
+    [property: Description("The deviceToken POST /api/auth/devices gave this phone.")]
+    string? DeviceToken);
+
+/// <summary>A phone trusted for fingerprint log-in.</summary>
+public sealed record TrustedDeviceResponse(
+    Guid DeviceId,
+    [property: Description("Keep it in the phone's secure storage, behind its fingerprint check; it is shown only this once.")]
+    string DeviceToken,
+    [property: Description("When it ends unless it's used to log in before then; each log-in moves it on.")]
+    DateTime ExpiresAt);

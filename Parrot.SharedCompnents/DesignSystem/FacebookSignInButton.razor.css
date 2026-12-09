@@ -19,3 +19,10 @@
   width: var(--icon-size-icon-md);
   height: var(--icon-size-icon-md);
 }
+
+/* While signing in the relay dots replace the mark; keep Meta's blue rather
+   than the ghost variant's transparent busy look. */
+.facebook-signin-wrap ::deep .facebook-signin.is-busy:disabled {
+  color: var(--ds-facebook-label);
+  background: var(--ds-facebook-fill);
+}

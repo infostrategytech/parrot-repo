@@ -39,7 +39,8 @@ public sealed record TwoFactorSetupResendRequest(string? SetupId);
 
 public sealed record TwoFactorSetupConfirmRequest(string? SetupId, string? Code);
 
-public sealed record TwoFactorDisableRequest(string? CurrentPassword);
+/// <summary>The password; or, for an account without one, the disableId and code from POST two-factor/disable/start.</summary>
+public sealed record TwoFactorDisableRequest(string? CurrentPassword, string? DisableId = null, string? Code = null);
 
 /// <summary>How the signed-in account is protected.</summary>
 public sealed record AccountSecurityResponse(

@@ -39,4 +39,10 @@ public interface IAuthService
 
     /// <summary>Trades a refresh token for a new access token and a new refresh token. 401 when the session has ended.</summary>
     Task<AuthResponse> RefreshAsync(string? refreshToken);
+
+    /// <summary>
+    /// Fingerprint log-in: trades a phone's device token (TrustedDevices) for a session, without the password or the
+    /// two-factor code. 401 when the phone's fingerprint log-in has ended or the account is locked.
+    /// </summary>
+    Task<AuthResponse> DeviceLoginAsync(string? deviceToken);
 }

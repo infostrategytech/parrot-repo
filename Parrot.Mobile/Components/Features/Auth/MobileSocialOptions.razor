@@ -5,6 +5,7 @@
 @inject MobileHostState Host
 @inject MobileAuthSession Session
 @inject MobileSignInDraft ChallengeDraft
+@inject MobileReturningSignIn Returning
 @inject NavigationManager Nav
 
 @if (Social.IsAvailable(MobileSocialProvider.Google) || Social.IsAvailable(MobileSocialProvider.Facebook))
@@ -105,6 +106,8 @@
             }
             if (Session.Start(result))
             {
+                // Remembered on this phone, as a password log-in is: "Welcome back", and fingerprint log-in in Settings.
+                Returning.Remember(result.Email);
                 // A first Google or Facebook sign-in makes the account: the business is named next.
                 needsSetup = result.NeedsWorkspaceSetup == true;
                 await OnSignedIn.InvokeAsync();

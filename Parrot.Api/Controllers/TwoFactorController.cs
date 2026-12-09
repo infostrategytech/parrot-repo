@@ -58,7 +58,7 @@ public sealed class TwoFactorController(IAuthService auth, TwoFactorService twoF
     [AllowWithoutWorkspace]
     [HttpPost("two-factor/setup")]
     [EndpointSummary("Start turning on two-factor authentication")]
-    [EndpointDescription("Checks the current password and emails a 6-digit code to the account's address. Nothing is on until POST /api/auth/two-factor/setup/confirm gets that code. An account without a password, or a wrong one, is a 400; two-factor already on is a 409.")]
+    [EndpointDescription("Checks the current password and emails a 6-digit code to the account's address. Nothing is on until POST /api/auth/two-factor/setup/confirm gets that code. An account without a password (made with Google or Facebook) sends no password: the emailed code proves it. A wrong password is a 400; two-factor already on is a 409.")]
     [EnableRateLimiting(RateLimitPolicies.TwoFactorSettings)]
     [ProducesResponseType(typeof(TwoFactorSetupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
@@ -93,15 +93,28 @@ public sealed class TwoFactorController(IAuthService auth, TwoFactorService twoF
 
     [Authorize]
     [AllowWithoutWorkspace]
+    [HttpPost("two-factor/disable/start")]
+    [EndpointSummary("Email the code that turns off two-factor (accounts without a password)")]
+    [EndpointDescription("For an account made with Google or Facebook, which has no password: emails a 6-digit code, and POST /api/auth/two-factor/disable takes it with the disableId answered here. Call it again for a new code. An account with a password is a 400 (it uses the password); two-factor already off is a 409.")]
+    [EnableRateLimiting(RateLimitPolicies.ResendVerification)]
+    [ProducesResponseType(typeof(TwoFactorSetupResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TwoFactorSetupResponse>> BeginDisableAsync() =>
+        Ok(await twoFactor.BeginDisableAsync(UserId()));
+
+    [Authorize]
+    [AllowWithoutWorkspace]
     [HttpPost("two-factor/disable")]
     [EndpointSummary("Turn off two-factor authentication")]
-    [EndpointDescription("Takes the current password. The account's owner is emailed that it's off.")]
+    [EndpointDescription("Takes the current password; an account without one sends the disableId and code from POST /api/auth/two-factor/disable/start instead. The account's owner is emailed that it's off.")]
     [EnableRateLimiting(RateLimitPolicies.TwoFactorSettings)]
     [ProducesResponseType(typeof(AccountSecurityResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<AccountSecurityResponse>> DisableAsync([FromBody] TwoFactorDisableRequest request) =>
-        Ok(await twoFactor.DisableAsync(UserId(), request.CurrentPassword));
+        Ok(await twoFactor.DisableAsync(UserId(), request.CurrentPassword, request.DisableId, request.Code));
 
     private string UserId() => User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
 }

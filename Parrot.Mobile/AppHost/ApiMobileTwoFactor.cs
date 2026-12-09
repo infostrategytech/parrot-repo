@@ -13,7 +13,8 @@ namespace Parrot.Mobile.AppHost;
 public sealed class ApiMobileTwoFactor(MobileApiSession api) : IMobileTwoFactorSignIn, IMobileEmailChallenge, IMobileEmailFactor
 {
     private const string AppUnavailable = "Authenticator apps aren’t available yet. Use email codes.";
-    private string? _setupId;
+    private string? _setupId, _disableId;
+    private bool? _hasPassword;
 
     // ---------------------------------------------------------------- Sign-in
 
@@ -66,6 +67,39 @@ public sealed class ApiMobileTwoFactor(MobileApiSession api) : IMobileTwoFactorS
     // ---------------------------------------------------------------- Settings
 
     public bool CanManage => api.Current is not null;
+    public bool NeedsPassword => _hasPassword != false;
+
+    public async Task LoadAsync(CancellationToken token)
+    {
+        try { _hasPassword = (await api.RequestAsync<Security>(HttpMethod.Get, "api/auth/security", null, token)).HasPassword; }
+        // Not known: ask for the password, as before.
+        catch (HttpRequestException) { _hasPassword = null; }
+    }
+
+    public async Task<string?> BeginDisableAsync(CancellationToken token)
+    {
+        try
+        {
+            var start = await api.RequestAsync<Setup>(HttpMethod.Post, "api/auth/two-factor/disable/start", null, token);
+            _disableId = start.Id;
+            return null;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { return "Too many codes requested. Wait a few minutes, then try again."; }
+        catch (HttpRequestException ex) when (ex.StatusCode is not null) { return ex.Message; }
+    }
+
+    public async Task<string?> DisableWithCodeAsync(string code, CancellationToken token)
+    {
+        if (_disableId is not { } id) return "Start again.";
+        try
+        {
+            var security = await api.RequestAsync<Security>(HttpMethod.Post, "api/auth/two-factor/disable", new { disableId = id, code }, token);
+            _disableId = null;
+            await KeepAsync(security.TwoFactorEnabled);
+            return null;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is not null) { return ex.Message; }
+    }
     public bool Enabled => api.Current?.TwoFactorEnabled == true;
     public bool AppEnabled => false;
     public int RecoveryCodesRemaining => 0;
@@ -118,7 +152,7 @@ public sealed class ApiMobileTwoFactor(MobileApiSession api) : IMobileTwoFactorS
         catch (HttpRequestException ex) when (ex.StatusCode is not null) { return ex.Message; }
     }
 
-    public void CancelSetup() => _setupId = null;
+    public void CancelSetup() => _setupId = _disableId = null;
 
     public Task<MobileRecoveryCodesResult> ReplaceRecoveryCodesAsync(string password, string proof, CancellationToken token) =>
         Task.FromResult(new MobileRecoveryCodesResult([], "Recovery codes aren’t available."));
@@ -153,5 +187,5 @@ public sealed class ApiMobileTwoFactor(MobileApiSession api) : IMobileTwoFactorS
     private static MobileSignInResult Problem(MobileSignInProblem problem) => new(null, problem);
 
     private sealed record Setup(string Id, string Email);
-    private sealed record Security(bool TwoFactorEnabled);
+    private sealed record Security(bool TwoFactorEnabled, bool HasPassword = true);
 }

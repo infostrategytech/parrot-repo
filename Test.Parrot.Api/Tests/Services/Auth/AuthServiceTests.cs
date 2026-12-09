@@ -96,7 +96,11 @@ public class AuthServiceTests
             _loggerMock.Object,
             _envMock.Object,
             AuthSessionFixture.Sessions(_sessions),
-            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object));
+            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object),
+            Devices);
+
+    private readonly FakeTrustedDeviceRepository _devices = new();
+    private TrustedDevices Devices => new(_devices, new FixedAuthClient("mobile", "Pixel 8"), TimeProvider.System);
 
     // ---------------------------------------------------------------------------
     // LoginAsync
@@ -1519,4 +1523,66 @@ public class AuthServiceTests
             BusinessName = "Test Business",
             EmailConfirmed = emailConfirmed,
         };
+
+    // ---------------------------------------------------------------------------
+    // Fingerprint log-in (DeviceLoginAsync)
+    // ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_trusted_phone_logs_in_without_the_password_or_the_two_factor_code()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        user.TwoFactorEnabled = true;
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _workspaces.Seed(user.Id, user.Id, name: "First");
+        (_, string token) = await Devices.RegisterAsync(user.Id);
+
+        AuthResponse response = await _sut.DeviceLoginAsync(token);
+
+        Assert.Equal(user.Id, response.UserId);
+        Assert.False(string.IsNullOrEmpty(response.RefreshToken));
+        Assert.Single(_sessions.Sessions);
+        _userManagerMock.Verify(m => m.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_locked_account_cant_log_in_with_its_phone()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(true);
+        (_, string token) = await Devices.RegisterAsync(user.Id);
+
+        UnauthorizedException refused = await Assert.ThrowsAsync<UnauthorizedException>(() => _sut.DeviceLoginAsync(token));
+
+        Assert.Equal(AuthMessages.AccountLocked, refused.Message);
+        Assert.Empty(_sessions.Sessions);
+    }
+
+    [Fact]
+    public async Task Changing_the_password_ends_fingerprint_log_in_on_every_phone()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.ChangePasswordAsync(user, "OldPass1!", "NewPass1!")).ReturnsAsync(IdentityResult.Success);
+        (_, string token) = await Devices.RegisterAsync(user.Id);
+
+        await _sut.ChangePasswordAsync(user.Id, new ChangePasswordRequest { CurrentPassword = "OldPass1!", NewPassword = "NewPass1!", ConfirmNewPassword = "NewPass1!" });
+
+        Assert.Equal("password_changed", Assert.Single(_devices.Devices).RevokedReason);
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _sut.DeviceLoginAsync(token));
+    }
+
+    [Fact]
+    public async Task Resetting_the_password_ends_fingerprint_log_in_on_every_phone()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.ResetPasswordAsync(user, "reset-token", "NewPass1!")).ReturnsAsync(IdentityResult.Success);
+        await Devices.RegisterAsync(user.Id);
+
+        await _sut.ResetPasswordAsync(new ResetPasswordRequest { UserId = user.Id, Token = "reset-token", NewPassword = "NewPass1!", ConfirmNewPassword = "NewPass1!" });
+
+        Assert.Equal("password_reset", Assert.Single(_devices.Devices).RevokedReason);
+    }
 }

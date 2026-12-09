@@ -42,6 +42,7 @@ public class AuthService : IAuthService
     private readonly IWebHostEnvironment _env;
     private readonly AuthSessions _sessions;
     private readonly TwoFactorService _twoFactor;
+    private readonly TrustedDevices? _devices;
 
     /// <summary>The claim naming the session (AuthSession) an access token belongs to.</summary>
     public const string SessionClaim = "sid";
@@ -58,9 +59,11 @@ public class AuthService : IAuthService
         IAppLogger<AuthService> logger,
         IWebHostEnvironment env,
         AuthSessions sessions,
-        TwoFactorService twoFactor)
+        TwoFactorService twoFactor,
+        TrustedDevices? devices = null)
     {
         _twoFactor = twoFactor;
+        _devices = devices;
         _userManager = userManager;
         _passwordHasher = passwordHasher;
         _jwtHelper = jwtHelper;
@@ -364,6 +367,8 @@ public class AuthService : IAuthService
 
         // Whoever knew the old password may be signed in somewhere: every session ends.
         int ended = await _sessions.RevokeAllAsync(user.Id, keep: null, "password_reset");
+        // And no phone logs in with a fingerprint set up under the old password.
+        if (_devices is not null) await _devices.RevokeAllAsync(user.Id, "password_reset");
 
         using (_logger.BeginEntityScope("User", user.Id))
         {
@@ -400,6 +405,7 @@ public class AuthService : IAuthService
 
         // Every other device is signed out; the one that changed it stays signed in.
         int ended = await _sessions.RevokeAllAsync(user.Id, currentSession, "password_changed");
+        if (_devices is not null) await _devices.RevokeAllAsync(user.Id, "password_changed");
 
         using (_logger.BeginEntityScope("User", user.Id))
         {
@@ -590,6 +596,32 @@ public class AuthService : IAuthService
         }
 
         return BuildAuthResponse(user, access, session.Id, next, session.ExpiresAt);
+    }
+
+    public async Task<AuthResponse> DeviceLoginAsync(string? deviceToken)
+    {
+        if (_devices is null) throw new UnauthorizedException(TrustedDevices.Ended);
+        TrustedDevice device = await _devices.UseAsync(deviceToken);
+
+        ApplicationUser? user = await _userManager.FindByIdAsync(device.UserId);
+        if (user is null)
+        {
+            throw new UnauthorizedException(TrustedDevices.Ended);
+        }
+
+        if (await _userManager.IsLockedOutAsync(user))
+        {
+            throw new UnauthorizedException(AuthMessages.AccountLocked);
+        }
+
+        // No password and no two-factor code: the phone was set up from a session that passed both, and its own
+        // fingerprint check guards the token.
+        using (_logger.BeginEntityScope("User", user.Id))
+        {
+            _logger.LogInformation("User logged in with a trusted phone. Email: {Email} Device={DeviceId}", user.Email, device.Id);
+        }
+
+        return await BuildAuthResponseAsync(user);
     }
 
     public async Task<AuthResponse> CompleteTwoFactorSignInAsync(TwoFactorVerifyRequest request)

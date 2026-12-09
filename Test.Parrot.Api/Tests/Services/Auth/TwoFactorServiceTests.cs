@@ -224,12 +224,68 @@ public class TwoFactorServiceTests
         _email.Verify(e => e.SendEmailAsync("ada@shop.ng", "Two-factor authentication is off", It.IsAny<string>()), Times.Once);
     }
 
+    // Accounts made with Google or Facebook have no password: the emailed code alone proves it's them.
+
     [Fact]
-    public async Task An_account_without_a_password_cant_turn_it_on()
+    public async Task An_account_without_a_password_turns_it_on_with_the_emailed_code_alone()
     {
         _user.TwoFactorEnabled = false;
         _users.Setup(u => u.HasPasswordAsync(_user)).ReturnsAsync(false);
 
-        await Assert.ThrowsAsync<ValidationException>(() => _sut.BeginSetupAsync(_user.Id, Password));
+        TwoFactorSetupResponse setup = await _sut.BeginSetupAsync(_user.Id, currentPassword: null);
+        AccountSecurityResponse security = await _sut.ConfirmSetupAsync(_user.Id, setup.Id, Code);
+
+        Assert.True(security.TwoFactorEnabled);
+        _users.Verify(u => u.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task An_account_without_a_password_turns_it_off_with_an_emailed_code()
+    {
+        _users.Setup(u => u.HasPasswordAsync(_user)).ReturnsAsync(false);
+
+        TwoFactorSetupResponse disable = await _sut.BeginDisableAsync(_user.Id);
+        _email.Verify(e => e.SendEmailAsync("ada@shop.ng", "Your Parrot code to turn off two-factor authentication", It.IsAny<string>()), Times.Once);
+        AccountSecurityResponse security = await _sut.DisableAsync(_user.Id, null, disable.Id, Code);
+
+        Assert.False(security.TwoFactorEnabled);
+        _email.Verify(e => e.SendEmailAsync("ada@shop.ng", "Two-factor authentication is off", It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Without_a_password_a_wrong_or_missing_code_leaves_it_on()
+    {
+        _users.Setup(u => u.HasPasswordAsync(_user)).ReturnsAsync(false);
+        TwoFactorSetupResponse disable = await _sut.BeginDisableAsync(_user.Id);
+
+        await Assert.ThrowsAsync<TwoFactorException>(() => _sut.DisableAsync(_user.Id, null, disable.Id, "000000"));
+        await Assert.ThrowsAsync<TwoFactorException>(() => _sut.DisableAsync(_user.Id, null, null, Code));
+
+        Assert.True(_user.TwoFactorEnabled);
+    }
+
+    [Fact]
+    public async Task A_sign_in_or_setup_code_cant_turn_it_off()
+    {
+        _users.Setup(u => u.HasPasswordAsync(_user)).ReturnsAsync(false);
+        TwoFactorChallengeResponse signIn = await _sut.StartSignInAsync(_user);
+
+        await Assert.ThrowsAsync<TwoFactorException>(() => _sut.DisableAsync(_user.Id, null, signIn.Id, Code));
+        Assert.True(_user.TwoFactorEnabled);
+    }
+
+    [Fact]
+    public async Task An_account_with_a_password_cant_turn_it_off_by_email_code()
+    {
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.BeginDisableAsync(_user.Id));
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.DisableAsync(_user.Id, null, "anything", Code));
+        Assert.True(_user.TwoFactorEnabled);
+    }
+
+    [Fact]
+    public async Task An_account_with_a_password_still_needs_it_to_turn_it_on()
+    {
+        _user.TwoFactorEnabled = false;
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.BeginSetupAsync(_user.Id, currentPassword: null));
     }
 }

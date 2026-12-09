@@ -59,9 +59,12 @@
     else
     {
         <form id="factor-form" class="factor-page__form" novalidate @onsubmit="SubmitAsync" @onsubmit:preventDefault>
-            <PasswordInput Id="factor-current" FloatingLabel="Current password" ShowIcon="false" Value="@_password"
-                           ValueChanged="v => { _password = v; _passwordError = _error = null; }" Disabled="_busy" ErrorText="@_passwordError"
-                           MaxLength="128" HelperTextStyle="TextStyle.Small12Medium" />
+            @if (AsksPassword)
+            {
+                <PasswordInput Id="factor-current" FloatingLabel="Current password" ShowIcon="false" Value="@_password"
+                               ValueChanged="v => { _password = v; _passwordError = _error = null; }" Disabled="_busy" ErrorText="@_passwordError"
+                               MaxLength="128" HelperTextStyle="TextStyle.Small12Medium" />
+            }
             @if ((_replace || _app) && Factor.AppEnabled)
             {
                 <Input Id="@(_replace ? "factor-replace-proof" : "factor-remove-proof")" FloatingLabel="App or recovery code" Value="@_proof" ValueChanged="v => { _proof = v; _proofError = _error = null; }" Disabled="_busy" autocomplete="one-time-code" maxlength="32"
@@ -71,7 +74,7 @@
             @if (!_replace)
             {
                 <Button Type="ButtonType.Submit" FullWidth Busy="_busy" disabled="@_busy" Variant="@(SelectedEnabled ? ButtonVariant.Destructive : ButtonVariant.Primary)">
-                    @(_app ? (SelectedEnabled ? "Remove authenticator app" : "Get setup key") : SelectedEnabled ? "Turn off email codes" : "Send verification code")
+                    @(_app ? (SelectedEnabled ? "Remove authenticator app" : "Get setup key") : SelectedEnabled ? (AsksPassword ? "Turn off email codes" : "Email me a code to turn it off") : "Send verification code")
                 </Button>
             }
         </form>
@@ -112,6 +115,10 @@
     private string? _email, _password, _passwordError, _proofError, _error, _target, _copy;
     private IReadOnlyList<string> _codes = [];
     private bool _busy, _saved, _leave, _app, _qr, _finished, _replace;
+    // An account made with Google or Facebook has no password: an emailed code stands in for it.
+    private bool AsksPassword => _replace || _app || Factor?.NeedsPassword != false;
+    // Turning email codes off with an emailed code (no password): the code step finishes it.
+    private bool _offByCode;
     private MobileAuthenticatorSetup? _setup;
     private string? _proof;
     private bool SelectedEnabled => (_app ? Factor?.AppEnabled : Factor?.Enabled) == true;
@@ -120,22 +127,29 @@
         Phase.Methods => Factor?.Enabled == true ? "Each time you sign in, we email you a code to enter." : "Add a second step at sign-in: a code we email you.",
         Phase.Codes when _replace => "Your old codes no longer work. Save these somewhere private. Each works once.",
         Phase.Codes => "Keep these somewhere safe in case you can’t get a sign-in code. Each works once.",
+        Phase.Code when _offByCode => $"Enter the 6-digit code we sent to {_email ?? "your sign-in email"} to turn off email codes.",
         Phase.Code => _app ? "Set up the account in your authenticator, then come back to verify it." : $"Enter the 6-digit code for {_email ?? "your sign-in email"}.",
         _ when _replace => "Your old codes will stop working. Confirm it’s you to get a new set.",
+        _ when SelectedEnabled && !AsksPassword => "We’ll email you a code to confirm it’s you. Signing in will no longer ask for a code.",
         _ when SelectedEnabled => (_app ? Factor?.Enabled : Factor?.AppEnabled) == true
             ? (_app ? "Email codes will still work if you remove your app." : "Your authenticator will still work if you turn off email codes.")
             : "This is your only method. Removing it turns off two-factor authentication.",
         _ when _app => "Confirm your password to connect an authenticator app.",
+        _ when !AsksPassword => "Add a second step at sign-in. We’ll email you a code to confirm it’s you.",
         _ => "Add a second step at sign-in. Confirm your password, then verify a code sent to your email." };
     // The signed-in address is where codes go; the profile has it too where the profile is connected.
-    protected override async Task OnInitializedAsync() => _email = (await Profile.ReadAsync())?.Email ?? Session.Email;
+    protected override async Task OnInitializedAsync()
+    {
+        _email = (await Profile.ReadAsync())?.Email ?? Session.Email;
+        if (Factor is { CanManage: true } factor) await factor.LoadAsync(_life.Token);
+    }
     private void Choose(bool app) { _replace = false; _app = app; _phase = Phase.Password; }
     private void ReplaceCodes() { _replace = true; _phase = Phase.Password; }
     private async Task SubmitAsync()
     {
         if (_busy || Factor is not { CanManage: true } factor) return;
         _error = _passwordError = _proofError = null;
-        _passwordError = string.IsNullOrEmpty(_password) ? "Enter your current password." : null;
+        _passwordError = AsksPassword && string.IsNullOrEmpty(_password) ? "Enter your current password." : null;
         _proofError = _replace && factor.AppEnabled && string.IsNullOrWhiteSpace(_proof) ? "Enter an app or recovery code." : null;
         if (_passwordError is not null || _proofError is not null) return;
         _busy = true;
@@ -156,6 +170,15 @@
                 return;
             }
             var disabling = SelectedEnabled;
+            if (!_app && !AsksPassword)
+            {
+                // No password: an emailed code turns it on (setup) or off (its own code); both finish at the code step.
+                _error = disabling ? await factor.BeginDisableAsync(_life.Token) : await factor.BeginAsync("", _life.Token);
+                if (_error is not null) return;
+                _offByCode = disabling;
+                _phase = Phase.Code;
+                return;
+            }
             if (!_app) _error = disabling ? await factor.DisableAsync(_password!, _life.Token) : await factor.BeginAsync(_password!, _life.Token);
             else if (disabling) _error = await factor.RemoveAppAsync(_password!, _proof ?? "", _life.Token);
             else (_error, _setup) = await factor.BeginAppAsync(_password!, _life.Token);
@@ -172,6 +195,13 @@
         if (Factor is not { CanManage: true } factor) return new("Start setup again.", Locked: true);
         try
         {
+            if (_offByCode)
+            {
+                var error = await factor.DisableWithCodeAsync(code, token);
+                if (error is not null) return new(error);
+                Done();
+                return CodeEntry.Outcome.Ok;
+            }
             var result = _app ? await factor.EnableAppAsync(code, token) : await factor.EnableAsync(code, token);
             if (result.Error is not null) return new(result.Error);
             _setup = null; _copy = null;
@@ -185,10 +215,10 @@
     private async Task<string?> ResendAsync(CancellationToken token)
     {
         if (Factor is not { } factor) return "Start setup again.";
-        try { var error = await factor.ResendSetupAsync(token); await InvokeAsync(StateHasChanged); return error; }
+        try { var error = _offByCode ? await factor.BeginDisableAsync(token) : await factor.ResendSetupAsync(token); await InvokeAsync(StateHasChanged); return error; }
         catch (HttpRequestException) { return "Couldn’t resend the code. Try again."; }
     }
-    private void Restart() { Factor?.CancelSetup(); _phase = Phase.Password; _setup = null; _qr = false; _copy = _error = _password = _proof = _passwordError = _proofError = null; }
+    private void Restart() { Factor?.CancelSetup(); _offByCode = false; _phase = Phase.Password; _setup = null; _qr = false; _copy = _error = _password = _proof = _passwordError = _proofError = null; }
     private async Task CopyKeyAsync()
     {
         if (_setup is null) return;

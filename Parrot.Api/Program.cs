@@ -667,6 +667,9 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IAuthSessionRepository, Parrot.Infrastructure.Auth.EfAuthSessionRepository>();
 builder.Services.AddScoped<IAuthClientContext, Parrot.Api.Security.HttpAuthClientContext>();
 builder.Services.AddScoped<AuthSessions>();
+// Fingerprint log-in: phones trusted to sign their person in with a device token (TrustedDevices).
+builder.Services.AddSingleton<ITrustedDeviceRepository, Parrot.Infrastructure.Auth.EfTrustedDeviceRepository>();
+builder.Services.AddScoped<TrustedDevices>();
 // Google and Facebook sign-in from the phone app: the one-time code it trades for its session.
 builder.Services.AddSingleton<Parrot.Api.Security.MobileSsoCodes>();
 builder.Services.AddScoped<IProfileService, ProfileService>();

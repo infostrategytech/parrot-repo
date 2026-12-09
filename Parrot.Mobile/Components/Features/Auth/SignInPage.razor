@@ -251,6 +251,8 @@
                         Nav.NavigateTo(MobileRoutes.Overview, replace: true);
                         return;
                     }
+                    // Ended on the API (turned off elsewhere, the password changed): only the password from here.
+                    if (result.Problem == MobileSignInProblem.FingerprintEnded) _fingerprintReady = false;
                     _message = ProblemText(result.Problem);
                     break;
                 case MobileBiometricResult.Locked:
@@ -287,6 +289,7 @@
         MobileSignInProblem.TooManyAttempts => "Too many attempts. Wait a few minutes, then try again.",
         MobileSignInProblem.Offline => "We couldn’t reach yára. Check your connection and try again.",
         MobileSignInProblem.Unavailable => "Logging in isn’t available in this build.",
+        MobileSignInProblem.FingerprintEnded => "Fingerprint log-in has ended on this phone. Log in with your password.",
         _ => "Something went wrong on our side. Try again in a moment.",
     };
 

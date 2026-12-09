@@ -22,3 +22,10 @@
   width: var(--icon-size-icon-md);
   height: var(--icon-size-icon-md);
 }
+
+/* While signing in the relay dots replace the mark; keep Google's fill rather
+   than the ghost variant's transparent busy look. */
+.google-signin-wrap ::deep .google-signin.is-busy:disabled {
+  color: var(--ds-google-label);
+  background: var(--ds-google-fill);
+}

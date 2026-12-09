@@ -22,6 +22,15 @@ public interface IMobileEmailFactor
     Task<(string? Error, IReadOnlyList<string> Codes)> EnableAsync(string code, CancellationToken token);
     Task<string?> DisableAsync(string password, CancellationToken token);
     void CancelSetup();
+    /// <summary>False for an account made with Google or Facebook, which has no password: the emailed code alone
+    /// turns two-factor on, and an emailed code of its own turns it off. Known after <see cref="LoadAsync"/>.</summary>
+    bool NeedsPassword => true;
+    /// <summary>Reads what the page needs to know before it asks for anything (whether the account has a password).</summary>
+    Task LoadAsync(CancellationToken token) => Task.CompletedTask;
+    /// <summary>No password: emails the code that turns two-factor off. Again for a new code.</summary>
+    Task<string?> BeginDisableAsync(CancellationToken token) => Task.FromResult<string?>("Enter your password to turn it off.");
+    /// <summary>No password: turns two-factor off with the code <see cref="BeginDisableAsync"/> emailed.</summary>
+    Task<string?> DisableWithCodeAsync(string code, CancellationToken token) => Task.FromResult<string?>("Enter your password to turn it off.");
 }
 
 /// <summary>Account-bound login challenge with email/app choices, issued after the first sign-in step succeeds.</summary>
