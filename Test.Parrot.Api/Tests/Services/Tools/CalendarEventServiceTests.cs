@@ -863,9 +863,23 @@ public sealed class CalendarEventAvailabilityTests
     }
 
     [Fact]
-    public async Task CheckAvailabilityAsync_WhenGoogleRevokesAccess_MarksNeedsAttentionAndThrowsValidation()
+    public async Task CheckAvailabilityAsync_WhenFreeBusyReturnsAccessLost_ThrowsServiceUnavailableWithoutMarkingNeedsAttention()
     {
+        // AccessLost on FreeBusy likely means insufficient scope (calendar.events.owned doesn't cover /freeBusy),
+        // not genuine revocation — so the connection must NOT be marked NeedsAttention.
         _calendar.BusyFails = GoogleCalendarFailure.AccessLost;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));
+
+        Assert.Contains("create_appointment", error.Message);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenTokenRejected_MarksNeedsAttentionAndThrowsValidation()
+    {
+        _calendar.BusyFails = GoogleCalendarFailure.TokenRejected;
 
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
             Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));

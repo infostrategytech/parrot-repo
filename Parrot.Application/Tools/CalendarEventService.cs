@@ -518,10 +518,18 @@ public sealed class CalendarEventService(
         {
             return await ListBusyWithRetryAsync(workspaceId, connection, fromUtc, toUtc, ct);
         }
-        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
         {
+            // The token is genuinely invalid; the owner must reconnect.
             await MarkNeedsAttentionAsync(workspaceId, connection, ex);
             throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
+        {
+            // The connected scope (calendar.events.owned) may not cover the FreeBusy endpoint.
+            // Don't mark NeedsAttention — the booking tools catch genuine access loss on the write call.
+            logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+            throw new ServiceUnavailableException("Calendar availability couldn't be checked. Try booking directly with create_appointment.", ex);
         }
         catch (GoogleCalendarException ex)
         {
