@@ -17,7 +17,7 @@
     @if (!Knowledge.Available)
     {
         <MobileGroup Title="What it uses" Padded>
-            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your business knowledge isn't on the phone yet. Every topic you've taught is used.</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Review which topics this agent uses in yára on the web.</Typography>
         </MobileGroup>
     }
     else if (_facts is null)
@@ -47,6 +47,17 @@
             </After>
         </MobileGroup>
     }
+    @if (Agents.IsLive)
+    {
+        <MobileGroup Title="Notes for this agent" Note="These notes are saved on this agent, not in the shared business knowledge." Padded>
+            <ChildContent>
+                <TextArea @key="context" AriaLabel="Notes for this agent" Rows="3" MaxLength="2400" AutoGrow
+                          TextStyle="TextStyle.BodyDefaultMedium" Value="@(_notes ?? context.Settings.Notes)"
+                          ValueChanged="value => _notes = value ?? string.Empty" />
+            </ChildContent>
+            <After><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_savingNotes" @onclick="() => SaveNotesAsync(context)">Save notes</Button></After>
+        </MobileGroup>
+    }
 </AgentSettingsFrame>
 
 @code {
@@ -57,6 +68,20 @@
         KnowledgeTopics.Order.Where(topic => topic is not (KnowledgeTopic.Handover or KnowledgeTopic.Notes)).ToList();
 
     private IReadOnlyList<KnowledgeFact>? _facts;
+    private string? _notes;
+    private bool _savingNotes;
+
+    private async Task SaveNotesAsync(AiAgent agent)
+    {
+        if (_savingNotes || _notes is null || _notes.Trim() == agent.Settings.Notes) return;
+        _savingNotes = true;
+        try
+        {
+            agent.Settings.Notes = _notes.Trim();
+            if (await Agents.TrySaveAsync(agent, Toasts)) { _notes = null; Toasts.Show("Agent notes saved."); }
+        }
+        finally { _savingNotes = false; }
+    }
 
     protected override async Task OnInitializedAsync()
     {

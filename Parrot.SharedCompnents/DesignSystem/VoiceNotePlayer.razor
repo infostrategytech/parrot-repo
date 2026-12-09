@@ -1,13 +1,14 @@
 @namespace Parrot.SharedComponents.DesignSystem
 @inject Parrot.SharedComponents.Services.VoiceInterop Voice
 @implements IAsyncDisposable
+@inject IServiceProvider Services
 
 @* A voice note in a conversation, as messaging apps show one: play or pause,
    its waveform filling in as it plays, and its length. Without audio (a note
    from before the page was opened) it shows the waveform and length only.
    Its colours follow the bubble it sits in: set --ds-voice-note-ink (the
    played bars, the button) and --ds-voice-note-rest (the bars still to play). *@
-<div class="ds-voice-note @Class" @ref="_host">
+<div class="@($"ds-voice-note{(Fill ? " is-fill" : null)} {Class}")" @ref="_host">
     @if (Url is not null)
     {
         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="ds-voice-note__play"
@@ -20,8 +21,17 @@
         <span class="ds-voice-note__icon"><Icon Name="IconName.RiMicFill" /></span>
     }
     <span class="ds-voice-note__wave" aria-hidden="true">
-        <span class="ds-voice-note__bars">@Waveform</span>
-        <span class="ds-voice-note__bars is-played">@Waveform</span>
+        @if (Fill)
+        {
+            @* Drawn by the voice module to fill the width (it owns these two layers' bars). *@
+            <span class="ds-voice-note__bars"></span>
+            <span class="ds-voice-note__bars is-played"></span>
+        }
+        else
+        {
+            <span class="ds-voice-note__bars">@Waveform</span>
+            <span class="ds-voice-note__bars is-played">@Waveform</span>
+        }
     </span>
     <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ds-voice-note__time">@Clock</Typography>
     @if (Url is not null)
@@ -47,7 +57,22 @@
 
     [Parameter] public string? Class { get; set; }
 
-    private string Clock => $"{Seconds / 60}:{Seconds % 60:00}";
+    /// <summary>
+    /// Thin bars filling the whole width, shaped from the audio itself (dots until it's read), as the recording wave
+    /// (the phone's chat, designer 7 December 2026). Off, a fixed row from <see cref="Peaks"/>.
+    /// </summary>
+    [Parameter] public bool Fill { get; set; }
+
+    /// <summary>The note's lasting id (a message's attachment), so its bars are kept on the device; its link changes.</summary>
+    [Parameter] public string? Key { get; set; }
+
+    private Parrot.SharedComponents.Services.VoiceNoteWave? _wave;
+    private readonly CancellationTokenSource _lifetime = new();
+
+    // Given, or read from the audio when it wasn't (a note from a customer).
+    private int _measured;
+    private int Length => Seconds > 0 ? Seconds : _measured;
+    private string Clock => $"{Length / 60}:{Length % 60:00}";
 
     private RenderFragment Waveform => __builder =>
     {
@@ -61,16 +86,43 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender && Fill) _ = ShapeAsync();
         if (_player is not null || Url is null) return;
         _self ??= DotNetObjectReference.Create(this);
-        try { _player = await Voice.BindPlayerAsync(_audio, _host, Seconds, _self, nameof(PlaybackChanged)); }
+        try { _player = await Voice.BindPlayerAsync(_audio, _host, Seconds, _self, nameof(PlaybackChanged), Seconds > 0 ? null : nameof(LengthKnown)); }
         catch (JSException) { }
+    }
+
+    // The bars: given, kept from before, read by the page, or read by the app (the API's links can't be read by the page).
+    private async Task ShapeAsync()
+    {
+        try
+        {
+            _wave = await Voice.DrawNoteAsync(_host, Key ?? Url, Peaks);
+            if (Url is null || _lifetime.IsCancellationRequested) return;
+            var seconds = await _wave.LoadAsync(Url);
+            if (seconds <= 0 && !_lifetime.IsCancellationRequested
+                && Services.GetService(typeof(Parrot.SharedComponents.Services.IVoiceNoteAudio)) is Parrot.SharedComponents.Services.IVoiceNoteAudio reader
+                && await reader.ReadAsync(Url, _lifetime.Token) is { Length: > 0 } audio && !_lifetime.IsCancellationRequested)
+                seconds = await _wave.DecodeAsync(audio);
+            // The length comes with the bars when it wasn't given (a customer's note).
+            if (seconds >= 1 && Seconds <= 0) await LengthKnown((int)Math.Round(seconds));
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or OperationCanceledException or ObjectDisposedException or HttpRequestException) { }
     }
 
     private async Task ToggleAsync()
     {
         if (_player is not null) await _player.ToggleAsync();
     }
+
+    [JSInvokable]
+    public Task LengthKnown(int seconds) => InvokeAsync(() =>
+    {
+        if (seconds <= 0 || seconds == _measured) return;
+        _measured = seconds;
+        StateHasChanged();
+    });
 
     [JSInvokable]
     public Task PlaybackChanged(bool playing) => InvokeAsync(() =>
@@ -81,6 +133,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        _lifetime.Cancel();
+        if (_wave is not null) await _wave.DisposeAsync();
         if (_player is not null) await _player.DisposeAsync();
         _self?.Dispose();
     }

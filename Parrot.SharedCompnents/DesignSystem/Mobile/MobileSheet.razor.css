@@ -102,3 +102,17 @@
 .mobile-sheet ::deep .ds-text-area:not(.ds-text-area--plain):not(:focus) { background: var(--ds-mobile-sheet-fill); border-color: var(--ds-mobile-sheet-edge); }
 .mobile-sheet ::deep .mobile-note { background: color-mix(in srgb, var(--colors-accent-amber-subtle) 50%, transparent); border-color: color-mix(in srgb, var(--colors-accent-amber-border) 50%, transparent); }
 .mobile-sheet ::deep .ds-button--secondary:not(:disabled):not(:active) { background: var(--ds-mobile-sheet-fill); box-shadow: inset 0 0 0 var(--ds-hairline) var(--ds-mobile-sheet-edge); }
+
+/* A bare sheet (its title for screen readers only): the content starts at the top; the header stays as the drag handle's place. */
+.mobile-sheet.is-bare .mobile-sheet__header { padding-block: var(--spacing-xl) var(--spacing-none); }
+
+/* A blurred backdrop (the welcome and new-workspace modals, designer 7 December 2026): the screen behind stays, soft, as
+   behind the web's dialogs. */
+.mobile-sheet-backdrop.is-blurred {
+  /* Missing from the token set: the backdrop's blur, the web dialog's. */
+  --ds-mobile-sheet-blur: 6px;
+}
+.mobile-sheet-backdrop.is-blurred .mobile-sheet-scrim { -webkit-backdrop-filter: blur(var(--ds-mobile-sheet-blur)); backdrop-filter: blur(var(--ds-mobile-sheet-blur)); }
+/* A bare sheet that can be closed keeps its close in the top corner, over its picture, as the web's card does. */
+.mobile-sheet__header { position: relative; }
+.mobile-sheet.is-bare ::deep .mobile-sheet__corner-close { position: absolute; top: var(--spacing-md); right: var(--spacing-md); z-index: 1; }

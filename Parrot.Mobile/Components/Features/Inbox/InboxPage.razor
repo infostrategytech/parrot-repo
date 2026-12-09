@@ -6,10 +6,12 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject InboxSession Session
+@inject IInboxNotes Notes
 @inject IMobileShellData ShellData
 @inject IInboxAgentActions AgentActions
 @inject IInboxTaskWork TaskWork
 @inject IInboxLiveData LiveData
+@inject IServiceProvider Services
 
 <PageTitle>@MobileBrand.PageTitle("Inbox")</PageTitle>
 
@@ -22,13 +24,20 @@
             </Button>
         </div>
         @* Filters (designer, 16 November 2026): channel, and AI agent when there's more than one. *@
-        <MobileListFind Search="@Queue.Search" SearchChanged="SearchChanged" SearchLabel="Search this conversation list" FilterLabel="Filter conversations" FilterCount="@Queue.FilterCount" OnFilter="() => { _held = null; _filtersOpen = true; }" />
+        <MobileListFind Search="@Queue.Search" SearchChanged="SearchChanged" SearchLabel="@(Searcher is { Available: true } ? "Search conversations and messages" : "Search this conversation list")" FilterLabel="Filter conversations" FilterCount="@Queue.FilterCount" OnFilter="() => { _held = null; _filtersOpen = true; }" />
         <MobileScopeTabs Label="Conversation view">
             <Tab Selected="@(!Queue.UnreadOnly && !Queue.NeedsYouOnly)" OnClick="() => SetUnread(false)"><Typography TextStyle="TextStyle.BodySmallMedium">All</Typography></Tab>
             <Tab Selected="@Queue.UnreadOnly" OnClick="() => SetUnread(true)"><Typography TextStyle="TextStyle.BodySmallMedium">Unread</Typography></Tab>
             <Tab Selected="@Queue.NeedsYouOnly" OnClick="SetNeedsYou"><Typography TextStyle="TextStyle.BodySmallMedium">Needs you</Typography></Tab>
         </MobileScopeTabs>
     </div>
+    @if (Queue.NeedsYouOnly && Queue.AgentQuestionsOnly)
+    {
+        <div class="mobile-inbox__notice">
+            <MobileMenuRow Label="Showing agent questions" Description="Approvals and other follow-ups are hidden."
+                           Glyph="IconName.RiQuestionAnswerFill" OnClick="SetNeedsYou" AriaLabel="Show everything that needs you" />
+        </div>
+    }
     @if (_error is not null)
     {
         <div class="mobile-inbox__notice"><InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="RefreshAsync">Try again</Button></Action></InlineError></div>
@@ -43,7 +52,7 @@
     {
         @* A sideways swipe on the list moves between All, Unread and Needs you (designer, 23 November 2026). *@
         <MobileTabSwipe Index="@ViewIndex" Count="3" IndexChanged="ShowView">
-        @if (Queue.Loaded && !VisibleItems.Any())
+        @if (Queue.Loaded && !VisibleItems.Any() && !SearchFills)
         {
         <EmptyState Glyph="IconName.RiChat3Fill" Title="@EmptyTitle" Description="@EmptyDescription">
             <Action>@if (Queue.FilterCount > 0) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear filters</Button> }</Action>
@@ -51,12 +60,45 @@
         }
         else
         {
+        @if (VisibleItems.Any())
+        {
         <div class="mobile-inbox__list" aria-label="Conversations">
             @foreach (var item in VisibleItems)
             {
                 <MobileConversationRow @key="item.Key" Item="item" AnchorId="@AnchorFor(item.Key)" Selected="@(_held == item.Key)" Href="@MobileRoutes.Thread(item.Key.ConnectionId, item.Key.Sender)" OnControlExpired="@(() => RefreshControlAsync(item.Key))" />
             }
         </div>
+        }
+        @* Search across every message (designer, 7 December 2026), as WhatsApp's: the chats that match show at once from
+           the list; below them, the messages that match anywhere, with the words around the match. *@
+        @if (SearchesServer)
+        {
+            <div class="mobile-inbox__found" aria-live="polite">
+                @if (FoundHits.ToList() is { Count: > 0 } hits)
+                {
+                    <Typography TextStyle="TextStyle.Small12Semibold" As="h2" Class="mobile-inbox__found-title">In messages</Typography>
+                    <div class="mobile-inbox__list" aria-label="Messages that match">
+                        @foreach (var hit in hits)
+                        {
+                            var current = hit;
+                            <MobileMenuRow @key="current.Key" Label="@current.Name" Glyph="IconName.RiChat3Fill" Href="@MobileRoutes.Thread(current.Key.ConnectionId, current.Key.Sender)" AriaLabel="@HitLabel(current)" DescriptionContent="@Snippet(current)" />
+                        }
+                    </div>
+                    @if (_foundNext is not null)
+                    {
+                        <div class="mobile-inbox__more"><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Busy="_searching" @onclick="MoreFoundAsync">More results</Button></div>
+                    }
+                }
+                else if (_searching)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="mobile-inbox__found-note">Searching all messages…</Typography>
+                }
+                @if (_searchError is not null)
+                {
+                    <div class="mobile-inbox__notice"><InlineError Message="@_searchError"><Action><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" @onclick="RetrySearch">Try again</Button></Action></InlineError></div>
+                }
+            </div>
+        }
         }
         </MobileTabSwipe>
     }
@@ -115,24 +157,116 @@
     private IEnumerable<InboxQueueItem> VisibleItems => Queue.Items.Where(item =>
         (!Queue.UnreadOnly || item.IsUnread) &&
         (Queue.Channel is null || item.Channel == Queue.Channel) && (Queue.Agent is null || item.AgentHint?.AgentName == Queue.Agent || item.AgentHint?.Agents.Any(agent => agent.Name == Queue.Agent) == true) &&
-        (!Queue.NeedsYouOnly || _work.Needs(_viewer, item.Key) || item.AgentHint?.State is InboxAgentQueueState.NeedsAnswer or InboxAgentQueueState.NeedsApproval) &&
+        (!Queue.NeedsYouOnly || (Queue.AgentQuestionsOnly ? item.AgentHint?.State == InboxAgentQueueState.NeedsAnswer
+            : _work.Needs(_viewer, item.Key) || item.AgentHint?.State is InboxAgentQueueState.NeedsAnswer or InboxAgentQueueState.NeedsApproval)) &&
         (string.IsNullOrWhiteSpace(Queue.Search) || item.Name.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase) || item.Preview.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase)))
         // Pinned first (as the web), each part in the list's own order.
         .OrderByDescending(item => item.Pinned);
-    private string EmptyTitle => Queue.FilterCount > 0 ? "No conversations match" : !string.IsNullOrWhiteSpace(Queue.Search) ? "No matching conversations" : Queue.NeedsYouOnly ? "Nothing needs you here" : Queue.UnreadOnly ? "You’re all caught up" : "No conversations yet";
-    private string EmptyDescription => Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? "Try another name or message. Search covers the conversations loaded in this list." : Queue.NeedsYouOnly ? "No tasks or questions need you in this loaded conversation list." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
+    private string EmptyTitle => Queue.FilterCount > 0 ? "No conversations match" : !string.IsNullOrWhiteSpace(Queue.Search) ? "No matching conversations" : Queue.AgentQuestionsOnly ? "No questions in this view" : Queue.NeedsYouOnly ? "Nothing needs you here" : Queue.UnreadOnly ? "You’re all caught up" : "No conversations yet";
+    private string EmptyDescription => Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? (Searcher is { Available: true } ? "Try another name, phone number or word from a message." : "Try another name or message. Search covers the conversations loaded in this list.") : Queue.NeedsYouOnly ? "No tasks or questions need you in this loaded conversation list." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
     protected override async Task OnInitializedAsync()
     {
-        var context = await ShellData.ReadAsync(_lifetime.Token); _workspace = context.WorkspaceId; _viewer = context.UserId;
+        // Who and where from the session, not the network: the list shows what it has at once (designer, 6 December 2026).
+        var context = await ShellData.ReadWorkspaceIdentityAsync(_lifetime.Token); _workspace = context.WorkspaceId; _viewer = context.UserId;
         TaskWork.Changed += WorkChanged;
         LiveData.QueueChanged += QueueChanged;
         await ReadWorkAsync();
         _error = null;
         await LoadAsync(0, true);
+        // Back on the Inbox with a search still typed: search messages again.
+        if (Queue.Search.Trim().Length >= 2) SearchChanged(Queue.Search);
     }
-    private void SearchChanged(string? value) => Queue.Search = value ?? "";
-    private void SetUnread(bool value) { Queue.UnreadOnly = value; Queue.NeedsYouOnly = false; }
-    private void SetNeedsYou() { Queue.UnreadOnly = false; Queue.NeedsYouOnly = true; }
+    // ── Search across every message (designer, 7 December 2026: "let's connect the search") ──────────────────────
+    private IInboxSearch? _searcher;
+    private bool _searcherRead;
+    private IInboxSearch? Searcher { get { if (!_searcherRead) { _searcher = Services.GetService(typeof(IInboxSearch)) as IInboxSearch; _searcherRead = true; } return _searcher; } }
+    private string _searched = "";
+    private List<InboxSearchHit>? _found;
+    private string? _foundNext, _searchError;
+    private bool _searching;
+    private CancellationTokenSource? _searchRun;
+    private bool SearchesServer => Searcher is { Available: true } && Queue.Search.Trim().Length >= 2;
+    private bool SearchFills => SearchesServer && (_searching || _searchError is not null || FoundHits.Any());
+    // The conversations already shown as matching chats come again only when it's a message that matched.
+    private IEnumerable<InboxSearchHit> FoundHits => (_found ?? []).Where(hit => hit.Snippets.Count > 0 || !VisibleItems.Any(item => item.Key == hit.Key));
+
+    private void SearchChanged(string? value)
+    {
+        Queue.Search = value ?? "";
+        var query = Queue.Search.Trim();
+        if (query == _searched) return;
+        _searchRun?.Cancel(); _searchRun?.Dispose(); _searchRun = null;
+        _searched = query; _found = null; _foundNext = null; _searchError = null;
+        _searching = Searcher is { Available: true } && query.Length >= 2;
+        if (_searching) { _searchRun = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); _ = FindAsync(query, null, _searchRun.Token); }
+    }
+
+    private void RetrySearch() { var query = Queue.Search; _searched = "\u0000"; SearchChanged(query); }
+
+    private Task MoreFoundAsync()
+    {
+        if (_foundNext is not { } cursor || _searchRun is null || _searching) return Task.CompletedTask;
+        _searching = true;
+        return FindAsync(_searched, cursor, _searchRun.Token);
+    }
+
+    private async Task FindAsync(string query, string? cursor, CancellationToken token)
+    {
+        try
+        {
+            // A short pause while typing, so each letter doesn't search.
+            if (cursor is null) await Task.Delay(250, token);
+            var page = await Searcher!.SearchAsync(_workspace, query, cursor, token);
+            if (_disposed || token.IsCancellationRequested || query != _searched) return;
+            List<InboxSearchHit> kept = cursor is null ? [] : _found ?? [];
+            _found = [.. kept, .. page.Results.Where(hit => kept.All(seen => seen.Key != hit.Key))];
+            _foundNext = page.NextCursor;
+            _searchError = null;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            if (_disposed || query != _searched) return;
+            _searchError = "Messages couldn’t be searched. Check your connection and try again.";
+        }
+        finally
+        {
+            if (!_disposed && query == _searched) { _searching = false; StateHasChanged(); }
+        }
+    }
+
+    private static string HitLabel(InboxSearchHit hit) => hit.Snippets.FirstOrDefault() is { } snippet
+        ? $"{hit.Name}: {(snippet.Outgoing ? "You: " : null)}{Flat(snippet.Text)}" : $"{hit.Name}, {(string.IsNullOrEmpty(hit.Channel) ? "Conversation" : ChannelName(hit.Channel.ToLowerInvariant()))}";
+
+    // The words around the match, the match itself stronger; a name or number match says its channel.
+    private RenderFragment Snippet(InboxSearchHit hit) => __builder =>
+    {
+        if (hit.Snippets.FirstOrDefault() is { } snippet)
+        {
+            var (before, term, after) = Around(Flat(snippet.Text), _searched);
+            <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-inbox__hit">@(snippet.Outgoing ? "You: " : null)@before<strong class="mobile-inbox__hit-term">@term</strong>@after</Typography>
+        }
+        else
+        {
+            <Typography TextStyle="TextStyle.Small12Medium" Prose Class="mobile-inbox__hit">@(string.IsNullOrEmpty(hit.Channel) ? "Conversation" : ChannelName(hit.Channel.ToLowerInvariant()))</Typography>
+        }
+    };
+
+    private static string Flat(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static (string Before, string Term, string After) Around(string text, string query)
+    {
+        var at = string.IsNullOrEmpty(query) ? -1 : text.IndexOf(query, StringComparison.CurrentCultureIgnoreCase);
+        if (at < 0) return (text.Length > 90 ? text[..90] + "…" : text, "", "");
+        var from = Math.Max(0, at - 28);
+        var before = (from > 0 ? "…" : "") + text[from..at];
+        var after = text[(at + query.Length)..];
+        if (after.Length > 70) after = after[..70] + "…";
+        return (before, text.Substring(at, query.Length), after);
+    }
+
+    private void SetUnread(bool value) { Queue.UnreadOnly = value; Queue.NeedsYouOnly = false; Queue.AgentQuestionsOnly = false; }
+    private void SetNeedsYou() { Queue.UnreadOnly = false; Queue.NeedsYouOnly = true; Queue.AgentQuestionsOnly = false; }
     // The three views in the row's order, for the sideways swipe: All, Unread, Needs you.
     private int ViewIndex => Queue.NeedsYouOnly ? 2 : Queue.UnreadOnly ? 1 : 0;
     private void ShowView(int index) { if (index == 2) SetNeedsYou(); else SetUnread(index == 1); }
@@ -194,6 +328,9 @@
         {
             var page = await Data.ListAsync(_workspace, skip, _lifetime.Token);
             if (!_disposed) Session.ApplyPage(_workspace, page, replace);
+            // The newest conversations, read ahead so they open with their messages already there.
+            // It carries on after Inbox closes: opening one of them is exactly when it helps.
+            if (!_disposed && replace) _ = Session.ReadAheadAsync(Data, _workspace, 8, CancellationToken.None, Notes);
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException)

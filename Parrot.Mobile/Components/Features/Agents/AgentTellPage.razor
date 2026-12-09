@@ -36,7 +36,7 @@
 <NavigationLock OnBeforeInternalNavigation="GoingAway" />
 
 <section class="@($"agent-tell{(_started && !_toldNow ? null : " is-start")}")" aria-label="@(_agent is null ? "Tell its job" : $"Talk to {_agent.Name}")">
-    @if (!Agents.Available || !Briefing.Available)
+    @if (!Agents.Available || (Agents.Loaded && !Agents.CanEdit) || !Briefing.Available)
     {
         <EmptyState Glyph="IconName.RiRobot3Fill" Title="Not on the phone yet" Description="For now, tell your agent its job on the web." />
     }
@@ -84,21 +84,21 @@
             <div class="agent-tell__start-copy">
                 <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1">@(Updating ? "What's changed?"
                     : _newSettings is not null ? $"{Greeting}. Let's talk about my new job. {JobAsk(UseCase)}"
-                    : _resume is not null ? "Shall we carry on?"
+                    : _resume is not null || OrientationStarted ? "Shall we carry on?"
                     : $"{Greeting}, I'm {agent.Name}. {JobAsk(UseCase)}")</Typography>
                 <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__muted">@(Updating ? "Tell me what to add or do differently. You'll see the change before it goes in."
                     : _newSettings is not null ? "Until we finish, my job stays as it is."
-                    : _resume is not null ? "Talk or type, and I'll pick up where we left off."
+                    : _resume is not null || OrientationStarted ? "Talk or type, and I'll pick up where we left off."
                     : "One topic at a time. Leave whenever you like.")</Typography>
             </div>
             <div class="agent-tell__ways">
-                @if (Dictation.Available)
+                @if (Dictation.Available || InOrientation)
                 {
                     <Button Size="ButtonSize.Large" Class="agent-tell__press" @onclick="() => StartAsync(voice: true)">
                         <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft><ChildContent>Talk to me</ChildContent>
                     </Button>
                 }
-                <Button Size="ButtonSize.Large" Variant="@(Dictation.Available ? ButtonVariant.Secondary : ButtonVariant.Primary)" Class="agent-tell__press" @onclick="() => StartAsync(voice: false)">
+                <Button Size="ButtonSize.Large" Variant="@(Dictation.Available || InOrientation ? ButtonVariant.Secondary : ButtonVariant.Primary)" Class="agent-tell__press" @onclick="() => StartAsync(voice: false)">
                     <IconLeft><Icon Name="IconName.RiKeyboardFill" /></IconLeft><ChildContent>Type</ChildContent>
                 </Button>
             </div>
@@ -222,7 +222,7 @@
 </section>
 
 <SectionContent SectionName="mobile-footer">
-    @if (_agent is { } footer && Agents.Available && Briefing.Available)
+    @if (_agent is { } footer && Agents.CanEdit && Briefing.Available)
     {
         <div class="agent-tell__footer">
             @if (_toldNow)
@@ -244,6 +244,20 @@
                 <MobileActionBar Label="Its job description">
                     <Button FullWidth Class="agent-tell__press" Busy="_saving" @onclick="KeepJobAsync">Try again</Button>
                 </MobileActionBar>
+            }
+            else if (InOrientation && !InCall && OrientationAsking is { } asking)
+            {
+                @* The AI's question card, where the box is (as the web's): nothing else until it's approved. *@
+                var q = asking.Questionnaire;
+                <div class="agent-tell__dock">
+                    <QuestionForm @key="asking.Delivery.EventId" Title="@q.Title" Subtitle="@OrientationSubtitle(q)" Questions="q.AsForm()" Answers="q.SuggestedForm()"
+                                  SubmitLabel="Approve" Busy="_orientationBusy" OnSubmit="answers => ApproveOrientationAsync(asking, answers)"
+                                  OnDecide="@(q.AllowDecide ? EventCallback.Factory.Create<IReadOnlyDictionary<string, FormAnswer>>(this, _ => LetAgentDecideAsync(asking)) : default)" />
+                    @if (_orientationError is not null)
+                    {
+                        <InlineError Message="@_orientationError" OnDismiss="() => _orientationError = null" />
+                    }
+                </div>
             }
             else if (_phase == Phase.Asking && _check is { } check)
             {
@@ -304,14 +318,18 @@
                 <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty"
                                   Placeholder="@(_ask is not null || _changeAsk is not null ? "Type your answer…" : Updating ? "What's changed?" : $"Message {footer.Name}…")"
                                   AriaLabel="@($"Message {footer.Name}")" SendLabel="Send" Busy="@(_phase == Phase.Thinking)" OnSend="SendAsync"
-                                  ToolsLabel="Add photos or files" OnTools="() => _toolsOpen = true" HasMore="@(_files.Count > 0)"
-                                  Primary="@(Dictation.Available ? TalkIcon : null)" PrimaryLabel="@($"Talk to {footer.Name}")" OnPrimary="() => _typingOnce ? BackToTalkingAsync() : TalkAsync()"
+                                  ToolsLabel="Add photos or files" OnTools="@(InOrientation ? default : EventCallback.Factory.Create(this, () => _toolsOpen = true))" HasMore="@(_files.Count > 0)"
+                                  Primary="@(Dictation.Available || InOrientation ? TalkIcon : null)" PrimaryLabel="@($"Talk to {footer.Name}")" OnPrimary="() => _typingOnce ? BackToTalkingAsync() : TalkAsync()"
                                   OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening"
                                   OnHeard="HeardAsync" OnListenCancel="() => _listening = null" OnListenError="ListenFailed">
                     <Above>
                         @if ((_ask is not null || _changeAsk is not null) && _phase == Phase.Idle)
                         {
                             <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-tell__skip" @onclick="SkipQuestionAsync">Skip this question</Button>
+                        }
+                        @if (InOrientation && _orientation?.Ready == true && _phase == Phase.Idle)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-tell__skip" @onclick="SeeWhatsNext">See what's next</Button>
                         }
                         @if (CanFinishUpdateNow && _phase == Phase.Idle)
                         {
@@ -477,21 +495,25 @@
         _ => $"{agent.Name} knows its job",
     };
 
-    private PresenceAvatarState FaceState => _saying is not null ? PresenceAvatarState.Speaking
+    private PresenceAvatarState FaceState => InCall ? CallFace
+        : _saying is not null ? PresenceAvatarState.Speaking
         : _listening is not null ? PresenceAvatarState.Listening
         : _phase is Phase.Thinking or Phase.Writing ? PresenceAvatarState.Thinking
         : _phase == Phase.Asking ? PresenceAvatarState.Waiting
         : PresenceAvatarState.Idle;
 
-    private string StatusLine => _saying is not null ? "Talking…"
+    private string StatusLine => InCall ? (_callSpeaking ? "Talking…" : _callConnecting || _callOpening ? "Connecting…" : "Listening…")
+        : _saying is not null ? "Talking…"
         : _listening is not null ? "Listening…"
         : _phase == Phase.Thinking ? "Thinking…"
         : _phase == Phase.Writing ? "Writing its job description…"
         : Updating ? "Changing its job"
         : _newSettings is not null ? "Getting to know its new job"
+        : InOrientation && _orientation?.Ready == true ? "Knows enough to start"
         : "Getting to know its job";
 
-    private string VoiceTitle => _saying is not null ? "I'm talking · tap me to answer"
+    private string VoiceTitle => InCall ? (OrientationAsking is not null && !_callSpeaking ? "A form is waiting · end the call to see it" : CallTitle)
+        : _saying is not null ? "I'm talking · tap me to answer"
         : _muted ? "Muted · tap the mic to talk"
         : _pausing ? "Got it. Anything else?"
         : _listening is not null ? (_heard.Length > 0 ? "I'm listening · tap me to send" : "I'm listening")
@@ -506,7 +528,7 @@
     // Where the topics are: before it starts again, where it got to; then where it is (0: their job, in their words).
     private int TopicNow => !_started && _resume is { } kept ? (kept.JobDone ? kept.TopicAt + 1 : 0) : _topicAt;
 
-    private IReadOnlyList<TopicTrailItem> Topics => Updating || _sections.Count == 0 ? [] : TopicsAt(TopicNow);
+    private IReadOnlyList<TopicTrailItem> Topics => InOrientation ? OrientationTrail : Updating || _sections.Count == 0 ? [] : TopicsAt(TopicNow);
 
     private IReadOnlyList<TopicTrailItem> TopicsAt(int now) =>
     [
@@ -519,12 +541,14 @@
     {
         Host.BackRequested += BackRequested;
         Agents.Changed += Redraw;
-        await Agents.LoadAsync();
+        if (!Agents.Loaded) await Agents.LoadAsync();
         try
         {
             var shell = await Shell.ReadAsync(_life.Token);
             if (shell.WorkspaceName is { Length: > 0 } name) _business = name;
             _firstName = shell.UserName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            // No name on the account: just "Hi", never the email address (designer, 7 December 2026).
+            if (_firstName?.Contains('@') == true) _firstName = null;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { }
     }
@@ -534,6 +558,7 @@
         if (_agent is not null) return;
         _agent = Agents.Find(Id);
         if (_agent is not { } agent) return;
+        if (InOrientation) { _updating = false; FollowOrientation(agent.Id); return; }
         _updating = AgentStates.Told(agent);
         if (_updating) { _focusLine = Line is { Length: > 0 } line ? line.Trim() : null; return; }
         if (!Interview.Available) return;
@@ -631,6 +656,7 @@
         Haptics.Play(MobileHaptic.Tick);
         _started = true;
         _voice = voice;
+        if (InOrientation) { await StartOrientationAsync(); return; }
         if (Keeps && _resume is { } kept)
         {
             await ResumeAsync(kept);
@@ -646,6 +672,7 @@
 
     private async Task TalkAsync()
     {
+        if (InOrientation) { await CallAsync(); return; }
         Haptics.Play(MobileHaptic.Tick);
         _voice = true;
         await StopVoiceAsync();
@@ -657,6 +684,8 @@
     // The face: while it talks, your turn; while you talk (and it's heard you), send now; otherwise, start listening.
     private async Task FaceTapAsync()
     {
+        // In the call the AI takes turns by itself.
+        if (InCall) return;
         if (_saying is not null) { Haptics.Play(MobileHaptic.Tick); await SkipSpeechAsync(); return; }
         if (_listening is not null) { if (_heard.Length > 0) await DoneTalkingAsync(); return; }
         if (_muted) { await ToggleMuteAsync(); return; }
@@ -666,6 +695,7 @@
     // Mute: it stops listening (what was half-heard is let go) but still talks; unmuted, it listens again if it's their turn.
     private async Task ToggleMuteAsync()
     {
+        if (InCall) { await MuteCallAsync(); return; }
         _muted = !_muted;
         Haptics.Play(_muted ? MobileHaptic.Off : MobileHaptic.On);
         if (_muted)
@@ -686,6 +716,8 @@
     // Keyboard: this one answer typed; the conversation goes on talking after it's sent.
     private async Task TypeOnceAsync()
     {
+        // The keyboard ends the call; the box is ready and the chat carries on.
+        if (InOrientation) { await EndVoiceAsync(); return; }
         Haptics.Play(MobileHaptic.Tick);
         await StopVoiceAsync();
         _typingOnce = true;
@@ -722,7 +754,7 @@
         KeepProgress();
         _scroll = true;
         StateHasChanged();
-        if (!_voice) { _spokenUpTo = _key; return; }
+        if (!_voice || InOrientation) { _spokenUpTo = _key; return; }
         var turn = _turn.Token;
         try
         {
@@ -806,6 +838,7 @@
 
     private async Task StopVoiceAsync()
     {
+        if (InCall) await EndCallAsync();
         _turn.Cancel();
         _turn.Dispose();
         _turn = new CancellationTokenSource();
@@ -857,6 +890,7 @@
 
     private async Task OwnerSaidAsync(string text)
     {
+        if (InOrientation) { await SendToOrientationAsync(text); return; }
         // Without an interview (real mode for now): the job description is written from what they said.
         if (!Interview.Available) { _told = Sentence(text); await WriteAsync(_told); return; }
         // An answer to the question it just asked; then the next one, or the topic's approval.
@@ -1110,7 +1144,8 @@
         {
             var settings = _newSettings ?? agent.Settings;
             _outcome?.Apply(settings);
-            AgentBriefDefaults.Follow(settings, brief.Sentences());
+            // On live accounts, a phrase in a generated draft must not silently change agent permissions.
+            if (!Agents.IsLive) AgentBriefDefaults.Follow(settings, brief.Sentences());
             settings.Brief = brief;
             agent.Settings = settings;
             agent.Description = brief.Summary;
@@ -1481,11 +1516,11 @@
     // ── Kept, and coming back ────────────────────────────────────────────────────────────────────────────────
     // Telling it its job is kept as it goes (the web's: from the first word, and at every turn); a new main job and
     // changing a job aren't.
-    private bool Keeps => !Updating && _newSettings is null && Interview.Available && _agent is not null && !_done;
+    private bool Keeps => InOrientation || (!Updating && _newSettings is null && Interview.Available && _agent is not null && !_done);
 
     private void KeepProgress()
     {
-        if (!Keeps || !_started || _messages.Count == 0 || _agent is not { } agent) return;
+        if (InOrientation || !Keeps || !_started || _messages.Count == 0 || _agent is not { } agent) return;
         var jobDone = _topicAt >= 1;
         // A topic left halfway starts again (what was said in it still counts); an approval left open comes up again.
         var at = jobDone ? Math.Min(_topicAt - 1, _sections.Count) : 0;
@@ -1602,6 +1637,7 @@
     {
         Host.BackRequested -= BackRequested;
         Agents.Changed -= Redraw;
+        StopOrientation();
         await StopVoiceAsync();
         _turn.Dispose();
         _life.Cancel();

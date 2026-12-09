@@ -81,7 +81,11 @@ public partial class ProductPage
         if (!Connected) return;
         try
         {
-            _categories = [.. await Store.ListCategoriesAsync(_life.Token)];
+            // The list as just read on Products, at once (designer, 7 December 2026: an item opens instantly); read
+            // only when there's nothing kept, items and categories side by side.
+            var kept = Store.Kept();
+            var itemsRead = kept is null && Id is { Length: > 0 } && Review is not { Length: > 0 } ? Store.ListAsync(_life.Token) : null;
+            _categories = kept is { } known ? [.. known.Categories] : [.. await Store.ListCategoriesAsync(_life.Token)];
             if (Review is { Length: > 0 } review)
             {
                 // From the import's list: the draft as read (or as last checked), not the store.
@@ -92,7 +96,7 @@ public partial class ProductPage
             }
             else if (Id is { Length: > 0 } id)
             {
-                _item = (await Store.ListAsync(_life.Token)).FirstOrDefault(item => item.Id == id);
+                _item = (kept?.Items ?? await itemsRead!).FirstOrDefault(item => item.Id == id);
                 if (_item is null) { _missing = true; return; }
                 _editor = new ItemEditor(_item);
             }

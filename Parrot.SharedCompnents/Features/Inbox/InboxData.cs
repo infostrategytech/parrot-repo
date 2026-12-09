@@ -23,13 +23,25 @@ public sealed record InboxChatMessage(string Id, string Text, bool Outgoing, str
     public bool KnowledgeUpdated { get; init; }
     /// <summary>The agents that worked on an agent's reply (real API: message.agentsInvolved). Several show as a group.</summary>
     public IReadOnlyList<InboxAuthorIdentity> AgentsInvolved { get; init; } = [];
+    /// <summary>
+    /// What each of those agents was asked for this reply and what it answered (designer, 6 December 2026: the super agent
+    /// answers in the background and the faces are the agents whose answers it used). Empty on older APIs: names only.
+    /// </summary>
+    public IReadOnlyList<InboxReplyAgent> ReplyAgents { get; init; } = [];
 }
+
+/// <summary>An agent whose answer an AI reply used: what the super agent asked it and what it answered.</summary>
+public sealed record InboxReplyAgent(InboxAuthorIdentity Agent, string Question, string Answer);
 
 /// <summary>Matches the web MessageQuote projection. Identity is optional historical context, never inferred from today's owner.</summary>
 public sealed record InboxMessageQuote(string? Id, bool Outgoing, string? Text, string? Type, string? Author = null)
 {
     public string Preview => !string.IsNullOrWhiteSpace(Text) ? Text : Type switch
-    { "image" => "Photo", "audio" => "Voice message", "document" => "File", _ => "Message unavailable" };
+    {
+        // The web's words (QuoteLabels.Text).
+        "image" => "Photo", "gif" => "GIF", "sticker" => "Sticker", "video" => "Video", "voice" or "audio" => "Voice message",
+        "document" or "file" => "Document", "link" => "Shared post", _ => "Message",
+    };
     public static InboxMessageQuote From(InboxChatMessage message, string customer) => new(message.Id, message.Outgoing,
         message.Text, message.Attachments?.FirstOrDefault() is { } file ? file.IsImage ? "image" : file.IsVoice ? "audio" : "document" : null,
         message.Outgoing ? InboxMessageAuthors.Name(message) : customer);
@@ -91,4 +103,23 @@ public sealed class UnavailableInboxConversationActions : IInboxConversationActi
         throw new NotSupportedException("Pinning isn't connected on this device yet.");
     public Task<int?> SetMarkedUnreadAsync(string workspace, InboxConversationKey key, bool markedUnread, CancellationToken cancellationToken) =>
         throw new NotSupportedException("Marking as unread isn't connected on this device yet.");
+}
+
+/// <summary>A message that matched a search: its words, who sent it, and when.</summary>
+public sealed record InboxSearchSnippet(string Text, bool Outgoing, DateTimeOffset SentAt);
+
+/// <summary>A conversation that matched a search, by name or number or by up to two of its messages.</summary>
+public sealed record InboxSearchHit(InboxConversationKey Key, string Name, string? Channel, IReadOnlyList<InboxSearchSnippet> Snippets);
+
+public sealed record InboxSearchPage(IReadOnlyList<InboxSearchHit> Results, string? NextCursor);
+
+/// <summary>
+/// Search across every conversation and its messages, not only the ones loaded in the list (the API's
+/// api/conversations/search: at least two characters, twenty at a time). Optional: without it the list filters what it
+/// has loaded.
+/// </summary>
+public interface IInboxSearch
+{
+    bool Available { get; }
+    Task<InboxSearchPage> SearchAsync(string workspace, string query, string? cursor, CancellationToken cancellationToken);
 }

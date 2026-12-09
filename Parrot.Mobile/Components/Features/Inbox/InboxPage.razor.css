@@ -14,3 +14,9 @@
 /* An agent's face in its filter chip: still, the size of a channel's mark, with no ring on the chip's own fill. */
 .mobile-inbox-filters__face { display: inline-flex; }
 .mobile-inbox-filters__face ::deep .mobile-agent-group { --ds-mobile-agent-group-behind: transparent; --ds-mobile-agent-group-face: var(--spacing-xl); }
+/* Search across every message (designer, 7 December 2026): "In messages" below the matching chats, as WhatsApp's. */
+.mobile-inbox__found { display: grid; padding-block-start: var(--spacing-sm); }
+::deep .mobile-inbox__found-title { padding: var(--spacing-lg) var(--spacing-xl) var(--spacing-xs); color: var(--colors-text-muted); }
+::deep .mobile-inbox__found-note { padding: var(--spacing-xl); color: var(--colors-text-muted); text-align: center; }
+::deep .mobile-inbox__hit { color: var(--colors-text-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+::deep .mobile-inbox__hit-term { color: var(--colors-text-primary); font-weight: var(--typography-font-weight-semibold); }

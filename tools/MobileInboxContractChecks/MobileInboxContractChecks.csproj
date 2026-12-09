@@ -10,5 +10,9 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.5" />
     <ProjectReference Include="../../Parrot.SharedCompnents/Parrot.SharedComponents.csproj" />
     <Compile Include="../../Parrot.Mobile/AppHost/ApiInboxData*.cs;../../Parrot.Mobile/AppHost/ApiMobileTaskBoard.cs;../../Parrot.Mobile/AppHost/MobileApiSession.cs;../../Parrot.Mobile/AppHost/MobileAuthSession.cs;../../Parrot.Mobile/AppHost/MobileBackend.cs;../../Parrot.Mobile/AppHost/MobileHostState.cs;../../Parrot.Mobile/AppHost/MobileInboxRealtime.cs" Link="AppHost/%(Filename)%(Extension)" />
+    <Compile Include="../../Parrot.Mobile/AppHost/ApiMobileChannelConnections.cs" Link="AppHost/%(Filename)%(Extension)" />
+    <Compile Include="../../Parrot.Mobile/AppHost/MobileAiActivity.cs;../../Parrot.Mobile/AppHost/ApiMobileAiActivity.cs;../../Parrot.Mobile/AppHost/ApiMobileAiOperationsFeed.cs;../../Parrot.Mobile/AppHost/MobileOrientation.cs;../../Parrot.Mobile/AppHost/ApiMobileOrientation.cs" Link="AppHost/%(Filename)%(Extension)" />
+    <Compile Include="../../Parrot.Mobile/AppHost/MobileAgentQuestions.cs;../../Parrot.Mobile/AppHost/ApiMobileAgentQuestions.cs" Link="AppHost/%(Filename)%(Extension)" />
+    <Compile Include="../../Parrot.Mobile/AppHost/MobileAgentDirectory.cs;../../Parrot.Mobile/AppHost/ApiMobileAgentDirectory.cs;../../Parrot.Mobile/AppHost/ApiMobileAgentManagement.cs;../../Parrot.Mobile/AppHost/ApiMobileAgentMapping.cs" Link="AppHost/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

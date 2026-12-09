@@ -23,6 +23,90 @@ public sealed class InboxSession
         if (!_queues.TryGetValue(workspace, out var queue)) _queues[workspace] = queue = new();
         return queue;
     }
+    // ---- Opening at once (designer, 6 December 2026: "not loading instant like WhatsApp, Telegram, IG") ----
+    // Each conversation as last seen, so it opens with its messages straight away and then catches up with the server.
+    // Memory only, like the list: nothing is kept on the phone after the app closes.
+    private const int KeptThreads = 30;
+    private readonly Dictionary<(string Workspace, InboxConversationKey Key), InboxThreadPage> _threads = [];
+    private readonly LinkedList<(string Workspace, InboxConversationKey Key)> _threadOrder = new();
+    private readonly HashSet<string> _readingAhead = new(StringComparer.Ordinal);
+    // Its notes too: they sit in the chat's timeline, so a kept chat shows with its notes and nothing moves.
+    private readonly Dictionary<(string Workspace, InboxConversationKey Key), IReadOnlyList<InboxNote>> _keptNotes = [];
+    public IReadOnlyList<InboxNote>? KeptNotes(string workspace, InboxConversationKey key) => _keptNotes.GetValueOrDefault((workspace, key));
+    public void KeepNotes(string workspace, InboxConversationKey key, IReadOnlyList<InboxNote> notes) => _keptNotes[(workspace, key)] = notes;
+
+    public InboxThreadPage? KeptThread(string workspace, InboxConversationKey key) => _threads.GetValueOrDefault((workspace, key));
+
+    public void KeepThread(string workspace, InboxConversationKey key, InboxThreadPage page)
+    {
+        _threads[(workspace, key)] = page;
+        _threadOrder.Remove((workspace, key));
+        _threadOrder.AddFirst((workspace, key));
+        while (_threadOrder.Count > KeptThreads) { _threads.Remove(_threadOrder.Last!.Value); _keptNotes.Remove(_threadOrder.Last!.Value); _threadOrder.RemoveLast(); }
+    }
+
+    /// <summary>The list's row for a conversation, when the list has it: its name and channel show while it opens.</summary>
+    public InboxQueueItem? Row(string workspace, InboxConversationKey key) =>
+        _queues.TryGetValue(workspace, out var queue) ? queue.Items.FirstOrDefault(item => item.Key == key) : null;
+
+    /// <summary>
+    /// Reads the newest conversations ahead, a couple at a time, so the ones people open first are already here. Skips any
+    /// kept since its last message. Never throws: a conversation that couldn't be read just opens the usual way.
+    /// </summary>
+    public async Task ReadAheadAsync(IInboxData data, string workspace, int count, CancellationToken cancellationToken, IInboxNotes? notes = null)
+    {
+        if (string.IsNullOrEmpty(workspace) || !_readingAhead.Add(workspace)) return;
+        try
+        {
+            var due = Queue(workspace).Items.OrderByDescending(item => item.Pinned).Take(count)
+                .Where(item => KeptThread(workspace, item.Key) is not { } kept || kept.Conversation.UpdatedAt < item.UpdatedAt)
+                .Select(item => item.Key).ToArray();
+            foreach (var pair in due.Chunk(2))
+            {
+                await Task.WhenAll(pair.Select(async key =>
+                {
+                    try
+                    {
+                        // Its notes with it: they sit in the chat, so a chat kept without them would move when they came.
+                        var noted = notes is null ? null : ReadNotesAsync(notes, workspace, key, cancellationToken);
+                        var page = await data.ReadAsync(workspace, key, null, cancellationToken);
+                        if (noted is not null && await noted is { } list) KeepNotes(workspace, key, list);
+                        else if (notes is not null) return;
+                        if (KeptThread(workspace, key) is not { } kept || kept.Conversation.UpdatedAt <= page.Conversation.UpdatedAt) KeepThread(workspace, key, page);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { }
+                }));
+                if (cancellationToken.IsCancellationRequested) return;
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally { _readingAhead.Remove(workspace); }
+    }
+
+    private static async Task<IReadOnlyList<InboxNote>?> ReadNotesAsync(IInboxNotes notes, string workspace, InboxConversationKey key, CancellationToken token)
+    {
+        try { return await notes.ListAsync(workspace, key, token); }
+        catch (Exception error) when (error is not OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Loads the list's first page when it hasn't been, so Inbox shows conversations the moment it opens.</summary>
+    public async Task WarmAsync(IInboxData data, string workspace, CancellationToken cancellationToken, IInboxNotes? notes = null)
+    {
+        if (string.IsNullOrEmpty(workspace)) return;
+        try
+        {
+            if (!Queue(workspace).Loaded)
+            {
+                var page = await data.ListAsync(workspace, 0, cancellationToken);
+                // Inbox may have loaded it meanwhile, and more pages after it: that list stays.
+                if (!Queue(workspace).Loaded) ApplyPage(workspace, page, replace: true);
+            }
+            await ReadAheadAsync(data, workspace, 6, cancellationToken, notes);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { /* Inbox loads it the usual way when opened. */ }
+    }
+
     public InboxDraft Draft(string workspace, InboxConversationKey key)
     {
         if (!_drafts.TryGetValue((workspace, key), out var draft)) _drafts[(workspace, key)] = draft = new();
@@ -121,8 +205,13 @@ public sealed class InboxSession
         if (index >= 0 && message.ReceivedAt >= queue.Items[index].UpdatedAt)
             queue.Items[index] = queue.Items[index] with { Preview = message.Text, UpdatedAt = message.ReceivedAt };
     }
+    /// <param name="sending">
+    /// Called before the network, with the request and its quote, so the screen can show the message at once (designer,
+    /// 7 December 2026: as WhatsApp does, with "Sending"). The box empties then; if the send fails, the words and the quote
+    /// come back into it with the error.
+    /// </param>
     public async Task<InboxChatMessage?> SendAsync(IInboxData data, string workspace, InboxConversationKey key,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action<InboxTextReply, InboxMessageQuote?>? sending = null)
     {
         var draft = Draft(workspace, key);
         if (draft.Sending) return null;
@@ -132,6 +221,8 @@ public sealed class InboxSession
         var request = draft.Pending is { } previous && previous.Text == text && previous.ReplyToMessageId == quote?.Id
             ? previous : new InboxTextReply(Guid.NewGuid(), text) { ReplyToMessageId = quote?.Id };
         draft.Pending = request; draft.Sending = true; draft.Error = null;
+        if (sending is not null) { sending(request, quote); draft.Text = ""; draft.ReplyTo = null; }
+        void PutBack() { if (sending is not null && draft.Text.Length == 0) { draft.Text = request.Text; draft.ReplyTo ??= quote; } }
         try
         {
             var message = await data.SendAsync(workspace, key, request, cancellationToken);
@@ -147,11 +238,13 @@ public sealed class InboxSession
         }
         catch (OperationCanceledException)
         {
+            PutBack();
             draft.Error = "Sending wasn’t confirmed. Your message is still here. Retry to avoid sending it twice.";
             return null;
         }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
         {
+            PutBack();
             draft.Error = "We couldn’t confirm sending. Your message is still here. Check your connection and retry.";
             return null;
         }
@@ -201,6 +294,7 @@ public sealed class InboxQueueState
     public string Search { get; set; } = "";
     public bool UnreadOnly { get; set; }
     public bool NeedsYouOnly { get; set; }
+    public bool AgentQuestionsOnly { get; set; }
     /// <summary>Filters (designer, 16 November 2026): one channel and one AI agent at most; null shows all.</summary>
     public string? Channel { get; set; }
     public string? Agent { get; set; }

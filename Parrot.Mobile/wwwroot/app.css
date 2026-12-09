@@ -45,6 +45,10 @@ html[data-mobile-host][data-mobile-keyboard="open"] .mobile-frame--floating-foot
 html[data-mobile-host] .mobile-frame--floating-footer:has(.mobile-action-bar) .mobile-frame__content {
   scroll-padding-bottom: calc(var(--ds-mobile-footer-height, var(--spacing-none)) + var(--ds-mobile-safe-bottom, var(--spacing-none)) + var(--spacing-lg));
 }
+/* A text box sits 8px (sm) above the keyboard, as the Inbox's does (designer, 7 December 2026: Knowledge's floated 24px
+   above it). The keyboard owns the bottom inset, so the gesture-bar spacing goes while it is up and the bar keeps its own
+   8px; mobile-host.js rides the box to the same place as the keyboard slides. */
+html[data-mobile-host][data-mobile-keyboard="open"] .mobile-frame--floating-footer:has(.mobile-composer.is-bar) .mobile-frame__footer { bottom: var(--spacing-none); }
 html[data-mobile-reduced-motion="true"] .mobile-reply-control__expansion { transition: opacity var(--ds-mobile-control-fade) ease; }
 html[data-mobile-host][data-mobile-keyboard="open"] .mobile-frame:not(.mobile-frame--floating-footer) {
   --ds-mobile-safe-bottom: 0px;

@@ -404,8 +404,27 @@ function peaksOf(levels, bars = 32) {
  * dotnet[changed](playing) on play, pause and end. seconds is the note's
  * known length (a recorded blob often reports no duration of its own).
  */
-export function bindPlayer(audio, host, seconds, dotnet, changed) {
+export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
   const length = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : seconds) || 1;
+  // The length, when it wasn't given: read from the audio. A recording made in a browser (webm) says "Infinity"
+  // until it has been read to the end, so it is asked to seek far past it once, which makes it work its length out.
+  let seeking = false;
+  const onLength = () => {
+    if (!measured) return;
+    if (audio.duration === Infinity && !seeking) { seeking = true; audio.currentTime = 1e101; return; }
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      if (seeking) { seeking = false; audio.currentTime = 0; }
+      dotnet.invokeMethodAsync(measured, Math.max(1, Math.round(audio.duration))).catch(() => {});
+    }
+  };
+  // A new address (a refreshed link) starts the measuring again.
+  const onEmptied = () => { seeking = false; };
+  if (measured) {
+    audio.addEventListener("emptied", onEmptied);
+    audio.addEventListener("loadedmetadata", onLength);
+    audio.addEventListener("durationchange", onLength);
+    if (audio.readyState >= 1) onLength();
+  }
   const update = () => host?.style.setProperty("--progress", Math.min(1, audio.currentTime / length()).toFixed(3));
   const tell = (playing) => dotnet.invokeMethodAsync(changed, playing).catch(() => {});
   const onPlay = () => tell(true);
@@ -419,11 +438,98 @@ export function bindPlayer(audio, host, seconds, dotnet, changed) {
     toggle() { if (audio.paused) audio.play().catch(() => tell(false)); else audio.pause(); },
     dispose() {
       audio.pause();
+      audio.removeEventListener("emptied", onEmptied);
+      audio.removeEventListener("loadedmetadata", onLength);
+      audio.removeEventListener("durationchange", onLength);
       audio.removeEventListener("timeupdate", update);
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("ended", onEnded);
     }
+  };
+}
+
+// ── A voice note's waveform, from its own audio ─────────────────────────────
+// As the recording wave (voice-wave.js): 3px rounded bars, about 3px apart, as many as fill the note's width; quiet
+// moments are dots. The bars are the audio's real shape, read once per note and kept on this device by the note's own
+// id (its link changes each time it's signed), so a chat seen before shows them at once; until then (or where it can't
+// be read) the row is dots, and still fills as it plays (designer, 7 December 2026).
+
+const NOTE_SLOT = 6, NOTE_BUCKETS = 120, NOTE_KEPT = 300, NOTE_STORE = "yara.voiceNoteBars";
+let notePeaks = null;
+let decoder = null;
+
+// What was read before, on this device (a convenience: it can be empty, and the bars are read again).
+function keptNotes() {
+  if (notePeaks) return notePeaks;
+  notePeaks = new Map();
+  try { for (const [key, value] of JSON.parse(localStorage.getItem(NOTE_STORE) ?? "[]")) notePeaks.set(key, value); } catch { /* none kept */ }
+  return notePeaks;
+}
+function keepNote(key, read) {
+  const kept = keptNotes();
+  kept.delete(key); kept.set(key, { seconds: Math.round(read.seconds * 10) / 10, peaks: read.peaks.map((p) => Math.round(p * 100) / 100) });
+  while (kept.size > NOTE_KEPT) kept.delete(kept.keys().next().value);
+  try { localStorage.setItem(NOTE_STORE, JSON.stringify([...kept])); } catch { /* full or blocked: kept for now only */ }
+}
+// Only what the page may read itself: a recording still on the phone (blob:), or its own address. The API's media
+// links are read by the app instead (a read from here is refused, after a wasted round trip).
+const readable = (url) => /^(blob:|data:)/.test(url) || url.startsWith(location.origin + "/");
+
+async function peaksFrom(bytes) {
+  decoder ??= new OfflineAudioContext(1, 1, 44100);
+  const audio = await decoder.decodeAudioData(bytes);
+  const data = audio.getChannelData(0), out = new Array(NOTE_BUCKETS).fill(0), size = Math.max(1, Math.floor(data.length / NOTE_BUCKETS));
+  for (let b = 0; b < NOTE_BUCKETS; b++) {
+    let top = 0;
+    for (let i = b * size, end = Math.min(data.length, i + size); i < end; i += 4) { const v = Math.abs(data[i]); if (v > top) top = v; }
+    out[b] = top;
+  }
+  const loudest = Math.max(...out, 0.001);
+  return { seconds: audio.duration, peaks: out.map((v) => { const p = Math.pow(v / loudest, 0.7); return p < 0.08 ? 0 : p; }) };
+}
+
+/**
+ * Draws a note's bars into host's .ds-voice-note__bars layers; load(url) or decode(bytes) shapes them and resolves
+ * with the note's length in seconds (0 when it couldn't be read), so the clock arrives with the bars.
+ */
+export function drawNote(host, key, given) {
+  const wave = host.querySelector(".ds-voice-note__wave");
+  const layers = [...host.querySelectorAll(".ds-voice-note__bars")];
+  const kept = key ? keptNotes().get(key) : null;
+  let peaks = given?.length ? given : kept?.peaks ?? null, seconds = kept?.seconds ?? 0;
+  const draw = () => {
+    const width = wave.getBoundingClientRect().width;
+    const count = Math.max(8, Math.floor((width + NOTE_SLOT / 2) / NOTE_SLOT));
+    for (const layer of layers) {
+      while (layer.children.length < count) layer.appendChild(document.createElement("i"));
+      while (layer.children.length > count) layer.lastChild.remove();
+      [...layer.children].forEach((bar, j) => {
+        let value = 0;
+        if (peaks) {
+          const from = Math.floor((j * peaks.length) / count), to = Math.max(from + 1, Math.floor(((j + 1) * peaks.length) / count));
+          for (let i = from; i < to; i++) value = Math.max(value, peaks[i]);
+        }
+        bar.style.setProperty("--peak", value.toFixed(2));
+      });
+    }
+  };
+  const observer = new ResizeObserver(draw);
+  observer.observe(wave);
+  draw();
+  const shape = async (bytes) => {
+    try { const read = await peaksFrom(bytes); peaks = read.peaks; seconds = read.seconds; if (key && !key.startsWith("blob:")) keepNote(key, read); draw(); return seconds; }
+    catch { return 0; }
+  };
+  return {
+    async load(url) {
+      if (peaks && seconds) return seconds;
+      if (!readable(url)) return 0;
+      try { const response = await fetch(url); if (!response.ok) return 0; return await shape(await response.arrayBuffer()); }
+      catch { return 0; }
+    },
+    decode(bytes) { return peaks && seconds ? seconds : shape(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); },
+    dispose() { observer.disconnect(); }
   };
 }
 

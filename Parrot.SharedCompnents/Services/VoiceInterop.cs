@@ -59,8 +59,13 @@ public sealed class VoiceInterop(IJSRuntime js) : IAsyncDisposable
 
     /// <summary>Starts a voice note, its level on <paramref name="element"/>. Throws if the person refuses the microphone.</summary>
     /// <summary>Plays a voice note through audio; host shows the progress (--progress); target[changed](playing) on play, pause and end.</summary>
-    public async Task<VoicePlayer> BindPlayerAsync<T>(ElementReference audio, ElementReference host, int seconds, DotNetObjectReference<T> target, string changed) where T : class =>
-        new(await (await _module.Value).InvokeAsync<IJSObjectReference>("bindPlayer", audio, host, seconds, target, changed));
+    /// <summary>Binds a voice note's player. measured, when given, is told the note's length once the audio knows it.</summary>
+    public async Task<VoicePlayer> BindPlayerAsync<T>(ElementReference audio, ElementReference host, int seconds, DotNetObjectReference<T> target, string changed, string? measured = null) where T : class =>
+        new(await (await _module.Value).InvokeAsync<IJSObjectReference>("bindPlayer", audio, host, seconds, target, changed, measured));
+
+    /// <summary>Draws a voice note's bars to fill its width (dots until its audio is read; see <see cref="VoiceNoteWave"/>).</summary>
+    public async Task<VoiceNoteWave> DrawNoteAsync(ElementReference host, string? key, IReadOnlyList<double>? peaks) =>
+        new(await (await _module.Value).InvokeAsync<IJSObjectReference>("drawNote", host, key, peaks));
 
     public async Task<VoiceRecording> RecordNoteAsync(ElementReference element) =>
         new(await (await _module.Value).InvokeAsync<IJSObjectReference>("recordNote", element));
@@ -141,6 +146,40 @@ public sealed class VoiceSpeech(IJSObjectReference reference) : IAsyncDisposable
 
 /// <summary>A voice note being recorded: stop it to keep it, or cancel it.</summary>
 /// <summary>A voice note's playback: play or pause; disposing stops it.</summary>
+/// <summary>
+/// A voice note's drawn bars: shaped from its audio, read by the page, or from bytes the app read for it. Each returns
+/// the note's length in seconds, 0 when the audio couldn't be read.
+/// </summary>
+public sealed class VoiceNoteWave(IJSObjectReference reference) : IAsyncDisposable
+{
+    public async Task<double> LoadAsync(string url)
+    {
+        try { return await reference.InvokeAsync<double>("load", url); }
+        catch (Exception error) when (error is JSException or JSDisconnectedException) { return 0; }
+    }
+
+    public async Task<double> DecodeAsync(byte[] audio)
+    {
+        try { return await reference.InvokeAsync<double>("decode", audio); }
+        catch (Exception error) when (error is JSException or JSDisconnectedException) { return 0; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await reference.InvokeVoidAsync("dispose"); await reference.DisposeAsync(); }
+        catch (Exception error) when (error is JSException or JSDisconnectedException) { }
+    }
+}
+
+/// <summary>
+/// Reads a voice note's audio for drawing its waveform, where the page itself isn't allowed to (the API's media links
+/// play in an audio element but can't be read by the page). Optional: without it, notes show dots.
+/// </summary>
+public interface IVoiceNoteAudio
+{
+    Task<byte[]?> ReadAsync(string url, CancellationToken token);
+}
+
 public sealed class VoicePlayer(IJSObjectReference reference) : IAsyncDisposable
 {
     public async Task ToggleAsync()

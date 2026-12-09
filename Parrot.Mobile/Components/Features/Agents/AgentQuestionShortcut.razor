@@ -1,0 +1,62 @@
+@implements IDisposable
+@inject IServiceProvider Services
+@inject MobileAgents Agents
+@inject NavigationManager Nav
+
+@if (_rows.FirstOrDefault() is { } first)
+{
+    var asker = Agents.Find(first.AgentId);
+    var single = _rows.Count == 1;
+    var opensConversation = single || AgentId is not null;
+    var title = single
+        ? asker is null ? "A question needs your answer" : $"{asker.Name} needs your answer"
+        : $"{_rows.Count} questions need your answer";
+    <RowButton Class="@CardClass" OnClick="() => OpenAsync(first, opensConversation)"
+               aria-label="@($"{title}. Open {(opensConversation ? "the conversation" : "Needs you")} in Inbox.")">
+        @if (asker is not null)
+        {
+            <AgentLiveFace Agent="asker" Size="s" State="PresenceAvatarState.Waiting" Travels="false" />
+        }
+        else
+        {
+            <span class="agent-questions__icon"><Icon Name="IconName.RiQuestionAnswerFill" Size="IconSize.Md" /></span>
+        }
+        <span class="agent-questions__copy">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@title</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Prose Class="@MutedClass">
+                @(opensConversation && !string.IsNullOrWhiteSpace(first.Question) ? first.Question : "Review in Inbox.")
+            </Typography>
+        </span>
+        <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="@ChevronClass" />
+    </RowButton>
+}
+
+@code {
+    [Parameter] public string? AgentId { get; set; }
+    [Parameter] public string CardClass { get; set; } = "";
+    [Parameter] public string ChevronClass { get; set; } = "";
+    [Parameter] public string MutedClass { get; set; } = "";
+    private readonly CancellationTokenSource _life = new();
+    private IReadOnlyList<MobileAgentQuestion> _rows = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Services.GetService(typeof(IMobileAgentQuestions)) is not IMobileAgentQuestions questions) return;
+        // As last read, at once; then read again (designer, 7 December 2026).
+        _rows = questions.Kept(AgentId) ?? [];
+        try { _rows = await questions.ReadAsync(AgentId, _life.Token); }
+        catch (OperationCanceledException) { }
+        // Whatever the network says, the card keeps what it had rather than taking the page down.
+        catch (Exception) when (_life.IsCancellationRequested) { }
+        catch (HttpRequestException) { }
+    }
+
+    private Task OpenAsync(MobileAgentQuestion row, bool conversation)
+    {
+        if (!conversation) return Agents.OpenInboxAsync(needsYou: true, questionsOnly: true);
+        Nav.NavigateTo(MobileRoutes.Thread(row.Key.ConnectionId, row.Key.Sender));
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

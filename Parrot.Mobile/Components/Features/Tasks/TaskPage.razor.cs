@@ -86,6 +86,8 @@ public partial class TaskPage
         if (TaskId == _for) return;
         // A different task: nothing of the last one carries over.
         _for = TaskId; _item = null; _missing = false; _error = null; _sheet = PageSheet.None; _note = ""; _allHistory = false; _editing = false;
+        // The task as last read shows at once; the fresh read replaces it a moment later (designer, 7 December 2026).
+        _item = Board.Kept(_workspace)?.FirstOrDefault(item => item.Task.Id == TaskId);
         await Task.WhenAll(ReadAsync(), LoadTeamAsync(), LoadPaymentSetupAsync());
     }
     private void Changed(string workspace) { if (!_disposed && workspace == _workspace) _ = InvokeAsync(async () => { await ReadAsync(); StateHasChanged(); }); }

@@ -12,15 +12,27 @@
    while the new content fades in, instead of one sheet closing and another opening. *@
 @if (_rendered)
 {
-    <div class="mobile-sheet-backdrop" @onpointerdown="DismissAsync">
+    <div class="mobile-sheet-backdrop @(Blur ? "is-blurred" : null)" @onpointerdown="DismissAsync">
         @* The dimming layer is its own element so it can fade, and follow a drag, without fading the sheet. *@
         <span class="mobile-sheet-scrim" aria-hidden="true"></span>
-        <section class="mobile-sheet" role="dialog" aria-modal="true" aria-labelledby="@_titleId"
+        <section class="mobile-sheet @(Bare ? "is-bare" : null)" role="dialog" aria-modal="true" aria-labelledby="@_titleId" data-sheet-locked="@(Dismissible ? null : "true")"
                  tabindex="-1" @ref="_surface" @onpointerdown:stopPropagation="true">
             <MobileGlass />
             <div class="mobile-sheet__content" data-mobile-sheet-content>
                 <header class="mobile-sheet__header" data-mobile-sheet-handle>
-                    <span class="mobile-sheet__handle" aria-hidden="true"></span>
+                    @if (Dismissible) { <span class="mobile-sheet__handle" aria-hidden="true"></span> }
+                    @if (Bare)
+                    {
+                        <h2 class="sr-only" id="@_titleId">@Title</h2>
+                        @if (Dismissible)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-sheet__corner-close" aria-label="@($"Close {Title.ToLowerInvariant()}")" @onclick="DismissAsync">
+                                <IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Md" /></IconLeft>
+                            </Button>
+                        }
+                    }
+                    else
+                    {
                     <div class="mobile-sheet__heading @(OnBack.HasDelegate ? "has-back" : null)">
                         @if (OnBack.HasDelegate)
                         {
@@ -29,10 +41,14 @@
                             </Button>
                         }
                         <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Prose id="@_titleId">@Title</Typography>
+                        @if (Dismissible)
+                        {
                         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="@($"Close {Title.ToLowerInvariant()}")" @onclick="DismissAsync">
                             <IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Md" /></IconLeft>
                         </Button>
+                        }
                     </div>
+                    }
                 </header>
                 <div class="mobile-sheet__body">@ChildContent</div>
                 @if (Footer is not null) { <footer class="mobile-sheet__footer">@Footer</footer> }
@@ -52,6 +68,15 @@
     [Parameter] public string? View { get; set; }
     /// <summary>Shows a Back button before the title (a sheet reached from another sheet).</summary>
     [Parameter] public EventCallback OnBack { get; set; }
+    /// <summary>False for a step that must be finished (the phone's Welcome to yára, designer 7 December 2026): no handle,
+    /// no close button, and neither a swipe down, a tap outside nor Back closes it.</summary>
+    [Parameter] public bool Dismissible { get; set; } = true;
+    /// <summary>The title is for screen readers only and the content starts at the top, as a card with its own heading does.</summary>
+    [Parameter] public bool TitleHidden { get; set; }
+    private bool Bare => TitleHidden && !OnBack.HasDelegate;
+    /// <summary>The screen behind is blurred as well as dimmed, as the web's dialogs do (designer, 7 December 2026: the
+    /// welcome and new-workspace modals). Still there, just soft.</summary>
+    [Parameter] public bool Blur { get; set; }
     private readonly string _titleId = "mobile-sheet-" + Guid.NewGuid().ToString("N");
     private ElementReference _surface;
     private bool _rendered, _opening, _closing, _disposed, _entering, _switching;
@@ -110,7 +135,7 @@
         _gesture = await _module.InvokeAsync<IJSObjectReference>("bindSheet", _surface, _self);
         if (_disposed || !Open) await ReleaseAsync();
     }
-    private Task DismissAsync() => _closing ? Task.CompletedTask : OnClose.InvokeAsync();
+    private Task DismissAsync() => _closing || !Dismissible ? Task.CompletedTask : OnClose.InvokeAsync();
     [JSInvokable] public Task OnEscapeAsync() => DismissAsync();
     private async Task ReleaseAsync()
     {

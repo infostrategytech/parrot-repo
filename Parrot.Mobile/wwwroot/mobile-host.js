@@ -59,7 +59,11 @@ export function bindMobileHost(dotnet) {
             const floating = frame.classList.contains('mobile-frame--floating-footer');
             const footer = frame.querySelector('.mobile-frame__footer');
             const ownBar = floating && footer?.querySelector('.mobile-action-bar');
-            if (footer) parts.push([footer, ownBar ? rise(0) : floating ? 0 : rise(safeBottom())]);
+            // A text box sits 8px above the keyboard, as the Inbox's does (designer, 7 December 2026: Knowledge's floated
+            // 24px above it): its gesture-bar inset goes under the keyboard, its own 8px stays.
+            const box = !!ownBar && ownBar.classList.contains('mobile-composer');
+            const lift = ownBar ? rise(box ? safeBottom() : 0) : floating ? 0 : rise(safeBottom());
+            if (footer) parts.push([footer, lift]);
             // In a conversation the messages rise with the bar, as in WhatsApp; elsewhere the page stays put and only
             // the focused field is brought into view once the keyboard is up.
             const content = frame.classList.contains('mobile-frame--overlay-header') && frame.querySelector('.mobile-frame__content');
@@ -68,8 +72,14 @@ export function bindMobileHost(dotnet) {
         for (const sheet of sheets) parts.push([sheet, rise(safeBottom())]);
         return parts;
     }
+    // What was lifted last time: a part that stops riding (a sheet opened over it while the keyboard was up) is put
+    // back, or it stayed raised after the sheet closed (designer, 7 December 2026: Knowledge's box stuck halfway up).
+    let lifted = new Set();
     function ride() {
-        for (const [element, lift] of riders()) element.style.translate = lift ? `0 ${-lift}px` : '';
+        const now = new Set();
+        for (const [element, lift] of riders()) { element.style.translate = lift ? `0 ${-lift}px` : ''; if (lift) now.add(element); }
+        for (const element of lifted) if (!now.has(element) && element.isConnected) element.style.translate = '';
+        lifted = now;
     }
     // Shortens or lengthens the layout for the keyboard, keeping the messages exactly where they are on screen.
     function commit(height) {
@@ -123,6 +133,8 @@ export function bindMobileHost(dotnet) {
             root.dataset.mobileKeyboard = (editing || root.dataset.mobileKeyboard === 'open') && fullHeight - height > 100 ? 'open' : 'closed';
             if (editing) field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
         }
+        // A sheet opening or closing changes who rides without a keyboard report: settle them on every focus change.
+        if (reported) ride();
     }
     function schedule() { cancelAnimationFrame(frame); frame = requestAnimationFrame(update); }
     // Android's WebView still shrinks and scrolls its visible area as the keyboard starts to open. With the native

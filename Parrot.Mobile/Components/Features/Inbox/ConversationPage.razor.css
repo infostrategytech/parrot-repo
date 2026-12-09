@@ -1,13 +1,40 @@
 .mobile-thread { display: flex; flex-direction: column; align-items: stretch; gap: var(--spacing-xl); padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-xl); min-height: 100%; overflow-anchor: none; }
 .mobile-thread__older { display: flex; justify-content: center; }
-.mobile-thread__loading { display: grid; gap: var(--spacing-xl); padding: var(--spacing-xl); }
+/* The chat-shaped placeholder: bubbles with the chat's own corners, from the top (designer, 7 December 2026). */
+.mobile-thread__loading { display: flex; flex-direction: column; gap: var(--spacing-md); padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-xl); }
+.mobile-thread__ghost { display: flex; }
+.mobile-thread__ghost.is-own { justify-content: flex-end; }
+.mobile-thread__ghost ::deep .skeleton { border-radius: var(--radius-radius-2xl); border-start-start-radius: var(--radius-radius-xs); }
+.mobile-thread__ghost.is-own ::deep .skeleton { border-start-start-radius: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-xs); }
+.mobile-thread__ghost ::deep .skeleton::after { display: none; }
 .mobile-thread__error,
 .mobile-thread__restriction { padding: var(--spacing-lg); }
 .mobile-thread__action-error { padding: var(--spacing-sm) var(--spacing-md) 0; }
 .mobile-thread__sheet-content { display: grid; gap: var(--spacing-lg); }
 /* Who worked on a reply: each agent's face and name, as the web's list. */
-.mobile-thread__agents { display: grid; gap: var(--spacing-md); margin: 0; padding: 0 0 var(--spacing-lg); list-style: none; }
-.mobile-thread__agent { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; overflow-wrap: anywhere; }
+/* "Agents involved" (the web's list, designer, 6 December 2026): each agent whose answer made the reply, parted by a hairline. */
+.mobile-thread__agents { display: grid; margin: 0; padding: 0 0 var(--spacing-lg); list-style: none; }
+.mobile-thread__agent { display: grid; gap: var(--spacing-md); min-width: 0; padding-block: var(--spacing-xl); overflow-wrap: anywhere; }
+.mobile-thread__agent:first-child { padding-block-start: var(--spacing-xs); }
+.mobile-thread__agent + .mobile-thread__agent { border-block-start: var(--ds-hairline) solid var(--colors-surface-border); }
+/* An older reply with names only: face and name in a row. */
+.mobile-thread__agent--name { display: flex; align-items: center; padding-block: var(--spacing-sm); }
+.mobile-thread__agent--name + .mobile-thread__agent--name { border-block-start: 0; }
+.mobile-thread__agent-head { display: flex; align-items: center; gap: var(--spacing-md); min-width: 0; }
+.mobile-thread__agent-face { display: grid; flex: none; }
+.mobile-thread__agent-who { display: grid; flex: 1; min-width: 0; }
+.mobile-thread__agent-who ::deep strong { color: var(--colors-text-primary); }
+.mobile-thread__agent-who ::deep .mobile-thread__agent-job { color: var(--colors-text-muted); }
+/* What it was asked, in a quiet card; what it answered, as plain text under it. */
+.mobile-thread__agent-asked { display: grid; gap: var(--spacing-2xs); padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--ds-mobile-sheet-fill, var(--colors-surface-muted)); }
+.mobile-thread__agent-answer { display: grid; gap: var(--spacing-2xs); padding-inline: var(--spacing-lg); }
+.mobile-thread__agent-asked ::deep p,
+.mobile-thread__agent-answer ::deep p { margin: 0; color: var(--colors-text-primary); }
+.mobile-thread__agent ::deep .mobile-thread__agent-label { color: var(--colors-text-muted); }
+.mobile-thread__agent-answer ::deep p.is-folded { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
+.mobile-thread__agent-answer ::deep .mobile-thread__agent-more,
+.mobile-thread__agent ::deep .mobile-thread__agent-open { justify-self: start; }
+.mobile-thread__agent-answer ::deep .mobile-thread__agent-more { margin-inline-start: calc(var(--spacing-sm) * -1); }
 .mobile-thread__request-context { padding: var(--spacing-lg); border-radius: var(--radius-radius-xl); background: var(--ds-mobile-sheet-fill, var(--colors-surface-muted)); overflow-wrap: anywhere; }
 .mobile-thread__sheet-actions { display: flex; gap: var(--spacing-md); flex-wrap: wrap; }
 .mobile-thread__sheet-actions ::deep .ds-button { flex: 1; white-space: normal; }
@@ -30,8 +57,30 @@
 .mobile-details__field ::deep .mobile-details__add { flex: 0 0 auto; width: var(--spacing-4xl); height: var(--spacing-4xl); padding: var(--spacing-none); border-radius: var(--radius-radius-full); }
 .mobile-details__field ::deep .mobile-details__add:not(:disabled) { background: var(--colors-accent-amber-solid); color: var(--colors-accent-amber-on-solid); }
 /* Saved replies and a message's actions: a plain list of rows. */
-.mobile-saved { display: grid; gap: var(--spacing-sm); padding-bottom: var(--spacing-sm); }
+.mobile-saved { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); padding-bottom: var(--spacing-sm); }
+/* Nothing in the list sets its width (the prototype picker made it wider than the sheet). */
+.mobile-saved > * { min-width: 0; }
 .mobile-saved ::deep .mobile-saved__search { --ds-search-field-height: 48px; border-radius: var(--radius-radius-full); }
+/* Saved replies, managed in the sheet (designer, 7 December 2026): tap to use, hold to edit or delete. */
+::deep .mobile-saved__muted { color: var(--colors-text-muted); }
+.mobile-saved__top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-sm); }
+.mobile-saved__top:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.mobile-saved__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-sm); min-width: 0; }
+/* Held: the row settles in a little, as a held message does, then its menu opens. */
+.mobile-saved__row { transition: scale 160ms cubic-bezier(.2, 0, 0, 1); -webkit-user-select: none; user-select: none; }
+.mobile-saved__row.is-held { scale: .98; }
+::deep .mobile-saved__hint { text-align: center; }
+/* The held reply's menu: the message menu's size (MobileMessageActions), 48px rows. */
+.mobile-saved__menu { --ds-mobile-saved-menu-width: 224px; }
+.mobile-saved__menu ::deep .ds-popover__panel { width: min(var(--ds-mobile-saved-menu-width), calc(100vw - var(--spacing-lg))); padding: var(--spacing-xs); border-radius: var(--radius-radius-xl); }
+.mobile-saved__menu ::deep .ds-action-menu-item { min-height: var(--spacing-4xl); padding: var(--spacing-sm) var(--spacing-md); gap: var(--spacing-sm); }
+@media (prefers-reduced-motion: reduce) { .mobile-saved__row { transition: none; } }
+.mobile-saved__card {
+    display: grid; gap: var(--spacing-xs); padding: var(--spacing-md); border-radius: var(--radius-radius-lg);
+    background: var(--colors-surface-card); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+/* Red is rare: only the final Delete is red. */
+.mobile-saved__field { display: grid; gap: var(--spacing-xs); }
 
 /* The reply bar grows in when you take over (and on first opening), while the take-over card shrinks back: both
    change height together, so the card never jumps up first. Height animates through grid rows, as the card does. */

@@ -2,6 +2,7 @@
 @layout MainLayout
 @implements IAsyncDisposable
 @inject MobileAgents Agents
+@inject IMobileAiActivity WorkspaceActivity
 @inject NavigationManager Nav
 @inject ToastService Toasts
 @inject IMobileHaptics Haptics
@@ -24,12 +25,31 @@
         <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agents__muted">Your agents and what they need from you.</Typography>
     </header>
 
-    @if (!Agents.Available)
+    @* The real app as the demo once its agents' day has loaded (designer, 6 December 2026); before that, or for someone
+       who isn't the owner, the workspace figures say what they can. *@
+    @if (Agents.IsLive && WorkspaceActivity.Available && !Agents.Activity.Available)
+    {
+        <WorkspaceAiActivity>@AgentList()</WorkspaceAiActivity>
+    }
+    else if (!Agents.Available && WorkspaceActivity.Available)
+    {
+        <WorkspaceAiActivity />
+        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="agents__muted">To set up or edit an agent, open yára on the web.</Typography>
+    }
+    else if (!Agents.Available)
     {
         @* Real mode until the phone is connected to the agents API: said plainly, nothing made up. *@
         <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agents are on the way" Description="Your agents, what they handle and how they're doing will show here. For now, manage them on the web." />
     }
-    else if (!Agents.Loaded && !Agents.Failed)
+    else
+    {
+        @AgentList()
+    }
+</section>
+
+@code {
+    private RenderFragment AgentList() => @<text>
+    @if (!Agents.Loaded && !Agents.Failed)
     {
         <MobileRowSkeleton Label="Getting your agents" Mark="MobileRowSkeletonMark.Tile" Count="3" Lines="3" />
     }
@@ -42,7 +62,7 @@
     else if (Agents.All.Count == 0)
     {
         <EmptyState Glyph="IconName.RiRobot3Fill" Title="No agents yet" Description="Create an agent to answer your customers and handle routine requests for you.">
-            <Action><Button Size="ButtonSize.Small" @onclick="() => CreateAgent()">Create agent</Button></Action>
+            <Action>@if (Agents.CanCreate) { <Button Size="ButtonSize.Small" @onclick="() => CreateAgent()">Create agent</Button> }</Action>
         </EmptyState>
     }
     else
@@ -57,7 +77,11 @@
         }
 
         @* What needs you, under today's figures (designer, 1 December 2026: as the web's order). *@
-        @if (Asking is { } asking && Agents.Find(asking.AgentId) is { } asker)
+        @if (Agents.IsLive)
+        {
+            <AgentQuestionShortcut CardClass="agents__needs" MutedClass="agents__muted" ChevronClass="agents__chevron" />
+        }
+        else if (Asking is { } asking && Agents.Find(asking.AgentId) is { } asker)
         {
             <RowButton Class="agents__needs" OnClick="OpenQuestions" aria-label="@($"{asker.Name} has a question for you. Open it in Inbox.")">
                 <AgentLiveFace Agent="asker" Size="s" State="PresenceAvatarState.Waiting" Travels="false" />
@@ -69,6 +93,12 @@
             </RowButton>
         }
 
+        @if (!Agents.ChannelsLoaded)
+        {
+            <MobileGroup Title="Can’t check channel assignments" Note="Your agents are shown. Reload to check where they answer.">
+                <After><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="() => Agents.LoadAsync(again: true)">Try again</Button></After>
+            </MobileGroup>
+        }
         <ul class="agents-cards">
             @foreach (var agent in Agents.All)
             {
@@ -84,9 +114,18 @@
                                the marks first so they line up from card to card. *@
                             <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agents__muted agents-card__role">@AgentStates.JobName(current)</Typography>
                             <span class="agents-card__job">
-                                <AgentChannelMarks Channels="AgentStates.Channels(current)" Lit="@(state == AgentState.Live)" />
-                                @* Off and Draft as the web's badges (designer, 1 December 2026): Off amber, Draft grey. *@
-                                @if (state == AgentState.Live)
+                                    @* No channels (a draft): no empty slot, so the badge starts where the name does (designer, 7 December 2026). *@
+                                    @if (Agents.ChannelsLoaded && AgentStates.Channels(current).Count > 0)
+                                    {
+                                        <AgentChannelMarks Channels="AgentStates.Channels(current)" Lit="@(state == AgentState.Live)" />
+                                    }
+                                @* Off and Draft as the web's badges (designer, 1 December 2026): Off amber, Draft grey. On, its
+                                   lit channels say it (the switch shows it's on; no chat counts here, designer 7 December 2026);
+                                   a word only while there are no marks to show. *@
+                                @if (state == AgentState.Live && Agents.ChannelsLoaded && AgentStates.Channels(current).Count > 0)
+                                {
+                                }
+                                else if (state == AgentState.Live)
                                 {
                                     <Typography @key="@($"{current.Id}-{state}")" TextStyle="TextStyle.Small12Medium" As="span"
                                                 Class="@($"agents-card__status{(_changed == current.Id ? " is-fresh" : null)}")">@StatusLine(current, state)</Typography>
@@ -100,15 +139,19 @@
                             </span>
                         </span>
                     </RowButton>
-                    @if (state == AgentState.Draft)
+                    @if (!Agents.CanEdit)
                     {
-                        @if (AgentStates.Told(current) && Capabilities.CanReply)
+                        <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="agents__chevron" />
+                    }
+                    else if (state == AgentState.Draft)
+                    {
+                        @if (Agents.Told(current) && Capabilities.CanReply)
                         {
                             @* Knows its job (as the web's card): turned on from here, without opening it. Nowhere to answer
                                yet: it says so, with the way to choose. *@
                             <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agents-card__action" Busy="@_switching.Contains(current.Id)" @onclick="() => SetLiveAsync(current, true)">Turn on</Button>
                         }
-                        else if (Agents.Drafts.ProgressOf(current.Id) is not null)
+                        else if (Agents.Started(current))
                         {
                             @* Started telling it its job and left: straight back to where it was. *@
                             <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agents-card__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, current.Id)))">Continue</Button>
@@ -128,15 +171,14 @@
             }
         </ul>
     }
-</section>
-
-@code {
+    </text>;
     private string? _changed;
     private IJSObjectReference? _motion;
     private bool _landed;
 
     private IReadOnlyList<WaitingQuestion> Waiting => Agents.Activity.Waiting(Agents.All);
     private IReadOnlyList<AiAgent> Live => Agents.All.Where(agent => AgentStates.Of(agent) == AgentState.Live).ToList();
+    // The workspace's day, each reply counted once (agents sharing a number answer in the same reply).
     private AgentToday Totals => Agents.Activity.WorkspaceToday();
     private WaitingQuestion? Asking => Waiting.FirstOrDefault();
     private int QuestionCount => Waiting.Count;
@@ -145,12 +187,12 @@
     {
         Agents.Changed += Redraw;
         Host.ScreenActionRequested += CreateAgent;
-        await Agents.LoadAsync();
+        await Agents.LoadAsync(again: Agents.IsLive);
     }
 
     private string StatusLine(AiAgent agent, AgentState state) => state switch
     {
-        AgentState.Live => Agents.Activity.Today(agent) is { Conversations: > 0 } today ? $"{today.Conversations} chats today" : "Answering now",
+        AgentState.Live => "On",
         AgentState.Off => "Off",
         _ => "Draft",
     };
@@ -165,7 +207,7 @@
         if (!_switching.Add(agent.Id)) return;
         try
         {
-            if (on && (!Capabilities.CanReply ? "You'll be able to turn agents on once they can reply to customers." : AgentStates.WhyNotOn(agent)) is { } why)
+            if (on && (!Capabilities.CanReply ? "You'll be able to turn agents on once they can reply to customers." : Agents.WhyNotOn(agent)) is { } why)
             {
                 // It stays off and says why, with the way to fix it.
                 Haptics.Play(MobileHaptic.Off);
@@ -181,7 +223,7 @@
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            Toasts.ShowError(on ? $"We couldn't turn {agent.Name} on. Try again." : $"We couldn't turn {agent.Name} off. Try again.");
+            Toasts.ShowError(ex is MobileAgentSaveException ? ex.Message : on ? $"We couldn't turn {agent.Name} on. Check its current status." : $"We couldn't turn {agent.Name} off. Check its current status.");
         }
         finally { _switching.Remove(agent.Id); }
     }
@@ -206,7 +248,7 @@
 
     private bool CreateAgent()
     {
-        if (!Agents.Available) return false;
+        if (!Agents.CanCreate) return false;
         _ = InvokeAsync(() => Nav.NavigateTo(MobileRoutes.AgentCreate));
         return true;
     }

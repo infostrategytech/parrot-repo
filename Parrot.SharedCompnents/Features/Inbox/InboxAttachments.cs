@@ -7,7 +7,9 @@ public sealed record InboxMediaAttachment(string Id, string Name, string Content
 {
     public bool IsImage => ContentType is "image/jpeg" or "image/png" or "image/webp" or "image/gif";
     public bool CanPreview => IsImage && State == "ready" && SafeUrl(Url);
-    public bool IsVoice => VoiceSeconds is > 0 && ContentType is "audio/mp4" or "audio/webm";
+    // Any audio in a chat plays in place, as messaging apps do (designer, 7 December 2026): a customer's WhatsApp note
+    // comes as audio/ogg without a length, which the player reads from the audio itself.
+    public bool IsVoice => ContentType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase);
     public bool CanPlay => IsVoice && State == "ready" && (SafeUrl(Url) || Url?.StartsWith($"data:{ContentType};base64,", StringComparison.Ordinal) == true);
     public static bool SafeUrl(string? url) => !string.IsNullOrWhiteSpace(url) &&
         (url.StartsWith("data:image/png;base64,", StringComparison.Ordinal) || url.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal) ||

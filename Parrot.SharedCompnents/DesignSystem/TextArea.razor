@@ -111,6 +111,9 @@
     /// <summary>Moves the keyboard focus to the field.</summary>
     public ValueTask FocusAsync() => _element.FocusAsync();
 
+    /// <summary>Moves the focus to the field with the caret after its last word, to carry on writing.</summary>
+    public Task FocusAtEndAsync() => Interop.SetValueAsync(_element, Value ?? "", focus: true);
+
     /// <summary>Selects a piece of its text (a sentence to change), with the focus; false when it isn't there.</summary>
     public Task<bool> SelectAsync(string text) => Interop.SelectTextAsync(_element, text);
 

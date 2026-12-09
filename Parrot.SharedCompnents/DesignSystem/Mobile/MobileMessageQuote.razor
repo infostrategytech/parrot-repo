@@ -2,7 +2,10 @@
 
 <div class="mobile-quote @(Composer ? "mobile-quote--draft" : null)">
     <Button Variant="ButtonVariant.Ghost" Class="mobile-quote__target" disabled="@(Quote.Id is null || !OnJump.HasDelegate)" aria-label="@($"Show original message: {Author}")" @onclick="@(() => OnJump.InvokeAsync(Quote.Id!))">
-        <ChildContent><span class="mobile-quote__copy"><Typography TextStyle="TextStyle.Small12Semibold">@Author</Typography><Typography TextStyle="TextStyle.BodySmallMedium" Prose Class="mobile-quote__preview">@Quote.Preview</Typography></span></ChildContent>
+        <ChildContent>
+            <span class="mobile-quote__glyph @(Quote.Outgoing ? "is-own" : null)" aria-hidden="true"><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></span>
+            <span class="mobile-quote__copy"><Typography TextStyle="TextStyle.Small12Semibold" As="strong">@Author</Typography><Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-quote__preview">@Quote.Preview</Typography></span>
+        </ChildContent>
     </Button>
     @if (Composer)
     { <Button Variant="ButtonVariant.Ghost" Class="mobile-quote__remove" disabled="Busy" aria-label="Cancel reply to message" @onclick="OnRemove"><IconLeft><Icon Name="IconName.RiCloseFill" Size="IconSize.Sm" /></IconLeft></Button> }
@@ -15,5 +18,6 @@
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnRemove { get; set; }
     [Parameter] public EventCallback<string> OnJump { get; set; }
-    private string Author => Quote.Author ?? (Quote.Outgoing ? "Your team" : CustomerName);
+    // As the web (QuoteLabels.Author) and WhatsApp: "You" for the business's own messages, the customer's name for theirs.
+    private string Author => Quote.Outgoing ? "You" : Quote.Author ?? CustomerName;
 }

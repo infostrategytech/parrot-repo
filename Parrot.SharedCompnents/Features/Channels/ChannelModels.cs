@@ -5,9 +5,8 @@ namespace Parrot.Web.Features.Dashboard.Channels.Models;
 /// <summary>
 /// Connecting WhatsApp, Facebook, Instagram and X to a workspace.
 ///
-/// Ported from Aurora's Models/Channels/ChannelModels.cs. Nothing here goes
-/// over the wire: Parrot has no channels workspace endpoint, so the workspace
-/// is assembled in <c>ChannelsState</c> from Parrot's own integration calls.
+/// Ported from Aurora's Models/Channels/ChannelModels.cs. These are UI models,
+/// assembled from the workspace directory and individual integration calls.
 /// </summary>
 
 public enum ChannelId
@@ -25,7 +24,9 @@ public enum ChannelStatus
 {
     Connected,
     NotConnected,
-    NeedsAttention
+    NeedsAttention,
+    StatusUnavailable,
+    Disconnected
 }
 
 /// <summary>
@@ -126,6 +127,7 @@ public sealed record ChannelSetupState
 public sealed record BusinessChannel
 {
     public ChannelId Id { get; init; }
+    public Guid? ConnectionId { get; init; }
     public required string Name { get; init; }
     public required string Description { get; init; }
     public ChannelStatus Status { get; init; }

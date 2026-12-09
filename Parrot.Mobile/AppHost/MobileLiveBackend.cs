@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Parrot.SharedComponents.Features.Channels;
 using Parrot.SharedComponents.Features.Customers;
 using Parrot.SharedComponents.Features.Inbox;
 using Parrot.SharedComponents.Features.Tasks;
@@ -47,20 +48,50 @@ public static class MobileLiveBackend
         services.AddScoped<IMobileSocialSignIn, ApiMobileSocialSignIn>();
         services.AddScoped<IMobileEnrollment, ApiMobileEnrollment>();
         services.AddScoped<IMobilePasswordRecovery, ApiMobilePasswordRecovery>();
+        services.AddScoped<IMobilePasswordChange, ApiMobilePasswordChange>();
         services.AddScoped<IMobileWorkspaceSetup, ApiMobileWorkspaceSetup>();
+        services.AddScoped<IMobileWorkspaceCreation, ApiMobileWorkspaceCreation>();
         services.AddScoped<IMobileShellData, ApiMobileShellData>();
+        services.AddScoped<ApiMobileProfile>();
+        services.AddScoped<IMobileProfile>(provider => provider.GetRequiredService<ApiMobileProfile>());
+        services.AddScoped<IMobileWorkspacePreference>(provider => provider.GetRequiredService<ApiMobileProfile>());
+        services.AddScoped<IMobileBusinessProfile, ApiMobileBusinessProfile>();
         services.AddScoped<ICustomerDirectory, ApiMobileCustomerDirectory>();
+        services.AddScoped<IChannelConnections, ApiMobileChannelConnections>();
+        services.AddScoped<IMobileAiActivity, ApiMobileAiActivity>();
+        // The agents' day as the demo shows it (designer, 6 December 2026): the web's AI Operations API, owner only.
+        services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAiOperationsFeed, ApiMobileAiOperationsFeed>();
+        // Telling an agent its job: the AI service's orientation, as on the web (designer, 6 December 2026).
+        services.AddScoped<IMobileOrientation, ApiMobileOrientation>();
+        // What the business's AI knows: the AI service's business knowledge, as on the web (designer, 7 December 2026).
+        services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.IKnowledgeMemory>(provider => new ApiMobileKnowledge(provider.GetRequiredService<MobileApiSession>()));
+        services.AddScoped(provider => new ApiMobileAgentDirectory(provider.GetRequiredService<MobileApiSession>()));
+        services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentStore>(provider => provider.GetRequiredService<ApiMobileAgentDirectory>());
+        services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentCapabilities, MobileOmniAgentCapabilities>();
+        // Products & Services: the catalog service the web uses, as the signed-in person (designer, 7 December 2026).
+        // One connection for the items and the photos picked for them, so a photo's key goes with the save.
+        if (ApiMobileCatalog.Available)
+        {
+            services.AddScoped(provider => new ApiMobileCatalog(provider.GetRequiredService<MobileApiSession>()));
+            services.AddScoped<Parrot.Web.Features.Dashboard.Catalog.ICatalogStore>(provider => provider.GetRequiredService<ApiMobileCatalog>());
+            services.AddScoped<Parrot.Web.Features.Dashboard.Catalog.ICatalogPhotos>(provider => provider.GetRequiredService<ApiMobileCatalog>());
+        }
         services.AddScoped<ApiMobileTaskBoard>();
         services.AddScoped<ITaskBoard>(provider => provider.GetRequiredService<ApiMobileTaskBoard>());
         services.AddScoped<IInboxCustomerTasks>(provider => provider.GetRequiredService<ApiMobileTaskBoard>());
         // The Inbox: one connection behind each of its parts.
         services.AddScoped<ApiInboxData>();
         services.AddScoped<IInboxData>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IMobileAgentQuestions, ApiMobileAgentQuestions>();
         services.AddScoped<IInboxConversationActions>(provider => provider.GetRequiredService<ApiInboxData>());
         services.AddScoped<IInboxAgentActions>(provider => provider.GetRequiredService<ApiInboxData>());
         services.AddScoped<IInboxLiveData>(provider => provider.GetRequiredService<ApiInboxData>());
         services.AddScoped<IInboxMediaData>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxSearch>(provider => provider.GetRequiredService<ApiInboxData>());
+        // Voice notes' bars, from their audio (the page can't read the API's media links itself).
+        services.AddSingleton<Parrot.SharedComponents.Services.IVoiceNoteAudio, MobileVoiceNoteAudio>();
         services.AddScoped<IInboxNotes>(provider => provider.GetRequiredService<ApiInboxData>());
+        services.AddScoped<IInboxSavedReplies>(provider => provider.GetRequiredService<ApiInboxData>());
         services.AddScoped<IInboxCustomerData>(provider => provider.GetRequiredService<ApiInboxData>());
         // Conversation events only. Tasks are read on demand; teammate questions aren't supported by the API.
         services.AddScoped<IInboxTaskWork>(provider => provider.GetRequiredService<ApiInboxData>());

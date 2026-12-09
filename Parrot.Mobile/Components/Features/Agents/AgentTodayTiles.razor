@@ -4,11 +4,7 @@
    share), passed to you and tasks created, each with the web's icon and colour. Used for one agent (its page) and for
    all of them (the Agents list); a tile with somewhere to go opens it. *@
 <div class="agent-today" aria-label="@Label">
-    <RowButton Class="agent-today__tile" OnClick="OnConversations" aria-label="@($"{Today.Conversations} conversations today. See them in the Inbox.")">
-        <span class="agent-today__icon is-conversations"><Icon Name="IconName.RiChat3Fill" Size="IconSize.Md" /></span>
-        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@Today.Conversations</Typography>
-        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-today__muted">@ConversationsLabel</Typography>
-    </RowButton>
+    @Tile("conversations", IconName.RiChat3Fill, Today.Conversations, ConversationsLabel, OnConversations, $"{Today.Conversations} conversations today. See them in the Inbox.")
     <div class="agent-today__tile">
         <span class="agent-today__icon is-answered"><Icon Name="IconName.RiRobot3Fill" Size="IconSize.Md" /></span>
         <span class="agent-today__figure">
@@ -20,16 +16,8 @@
         </span>
         <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-today__muted">@AnsweredLabel</Typography>
     </div>
-    <RowButton Class="agent-today__tile" OnClick="OnPassed" aria-label="@($"{Today.PassedToTeam} passed to you. See them in the Inbox.")">
-        <span class="agent-today__icon is-passed"><Icon Name="IconName.RiUserSharedFill" Size="IconSize.Md" /></span>
-        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@Today.PassedToTeam</Typography>
-        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-today__muted">@(Today.TeamReplyMinutes is { } minutes && Today.PassedToTeam > 0 ? $"Passed to you · replied in {minutes} min" : "Passed to you")</Typography>
-    </RowButton>
-    <RowButton Class="agent-today__tile" OnClick="OnTasks" aria-label="@($"{Today.TasksCreated} tasks created. See them in Tasks.")">
-        <span class="agent-today__icon is-tasks"><Icon Name="IconName.RiTaskFill" Size="IconSize.Md" /></span>
-        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@Today.TasksCreated</Typography>
-        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-today__muted">Tasks created</Typography>
-    </RowButton>
+    @Tile("passed", IconName.RiUserSharedFill, Today.PassedToTeam, PassedDetail, OnPassed, $"{Today.PassedToTeam} passed to you. See them in the Inbox.")
+    @Tile("tasks", IconName.RiTaskFill, Today.TasksCreated, "Tasks created", OnTasks, $"{Today.TasksCreated} tasks created. See them in Tasks.")
 </div>
 
 @code {
@@ -37,7 +25,28 @@
     [Parameter] public string Label { get; set; } = "Today";
     [Parameter] public string ConversationsLabel { get; set; } = "Conversations";
     [Parameter] public string AnsweredLabel { get; set; } = "Answered on its own";
+    [Parameter] public string PassedLabel { get; set; } = "Passed to you";
     [Parameter] public EventCallback OnConversations { get; set; }
     [Parameter] public EventCallback OnPassed { get; set; }
     [Parameter] public EventCallback OnTasks { get; set; }
+
+    private string PassedDetail => Today.TeamReplyMinutes is { } minutes && Today.PassedToTeam > 0
+        ? $"{PassedLabel} · replied in {minutes} min" : PassedLabel;
+
+    private RenderFragment Tile(string kind, IconName icon, int value, string label, EventCallback onClick, string actionLabel) => @<text>
+        @if (onClick.HasDelegate)
+        {
+            <RowButton Class="agent-today__tile" OnClick="onClick" aria-label="@actionLabel">@TileContent(kind, icon, value, label)</RowButton>
+        }
+        else
+        {
+            <div class="agent-today__tile">@TileContent(kind, icon, value, label)</div>
+        }
+    </text>;
+
+    private static RenderFragment TileContent(string kind, IconName icon, int value, string label) => @<text>
+        <span class="@($"agent-today__icon is-{kind}")"><Icon Name="icon" Size="IconSize.Md" /></span>
+        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@value</Typography>
+        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-today__muted">@label</Typography>
+    </text>;
 }

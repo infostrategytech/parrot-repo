@@ -36,3 +36,17 @@
 .ds-voice-note__bars.is-played i { background: var(--ds-voice-note-ink); }
 .ds-voice-note ::deep .ds-voice-note__time { flex: none; font-variant-numeric: tabular-nums; }
 .ds-voice-note audio { display: none; }
+/* Fill (the phone's chat): thin bars across the whole width, as the recording wave; quiet moments are dots, and the
+   bars grow into the audio's shape once it's read. */
+.ds-voice-note.is-fill { width: 100%; }
+.ds-voice-note.is-fill .ds-voice-note__bars { justify-content: space-between; gap: 0; }
+.ds-voice-note.is-fill .ds-voice-note__bars ::deep i {
+  flex: none;
+  width: var(--ds-voice-note-bar);
+  height: max(var(--ds-voice-note-bar), calc(var(--ds-voice-note-height) * var(--peak, 0)));
+  background: var(--ds-voice-note-rest);
+  border-radius: var(--radius-radius-full);
+  transition: height var(--ds-motion-fast) ease;
+}
+.ds-voice-note.is-fill .ds-voice-note__bars.is-played ::deep i { background: var(--ds-voice-note-ink); }
+@media (prefers-reduced-motion: reduce) { .ds-voice-note.is-fill .ds-voice-note__bars ::deep i { transition: none; } }

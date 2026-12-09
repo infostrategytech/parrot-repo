@@ -1,1 +1,21 @@
 /* Laid out by AuthScreen. */
+
+/* Confirm password slides in once a password is being typed, as on the web's sign-up, and away again if it's deleted. */
+.auth-enroll__reveal {
+  /* Missing from the token set: the reveal's length, the web sign-up's. */
+  --ds-enroll-reveal: 360ms;
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: auth-enroll-reveal var(--ds-enroll-reveal) cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.auth-enroll__reveal-inner { min-height: 0; overflow: hidden; margin: calc(var(--spacing-2xs) * -1); padding: var(--spacing-2xs); }
+@keyframes auth-enroll-reveal {
+  from { grid-template-rows: 0fr; margin-top: calc(var(--spacing-md) * -1); opacity: 0; }
+  to { grid-template-rows: 1fr; margin-top: 0; opacity: 1; }
+}
+.auth-enroll__reveal.is-leaving { animation: auth-enroll-unreveal var(--ds-enroll-reveal) cubic-bezier(0.32, 0.72, 0, 1) both; }
+@keyframes auth-enroll-unreveal {
+  from { grid-template-rows: 1fr; margin-top: 0; opacity: 1; }
+  to { grid-template-rows: 0fr; margin-top: calc(var(--spacing-md) * -1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .auth-enroll__reveal, .auth-enroll__reveal.is-leaving { animation: none; } }

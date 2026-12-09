@@ -12,7 +12,7 @@ namespace Parrot.Mobile.Components.Features.Inbox;
 public partial class ConversationPage
 {
     private readonly List<InboxNote> _notes = [];
-    private enum ThreadSheet { None, Customer, Notes, NewNote, DeleteNote, Tasks, Media, SavedReplies, TaskQuestion }
+    private enum ThreadSheet { None, Customer, Notes, NewNote, DeleteNote, Tasks, Media, SavedReplies, TaskQuestion, SavedEdit, SavedDelete }
     /// <summary>What the conversation's sheet shows, and where it was reached from (for Back).</summary>
     private ThreadSheet _panel, _panelFrom;
     private ThreadSheet _noteParent;
@@ -43,6 +43,40 @@ public partial class ConversationPage
         }
     }
 
+    // How long a chat waits for its notes, so they arrive together; slower notes follow on their own.
+    private static readonly TimeSpan NotesWait = TimeSpan.FromMilliseconds(1500);
+
+    private Task<IReadOnlyList<InboxNote>?> StartNotes(int generation)
+    {
+        var request = ++_notesRead;
+        _notesLoading = true; _notesError = null;
+        return FetchNotesAsync(generation, request);
+    }
+
+    private async Task<IReadOnlyList<InboxNote>?> FetchNotesAsync(int generation, int request)
+    {
+        try { return await Notes.ListAsync(_workspace, _key, _read!.Token); }
+        catch (OperationCanceledException) { return null; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
+        { if (!_disposed && generation == _generation && request == _notesRead) _notesError = "Notes couldn't load. Try again."; return null; }
+        finally { if (!_disposed && generation == _generation && request == _notesRead) _notesLoading = false; }
+    }
+
+    private void ApplyNotes(IReadOnlyList<InboxNote>? notes)
+    {
+        if (notes is null) return;
+        _notes.Clear(); _notes.AddRange(notes);
+        Session.KeepNotes(_workspace, _key, notes);
+    }
+
+    private async Task LateNotesAsync(Task<IReadOnlyList<InboxNote>?> read, int generation)
+    {
+        var notes = await read;
+        if (_disposed || generation != _generation) return;
+        ApplyNotes(notes);
+        StateHasChanged();
+    }
+
     private async Task LoadNotesAsync(int generation)
     {
         var request = ++_notesRead;
@@ -51,7 +85,7 @@ public partial class ConversationPage
         {
             var notes = await Notes.ListAsync(_workspace, _key, _read!.Token);
             if (_disposed || generation != _generation || request != _notesRead) return;
-            _notes.Clear(); _notes.AddRange(notes);
+            ApplyNotes(notes);
             StateHasChanged();
         }
         catch (OperationCanceledException) { }
@@ -67,10 +101,10 @@ public partial class ConversationPage
         if (!_customerLoading && (_customer is null || !TaskWork.Available)) _ = LoadCustomerAsync();
         if (!_customerMediaLoaded && !_customerMediaLoading) _ = LoadCustomerMediaAsync(true);
     }
-    private string PanelTitle => _panel switch { ThreadSheet.TaskQuestion => "Teammate question", ThreadSheet.SavedReplies => "Saved replies", ThreadSheet.NewNote => "Add internal note", ThreadSheet.DeleteNote => "Delete internal note?", ThreadSheet.Notes => "Internal notes", ThreadSheet.Tasks => "Customer tasks", ThreadSheet.Media => "Media & files", _ => "Customer details" };
+    private string PanelTitle => SavedView ? SavedTitle : _panel switch { ThreadSheet.TaskQuestion => "Teammate question", ThreadSheet.SavedReplies => "Saved replies", ThreadSheet.NewNote => "Add internal note", ThreadSheet.DeleteNote => "Delete internal note?", ThreadSheet.Notes => "Internal notes", ThreadSheet.Tasks => "Customer tasks", ThreadSheet.Media => "Media & files", _ => "Customer details" };
     private void ClosePanel()
     {
-        if (_addingNote || _deletingNote || _workBusy) return;
+        if (_addingNote || _deletingNote || _workBusy || _savedBusy) return;
         if (_panel is ThreadSheet.NewNote or ThreadSheet.DeleteNote) { ReturnFromNote(); return; }
         _panel = _panelFrom = ThreadSheet.None;
     }
@@ -96,7 +130,8 @@ public partial class ConversationPage
     }
     private void PanelBack()
     {
-        if (_addingNote || _deletingNote || _workBusy || _panelFrom == ThreadSheet.None) return;
+        if (_addingNote || _deletingNote || _workBusy || _savedBusy || _panelFrom == ThreadSheet.None) return;
+        if (SavedView) { ReturnToSaved(); return; }
         if (_panel is ThreadSheet.TaskQuestion) { _panel = _panelFrom; _panelFrom = ThreadSheet.None; return; }
         if (_panel is ThreadSheet.NewNote or ThreadSheet.DeleteNote) { ReturnFromNote(); return; }
         if (_panel is ThreadSheet.Notes or ThreadSheet.Tasks or ThreadSheet.Media)

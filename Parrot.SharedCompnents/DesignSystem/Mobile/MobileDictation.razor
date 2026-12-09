@@ -1,11 +1,13 @@
 @namespace Parrot.SharedComponents.DesignSystem.Mobile
 @implements IAsyncDisposable
+@inject IJSRuntime JS
 @using Parrot.SharedComponents.Services
 
 @* Listening, in a text box's place (designer, 24 November 2026: Knowledge's mic). The same pill and round button as the
    box, so nothing moves: × throws it away, the words appear as they're heard, the bars follow the voice, and ✓ puts the
    words in the box to check before sending (as the web's voice note). It stops by itself after two minutes, keeping
-   what it heard. *@
+   what it heard. The wave is the recording's (designer, 7 December 2026): dots, with the voice coming in as bars from
+   the right, drawn at the screen's rate (voice-wave.js). *@
 <div class="mobile-dictation" role="group" aria-label="Listening">
     <div class="mobile-dictation__field">
         <Button Variant="ButtonVariant.Ghost" Class="mobile-dictation__cancel" disabled="_busy" aria-label="Stop listening and throw it away" @onclick="CancelAsync"><IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft></Button>
@@ -19,12 +21,7 @@
                 <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose>@_status.Text</Typography>
             }
         </div>
-        <div class="mobile-dictation__level" aria-hidden="true">
-            @for (var index = 0; index < 5; index++)
-            {
-                <i style="@($"transform:scaleY({Bar(index).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)})")"></i>
-            }
-        </div>
+        <canvas @ref="_canvas" class="mobile-dictation__level" aria-hidden="true"></canvas>
     </div>
     <Button Variant="ButtonVariant.Primary" Class="mobile-dictation__done" Busy="_busy" data-keep-keyboard aria-label="Done: put the words in the box" @onclick="DoneAsync">
         <IconLeft><Icon Name="IconName.RiCheckFill" /></IconLeft>
@@ -41,13 +38,22 @@
 
     private readonly CancellationTokenSource _life = new();
     private DictationStatus _status = new("", 0, 0);
-    private double _level;
     private bool _busy, _disposed;
-
-    // The middle bars move most, as a voice does; a little life even when quiet.
-    private double Bar(int index) => Math.Clamp(0.2 + _level * (1 - Math.Abs(index - 2) * 0.25), 0.2, 1);
+    private ElementReference _canvas;
+    private IJSObjectReference? _waveModule, _wave;
 
     protected override void OnInitialized() => _ = ObserveAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _waveModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/voice-wave.js");
+            if (!_disposed) _wave = await _waveModule.InvokeAsync<IJSObjectReference>("bind", _canvas);
+        }
+        catch (Exception error) when (error is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or OperationCanceledException or ObjectDisposedException) { }
+    }
 
     private async Task ObserveAsync()
     {
@@ -58,13 +64,14 @@
                 await InvokeAsync(async () =>
                 {
                     if (_busy || _disposed) return;
+                    var heard = _status.Text;
                     _status = await Session.ReadAsync();
                     if (_disposed) return;
-                    // Eased, so the bars breathe rather than flicker.
-                    _level = _level * 0.5 + _status.Level * 0.5;
+                    if (_wave is not null) { try { await _wave.InvokeVoidAsync("push", _status.Level, false); } catch (Exception drawing) when (drawing is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException) { } }
                     if (_status.Error is { } error) { await FailAsync(error); return; }
                     if (_status.Seconds >= DictationRules.MaxSeconds) { await DoneAsync(); return; }
-                    StateHasChanged();
+                    // Only new words redraw; the wave draws itself.
+                    if (_status.Text != heard) StateHasChanged();
                 });
         }
         catch (OperationCanceledException) { }
@@ -96,6 +103,12 @@
     {
         _disposed = true;
         _life.Cancel();
+        try
+        {
+            if (_wave is not null) { await _wave.InvokeVoidAsync("dispose"); await _wave.DisposeAsync(); }
+            if (_waveModule is not null) await _waveModule.DisposeAsync();
+        }
+        catch (Exception error) when (error is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException) { }
         await Session.DisposeAsync();
         _life.Dispose();
     }

@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Agents > Talk to me: the web view can't open the microphone for a live call without it ("Could not start audio
+         source"). Never asked for: it only lets the call route its audio. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Customers > Import from your contacts: read on the phone to choose who to add; asked for only then. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Notifications (Android 13+): asked for only when the person chooses, after naming the business or in Settings. -->

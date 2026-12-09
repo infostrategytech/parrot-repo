@@ -21,7 +21,7 @@
 <div class="mobile-business">
     <header class="mobile-business__head">
         <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Business profile</Typography>
-        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-business__muted">What customers and your agents know about the business.</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-business__muted">@(Business.DetailsAvailable ? "What customers and your agents know about the business." : "The name and logo for this workspace.")</Typography>
     </header>
     @if (_loading)
     {
@@ -38,25 +38,40 @@
     else
     {
         var details = _draft.Details;
-        @if (!Business.DetailsAvailable)
+        @if (!_draft.CanEdit)
         {
-            <InlineError Tone="InlineErrorTone.Info" Message="Only the name, logo and kind of business are saved for now. The other details need an update to yára first." />
+            <InlineError Tone="InlineErrorTone.Info" Message="Only the workspace owner can change the business name and logo." />
         }
         <div class="mobile-business__identity">
-            <AvatarPicker Seed="@_workspaceId" Initials="@Initials.From(NameShown)" ImageUrl="@_draft.LogoUrl" Size="AvatarSize.Xl"
-                          Label="@(_draft.LogoUrl is null ? "Add logo" : "Change logo")" Busy="_logoBusy" Disabled="_saving" OnChange="LogoFromFileAsync"
-                          OnPick="@(Device.UsesNativePicker ? EventCallback.Factory.Create(this, LogoFromPhoneAsync) : default)" />
+            @if (_draft.CanEdit)
+            {
+                <AvatarPicker Seed="@_workspaceId" Initials="@Initials.From(NameShown)" ImageUrl="@_draft.LogoUrl" Size="AvatarSize.Xl"
+                              Label="@(_draft.LogoUrl is null ? "Add logo" : "Change logo")" Busy="_logoBusy" Disabled="_saving" OnChange="LogoFromFileAsync"
+                              OnPick="@(Device.UsesNativePicker ? EventCallback.Factory.Create(this, LogoFromPhoneAsync) : default)" />
+            }
+            else
+            {
+                <PetalAvatar Seed="@_workspaceId" Initials="@Initials.From(NameShown)" ImageUrl="@_draft.LogoUrl" Size="AvatarSize.Xl" />
+            }
             <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@NameShown</Typography>
-            @if (_draft.LogoUrl is not null)
+            @if (_draft.CanEdit && _draft.LogoUrl is not null)
             {
                 <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@(_logoBusy || _saving)" @onclick="RemoveLogoAsync">Remove logo</Button>
             }
             @if (_logoError is not null) { <InlineError Message="@_logoError" /> }
         </div>
 
+        @if (_draft.CanEdit)
+        {
+            <section class="mobile-business__group" aria-label="Business name">
+                <Input Id="business-name" FloatingLabel="Business name" Value="@_draft.Name" ValueChanged="value => Edit(_draft with { Name = value ?? string.Empty })" maxlength="80"
+                       Disabled="_saving" Error="@(_nameError is not null)" HelperText="@_nameError" autocomplete="organization" />
+            </section>
+        }
+
+        @if (Business.DetailsAvailable)
+        {
         <section class="mobile-business__group" aria-label="About the business">
-            <Input Id="business-name" FloatingLabel="Business name" Value="@_draft.Name" ValueChanged="value => Edit(_draft with { Name = value ?? string.Empty })" maxlength="80"
-                   Disabled="_saving" Error="@(_nameError is not null)" HelperText="@_nameError" autocomplete="organization" />
             <div class="mobile-business__card">
                 <MobileFieldRow Label="Kind of business" Value="@(AgentIndustry.Of(_draft.Industry)?.Name)" Placeholder="Choose" OnClick="ChooseKind" Disabled="_saving" />
                 <MobileFieldRow Label="Currency" Value="@BusinessChoices.CurrencyName(details.Currency)" OnClick="ChooseCurrency" ReadOnly="@(!Business.DetailsAvailable)" Disabled="_saving" />
@@ -149,12 +164,13 @@
                 @if (_deleteNote is not null) { <InlineError Tone="InlineErrorTone.Info" Message="@_deleteNote" /> }
             </div>
         </section>
+        }
     }
 </div>
 
 @* Save and Discard take the foot of the screen while something has changed, where the thumb is. *@
 <SectionContent SectionName="mobile-footer">
-    @if (Changed)
+    @if (Changed && _draft?.CanEdit == true)
     {
         <MobileActionBar Label="Business profile changes">
             <Button Variant="ButtonVariant.Secondary" disabled="_saving" @onclick="DiscardChanges">Discard</Button>
@@ -296,8 +312,8 @@
         try
         {
             if (!Business.Available) return;
-            _workspaceId = (await Shell.ReadAsync(_life.Token)).WorkspaceId;
             _saved = _draft = await Business.ReadAsync(_life.Token);
+            _workspaceId = _saved.WorkspaceId ?? await Shell.ReadWorkspaceIdAsync(_life.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception) { _loadError = "We couldn’t load your business profile."; }
@@ -382,7 +398,7 @@
 
     private async Task SaveAsync()
     {
-        if (_draft is null || _saving) return;
+        if (_draft is not { CanEdit: true } || !Changed || _saving || _logoBusy) return;
         _nameError = _draft.Name.Trim().Length == 0 ? "Enter the business name." : null;
         _emailError = Business.DetailsAvailable ? _draft.Details.Contact.EmailProblem : null;
         var problem = Business.DetailsAvailable ? _draft.Details.Problem : null;
@@ -395,7 +411,7 @@
             Toasts.Show("Business profile saved");
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { Toasts.Show("Your changes weren’t saved. Try again.", ToastStatus.Error); }
+        catch (Exception) { Toasts.Show("We couldn’t confirm your changes. Check the business profile before trying again.", ToastStatus.Error); }
         finally { _saving = false; }
     }
 
@@ -420,13 +436,13 @@
             : data.AsSpan().StartsWith(new byte[] { 255, 216, 255 }) ? "image/jpeg"
             : data.Length >= 12 && data.AsSpan(0, 4).SequenceEqual("RIFF"u8) && data.AsSpan(8, 4).SequenceEqual("WEBP"u8) ? "image/webp" : null;
         if (type is null) throw new InvalidDataException("Choose a PNG, JPG or WebP image.");
-        var kept = await Business.SetLogoAsync(data, type, token);
+        var kept = await Business.SetLogoAsync(_workspaceId, data, type, token);
         KeepLogo(kept.LogoUrl);
         Toasts.Show("Logo updated");
     }
     private Task RemoveLogoAsync() => ChangeLogoAsync(async token =>
     {
-        var kept = await Business.SetLogoAsync(null, null, token);
+        var kept = await Business.SetLogoAsync(_workspaceId, null, null, token);
         KeepLogo(kept.LogoUrl);
         Toasts.Show("Logo removed");
     });
@@ -437,12 +453,12 @@
     }
     private async Task ChangeLogoAsync(Func<CancellationToken, Task> operation)
     {
-        if (_logoBusy || _saving) return;
+        if (_draft is not { CanEdit: true } || _logoBusy || _saving) return;
         _logoBusy = true; _logoError = null;
         try { await operation(_life.Token); }
         catch (OperationCanceledException) { }
         catch (InvalidDataException e) { _logoError = e.Message; }
-        catch (Exception) { _logoError = "Your logo wasn’t changed. Try another image."; }
+        catch (Exception) { _logoError = "We couldn’t confirm the logo change. Check the business profile before trying again."; }
         finally { _logoBusy = false; }
     }
 

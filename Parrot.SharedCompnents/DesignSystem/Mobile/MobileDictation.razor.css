@@ -20,16 +20,19 @@
   line-height: var(--ds-mobile-composer-line); overflow-wrap: anywhere;
 }
 .mobile-dictation__words ::deep .mobile-dictation__hint { color: var(--colors-text-muted); }
-/* The live voice bars, as the Inbox recorder's. */
+/* The live wave, the recording's (voice-wave.js draws it): neutral dots, the voice coming in from the right, fading on
+   the left. Sized by the row, never by its own pixels. */
 .mobile-dictation__level {
-  /* Missing token: compact voice-bar height. */
-  --ds-mobile-dictation-level-height: 20px;
-  /* Missing token: voice-bar width. */
-  --ds-mobile-dictation-bar: 3px;
-  flex: 0 0 auto; align-self: center; display: flex; align-items: center; gap: var(--spacing-2xs);
-  height: var(--ds-mobile-dictation-level-height); padding-inline: var(--spacing-xs) var(--spacing-sm); color: var(--colors-icon-brand);
+  /* Missing token: the listening wave's width and height. */
+  --ds-mobile-dictation-wave-width: 72px;
+  --ds-mobile-dictation-wave-height: 20px;
+  /* Missing token: the wave's fade-out width on the left. */
+  --ds-mobile-dictation-wave-fade: 16px;
+  flex: 0 0 var(--ds-mobile-dictation-wave-width); width: var(--ds-mobile-dictation-wave-width); height: var(--ds-mobile-dictation-wave-height);
+  align-self: center; margin-inline: var(--spacing-xs) var(--spacing-sm); color: var(--colors-icon-secondary);
+  -webkit-mask-image: linear-gradient(to right, transparent, currentColor var(--ds-mobile-dictation-wave-fade));
+  mask-image: linear-gradient(to right, transparent, currentColor var(--ds-mobile-dictation-wave-fade));
 }
-.mobile-dictation__level i { display: block; width: var(--ds-mobile-dictation-bar); height: 100%; background: currentColor; border-radius: var(--radius-radius-full); transition: transform var(--ds-motion-fast) linear; }
 .mobile-dictation ::deep .mobile-dictation__done {
   flex: 0 0 auto;
   width: calc(var(--ds-mobile-composer-min) + var(--spacing-xs) * 2 + var(--ds-hairline) * 2);
@@ -37,4 +40,3 @@
   padding: var(--spacing-none); border-radius: var(--radius-radius-full); touch-action: manipulation; color: var(--colors-brand-primary-foreground);
 }
 .mobile-dictation ::deep .mobile-dictation__done .ds-button__icon { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }
-@media (prefers-reduced-motion: reduce) { .mobile-dictation__level i { transition: none; } }

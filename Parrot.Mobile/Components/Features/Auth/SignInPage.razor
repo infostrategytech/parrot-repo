@@ -214,7 +214,8 @@
             {
                 _email = _password = SignInDraft.Email = null;
                 Returning.Remember(email);
-                Nav.NavigateTo(result.NeedsWorkspaceSetup == true ? MobileRoutes.SetUpBusiness :
+                // Still naming its business: Overview, with Welcome to yára over it.
+                Nav.NavigateTo(result.NeedsWorkspaceSetup == true ? MobileRoutes.Overview :
                     await OfferFingerprintAsync() ? MobileRoutes.AllowFingerprint : MobileRoutes.Overview, replace: true);
                 return;
             }

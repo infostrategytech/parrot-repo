@@ -4,6 +4,7 @@
 @inject IJSRuntime JS
 @inject MobileHostState Host
 @inject NavigationManager Nav
+@inject MobileAgents Agents
 @inject IMobileShellData ShellData
 @inject IMobileProfile Profile
 @inject ToastService Toasts
@@ -12,10 +13,13 @@
 @inject MobileReturningSignIn Returning
 @inject MobileLastPlace LastPlace
 @inject IMobileBusinessProfile BusinessProfile
+@inject IMobileWorkspaceCreation WorkspaceCreation
 @inject ITaskBoard TaskBoard
 @inject ICustomerDirectory CustomersDirectory
 @inject IInboxLiveData InboxLive
 @inject IInboxData InboxData
+@inject IInboxNotes InboxNotes
+@inject IServiceProvider Services
 
 <div class="mobile-shell @(IsConversation ? "is-conversation" : null)" @ref="_frame">
     <MobileFrame OverlayFooter="@(!IsFoundation && !IsConversation)" OverlayHeader="@IsConversation">
@@ -56,9 +60,14 @@
                                    Selected="@(workspace.Id == _context.WorkspaceId)" Disabled="_switching"
                                    OnClick="@(() => SwitchWorkspaceAsync(workspace.Id))" />
                 }
+                @if (WorkspaceCreation.Available)
+                {
+                    <MobileMenuRow Label="Add another workspace" Glyph="IconName.RiAddFill" Disabled="_switching" OnClick="AddWorkspaceAsync" />
+                }
                 @if (_switchError is not null) { <InlineError Message="@_switchError" /> }
             </div>
     </MobileSheet>
+    <Parrot.Mobile.Components.Features.Auth.WorkspaceWelcomeSheet Adding="_adding" OnAddClosed="@(() => _adding = false)" OnCreated="OpenCreatedAsync" />
 </div>
 
 @code {
@@ -84,6 +93,7 @@
         MobileRoutes.Tasks when !TaskBoard.CanCreate => null,
         MobileRoutes.Customers when !CustomersDirectory.CanAdd => null,
         MobileRoutes.Customers when !CustomersDirectory.CanImport => new("Add customer"),
+        MobileRoutes.Agents when !Agents.CanCreate => null,
         _ => MobileNavigationMap.Action(_path)
     };
     // A conversation, a task or an item is one of many at one address: its key keeps the query, so each is its own place.
@@ -107,8 +117,10 @@
         Inbox.UnreadChanged += UnreadChanged;
         Profile.Saved += ProfileSaved;
         Host.PageFooterChanged += PageFooterChanged;
+        Agents.Changed += PageFooterChanged;
         Host.ForegroundChanged += ForegroundChanged;
         BusinessProfile.Saved += BusinessSaved;
+        Host.WelcomeDone += WelcomeDone;
         // Back after logging in again (Android closed yára in the background): the page they were on, if recent.
         if (_path == MobileRoutes.Overview && Host.PendingRoute is null && LastPlace.TakeRecent() is { } back && MobileNavigationMap.PathOnly(back) != MobileRoutes.Overview)
         {
@@ -117,6 +129,22 @@
             Nav.NavigateTo(back, replace: true);
         }
         else LastPlace.Keep("/" + Nav.ToBaseRelativePath(Nav.Uri).TrimStart('/'));
+        // Inbox ready before it's opened (designer, 6 December 2026: like WhatsApp): its first page and its newest
+        // conversations load in the background, alongside the top bar's details rather than after them.
+        if (await ShellData.ReadWorkspaceIdentityAsync(_lifetime.Token) is { WorkspaceId.Length: > 0 } here)
+        {
+                _ = Inbox.WarmAsync(InboxData, here.WorkspaceId, CancellationToken.None, InboxNotes);
+            // The agents' questions too, so the Agents and Overview cards show with the page, not after it.
+            if (Services.GetService(typeof(IMobileAgentQuestions)) is IMobileAgentQuestions questions) _ = questions.ReadAsync(null, CancellationToken.None);
+            // Saved replies too, so the sheet opens with them there.
+            if (Services.GetService(typeof(IInboxSavedReplies)) is IInboxSavedReplies { Available: true } saved)
+                _ = Task.Run(async () => { try { await saved.ListAsync(here.WorkspaceId, CancellationToken.None); } catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException) { } });
+            // What the AI knows too, so Knowledge opens with it there (designer, 7 December 2026).
+            if (Services.GetService(typeof(Parrot.Web.Features.Dashboard.Knowledge.IKnowledgeMemory)) is Parrot.Mobile.AppHost.ApiMobileKnowledge knowledge)
+                _ = Task.Run(async () => { try { await knowledge.WarmAsync(); } catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException) { } });
+            // Products too, so the tab opens with the items there (designer, 7 December 2026).
+            if (Services.GetService(typeof(Parrot.Web.Features.Dashboard.Catalog.ICatalogStore)) is Parrot.Mobile.AppHost.ApiMobileCatalog catalog) _ = catalog.WarmAsync();
+        }
         _context = await ShellData.ReadAsync(_lifetime.Token);
         InboxLive.QueueChanged += InboxQueueChanged;
         // Who to greet at the next log-in on this phone: "Welcome back, Adaeze", with their picture.
@@ -166,6 +194,7 @@
     }
     private void ProfileSaved(MobileProfile person)
     {
+        Host.HasName = person.FirstName.Trim().Length > 0;
         _context = _context with { UserName = person.DisplayName.Length == 0 ? "Your account" : person.DisplayName, UserImageUrl = person.ImageUrl };
         Returning.RememberProfile(_context.UserName, _context.UserId, _context.UserImageUrl);
         _ = InvokeAsync(StateHasChanged);
@@ -210,10 +239,17 @@
         catch (Exception error) when (error is InvalidOperationException or HttpRequestException or System.Text.Json.JsonException) { }
         finally { _inboxCountLoading = false; }
     }
+    // Welcome to yára named the business: the top bar and the workspace menu show it straight away.
+    private void WelcomeDone(string name) => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        _context = _context with { WorkspaceName = name, Workspaces = [.. _context.Workspaces.Select(item => item.Id == _context.WorkspaceId ? item with { Name = name } : item)] };
+        StateHasChanged();
+    });
     // A new business name from Settings › Business profile shows in the top bar and the workspace menu straight away.
     private void BusinessSaved(MobileBusiness business) => _ = InvokeAsync(() =>
     {
-        if (_disposed) return;
+        if (_disposed || (business.WorkspaceId is { } id && id != _context.WorkspaceId)) return;
         _context = _context with { WorkspaceName = business.Name, Workspaces = [.. _context.Workspaces.Select(item => item.Id == _context.WorkspaceId ? item with { Name = business.Name } : item)] };
         StateHasChanged();
     });
@@ -221,6 +257,16 @@
     private void ForegroundChanged(bool on) { if (!on && !_disposed) LastPlace.Keep("/" + Nav.ToBaseRelativePath(Nav.Uri).TrimStart('/')); }
     private void PageFooterChanged() { if (!_disposed) _ = InvokeAsync(StateHasChanged); }
     private void OpenWorkspaces() { _menuOpen = true; _switchError = null; }
+    // Add another workspace is a modal (designer, 7 December 2026), as the web's: it opens once the menu has gone, so
+    // two sheets never move at once.
+    private bool _adding, _addAfterMenu;
+    private Task AddWorkspaceAsync() { _addAfterMenu = true; _menuOpen = false; return Task.CompletedTask; }
+    private async Task OpenCreatedAsync(string id)
+    {
+        _adding = false;
+        LastPlace.Forget();
+        await SwitchWorkspaceAsync(id);
+    }
     private Task OpenProfileAsync()
     {
         if (_path == MobileRoutes.Profile) return Task.CompletedTask;
@@ -231,6 +277,7 @@
     private void CloseMenu() => _menuOpen = false;
     private async Task MenuClosedAsync()
     {
+        if (_addAfterMenu) { _addAfterMenu = false; _adding = true; return; }
         if (_focusAfterMenu && _navigation is not null)
         {
             _focusAfterMenu = false;
@@ -250,7 +297,8 @@
             await GoAsync(MobileRoutes.Overview);
         }
         catch (OperationCanceledException) { }
-        catch (InvalidOperationException) { _switchError = "We couldn’t open that workspace. Try again."; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException)
+        { _switchError = "We couldn’t open that workspace. Try again."; }
         finally { _switching = false; }
     }
     private async Task GoAsync(string path, bool replace = false)
@@ -273,6 +321,16 @@
         if (BackToOverviewConcept)
         {
             await GoAsync(MobileOverviewPreview.Route, replace: true);
+            return;
+        }
+        // Settings may be reopened directly after the app resumes, so the back stack can have a different agent.
+        // The current route carries the id; make its parent explicit instead of guessing from the last visit.
+        if (Agents.IsLive && MobileNavigationMap.IsAgent(_path))
+        {
+            var query = new Uri(Nav.Uri).Query;
+            var parentAgent = MobileNavigationMap.IsAgentSetting(_path) && !string.IsNullOrEmpty(query)
+                ? MobileRoutes.AgentDetail + query : MobileRoutes.Agents;
+            await GoAsync(parentAgent, replace: true);
             return;
         }
         var parent = IsConversation ? MobileRoutes.Inbox : IsDetail ? _detailReturn : MobileNavigationMap.IsMoreChild(_path) ? MobileRoutes.More : _auxiliaryReturn;
@@ -349,8 +407,10 @@
         InboxLive.QueueChanged -= InboxQueueChanged;
         Profile.Saved -= ProfileSaved;
         Host.PageFooterChanged -= PageFooterChanged;
+        Agents.Changed -= PageFooterChanged;
         Host.ForegroundChanged -= ForegroundChanged;
         BusinessProfile.Saved -= BusinessSaved;
+        Host.WelcomeDone -= WelcomeDone;
         Alerts.Banner -= ShowBanner;
         Alerts.CountsChanged -= AlertCountsChanged;
         Host.RouteRequested -= OpenRequestedRoute;
