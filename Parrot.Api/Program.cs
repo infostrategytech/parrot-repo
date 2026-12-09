@@ -133,6 +133,8 @@ builder.Services.AddDbContext<ApplicationDbContext>(
     options => options.UseNpgsql(apiPostgres),
     contextLifetime: ServiceLifetime.Scoped,
     optionsLifetime: ServiceLifetime.Singleton);
+// One commit for work that writes in several places, on the request's context (see IUnitOfWork).
+builder.Services.AddScoped<Parrot.Application.Data.IUnitOfWork, Parrot.Infrastructure.Data.EfUnitOfWork>();
 // Factory for singleton services (e.g. EfCustomerRepository) that create short-lived contexts.
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
     options.UseNpgsql(apiPostgres),

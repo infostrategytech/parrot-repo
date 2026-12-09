@@ -20,18 +20,21 @@ public class WhatsAppConnectionRepository : IWhatsAppConnectionRepository
     {
         // Lock the owner row so requests from multiple tabs or API replicas cannot create duplicates.
         // Existing connections are preserved; this also works for accounts created before the one-connection rule.
-        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await _db.Database.BeginTransactionAsync();
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {connection.WorkspaceId} FOR UPDATE");
-        if (await _db.WhatsAppConnections.AnyAsync(c => c.WorkspaceId == connection.WorkspaceId))
-        {
-            throw new ConflictException("This user already has a WhatsApp connection.");
-        }
-        _db.WhatsAppConnections.Add(connection);
+        // Part of the caller's unit of work when there is one; its own transaction otherwise.
         try
         {
-            await _db.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await DbTransactions.RunAsync(_db, async ct =>
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"AspNetUsers\" WHERE \"Id\" = {connection.WorkspaceId} FOR UPDATE", ct);
+                if (await _db.WhatsAppConnections.AnyAsync(c => c.WorkspaceId == connection.WorkspaceId, ct))
+                {
+                    throw new ConflictException("This user already has a WhatsApp connection.");
+                }
+
+                _db.WhatsAppConnections.Add(connection);
+                await _db.SaveChangesAsync(ct);
+            });
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {

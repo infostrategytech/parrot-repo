@@ -61,6 +61,8 @@ public static class CatalogInfrastructureExtensions
         services.AddScoped<IMediaAdminService, MediaAdminService>();
         services.AddScoped<IWhatsAppImportService, WhatsAppImportService>();
         services.AddScoped<IItemService, ItemService>();
+        // One commit for catalog work that writes in several places (see ICatalogUnitOfWork).
+        services.AddScoped<Parrot.Catalog.Application.Data.ICatalogUnitOfWork, Data.CatalogUnitOfWork>();
         services.AddScoped<IStockHoldService, StockHoldService>();
         services.TryAddSingleton<IItemPhotoStorage, Storage.S3ItemPhotoStorage>();
         services.AddScoped<ITypeVersionMigrator, TypeVersionMigrator>();

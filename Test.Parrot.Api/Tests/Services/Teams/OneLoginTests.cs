@@ -13,6 +13,7 @@ using Parrot.Application.Teams;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 using Test.Parrot.Api.Tests.Services.Workspaces;
+using Test.Parrot.Api.Tests.Data;
 
 namespace Test.Parrot.Api.Tests.Services.Teams;
 
@@ -61,7 +62,7 @@ public class OneLoginTests
             .Callback<string, string, string, string>((_, _, html, _) => _sentBody = html).Returns(Task.CompletedTask);
         return new TeamService(_team, _workspaces, access, _users.Object, email.Object,
             Options.Create(new EmailSettings { SmtpHost = "s", SmtpUser = "u", SmtpPassword = "p", FromAddress = "f@x.com", FromName = "O", BaseUrl = "https://app" }),
-            env.Object, TeamFixture.InviteTokens(), TimeProvider.System, Mock.Of<IAppLogger<TeamService>>());
+            env.Object, TeamFixture.InviteTokens(), TimeProvider.System, Mock.Of<IAppLogger<TeamService>>(), new RecordingUnitOfWork());
     }
 
     private string Token()
@@ -103,7 +104,7 @@ public class OneLoginTests
         });
         Assert.False((await team.PreviewInviteAsync(Token())).HasAccount);
 
-        InviteSignUpService sut = new(team, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>());
+        InviteSignUpService sut = new(team, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>(), new RecordingUnitOfWork());
         AuthResponse session = await sut.SignUpAndAcceptAsync(Token(), new InviteSignUpRequest { FirstName = "Ada", LastName = "Obi", Password = "Str0ng!pass" });
 
         ApplicationUser made = _accounts["new-user"];
@@ -128,7 +129,7 @@ public class OneLoginTests
         });
         Assert.True((await team.PreviewInviteAsync(Token())).HasAccount);
 
-        InviteSignUpService sut = new(team, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>());
+        InviteSignUpService sut = new(team, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>(), new RecordingUnitOfWork());
 
         await Assert.ThrowsAsync<ConflictException>(() =>
             sut.SignUpAndAcceptAsync(Token(), new InviteSignUpRequest { FirstName = "Ada", Password = "Str0ng!pass" }));
@@ -159,7 +160,7 @@ public class OneLoginTests
         TeamService team = await InviteAdaAsync();
         Assert.False((await team.PreviewInviteAsync(Token())).HasAccount);
 
-        InviteSignUpService sut = new(team, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>());
+        InviteSignUpService sut = new(team, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>(), new RecordingUnitOfWork());
         await sut.SignUpAndAcceptAsync(Token(), new InviteSignUpRequest { FirstName = "Ada", Password = "Str0ng!pass" });
 
         Assert.True(squatted.EmailConfirmed);
@@ -179,5 +180,51 @@ public class OneLoginTests
         await team.AcceptInviteAsync("ada", Token());
 
         Assert.True(ada.EmailConfirmed);
+    }
+
+    [Fact]
+    public async Task SigningUpFromAnInvite_WhenJoiningFails_TakesTheNewAccountBack_AndSignsNobodyIn()
+    {
+        // The account and joining the team are one commit: a failure in between used to leave an account that
+        // belonged to no team, which the invite link then refused to make again.
+        Mock<ITeamService> team = new();
+        team.Setup(t => t.GetPendingInviteAsync("token")).ReturnsAsync(new TeamInvite
+        {
+            OwnerId = "owner", Email = "ada@example.com", NormalizedEmail = "ADA@EXAMPLE.COM", FullName = "Ada",
+            TokenHash = TeamService.Hash("token"), InvitedByUserId = "owner", ExpiresAt = DateTime.UtcNow.AddDays(7),
+        });
+        team.Setup(t => t.AcceptInviteAsync("new-user", "token")).ThrowsAsync(new TimeoutException("the database went away"));
+        RecordingUnitOfWork unit = new();
+        InviteSignUpService sut = new(team.Object, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>(), unit);
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            sut.SignUpAndAcceptAsync("token", new InviteSignUpRequest { FirstName = "Ada", Password = "Str0ng!pass" }));
+
+        Assert.Equal((0, 1), (unit.Committed, unit.RolledBack));
+        _users.Verify(u => u.CreateAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Once);
+        _auth.Verify(a => a.SwitchWorkspaceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SigningUpFromAnInvite_CommitsTheAccountAndTheTeam_ThenSignsIn()
+    {
+        Mock<ITeamService> team = new();
+        team.Setup(t => t.GetPendingInviteAsync("token")).ReturnsAsync(new TeamInvite
+        {
+            OwnerId = "owner", Email = "ada@example.com", NormalizedEmail = "ADA@EXAMPLE.COM", FullName = "Ada",
+            TokenHash = TeamService.Hash("token"), InvitedByUserId = "owner", ExpiresAt = DateTime.UtcNow.AddDays(7),
+        });
+        RecordingUnitOfWork unit = new();
+        bool committedBeforeSignIn = false;
+        team.Setup(t => t.AcceptInviteAsync("new-user", "token")).ReturnsAsync("ws-1");
+        _auth.Setup(a => a.SwitchWorkspaceAsync("new-user", "ws-1", null))
+            .Callback(() => committedBeforeSignIn = unit.Committed == 1 && !unit.InTransaction)
+            .ReturnsAsync(new AuthResponse("token", DateTime.UtcNow.AddHours(1), "new-user", "ada@example.com", null, null, null, "ws-1", "Analyst", []));
+        InviteSignUpService sut = new(team.Object, _auth.Object, _users.Object, Mock.Of<IAppLogger<InviteSignUpService>>(), unit);
+
+        await sut.SignUpAndAcceptAsync("token", new InviteSignUpRequest { FirstName = "Ada", Password = "Str0ng!pass" });
+
+        // The session is written on its own connection and names the account: it has to come after the commit.
+        Assert.True(committedBeforeSignIn);
     }
 }

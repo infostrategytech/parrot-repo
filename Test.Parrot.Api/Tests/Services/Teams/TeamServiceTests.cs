@@ -10,6 +10,7 @@ using Parrot.Application.Teams;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 using Test.Parrot.Api.Tests.Services.Workspaces;
+using Test.Parrot.Api.Tests.Data;
 
 namespace Test.Parrot.Api.Tests.Services.Teams;
 
@@ -19,6 +20,7 @@ public class TeamServiceTests
 
     private readonly FakeWorkspaceRepository _workspaces = new();
     private readonly FakeTeamRepository _team = new();
+    private readonly RecordingUnitOfWork UnitOfWork = new();
     private readonly Mock<UserManager<ApplicationUser>> _users;
     private readonly Mock<IEmailService> _email = new();
     private readonly WorkspaceAccessService _access;
@@ -34,6 +36,7 @@ public class TeamServiceTests
 
         _users = new Mock<UserManager<ApplicationUser>>(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
         _users.Setup(u => u.NormalizeEmail(It.IsAny<string>())).Returns<string>(e => e.ToUpperInvariant());
+        _users.Setup(u => u.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
         _users.Setup(u => u.FindByIdAsync(It.IsAny<string>())).ReturnsAsync((string id) => _accounts.GetValueOrDefault(id));
         _users.Setup(u => u.FindByEmailAsync(It.IsAny<string>()))
             .ReturnsAsync((string email) => _accounts.Values.FirstOrDefault(a => a.NormalizedEmail == email.ToUpperInvariant()));
@@ -60,7 +63,7 @@ public class TeamServiceTests
             BaseUrl = "https://app.example.com",
         };
         return new TeamService(_team, _workspaces, _access, _users.Object, _email.Object, Options.Create(settings), env.Object, TeamFixture.InviteTokens(),
-            TimeProvider.System, Mock.Of<IAppLogger<TeamService>>());
+            TimeProvider.System, Mock.Of<IAppLogger<TeamService>>(), UnitOfWork);
     }
 
     private async Task<WorkspaceAccess> OwnerAccess() => (await _access.GetAsync(Owner, "ws-1"))!;
@@ -152,6 +155,32 @@ public class TeamServiceTests
         Assert.Equal(("ws-2", "ada", Owner), (grant.WorkspaceId, grant.UserId, grant.OwnerId));
         Assert.Equal([WorkspaceChannels.Instagram], grant.Channels);
         Assert.NotNull(_team.Invites[0].AcceptedAt);
+    }
+
+    [Fact]
+    public async Task Accepting_IsOneCommit_AndForgetsTheCachedAccessOnlyAfterIt()
+    {
+        Account("ada", "Ada@Example.com");
+        await Sut().InviteAsync(await OwnerAccess(), Owner, Invite("ada@example.com", Grant("ws-2")));
+
+        await Sut().AcceptInviteAsync("ada", TokenFromEmail());
+
+        // The address proved, the grants and the invite marked used: one commit, then the cache cleared.
+        Assert.Equal((1, 0, 1), (UnitOfWork.Committed, UnitOfWork.RolledBack, UnitOfWork.AfterCommitRan));
+    }
+
+    [Fact]
+    public async Task Accepting_WhenMarkingTheInviteUsedFails_RollsItAllBack_AndLeavesTheCacheAlone()
+    {
+        Account("ada", "Ada@Example.com");
+        await Sut().InviteAsync(await OwnerAccess(), Owner, Invite("ada@example.com", Grant("ws-2")));
+        _team.UpdateInviteFails = new TimeoutException("the database went away");
+
+        await Assert.ThrowsAsync<TimeoutException>(() => Sut().AcceptInviteAsync("ada", TokenFromEmail()));
+
+        // Rolled back as one (the grants with it, against Postgres: UnitOfWorkPostgresTests), and the cached access
+        // isn't cleared for a change that never happened.
+        Assert.Equal((0, 1, 0), (UnitOfWork.Committed, UnitOfWork.RolledBack, UnitOfWork.AfterCommitRan));
     }
 
     [Fact]

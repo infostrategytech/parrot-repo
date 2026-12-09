@@ -13,6 +13,7 @@ using Parrot.Application.Utils;
 using Parrot.Domain.Exceptions;
 using Parrot.Application.Workspaces;
 using Test.Parrot.Api.Tests.Services.Workspaces;
+using Test.Parrot.Api.Tests.Data;
 
 namespace Test.Parrot.Api.Tests.Services.Auth;
 
@@ -79,7 +80,8 @@ public class AuthErrorMessagesTests
             _loggerMock.Object,
             _envMock.Object,
             AuthSessionFixture.Sessions(),
-            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object));
+            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object),
+            new RecordingUnitOfWork());
     }
 
     // ------------------------------------------------------------- Sign In

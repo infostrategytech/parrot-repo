@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Parrot.Application.Data;
 using Parrot.Application.DTOs.Auth;
 using Parrot.Application.Email;
 using Parrot.Application.FeatureFlags;
@@ -43,6 +44,7 @@ public class AuthService : IAuthService
     private readonly AuthSessions _sessions;
     private readonly TwoFactorService _twoFactor;
     private readonly TrustedDevices? _devices;
+    private readonly IUnitOfWork _unitOfWork;
 
     /// <summary>The claim naming the session (AuthSession) an access token belongs to.</summary>
     public const string SessionClaim = "sid";
@@ -60,8 +62,10 @@ public class AuthService : IAuthService
         IWebHostEnvironment env,
         AuthSessions sessions,
         TwoFactorService twoFactor,
+        IUnitOfWork unitOfWork,
         TrustedDevices? devices = null)
     {
+        _unitOfWork = unitOfWork;
         _twoFactor = twoFactor;
         _devices = devices;
         _userManager = userManager;
@@ -428,14 +432,24 @@ public class AuthService : IAuthService
                 EmailConfirmed = true,
             };
 
-            IdentityResult createResult = await _userManager.CreateAsync(user);
-            if (!createResult.Succeeded)
+            // One commit for the account and its Google or Facebook login: apart, a failure in between left an
+            // account with no way in, and its address taken.
+            await _unitOfWork.ExecuteAsync(async _ =>
             {
-                _logger.LogError("External provider user creation failed for {Email} via {Provider}", email, provider);
-                throw new ValidationException("An error occurred while creating the user.");
-            }
+                IdentityResult createResult = await _userManager.CreateAsync(user);
+                if (!createResult.Succeeded)
+                {
+                    _logger.LogError("External provider user creation failed for {Email} via {Provider}", email, provider);
+                    throw new ValidationException("An error occurred while creating the user.");
+                }
 
-            await _userManager.AddLoginAsync(user, new UserLoginInfo(provider, providerKey, provider));
+                IdentityResult linked = await _userManager.AddLoginAsync(user, new UserLoginInfo(provider, providerKey, provider));
+                if (!linked.Succeeded)
+                {
+                    _logger.LogError("Linking {Provider} to a new account failed for {Email}: {Errors}", provider, email, string.Join("; ", linked.Errors.Select(e => e.Code)));
+                    throw new ValidationException("An error occurred while creating the user.");
+                }
+            });
 
             using (_logger.BeginEntityScope("User", user.Id))
             {
