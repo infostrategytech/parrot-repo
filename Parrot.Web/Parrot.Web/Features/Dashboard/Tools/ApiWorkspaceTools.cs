@@ -64,7 +64,7 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
             }
             catch (JsonException) { }
         }
-        return new ToolConnection(api.Id, api.ToolId, api.AccountName, null, settings, api.Granted, api.BooksInChat, api.Status, api.ConnectedAt, api.Revision);
+        return new ToolConnection(api.Id, api.ToolId, api.AccountName, null, settings, api.Granted, api.BooksInChat, api.Status, api.ConnectedAt, api.Revision, api.AllowDoubleBooking);
     }
 
     public async Task DisconnectAsync(Guid connectionId, int expectedRevision, CancellationToken ct = default)
@@ -125,6 +125,14 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
         return MapConnection(await ReadAsync<ApiConnection>(response, ct));
     }
 
+    public async Task<ToolConnection> UpdateGoogleCalendarSettingsAsync(Guid connectionId, bool allowDoubleBooking, CancellationToken ct = default)
+    {
+        using HttpRequestMessage request = Authorized(HttpMethod.Put, $"api/tools/connections/{connectionId}/google-calendar/settings");
+        request.Content = JsonContent.Create(new { allowDoubleBooking }, options: Json);
+        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        return MapConnection(await ReadAsync<ApiConnection>(response, ct));
+    }
+
     // A 4xx, so a window shows the words rather than "check your connection".
     private static ApiException NotBuilt() => new(HttpStatusCode.BadRequest, NotYet, null, []);
 
@@ -153,7 +161,7 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
     private sealed record ApiConnection(
         Guid Id, string ToolId, string? AccountName, IReadOnlyList<string> Granted,
         ToolConnectionStatus Status, DateTimeOffset? ConnectedAt, int Revision,
-        bool BooksInChat = false, string? SettingsJson = null);
+        bool BooksInChat = false, string? SettingsJson = null, bool AllowDoubleBooking = false);
 
     // Minimal structure for deserialising the Calendly SettingsJson stored on the connection.
     private sealed record ApiCalendlySettings(IReadOnlyList<ApiCalendlyEventType>? EventTypes);

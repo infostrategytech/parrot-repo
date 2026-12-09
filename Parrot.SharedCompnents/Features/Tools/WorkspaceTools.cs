@@ -65,9 +65,11 @@ public sealed record SheetDetails(string Id, string Name, IReadOnlyList<SheetTab
 public sealed record SheetTab(string Name, IReadOnlyList<string> Headers);
 
 /// <summary>Summary: one line for lists ("3 services", "Orders 2026 · Orders tab"). Granted: what the provider
-/// allowed (Google lets people untick permissions). BooksInChat: Calendly's plan allows booking from yára.</summary>
+/// allowed (Google lets people untick permissions). BooksInChat: Calendly's plan allows booking from yára.
+/// AllowDoubleBooking: Google Calendar only — when true, the overlap guard is bypassed.</summary>
 public sealed record ToolConnection(Guid Id, string ToolId, string? AccountName, string? Summary, ToolSettings? Settings,
-    IReadOnlyList<string> Granted, bool BooksInChat, ToolConnectionStatus Status, DateTimeOffset? ConnectedAt, int Revision);
+    IReadOnlyList<string> Granted, bool BooksInChat, ToolConnectionStatus Status, DateTimeOffset? ConnectedAt, int Revision,
+    bool AllowDoubleBooking = false);
 
 public sealed record ToolSetup(Guid Id, Guid ConnectionId, string ToolId, string? AuthorizationUrl, string? AccountName,
     bool Authorized, IReadOnlyList<string> Granted, IReadOnlyList<ToolResource> Resources, bool BooksInChat,
@@ -190,6 +192,8 @@ public interface IWorkspaceTools
     Task<ToolConnection> ConfigureAsync(Guid setupId, ConfigureToolRequest request, CancellationToken ct = default);
     Task DisconnectAsync(Guid connectionId, int expectedRevision, CancellationToken ct = default);
     Task<ToolAgentAccess> SetAccessAsync(ToolAgentAccess access, CancellationToken ct = default);
+    /// <summary>Google Calendar only: saves the AllowDoubleBooking toggle on an already-connected account.</summary>
+    Task<ToolConnection> UpdateGoogleCalendarSettingsAsync(Guid connectionId, bool allowDoubleBooking, CancellationToken ct = default);
 }
 
 /// <summary>Do not call speculative provider endpoints or simulate a successful connection in real mode.</summary>
@@ -207,6 +211,7 @@ public sealed class UnavailableWorkspaceTools : IWorkspaceTools
     public Task<ToolConnection> ConfigureAsync(Guid setupId, ConfigureToolRequest request, CancellationToken ct = default) => throw new NotSupportedException();
     public Task DisconnectAsync(Guid connectionId, int expectedRevision, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolAgentAccess> SetAccessAsync(ToolAgentAccess access, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<ToolConnection> UpdateGoogleCalendarSettingsAsync(Guid connectionId, bool allowDoubleBooking, CancellationToken ct = default) => throw new NotSupportedException();
 }
 
 /// <summary>Frontend validation only; the backend must independently enforce these rules and permissions.</summary>

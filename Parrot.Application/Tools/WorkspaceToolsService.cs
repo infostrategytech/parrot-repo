@@ -95,15 +95,51 @@ public sealed class WorkspaceToolsService(
             userId);
     }
 
+    /// <summary>Saves the AllowDoubleBooking toggle on an already-connected Google Calendar. Returns the updated connection.</summary>
+    public async Task<ToolConnectionResponse> UpdateGoogleCalendarSettingsAsync(
+        string workspaceId, string? userId, Guid connectionId, UpdateGoogleCalendarSettingsRequest request, CancellationToken ct)
+    {
+        ToolConnection connection = await connections.FindAsync(workspaceId, connectionId, ct)
+            ?? throw new NotFoundException(ConnectionNotFound);
+
+        if (connection.ToolId != ToolCatalog.GoogleCalendar || connection.Status != ToolConnectionStatus.Connected)
+        {
+            throw new NotFoundException(ConnectionNotFound);
+        }
+
+        GoogleCalendarConnectionSettings settings = GoogleCalendarConnectionSettings.TryParse(connection.SettingsJson) ?? new();
+        settings.AllowDoubleBooking = request.AllowDoubleBooking;
+        string updatedJson = settings.ToJson();
+
+        if (!await connections.TrySaveSettingsAsync(workspaceId, connectionId, updatedJson, connection.Revision, DateTime.UtcNow, ct))
+        {
+            throw new ConflictException("This connection changed since it was opened. Reload and try again.");
+        }
+
+        logger.LogInformation(
+            "Google Calendar settings updated. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} AllowDoubleBooking={AllowDoubleBooking} UserId={UserId}",
+            workspaceId, connectionId, request.AllowDoubleBooking, userId);
+
+        connection.SettingsJson = updatedJson;
+        connection.Revision += 1;
+        return ToResponse(connection);
+    }
+
     internal static ToolConnectionResponse ToResponse(ToolConnection connection)
     {
         bool booksInChat = false;
         string? settingsJson = null;
+        bool allowDoubleBooking = false;
 
-        if (connection.ToolId == ToolCatalog.Calendly && CalendlyConnectionSettings.TryParse(connection.SettingsJson) is { Pending: false } settings)
+        if (connection.ToolId == ToolCatalog.Calendly && CalendlyConnectionSettings.TryParse(connection.SettingsJson) is { Pending: false } calendly)
         {
-            booksInChat = settings.BooksInChat;
+            booksInChat = calendly.BooksInChat;
             settingsJson = connection.SettingsJson;
+        }
+
+        if (connection.ToolId == ToolCatalog.GoogleCalendar)
+        {
+            allowDoubleBooking = GoogleCalendarConnectionSettings.TryParse(connection.SettingsJson) is { AllowDoubleBooking: true };
         }
 
         return new ToolConnectionResponse(
@@ -115,6 +151,7 @@ public sealed class WorkspaceToolsService(
             connection.ConnectedAt,
             connection.Revision,
             booksInChat,
-            settingsJson);
+            settingsJson,
+            allowDoubleBooking);
     }
 }

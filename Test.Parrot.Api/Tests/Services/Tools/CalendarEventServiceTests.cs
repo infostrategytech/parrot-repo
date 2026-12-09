@@ -666,3 +666,288 @@ public sealed class CalendarEventRescheduleTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 }
+
+// Availability guard: CreateAsync and RescheduleAsync reject a slot that Google says is busy.
+// CheckAvailabilityAsync: a standalone query that returns busy intervals.
+public sealed class CalendarEventAvailabilityTests
+{
+    private const string Mine = "ws-mine";
+    private const string Lagos = "Africa/Lagos";
+
+    // 1 December 2026, 09:00 UTC.
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+
+    private readonly FakeToolConnectionRepository _connections = new();
+    private readonly FakeCalendarEventRepository _events = new();
+    private readonly FakeConnectionDirectory _channels = new();
+    private readonly FakeNoteStore _notes = new();
+    private readonly FakeGoogleAccessTokens _tokens = new(new FakeToolCredentialProtector());
+    private readonly FakeGoogleCalendarClient _calendar = new();
+    private readonly Guid _whatsApp = Guid.NewGuid();
+    private readonly ToolConnection _connection;
+
+    public CalendarEventAvailabilityTests()
+    {
+        _channels.Channels[Mine] = [_whatsApp];
+        _connection = new ToolConnection
+        {
+            WorkspaceId = Mine,
+            ToolId = ToolCatalog.GoogleCalendar,
+            Status = ToolConnectionStatus.Connected,
+            AccountName = "owner@business.test",
+            GrantedActions = ["create-events"],
+            RefreshTokenEncrypted = "enc:refresh-1",
+            Revision = 4,
+        };
+        _connections.Connections.Add(_connection);
+    }
+
+    // --- CreateAsync guard ---
+
+    [Fact]
+    public async Task CreateAsync_WhenSlotIsAlreadyBooked_ThrowsValidationAndDoesNotCallGoogle()
+    {
+        // 2 Dec 10:00–11:00 Lagos = 09:00–10:00 UTC.
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0)));
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.SlotTaken, error.Message);
+        Assert.Empty(_calendar.Inserted);
+        Assert.Empty(_events.Events);
+        Assert.Empty(_notes.Added);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenSlotIsPartiallyOverlapping_ThrowsValidation()
+    {
+        // A meeting that starts 30 min into the requested slot.
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 2, 9, 30, 0), new DateTime(2026, 12, 2, 10, 30, 0)));
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.SlotTaken, error.Message);
+        Assert.Empty(_calendar.Inserted);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenBusyCheckFailsWithGoogleBusy_ThrowsServiceUnavailable()
+    {
+        _calendar.BusyFails = GoogleCalendarFailure.Busy;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.Busy, error.Message);
+        Assert.Empty(_calendar.Inserted);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenBusyCheckReturnsAccessLost_SkipsCheckAndProceedsWithInsert()
+    {
+        // Protects against calendar.events.owned not covering FreeBusy in production:
+        // the check should degrade gracefully so the booking still goes through.
+        _calendar.BusyFails = GoogleCalendarFailure.AccessLost;
+
+        CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        Assert.Single(_calendar.Inserted);
+        Assert.NotNull(result.Id);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status); // must NOT be marked NeedsAttention
+    }
+
+    // --- RescheduleAsync guard ---
+
+    [Fact]
+    public async Task RescheduleAsync_WhenNewSlotIsAlreadyBooked_ThrowsValidationAndDoesNotUpdateGoogle()
+    {
+        CalendarEvent ev = AddEvent();
+        // 3 Dec 14:00–15:00 Lagos = 13:00–14:00 UTC — same as NewTime().
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 3, 13, 0, 0), new DateTime(2026, 12, 3, 14, 0, 0)));
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.SlotTaken, error.Message);
+        Assert.Empty(_calendar.Updated);
+        Assert.Equal(new DateTime(2026, 12, 2, 9, 0, 0), _events.Events.Single().StartsAt);  // unchanged
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenBusyCheckFailsWithGoogleBusy_ThrowsServiceUnavailable()
+    {
+        CalendarEvent ev = AddEvent();
+        _calendar.BusyFails = GoogleCalendarFailure.Busy;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.Busy, error.Message);
+        Assert.Empty(_calendar.Updated);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenBusyCheckReturnsAccessLost_SkipsCheckAndProceedsWithUpdate()
+    {
+        CalendarEvent ev = AddEvent();
+        _calendar.BusyFails = GoogleCalendarFailure.AccessLost;
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default);
+
+        Assert.Single(_calendar.Updated);
+        Assert.Equal(ev.Id, result.Id);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status); // must NOT be marked NeedsAttention
+    }
+
+    // --- CheckAvailabilityAsync ---
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenFree_ReturnsEmpty()
+    {
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> result = await Service().CheckAvailabilityAsync(
+            Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default);
+
+        Assert.Empty(result);
+        Assert.Equal(1, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenBusy_ReturnsBusyPeriods()
+    {
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0)));
+
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> result = await Service().CheckAvailabilityAsync(
+            Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default);
+
+        (DateTime StartsAt, DateTime EndsAt) period = Assert.Single(result);
+        Assert.Equal(new DateTime(2026, 12, 2, 9, 0, 0), period.StartsAt);
+        Assert.Equal(new DateTime(2026, 12, 2, 10, 0, 0), period.EndsAt);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenNotConnected_ThrowsValidation()
+    {
+        _connections.Connections.Clear();
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));
+
+        Assert.Equal(CalendarEventService.NotConnected, error.Message);
+        Assert.Equal(0, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenNeedsReconnecting_ThrowsValidation()
+    {
+        _connection.Status = ToolConnectionStatus.NeedsAttention;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));
+
+        Assert.Equal(CalendarEventService.Reconnect, error.Message);
+        Assert.Equal(0, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenGoogleIsBusy_ThrowsServiceUnavailable()
+    {
+        _calendar.BusyFails = GoogleCalendarFailure.Busy;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));
+
+        Assert.Equal(CalendarEventService.Busy, error.Message);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenFreeBusyReturnsAccessLost_ThrowsServiceUnavailableWithoutMarkingNeedsAttention()
+    {
+        // AccessLost on FreeBusy likely means insufficient scope (calendar.events.owned doesn't cover /freeBusy),
+        // not genuine revocation — so the connection must NOT be marked NeedsAttention.
+        _calendar.BusyFails = GoogleCalendarFailure.AccessLost;
+
+        ServiceUnavailableException error = await Assert.ThrowsAsync<ServiceUnavailableException>(() =>
+            Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));
+
+        Assert.Contains("create_appointment", error.Message);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status);
+    }
+
+    [Fact]
+    public async Task CheckAvailabilityAsync_WhenTokenRejected_MarksNeedsAttentionAndThrowsValidation()
+    {
+        _calendar.BusyFails = GoogleCalendarFailure.TokenRejected;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CheckAvailabilityAsync(Mine, new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0), default));
+
+        Assert.Equal(CalendarEventService.Reconnect, error.Message);
+        Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
+    }
+
+    // --- AllowDoubleBooking bypass ---
+
+    [Fact]
+    public async Task CreateAsync_WhenAllowDoubleBookingIsOn_SkipsCheckAndProceedsWithInsert()
+    {
+        _connection.SettingsJson = new GoogleCalendarConnectionSettings { AllowDoubleBooking = true }.ToJson();
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0)));
+
+        CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        Assert.Single(_calendar.Inserted);
+        Assert.NotNull(result.Id);
+        Assert.Equal(0, _calendar.BusyCalls); // guard was not called
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenAllowDoubleBookingIsOn_SkipsCheckAndProceedsWithUpdate()
+    {
+        _connection.SettingsJson = new GoogleCalendarConnectionSettings { AllowDoubleBooking = true }.ToJson();
+        CalendarEvent ev = AddEvent();
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 3, 13, 0, 0), new DateTime(2026, 12, 3, 14, 0, 0)));
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default);
+
+        Assert.Single(_calendar.Updated);
+        Assert.Equal(ev.Id, result.Id);
+        Assert.Equal(0, _calendar.BusyCalls); // guard was not called
+    }
+
+    // 2 Dec 2026, 10:00 Lagos = 09:00 UTC, 60 minutes.
+    private static CreateCalendarEventRequest Request() =>
+        new(Guid.NewGuid(), "Appointment with Ada", new DateTime(2026, 12, 2, 10, 0, 0), 60, Lagos, null);
+
+    // 3 Dec 2026, 14:00 Lagos = 13:00 UTC, 60 minutes.
+    private static RescheduleCalendarEventRequest NewTime() =>
+        new(new DateTime(2026, 12, 3, 14, 0, 0), 60, Lagos);
+
+    private CalendarEvent AddEvent()
+    {
+        CalendarEvent ev = new()
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = Mine,
+            ToolConnectionId = _connection.Id,
+            ChannelConnectionId = _whatsApp,
+            CustomerSender = "2348012345678",
+            Title = "Appointment with Ada",
+            StartsAt = new DateTime(2026, 12, 2, 9, 0, 0),
+            EndsAt = new DateTime(2026, 12, 2, 10, 0, 0),
+            TimeZone = Lagos,
+        };
+        _events.Events.Add(ev);
+        return ev;
+    }
+
+    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>());
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

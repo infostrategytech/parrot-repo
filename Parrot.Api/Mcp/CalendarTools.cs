@@ -33,7 +33,10 @@ public sealed class SchedulingTools(
         + "status: \"connected\" (you can book), \"not_connected\" (the owner hasn't connected a tool on the Tools page), "
         + "or \"needs_attention\" (the owner needs to reconnect the tool on the Tools page). "
         + "When connected, booking_type is either \"direct\" (you pick the time — call create_appointment) "
-        + "or \"link\" (the customer picks their own time — call get_booking_options then create_scheduling_link).")]
+        + "or \"link\" (the customer picks their own time — call get_booking_options then create_scheduling_link). "
+        + "For direct booking, allow_overlapping_appointments tells you whether the workspace has turned off the overlap guard. "
+        + "When false (default), create_appointment and reschedule_appointment reject a slot that is already booked — use check_availability first. "
+        + "When true, bookings are added regardless of what is already on the calendar.")]
     public async Task<JsonElement> GetSchedulingStatus(CancellationToken ct = default)
     {
         string workspace = Workspace();
@@ -49,7 +52,7 @@ public sealed class SchedulingTools(
                 _ => "not_connected",
             };
             return response.Status == CalendarStatus.Connected
-                ? JsonSerializer.SerializeToElement(new { status, booking_type = "direct" }, Json)
+                ? JsonSerializer.SerializeToElement(new { status, booking_type = "direct", allow_overlapping_appointments = response.AllowDoubleBooking }, Json)
                 : JsonSerializer.SerializeToElement(new { status }, Json);
         }
 
@@ -108,6 +111,51 @@ public sealed class SchedulingTools(
         }
     }
 
+    [McpServerTool(Name = "check_availability", Title = "Check availability", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Checks whether the workspace calendar has a free slot at a given time. "
+        + "Only call when get_scheduling_status returns booking_type: \"direct\". "
+        + "Use it when a customer asks whether a specific time is available before committing to a booking. "
+        + "start_unix is the proposed start as a Unix timestamp (whole seconds, UTC). "
+        + "Returns available: true when the slot is free, or available: false with a conflicts list when it is not. "
+        + "Note: create_appointment and reschedule_appointment also enforce this — they reject an already-booked slot with an error.")]
+    public async Task<JsonElement> CheckAvailability(
+        [Description("When the slot starts, as a Unix timestamp (whole seconds, UTC).")] long start_unix,
+        [Description("How long the slot is in minutes, 5 to 720. Defaults to 60.")] int duration_minutes = 60,
+        CancellationToken ct = default)
+    {
+        string workspace = Workspace();
+        string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
+        if (schedulingProvider != ToolCatalog.GoogleCalendar)
+        {
+            throw new McpException("check_availability is only available when booking_type is \"direct\". Use get_booking_options for link-based booking.");
+        }
+
+        DateTime fromUtc = DateTime.UnixEpoch.AddSeconds(start_unix);
+        DateTime toUtc = fromUtc.AddMinutes(duration_minutes > 0 ? duration_minutes : 60);
+        try
+        {
+            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await calendarEvents.CheckAvailabilityAsync(workspace, fromUtc, toUtc, ct);
+            return JsonSerializer.SerializeToElement(new
+            {
+                available = busy.Count == 0,
+                conflicts = busy.Select(p => new
+                {
+                    starts_at_unix = new DateTimeOffset(p.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
+                    ends_at_unix = new DateTimeOffset(p.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
+                }),
+            }, Json);
+        }
+        catch (Exception ex) when (ex is ValidationException or NotFoundException)
+        {
+            throw new McpException(ex.Message);
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
     [McpServerTool(Name = "create_appointment", Title = "Book an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
         "Books an appointment at a specific time from the open conversation. "
@@ -115,6 +163,7 @@ public sealed class SchedulingTools(
         + "The customer is not notified or invited; the team sees a note in the conversation with the event details and a link. "
         + "start_unix is the Unix timestamp (whole seconds, UTC) for when the event starts. "
         + "Returns the calendar link; share it with the customer when they'd find it useful. "
+        + "Returns an error when the slot is already booked — use check_availability first if you want to confirm a time before committing. "
         + "On a 503 (calendar service busy), wait a moment and retry with the same request_id to avoid a duplicate event.")]
     public async Task<JsonElement> CreateAppointment(
         [Description("The conversation's connection id.")] Guid connection_id,
@@ -183,6 +232,7 @@ public sealed class SchedulingTools(
         + "Updates the calendar and leaves a rescheduling note in the original conversation. "
         + "new_start_unix is the new start time as a Unix timestamp (whole seconds, UTC). "
         + "Returns the updated event details; share the link with the customer when they'd find it useful. "
+        + "Returns an error when the new slot is already booked — use check_availability first if you want to confirm the new time before committing. "
         + "On a 503 (calendar service busy), wait a moment and retry.")]
     public async Task<JsonElement> RescheduleAppointment(
         [Description("The event_id returned by create_appointment.")] Guid event_id,

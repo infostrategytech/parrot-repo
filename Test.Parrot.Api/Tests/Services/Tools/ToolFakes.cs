@@ -184,12 +184,20 @@ internal sealed class FakeGoogleAccessTokens(IToolCredentialProtector protector)
 
 internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
 {
+    /// <summary>Failure applied to InsertEventAsync, DeleteEventAsync, and UpdateEventTimesAsync.</summary>
     public GoogleCalendarFailure? Fails { get; set; }
 
-    /// <summary>Fails only the first this many calls, with <see cref="Fails"/>.</summary>
+    /// <summary>Fails only the first this many calls (Insert/Delete/Update), with <see cref="Fails"/>.</summary>
     public int? FailFirst { get; set; }
 
+    /// <summary>Failure applied only to ListBusyPeriodsAsync (independent of <see cref="Fails"/>).</summary>
+    public GoogleCalendarFailure? BusyFails { get; set; }
+
+    /// <summary>Periods returned by ListBusyPeriodsAsync when it doesn't fail.</summary>
+    public List<(DateTime StartsAt, DateTime EndsAt)> BusyPeriods { get; } = [];
+
     public int Calls { get; private set; }
+    public int BusyCalls { get; private set; }
 
     public List<(string AccessToken, GoogleCalendarEvent Event)> Inserted { get; } = [];
     public List<(string AccessToken, string EventId)> Deleted { get; } = [];
@@ -229,6 +237,18 @@ internal sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
 
         Updated.Add((accessToken, eventId, start, end, timeZone));
         return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)>> ListBusyPeriodsAsync(string accessToken, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
+    {
+        BusyCalls++;
+        if (BusyFails is { } failure)
+        {
+            return Task.FromException<IReadOnlyList<(DateTime, DateTime)>>(new GoogleCalendarException(failure, $"Google Calendar refused: {failure}."));
+        }
+
+        IReadOnlyList<(DateTime, DateTime)> overlapping = [.. BusyPeriods.Where(p => p.StartsAt < toUtc && p.EndsAt > fromUtc)];
+        return Task.FromResult(overlapping);
     }
 }
 

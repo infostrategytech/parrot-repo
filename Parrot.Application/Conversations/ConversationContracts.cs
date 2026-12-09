@@ -185,7 +185,7 @@ public interface IConversationFlagStore
 }
 
 /// <summary>A single message excerpt from a search result, to show in the rail alongside the customer name.</summary>
-public sealed record ConversationSnippet(string Text, bool Outgoing, DateTime SentAt);
+public sealed record ConversationSnippet(string Text, bool Outgoing, DateTime SentAt, string? MessageId = null);
 
 /// <summary>
 /// One matching conversation from a workspace-scoped search. <see cref="Snippets"/> holds up to two message

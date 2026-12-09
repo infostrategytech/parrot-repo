@@ -77,6 +77,16 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
     public async Task<ActionResult<ToolConnectionResponse>> ConfigureSetup(Guid setupId, [FromBody] ConfigureToolRequest request, CancellationToken ct) =>
         Ok(await setups.ConfigureAsync(WorkspaceId, User.UserId(), setupId, request, ct));
 
+    [HttpPut("connections/{connectionId:guid}/google-calendar/settings")]
+    [EndpointSummary("Update Google Calendar settings")]
+    [EndpointDescription("Updates settings on an already-connected Google Calendar. AllowDoubleBooking: when true, the booking guard is bypassed so overlapping events are allowed.")]
+    [ProducesResponseType(typeof(ToolConnectionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ToolConnectionResponse>> UpdateGoogleCalendarSettings(Guid connectionId,
+        [FromBody] UpdateGoogleCalendarSettingsRequest request, CancellationToken ct) =>
+        Ok(await tools.UpdateGoogleCalendarSettingsAsync(WorkspaceId, User.UserId(), connectionId, request, ct));
+
     [HttpDelete("connections/{connectionId:guid}")]
     [EndpointSummary("Disconnect a tool")]
     [EndpointDescription("Removes the connection and its token. Events it already made stay in the provider. expectedRevision is the connection's revision last read: a change made meanwhile is a 409. A connection that isn't this workspace's is a 404, the same as one that doesn't exist.")]
