@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Parrot.Application.Data;
 using Parrot.Application.DTOs.Teams;
 using Parrot.Application.Email;
 using Parrot.Application.Logging;
@@ -75,6 +76,7 @@ public sealed class TeamService : ITeamService
     private readonly InviteTokens _tokens;
     private readonly TimeProvider _clock;
     private readonly IAppLogger<TeamService> _logger;
+    private readonly IUnitOfWork _unitOfWork;
 
     public TeamService(
         ITeamRepository team,
@@ -86,7 +88,8 @@ public sealed class TeamService : ITeamService
         IWebHostEnvironment env,
         InviteTokens tokens,
         TimeProvider clock,
-        IAppLogger<TeamService> logger)
+        IAppLogger<TeamService> logger,
+        IUnitOfWork unitOfWork)
     {
         _team = team;
         _workspaces = workspaces;
@@ -98,6 +101,7 @@ public sealed class TeamService : ITeamService
         _tokens = tokens;
         _clock = clock;
         _logger = logger;
+        _unitOfWork = unitOfWork;
     }
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
@@ -476,14 +480,23 @@ public sealed class TeamService : ITeamService
                 throw new ConflictException("You own these workspaces already.");
             }
 
-            // The link reached this address's inbox and was opened signed in as it: that proves it.
-            if (!user.EmailConfirmed)
+            // One commit: the address proved, the grants, and the invite marked used. Apart, a failure after the
+            // grants left access given with the invite still open to be used again.
+            await _unitOfWork.ExecuteAsync(async _ =>
             {
-                user.EmailConfirmed = true;
-                await _userManager.UpdateAsync(user);
-            }
+                // The link reached this address's inbox and was opened signed in as it: that proves it.
+                if (!user.EmailConfirmed)
+                {
+                    user.EmailConfirmed = true;
+                    IdentityResult proved = await _userManager.UpdateAsync(user);
+                    if (!proved.Succeeded)
+                    {
+                        throw new ValidationException(proved.Errors.Select(e => e.Description));
+                    }
+                }
 
-            await GrantAsync(invite, userId);
+                await GrantAsync(invite, userId);
+            });
         }
 
         // Start in the first workspace the invite reaches that still exists.
@@ -516,7 +529,8 @@ public sealed class TeamService : ITeamService
         invite.AcceptedAt = Now;
         invite.AcceptedByUserId = userId;
         await _team.UpdateInviteAsync(invite);
-        await _access.ForgetAsync(invite.OwnerId, userId);
+        // Once it's committed: cleared any sooner, a request in between could cache the access as it was.
+        await _unitOfWork.AfterCommitAsync(() => _access.ForgetAsync(invite.OwnerId, userId));
 
         using (_logger.BeginEntityScope("Team", invite.OwnerId))
         {

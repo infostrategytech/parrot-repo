@@ -10,6 +10,8 @@ public static class RateLimitPolicies
     public const string ResetPassword = "auth:reset-password";
     public const string ChangePassword = "auth:change-password";
     public const string TwoFactorSettings = "auth:two-factor-settings";
+    public const string TwoFactorVerify = "auth:two-factor-verify";
+    public const string TwoFactorResend = "auth:two-factor-resend";
     public const string Refresh = "auth:refresh";
     public const string WhatsAppWebhook = "webhooks:whatsapp";
     public const string FacebookWebhook = "webhooks:facebook";

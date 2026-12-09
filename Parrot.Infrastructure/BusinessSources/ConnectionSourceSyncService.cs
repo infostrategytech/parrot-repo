@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Parrot.Application.BusinessSources;
 using Parrot.Application.Logging;
 using Parrot.Domain.Entities;
@@ -30,8 +29,8 @@ public sealed class ConnectionSourceSyncService : IConnectionSourceSyncService
 
     public async Task SyncWhatsAppProfileAsync(string workspaceId, Guid connectionId, string phoneNumberId, CancellationToken ct = default)
     {
-        await using IDbContextTransaction tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // One commit for the source rows and the snapshot event; part of the caller's unit of work when there is one.
+        await DbTransactions.RunAsync(_db, async _ =>
         {
             BusinessSource source = new BusinessSource
             {
@@ -47,22 +46,16 @@ public sealed class ConnectionSourceSyncService : IConnectionSourceSyncService
             await _sources.UpsertAsync(source, ct);
             await _db.SaveChangesAsync(ct);
             await _publisher.PublishAsync(workspaceId, SnapshotTrigger.ChannelConnected, ct);
-            await tx.CommitAsync(ct);
+        }, ct);
 
-            _logger.LogInformation("whatsapp.profile.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} PhoneNumberId={PhoneNumberId}",
-                workspaceId, connectionId, phoneNumberId);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+        _logger.LogInformation("whatsapp.profile.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} PhoneNumberId={PhoneNumberId}",
+            workspaceId, connectionId, phoneNumberId);
     }
 
     public async Task SyncWhatsAppCatalogAsync(string workspaceId, Guid connectionId, string? catalogId, CancellationToken ct = default)
     {
-        await using IDbContextTransaction tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // One commit for the source rows and the snapshot event; part of the caller's unit of work when there is one.
+        await DbTransactions.RunAsync(_db, async _ =>
         {
             if (catalogId is not null)
             {
@@ -95,22 +88,16 @@ public sealed class ConnectionSourceSyncService : IConnectionSourceSyncService
             }
 
             await _publisher.PublishAsync(workspaceId, SnapshotTrigger.CatalogSynced, ct);
-            await tx.CommitAsync(ct);
+        }, ct);
 
-            _logger.LogInformation("whatsapp.catalog.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} CatalogId={CatalogId}",
-                workspaceId, connectionId, catalogId);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+        _logger.LogInformation("whatsapp.catalog.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} CatalogId={CatalogId}",
+            workspaceId, connectionId, catalogId);
     }
 
     public async Task SyncInstagramProfileAsync(string workspaceId, Guid connectionId, string accountId, string username, CancellationToken ct = default)
     {
-        await using IDbContextTransaction tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // One commit for the source rows and the snapshot event; part of the caller's unit of work when there is one.
+        await DbTransactions.RunAsync(_db, async _ =>
         {
             BusinessSource source = new BusinessSource
             {
@@ -127,22 +114,16 @@ public sealed class ConnectionSourceSyncService : IConnectionSourceSyncService
             await _sources.UpsertAsync(source, ct);
             await _db.SaveChangesAsync(ct);
             await _publisher.PublishAsync(workspaceId, SnapshotTrigger.ChannelConnected, ct);
-            await tx.CommitAsync(ct);
+        }, ct);
 
-            _logger.LogInformation("instagram.profile.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} AccountId={AccountId}",
-                workspaceId, connectionId, accountId);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+        _logger.LogInformation("instagram.profile.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} AccountId={AccountId}",
+            workspaceId, connectionId, accountId);
     }
 
     public async Task SyncFacebookPageAsync(string workspaceId, Guid connectionId, string pageId, string pageName, CancellationToken ct = default)
     {
-        await using IDbContextTransaction tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // One commit for the source rows and the snapshot event; part of the caller's unit of work when there is one.
+        await DbTransactions.RunAsync(_db, async _ =>
         {
             BusinessSource source = new BusinessSource
             {
@@ -159,52 +140,34 @@ public sealed class ConnectionSourceSyncService : IConnectionSourceSyncService
             await _sources.UpsertAsync(source, ct);
             await _db.SaveChangesAsync(ct);
             await _publisher.PublishAsync(workspaceId, SnapshotTrigger.ChannelConnected, ct);
-            await tx.CommitAsync(ct);
+        }, ct);
 
-            _logger.LogInformation("facebook.page.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} PageId={PageId}",
-                workspaceId, connectionId, pageId);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+        _logger.LogInformation("facebook.page.source.synced WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} PageId={PageId}",
+            workspaceId, connectionId, pageId);
     }
 
     public async Task DeactivateConnectionSourcesAsync(string workspaceId, Guid connectionId, CancellationToken ct = default)
     {
-        await using IDbContextTransaction tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // One commit for the source rows and the snapshot event; part of the caller's unit of work when there is one.
+        await DbTransactions.RunAsync(_db, async _ =>
         {
             await _sources.DeactivateByConnectionAsync(workspaceId, connectionId, DateTime.UtcNow, ct);
             await _db.SaveChangesAsync(ct);
             await _publisher.PublishAsync(workspaceId, SnapshotTrigger.ChannelDisconnected, ct);
-            await tx.CommitAsync(ct);
+        }, ct);
 
-            _logger.LogInformation("connection.sources.deactivated WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}",
-                workspaceId, connectionId);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+        _logger.LogInformation("connection.sources.deactivated WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}",
+            workspaceId, connectionId);
     }
 
     public async Task PublishWorkspaceCreatedAsync(string workspaceId, CancellationToken ct = default)
     {
-        await using IDbContextTransaction tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // One commit for the source rows and the snapshot event; part of the caller's unit of work when there is one.
+        await DbTransactions.RunAsync(_db, async _ =>
         {
             await _publisher.PublishAsync(workspaceId, SnapshotTrigger.WorkspaceCreated, ct);
-            await tx.CommitAsync(ct);
+        }, ct);
 
-            _logger.LogInformation("workspace.created.snapshot_queued WorkspaceId={WorkspaceId}", workspaceId);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+        _logger.LogInformation("workspace.created.snapshot_queued WorkspaceId={WorkspaceId}", workspaceId);
     }
 }

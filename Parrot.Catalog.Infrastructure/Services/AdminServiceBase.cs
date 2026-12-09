@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Parrot.Catalog.Application.Events;
 using Parrot.Catalog.Application.Tenancy;
@@ -49,20 +48,23 @@ public abstract class AdminServiceBase
             return inner;
         }
 
-        await using IDbContextTransaction tx = await Db.Database.BeginTransactionAsync(ct);
+        // On the shared engine: a failure rolls back and forgets what was staged, so nothing of it reaches a later
+        // save on this context.
         ItemEvents.Reset();
         try
         {
-            await EnsureTenantAsync(ct);
-            T result = await work(ct);
-            await SaveAsync(ct);
+            return await CatalogTransactions.RunAsync(Db, async c =>
+            {
+                await EnsureTenantAsync(c);
+                T result = await work(c);
+                await SaveAsync(c);
 
-            // One whole-item event per product touched, read after every row is saved,
-            // so it describes the item as committed (hidden flag and photos included).
-            await ItemEvents.WriteAsync(ct);
-            await SaveAsync(ct);
-            await tx.CommitAsync(ct);
-            return result;
+                // One whole-item event per product touched, read after every row is saved,
+                // so it describes the item as committed (hidden flag and photos included).
+                await ItemEvents.WriteAsync(c);
+                await SaveAsync(c);
+                return result;
+            }, ct);
         }
         catch (PostgresException ex)
         {
