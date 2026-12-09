@@ -20,7 +20,9 @@ public sealed class TwoFactorRequiredException(TwoFactorChallengeResponse challe
 
 /// <summary>
 /// Email two-factor: when it's on, every sign-in (password, Google or Facebook) ends with a 6-digit code emailed to the
-/// account, and turning it on or off takes the password (and, to turn on, a code, which proves the mailbox).
+/// account, and turning it on or off takes the password (and, to turn on, a code, which proves the mailbox). An account
+/// with no password (made with Google or Facebook) proves itself by the emailed code alone: to turn on, the setup code;
+/// to turn off, a code of its own (<see cref="BeginDisableAsync"/>).
 ///
 /// Nothing is stored per challenge. The challenge id is a time-limited, encrypted note of who is signing in and a
 /// random nonce; the code is Identity's email TOTP for a purpose that includes that nonce, so a code only works for
@@ -42,6 +44,7 @@ public sealed class TwoFactorService(
 
     private const string SignInPurpose = "signin";
     private const string SetupPurpose = "setup";
+    private const string DisablePurpose = "disable";
 
     private readonly ITimeLimitedDataProtector _protector =
         protection.CreateProtector("Parrot.Auth.TwoFactor.v1").ToTimeLimitedDataProtector();
@@ -95,7 +98,10 @@ public sealed class TwoFactorService(
             user.TwoFactorEnabled ? [EmailMethod] : []);
     }
 
-    /// <summary>Checks the password and emails a code; two-factor is on only once that code comes back.</summary>
+    /// <summary>
+    /// Checks the password (an account without one skips it) and emails a code; two-factor is on only once that code
+    /// comes back.
+    /// </summary>
     public async Task<TwoFactorSetupResponse> BeginSetupAsync(string userId, string? currentPassword)
     {
         ApplicationUser user = await FindAsync(userId);
@@ -104,7 +110,11 @@ public sealed class TwoFactorService(
             throw new ConflictException("Two-factor authentication is already on.");
         }
 
-        await CheckPasswordAsync(user, currentPassword);
+        if (await users.HasPasswordAsync(user))
+        {
+            await CheckPasswordAsync(user, currentPassword);
+        }
+
         (string id, DateTime expires) = await IssueAsync(user, SetupPurpose);
         return new TwoFactorSetupResponse(id, user.Email!, expires);
     }
@@ -140,10 +150,41 @@ public sealed class TwoFactorService(
         return await ReadAsync(userId);
     }
 
-    public async Task<AccountSecurityResponse> DisableAsync(string userId, string? currentPassword)
+    /// <summary>
+    /// For an account without a password: emails the code that turns two-factor off (<see cref="DisableAsync"/> with
+    /// it). An account with a password turns it off with the password instead (400).
+    /// </summary>
+    public async Task<TwoFactorSetupResponse> BeginDisableAsync(string userId)
     {
         ApplicationUser user = await FindAsync(userId);
-        await CheckPasswordAsync(user, currentPassword);
+        if (!user.TwoFactorEnabled)
+        {
+            throw new ConflictException("Two-factor authentication is already off.");
+        }
+
+        if (await users.HasPasswordAsync(user))
+        {
+            throw new ValidationException("Enter your password to turn off two-factor authentication.");
+        }
+
+        await RefuseIfLockedAsync(user, signingIn: false);
+        (string id, DateTime expires) = await IssueAsync(user, DisablePurpose);
+        return new TwoFactorSetupResponse(id, user.Email!, expires);
+    }
+
+    /// <summary>With the password; or, for an account without one, the code <see cref="BeginDisableAsync"/> emailed.</summary>
+    public async Task<AccountSecurityResponse> DisableAsync(string userId, string? currentPassword, string? disableId = null, string? code = null)
+    {
+        ApplicationUser user = await FindAsync(userId);
+        if (await users.HasPasswordAsync(user))
+        {
+            await CheckPasswordAsync(user, currentPassword);
+        }
+        else
+        {
+            (ApplicationUser owner, string nonce, _) = await OpenAsync(disableId, DisablePurpose, userId);
+            await CheckCodeAsync(owner, DisablePurpose, nonce, code);
+        }
 
         if (user.TwoFactorEnabled)
         {
@@ -278,15 +319,19 @@ public sealed class TwoFactorService(
 
         string code = DevelopmentCode() ?? await users.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider, Purpose(purpose, nonce));
         bool signingIn = purpose == SignInPurpose;
-        string subject = signingIn ? "Your Parrot sign-in code" : "Your Parrot code to turn on two-factor authentication";
-        string lead = signingIn
-            ? "Enter this code in Parrot to finish signing in:"
+        bool disabling = purpose == DisablePurpose;
+        string subject = signingIn ? "Your Parrot sign-in code"
+            : disabling ? "Your Parrot code to turn off two-factor authentication"
+            : "Your Parrot code to turn on two-factor authentication";
+        string lead = signingIn ? "Enter this code in Parrot to finish signing in:"
+            : disabling ? "Enter this code in Parrot to turn off two-factor authentication:"
             : "Enter this code in Parrot to turn on two-factor authentication:";
         string warning = signingIn
             ? "If you didn't just sign in, someone has your password: change it now."
-            : "If you didn't ask for this, someone may be signed in to your account: change your password now.";
+            : "If you didn't ask for this, someone may be signed in to your account: sign out your other devices in Settings › Security.";
+        string heading = signingIn ? "Finish signing in" : disabling ? "Turn off two-factor authentication" : "Turn on two-factor authentication";
         string body = $"""
-            <h2>{(signingIn ? "Finish signing in" : "Turn on two-factor authentication")}</h2>
+            <h2>{heading}</h2>
             <p>{lead}</p>
             <p style="font-size:28px;font-weight:700;letter-spacing:6px;font-family:monospace">{code}</p>
             <p>It expires in 5 minutes.</p>
