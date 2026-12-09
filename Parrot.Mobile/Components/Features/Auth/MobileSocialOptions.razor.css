@@ -1,6 +1,8 @@
 .mobile-social { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); }
 /* Google and Facebook keep the same space between them as the buttons around them. */
 .mobile-social__buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-md); }
+/* Compact: the two on one row, each half the width. */
+.mobile-social__buttons--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mobile-social__divider {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
