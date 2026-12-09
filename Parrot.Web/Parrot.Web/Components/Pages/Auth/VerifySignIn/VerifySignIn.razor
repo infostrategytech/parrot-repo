@@ -187,7 +187,7 @@ else
         {
             // An email has to be sent before there's a code to type.
             _switching = true;
-            try { await TwoFactor.SendEmailCodeAsync(_challenge!.Id); }
+            try { Renew(await TwoFactor.SendEmailCodeAsync(_challenge!.Id)); }
             catch (TwoFactorSignInException ex) { _switchError = ex.Message; _ended = ex.Problem is TwoFactorProblem.SignInExpired or TwoFactorProblem.TooManyAttempts; return; }
             catch { _switchError = "The code couldn't be sent. Try again."; return; }
             finally { _switching = false; }
@@ -225,12 +225,13 @@ else
     {
         try
         {
-            await TwoFactor.SendEmailCodeAsync(_challenge!.Id, token);
+            Renew(await TwoFactor.SendEmailCodeAsync(_challenge!.Id, token));
             return null;
         }
         catch (TwoFactorSignInException ex)
         {
-            _ended = true;
+            // Too soon, or the email couldn't go: ask again shortly. Anything else ends the sign-in.
+            _ended = ex.Problem is not TwoFactorProblem.NotSent;
             StateHasChanged();
             return ex.Message;
         }
@@ -243,6 +244,14 @@ else
         {
             return "Something went wrong on our side. Try again in a moment.";
         }
+    }
+
+    // A resend gives the sign-in another 10 minutes under a new challenge id: finish with that one from now on.
+    private void Renew(string? id)
+    {
+        if (_challenge is null || string.IsNullOrEmpty(id) || id == _challenge.Id) return;
+        _challenge = _challenge with { Id = id };
+        SignIn.Start(_challenge);
     }
 
     private async Task RecoverAsync()

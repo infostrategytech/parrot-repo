@@ -39,7 +39,7 @@ public sealed record TwoFactorSignInResult(AuthResponse Session, string? Remembe
 /// WrongCode: try again. TooManyAttempts and SignInExpired: nothing typed here can work, start the sign-in again.
 /// CodeExpired: an emailed code ran out; a new one is a tap away.
 /// </summary>
-public enum TwoFactorProblem { WrongCode, TooManyAttempts, CodeExpired, SignInExpired }
+public enum TwoFactorProblem { WrongCode, TooManyAttempts, CodeExpired, SignInExpired, NotSent }
 
 /// <summary>Why a code didn't sign in, in words to show under the boxes.</summary>
 public sealed class TwoFactorSignInException(string message, TwoFactorProblem problem) : Exception(message)
@@ -55,8 +55,11 @@ public interface ITwoFactorSignIn
 
     Task<TwoFactorSignInResult> RecoverAsync(string challengeId, string recoveryCode, CancellationToken ct = default);
 
-    /// <summary>Emails a code: when switching to email from the app, or again. The one before stops working.</summary>
-    Task SendEmailCodeAsync(string challengeId, CancellationToken ct = default);
+    /// <summary>
+    /// Emails a code: when switching to email from the app, or again. Answers with the challenge id to finish with from
+    /// now on (a resend gives the sign-in more time); codes already emailed still work with it.
+    /// </summary>
+    Task<string?> SendEmailCodeAsync(string challengeId, CancellationToken ct = default);
 }
 
 /// <summary>The API has no second step yet, so it never sends a challenge and this is never reached.</summary>
@@ -64,7 +67,7 @@ public sealed class UnavailableTwoFactorSignIn : ITwoFactorSignIn
 {
     public Task<TwoFactorSignInResult> VerifyAsync(string challengeId, string code, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<TwoFactorSignInResult> RecoverAsync(string challengeId, string recoveryCode, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task SendEmailCodeAsync(string challengeId, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<string?> SendEmailCodeAsync(string challengeId, CancellationToken ct = default) => throw new NotSupportedException();
 }
 
 /// <summary>

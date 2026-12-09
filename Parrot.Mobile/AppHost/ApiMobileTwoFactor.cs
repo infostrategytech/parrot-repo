@@ -45,7 +45,17 @@ public sealed class ApiMobileTwoFactor(MobileApiSession api) : IMobileTwoFactorS
     {
         if (api.PendingTwoFactor is not { } challenge) return "Log in again to get a new code.";
         using var response = await api.Http.PostAsJsonAsync("api/auth/two-factor/resend", new { challengeId = challenge.Id }, token);
-        if (response.IsSuccessStatusCode) return null;
+        if (response.IsSuccessStatusCode)
+        {
+            // The new challenge gives the sign-in another 10 minutes; codes already emailed still work with it.
+            try
+            {
+                if (await response.Content.ReadFromJsonAsync<Resent>(token) is { Id.Length: > 0 } resent)
+                    api.RenewPendingTwoFactor(challenge.Id, resent.Id);
+            }
+            catch (JsonException) { }
+            return null;
+        }
         return response.StatusCode == HttpStatusCode.TooManyRequests
             ? "Too many codes requested. Wait a few minutes, then try again."
             : await MobileApiSession.ProblemAsync(response, token);
@@ -187,5 +197,6 @@ public sealed class ApiMobileTwoFactor(MobileApiSession api) : IMobileTwoFactorS
     private static MobileSignInResult Problem(MobileSignInProblem problem) => new(null, problem);
 
     private sealed record Setup(string Id, string Email);
+    private sealed record Resent(string Id);
     private sealed record Security(bool TwoFactorEnabled, bool HasPassword = true);
 }

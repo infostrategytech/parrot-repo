@@ -336,7 +336,8 @@ builder.Services.AddRateLimiter(options =>
     options.OnRejected = async (ctx, cancellationToken) =>
     {
         HttpContext http = ctx.HttpContext;
-        bool resend = http.Request.Path.StartsWithSegments("/api/auth/resend-verification", StringComparison.OrdinalIgnoreCase);
+        bool resend = http.Request.Path.StartsWithSegments("/api/auth/resend-verification", StringComparison.OrdinalIgnoreCase)
+            || http.Request.Path.StartsWithSegments("/api/auth/two-factor/resend", StringComparison.OrdinalIgnoreCase);
 
         ErrorResponse body = new ErrorResponse
         {
@@ -384,6 +385,20 @@ builder.Services.AddRateLimiter(options =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => PerIp(3, 15)));
+
+    // Sign-in code resends: each sign-in is already held to 5, 20 seconds apart (TwoFactorService), so this only stops
+    // a flood. Per IP, an office signing in together shares it, which is why it isn't the 3 of resend-verification.
+    options.AddPolicy(RateLimitPolicies.TwoFactorResend, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => PerIp(20, 15)));
+
+    // Sign-in codes checked: wrong ones lock the account as wrong passwords do, so guessing is held there; this is
+    // its own budget so a busy office's log-ins don't use up its code checks.
+    options.AddPolicy(RateLimitPolicies.TwoFactorVerify, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => PerIp(30, 15)));
 
     // 3 forgot-password requests per IP per 15 minutes
     options.AddPolicy(RateLimitPolicies.ForgotPassword, ctx =>

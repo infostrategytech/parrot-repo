@@ -26,8 +26,14 @@ public sealed class TwoFactorRequiredException(TwoFactorChallengeResponse challe
 ///
 /// Nothing is stored per challenge. The challenge id is a time-limited, encrypted note of who is signing in and a
 /// random nonce; the code is Identity's email TOTP for a purpose that includes that nonce, so a code only works for
-/// the challenge it was sent for, and a password change (a new security stamp) voids every code out. A resend sends
-/// the code again for the same challenge. Wrong codes count toward the same lockout as wrong passwords.
+/// the challenge it was sent for, and a password change (a new security stamp) voids every code out. Wrong codes
+/// count toward the same lockout as wrong passwords.
+///
+/// A resend at sign-in answers with a new challenge id good for another <see cref="ChallengeLifetime"/>, so a slow
+/// email or a wait for the resend doesn't run the sign-in out; it keeps the nonce, so a code from an earlier email
+/// still works. The note carries when the sign-in started, how many resends it has had and when the last code went,
+/// so resends are capped (<see cref="MaxResends"/>, <see cref="ResendGap"/>, <see cref="SignInLimit"/>) without
+/// storing anything.
 /// </summary>
 public sealed class TwoFactorService(
     UserManager<ApplicationUser> users,
@@ -41,6 +47,15 @@ public sealed class TwoFactorService(
 {
     public const string EmailMethod = "email";
     public static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(10);
+
+    /// <summary>However many resends, a sign-in can't be finished later than this after it started.</summary>
+    public static readonly TimeSpan SignInLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>Codes a sign-in can ask for again; then it's started over.</summary>
+    public const int MaxResends = 5;
+
+    /// <summary>The least time between two codes for one sign-in (the apps wait 30 seconds before they offer one).</summary>
+    public static readonly TimeSpan ResendGap = TimeSpan.FromSeconds(20);
 
     private const string SignInPurpose = "signin";
     private const string SetupPurpose = "setup";
@@ -63,13 +78,44 @@ public sealed class TwoFactorService(
         return Challenge(id, user, expires);
     }
 
-    /// <summary>The same code again, for the same challenge.</summary>
+    /// <summary>
+    /// Emails a code again and answers with the challenge to finish with from now on: another
+    /// <see cref="ChallengeLifetime"/>, up to <see cref="SignInLimit"/> from the sign-in. Codes already sent still work.
+    /// </summary>
     public async Task<TwoFactorChallengeResponse> ResendSignInAsync(string? challengeId)
     {
-        (ApplicationUser user, string nonce, DateTime expires) = await OpenAsync(challengeId, SignInPurpose);
+        Opened challenge = await OpenNoteAsync(challengeId, SignInPurpose);
+        ApplicationUser user = challenge.User;
         await RefuseIfLockedAsync(user, signingIn: true);
-        await SendCodeAsync(user, SignInPurpose, nonce);
-        return Challenge(challengeId!, user, expires);
+
+        DateTimeOffset now = clock.GetUtcNow();
+        if (challenge.Resends >= MaxResends)
+        {
+            throw TwoFactorException.TooManyResends();
+        }
+
+        if (challenge.SentAt is { } sent && now - sent < ResendGap)
+        {
+            throw TwoFactorException.ResendTooSoon();
+        }
+
+        DateTimeOffset started = challenge.StartedAt ?? now;
+        DateTimeOffset expires = Min(now.Add(ChallengeLifetime), started.Add(SignInLimit));
+        string id = Protect(SignInPurpose, user.Id, challenge.Nonce, started, challenge.Resends + 1, now, expires);
+
+        if (!await SendCodeAsync(user, SignInPurpose, challenge.Nonce))
+        {
+            // Said now, rather than left to look like an email that's slow to come.
+            throw TwoFactorException.NotSent();
+        }
+
+        using (logger.BeginEntityScope("User", user.Id))
+        {
+            logger.LogInformation("Two-factor code sent again for sign-in ({Resends} of {Max}). Email: {Email}",
+                challenge.Resends + 1, MaxResends, user.Email);
+        }
+
+        return Challenge(id, user, expires.UtcDateTime);
     }
 
     /// <summary>The account whose sign-in the code finishes; the caller issues the session.</summary>
@@ -122,7 +168,11 @@ public sealed class TwoFactorService(
     public async Task<TwoFactorSetupResponse> ResendSetupAsync(string userId, string? setupId)
     {
         (ApplicationUser user, string nonce, DateTime expires) = await OpenAsync(setupId, SetupPurpose, userId);
-        await SendCodeAsync(user, SetupPurpose, nonce);
+        if (!await SendCodeAsync(user, SetupPurpose, nonce))
+        {
+            throw TwoFactorException.NotSent();
+        }
+
         return new TwoFactorSetupResponse(setupId!, user.Email!, expires);
     }
 
@@ -210,14 +260,32 @@ public sealed class TwoFactorService(
     private async Task<(string Id, DateTime ExpiresAt)> IssueAsync(ApplicationUser user, string purpose)
     {
         string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        DateTimeOffset expires = clock.GetUtcNow().Add(ChallengeLifetime);
-        string id = _protector.Protect($"{purpose}\n{user.Id}\n{nonce}", expires);
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset expires = now.Add(ChallengeLifetime);
+        string id = Protect(purpose, user.Id, nonce, now, 0, now, expires);
+        // A failed send leaves the challenge standing: the code page says so if a resend fails too.
         await SendCodeAsync(user, purpose, nonce);
         return (id, expires.UtcDateTime);
     }
 
+    private string Protect(string purpose, string userId, string nonce, DateTimeOffset started, int resends, DateTimeOffset sent, DateTimeOffset expires) =>
+        _protector.Protect(string.Join('\n', purpose, userId, nonce,
+            started.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            resends.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            sent.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)), expires);
+
+    private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
+
+    private sealed record Opened(ApplicationUser User, string Nonce, DateTimeOffset ExpiresAt, DateTimeOffset? StartedAt, int Resends, DateTimeOffset? SentAt);
+
     // Who the challenge is for, if it's still good. A setup is only ever the signed-in account's own.
     private async Task<(ApplicationUser User, string Nonce, DateTime ExpiresAt)> OpenAsync(string? id, string purpose, string? ownerId = null)
+    {
+        Opened opened = await OpenNoteAsync(id, purpose, ownerId);
+        return (opened.User, opened.Nonce, opened.ExpiresAt.UtcDateTime);
+    }
+
+    private async Task<Opened> OpenNoteAsync(string? id, string purpose, string? ownerId = null)
     {
         bool signingIn = purpose == SignInPurpose;
         if (string.IsNullOrWhiteSpace(id))
@@ -237,10 +305,31 @@ public sealed class TwoFactorService(
             throw TwoFactorException.Expired(signingIn);
         }
 
-        string[] parts = note.Split('\n');
-        if (parts.Length != 3 || parts[0] != purpose || (ownerId is not null && parts[1] != ownerId))
+        // The data protector checks the time on the machine's clock; this checks it on the service's, as everything
+        // else here does.
+        if (expires <= clock.GetUtcNow())
         {
             throw TwoFactorException.Expired(signingIn);
+        }
+
+        // Three parts: a challenge issued before resends were counted (still good until it expires); six: now.
+        string[] parts = note.Split('\n');
+        if (parts.Length is not (3 or 6) || parts[0] != purpose || (ownerId is not null && parts[1] != ownerId))
+        {
+            throw TwoFactorException.Expired(signingIn);
+        }
+
+        DateTimeOffset? started = null, sent = null;
+        int resends = 0;
+        if (parts.Length == 6)
+        {
+            if (!long.TryParse(parts[3], out long startedAt) || !int.TryParse(parts[4], out resends) || !long.TryParse(parts[5], out long sentAt))
+            {
+                throw TwoFactorException.Expired(signingIn);
+            }
+
+            started = DateTimeOffset.FromUnixTimeSeconds(startedAt);
+            sent = DateTimeOffset.FromUnixTimeSeconds(sentAt);
         }
 
         ApplicationUser user = await users.FindByIdAsync(parts[1]) ?? throw TwoFactorException.Expired(signingIn);
@@ -250,7 +339,7 @@ public sealed class TwoFactorService(
             throw TwoFactorException.Expired(signingIn);
         }
 
-        return (user, parts[2], expires.UtcDateTime);
+        return new Opened(user, parts[2], expires, started, resends, sent);
     }
 
     private async Task CheckCodeAsync(ApplicationUser user, string purpose, string nonce, string? raw)
@@ -305,7 +394,8 @@ public sealed class TwoFactorService(
     private async Task<ApplicationUser> FindAsync(string userId) =>
         await users.FindByIdAsync(userId) ?? throw new NotFoundException("Account not found.");
 
-    private async Task SendCodeAsync(ApplicationUser user, string purpose, string nonce)
+    /// <summary>False when the email couldn't be sent.</summary>
+    private async Task<bool> SendCodeAsync(ApplicationUser user, string purpose, string nonce)
     {
         if (env.IsDevelopment() && !emailSettings.Value.SendInDevelopment)
         {
@@ -314,7 +404,7 @@ public sealed class TwoFactorService(
                 logger.LogInformation("Two-factor email skipped in Development; use the development code. Email: {Email}", user.Email);
             }
 
-            return;
+            return true;
         }
 
         string code = DevelopmentCode() ?? await users.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider, Purpose(purpose, nonce));
@@ -334,13 +424,14 @@ public sealed class TwoFactorService(
             <h2>{heading}</h2>
             <p>{lead}</p>
             <p style="font-size:28px;font-weight:700;letter-spacing:6px;font-family:monospace">{code}</p>
-            <p>It expires in 5 minutes.</p>
+            <p>It expires in 10 minutes.</p>
             <p>{warning}</p>
             """;
 
         try
         {
             await email.SendEmailAsync(user.Email!, subject, body);
+            return true;
         }
         catch (Exception ex)
         {
@@ -349,6 +440,8 @@ public sealed class TwoFactorService(
             {
                 logger.LogError(ex, "Could not send the two-factor code to {Email}", user.Email);
             }
+
+            return false;
         }
     }
 
