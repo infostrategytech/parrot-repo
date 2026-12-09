@@ -133,13 +133,15 @@ public sealed class SchedulingTools(
         try
         {
             IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await calendarEvents.CheckAvailabilityAsync(workspace, fromUtc, toUtc, ct);
-            bool available = busy.Count == 0;
-            var conflicts = busy.Select(p => new
+            return JsonSerializer.SerializeToElement(new
             {
-                starts_at_unix = new DateTimeOffset(p.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
-                ends_at_unix = new DateTimeOffset(p.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
-            });
-            return JsonSerializer.SerializeToElement(new { available, conflicts }, Json);
+                available = busy.Count == 0,
+                conflicts = busy.Select(p => new
+                {
+                    starts_at_unix = new DateTimeOffset(p.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
+                    ends_at_unix = new DateTimeOffset(p.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
+                }),
+            }, Json);
         }
         catch (Exception ex) when (ex is ValidationException or NotFoundException)
         {

@@ -97,15 +97,22 @@ public sealed class CalendarEventService(
             IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, wanted.StartUtc, wanted.EndUtc, ct);
             if (busy.Count > 0)
             {
+                logger.LogInformation("Booking rejected: slot already busy. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
                 ToolMetrics.CalendarEvent("slot_taken");
                 throw new ValidationException(SlotTaken);
             }
         }
         catch (ValidationException) { throw; }
-        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
         {
             await MarkNeedsAttentionAsync(workspaceId, connection, ex);
             throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
+        {
+            // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
+            // Don't mark NeedsAttention — the insert below will catch a genuine access revocation.
+            logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
         }
         catch (GoogleCalendarException ex)
         {
@@ -325,15 +332,22 @@ public sealed class CalendarEventService(
             IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, newTime.StartUtc, newTime.EndUtc, ct);
             if (busy.Count > 0)
             {
+                logger.LogInformation("Reschedule rejected: slot already busy. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
                 ToolMetrics.CalendarEvent("slot_taken");
                 throw new ValidationException(SlotTaken);
             }
         }
         catch (ValidationException) { throw; }
-        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
         {
             await MarkNeedsAttentionAsync(workspaceId, connection, ex);
             throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
+        {
+            // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
+            // Don't mark NeedsAttention — the update below will catch a genuine access revocation.
+            logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
         }
         catch (GoogleCalendarException ex)
         {

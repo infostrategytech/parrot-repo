@@ -744,6 +744,20 @@ public sealed class CalendarEventAvailabilityTests
         Assert.Empty(_calendar.Inserted);
     }
 
+    [Fact]
+    public async Task CreateAsync_WhenBusyCheckReturnsAccessLost_SkipsCheckAndProceedsWithInsert()
+    {
+        // Protects against calendar.events.owned not covering FreeBusy in production:
+        // the check should degrade gracefully so the booking still goes through.
+        _calendar.BusyFails = GoogleCalendarFailure.AccessLost;
+
+        CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        Assert.Single(_calendar.Inserted);
+        Assert.NotNull(result.Id);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status); // must NOT be marked NeedsAttention
+    }
+
     // --- RescheduleAsync guard ---
 
     [Fact]
@@ -772,6 +786,19 @@ public sealed class CalendarEventAvailabilityTests
 
         Assert.Equal(CalendarEventService.Busy, error.Message);
         Assert.Empty(_calendar.Updated);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenBusyCheckReturnsAccessLost_SkipsCheckAndProceedsWithUpdate()
+    {
+        CalendarEvent ev = AddEvent();
+        _calendar.BusyFails = GoogleCalendarFailure.AccessLost;
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default);
+
+        Assert.Single(_calendar.Updated);
+        Assert.Equal(ev.Id, result.Id);
+        Assert.Equal(ToolConnectionStatus.Connected, _connection.Status); // must NOT be marked NeedsAttention
     }
 
     // --- CheckAvailabilityAsync ---
