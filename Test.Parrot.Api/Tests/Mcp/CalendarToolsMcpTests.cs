@@ -97,7 +97,7 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
     public async Task DisposeAsync() => await _app.DisposeAsync();
 
     [Fact]
-    public async Task The_agent_sees_all_six_scheduling_tools_with_their_arguments()
+    public async Task The_agent_sees_all_seven_scheduling_tools_with_their_arguments()
     {
         await using McpClient client = await ConnectAsync(Workspace);
 
@@ -106,14 +106,17 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
         McpClientTool status = Assert.Single(tools, t => t.Name == "get_scheduling_status");
         McpClientTool bookingOptions = Assert.Single(tools, t => t.Name == "get_booking_options");
         McpClientTool schedulingLink = Assert.Single(tools, t => t.Name == "create_scheduling_link");
+        McpClientTool availability = Assert.Single(tools, t => t.Name == "check_availability");
         McpClientTool create = Assert.Single(tools, t => t.Name == "create_appointment");
         McpClientTool cancel = Assert.Single(tools, t => t.Name == "cancel_appointment");
         McpClientTool reschedule = Assert.Single(tools, t => t.Name == "reschedule_appointment");
         Assert.True(status.ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(bookingOptions.ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.True(availability.ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(cancel.ProtocolTool.Annotations?.DestructiveHint);
         Assert.True(cancel.ProtocolTool.Annotations?.IdempotentHint);
         Assert.Equal(["option_uri"], Arguments(schedulingLink));
+        Assert.Equal(["duration_minutes", "start_unix"], Arguments(availability));
         Assert.Equal(["agent_name", "connection_id", "duration_minutes", "notes", "request_id", "sender", "start_unix", "title"], Arguments(create));
         Assert.Equal(["agent_name", "event_id"], Arguments(cancel));
         Assert.Equal(["agent_name", "duration_minutes", "event_id", "new_start_unix"], Arguments(reschedule));
@@ -439,6 +442,98 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json"));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Check_availability_returns_available_true_when_the_slot_is_free()
+    {
+        ConnectCalendar(Workspace);
+        long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("check_availability", new Dictionary<string, object?>
+        {
+            ["start_unix"] = startUnix,
+            ["duration_minutes"] = 60,
+        });
+
+        Assert.NotEqual(true, result.IsError);
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        Assert.True(answer.GetProperty("available").GetBoolean());
+        Assert.Equal(0, answer.GetProperty("conflicts").GetArrayLength());
+        Assert.Equal(1, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task Check_availability_returns_available_false_with_conflicts_when_the_slot_is_busy()
+    {
+        ConnectCalendar(Workspace);
+        long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
+        DateTime fromUtc = DateTime.UnixEpoch.AddSeconds(startUnix);
+        _calendar.BusyPeriods.Add((fromUtc, fromUtc.AddMinutes(60)));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("check_availability", new Dictionary<string, object?>
+        {
+            ["start_unix"] = startUnix,
+            ["duration_minutes"] = 60,
+        });
+
+        Assert.NotEqual(true, result.IsError);
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        Assert.False(answer.GetProperty("available").GetBoolean());
+        JsonElement conflicts = answer.GetProperty("conflicts");
+        Assert.Equal(1, conflicts.GetArrayLength());
+        Assert.Equal(startUnix, conflicts[0].GetProperty("starts_at_unix").GetInt64());
+    }
+
+    [Fact]
+    public async Task Check_availability_when_provider_is_link_based_is_an_error()
+    {
+        ConnectCalendly(Workspace);
+        long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("check_availability", new Dictionary<string, object?>
+        {
+            ["start_unix"] = startUnix,
+        });
+
+        Assert.True(result.IsError);
+        Assert.Contains("direct", Text(result), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task Check_availability_when_no_scheduling_tool_connected_is_an_error()
+    {
+        long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("check_availability", new Dictionary<string, object?>
+        {
+            ["start_unix"] = startUnix,
+        });
+
+        Assert.True(result.IsError);
+        Assert.Equal(0, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task Another_workspaces_token_cannot_check_this_workspaces_availability()
+    {
+        ConnectCalendar(Workspace);
+        long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
+        await using McpClient client = await ConnectAsync(Other);
+
+        CallToolResult result = await client.CallToolAsync("check_availability", new Dictionary<string, object?>
+        {
+            ["start_unix"] = startUnix,
+        });
+
+        // Other workspace has no calendar connected, so it gets "not connected", not the workspace's data.
+        Assert.True(result.IsError);
+        Assert.Equal(0, _calendar.BusyCalls);
     }
 
     // Books an appointment and returns its id. Requires the calendar to be connected first.
