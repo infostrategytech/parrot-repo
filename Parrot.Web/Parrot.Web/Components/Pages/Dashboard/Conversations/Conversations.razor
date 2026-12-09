@@ -1134,7 +1134,12 @@
             };
             ConversationsState.Conversations.Add(stub);
         }
-        await SelectConversationAsync(id);
+        string? focusId = result.Snippets.FirstOrDefault(s => s.MessageId is not null)?.MessageId;
+        await CloseCustomerDetailsAsync();
+        _selected = ConversationsState.GetConversation(id);
+        string messageQuery = focusId is not null ? $"?message={Uri.EscapeDataString(focusId)}" : "";
+        Nav.NavigateTo($"/dashboard/inbox/{Uri.EscapeDataString(id)}{messageQuery}{QuestionQueueQuery}");
+        await ReadSelectedSoonAsync();
     }
 
     private void SetScope(InboxScope scope)

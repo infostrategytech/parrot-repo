@@ -106,7 +106,7 @@ public sealed class UnavailableInboxConversationActions : IInboxConversationActi
 }
 
 /// <summary>A message that matched a search: its words, who sent it, and when.</summary>
-public sealed record InboxSearchSnippet(string Text, bool Outgoing, DateTimeOffset SentAt);
+public sealed record InboxSearchSnippet(string Text, bool Outgoing, DateTimeOffset SentAt, string? MessageId = null);
 
 /// <summary>A conversation that matched a search, by name or number or by up to two of its messages.</summary>
 public sealed record InboxSearchHit(InboxConversationKey Key, string Name, string? Channel, IReadOnlyList<InboxSearchSnippet> Snippets);

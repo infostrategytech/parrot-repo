@@ -154,7 +154,7 @@ public sealed record InboxPendingFile(string Name, string ContentType, byte[] By
 }
 
 /// <summary>One message snippet in a search result.</summary>
-public sealed record InboxSearchSnippetDto(string Text, bool Outgoing, DateTime SentAt);
+public sealed record InboxSearchSnippetDto(string Text, bool Outgoing, DateTime SentAt, string? MessageId = null);
 
 /// <summary>One conversation that matched a search query, with up to two message snippets.</summary>
 public sealed record InboxSearchResultDto(Guid ConnectionId, string Sender, string Name, string Channel, IReadOnlyList<InboxSearchSnippetDto> Snippets);

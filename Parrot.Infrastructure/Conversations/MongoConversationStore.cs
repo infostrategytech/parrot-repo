@@ -227,7 +227,7 @@ public sealed class MongoConversationStore : IConversationStore
         {
             { "_id", new BsonDocument { { "connection", "$ConnectionId" }, { "sender", "$From" } } },
             { "snippets", new BsonDocument("$push", new BsonDocument
-                { { "text", "$TextBody" }, { "outgoing", "$Outgoing" }, { "at", "$ReceivedAt" } }) },
+                { { "text", "$TextBody" }, { "outgoing", "$Outgoing" }, { "at", "$ReceivedAt" }, { "id", "$MessageId" } }) },
             { "latest", new BsonDocument("$first", "$$ROOT") },
         });
 
@@ -287,7 +287,8 @@ public sealed class MongoConversationStore : IConversationStore
                 .Select(s => new ConversationSnippet(
                     s["text"].IsString ? s["text"].AsString : "",
                     s["outgoing"].IsBoolean && s["outgoing"].AsBoolean,
-                    s["at"].ToUniversalTime()))
+                    s["at"].ToUniversalTime(),
+                    s.AsBsonDocument.TryGetValue("id", out BsonValue idVal) && idVal.IsString ? idVal.AsString : null))
                 .ToList();
             if (seen.TryGetValue((connection, sender), out ConversationSearchResult? existing))
                 seen[(connection, sender)] = existing with { Snippets = snippets };
