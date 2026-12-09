@@ -128,10 +128,18 @@ if (catalogOptions.ApplyMigrations)
     }
 
     DbContextOptions<CatalogDbContext> migratorOptions = new DbContextOptionsBuilder<CatalogDbContext>()
-        .UseNpgsql(catalogOptions.ConnectionStrings.Migrator, n => n.MigrationsHistoryTable("__ef_migrations_history", "catalog"))
+        .UseNpgsql(
+            Parrot.Catalog.Infrastructure.Data.CatalogConnections.Harden(
+                catalogOptions.ConnectionStrings.Migrator, "catalog-api:migrator", Parrot.Catalog.Infrastructure.Data.CatalogConnections.MigratorPoolSize),
+            n => n.MigrationsHistoryTable("__ef_migrations_history", "catalog"))
         .Options;
-    await using CatalogDbContext migrator = new CatalogDbContext(migratorOptions);
-    await migrator.Database.MigrateAsync();
+    await using (CatalogDbContext migrator = new CatalogDbContext(migratorOptions))
+    {
+        await migrator.Database.MigrateAsync();
+    }
+
+    // The migrator's login is never used again; close its pooled connection now rather than leave it idle.
+    Npgsql.NpgsqlConnection.ClearAllPools();
     app.Logger.LogInformation("Catalog migrations applied.");
 }
 

@@ -77,7 +77,8 @@ builder.Services.AddSingleton<IMessageRepository, MongoMessageRepository>();
 
 // Postgres, read only here: who owns a connection, and what a person may do in a workspace (Omni-AI's checks).
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(Parrot.Infrastructure.Data.PostgresConnections.Harden(
+        builder.Configuration.GetConnectionString("DefaultConnection"), "parrot-grpc", Parrot.Infrastructure.Data.PostgresConnections.GrpcPoolSize)));
 builder.Services.AddScoped<IConnectionRepository, ConnectionRepository>();
 builder.Services.AddScoped<IConnectionService, ConnectionService>();
 builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
