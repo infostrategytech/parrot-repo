@@ -105,12 +105,12 @@ public sealed class WhatsAppSender(HttpClient http, IOptions<WhatsAppSettings> o
         }
 
         // Step two: the message that points at it.
-        // Audio kinds must be sent as type="audio" with voice=true so WhatsApp renders the green
-        // waveform voice note; any other type (including "document") arrives as a file attachment.
+        // Audio kinds use type="audio"; WhatsApp Cloud API renders OGG/Opus audio as a green-waveform
+        // voice note based on format alone — no "voice" flag exists on outgoing Cloud API messages.
         bool image = kind == "image";
         bool audio = kind is MediaKinds.Audio or MediaKinds.Voice;
         object media = image ? new { id = mediaId, caption }
-            : audio ? (object)new { id = mediaId, voice = true }
+            : audio ? (object)new { id = mediaId }
             : new { id = mediaId, caption, filename = fileName };
         string messageType = image ? "image" : audio ? "audio" : "document";
         using HttpRequestMessage send = new(HttpMethod.Post, messages);
