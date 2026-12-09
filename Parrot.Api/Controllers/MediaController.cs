@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 using Parrot.Api.Media;
@@ -12,6 +13,7 @@ namespace Parrot.Api.Controllers;
 /// </summary>
 [ApiController]
 [AllowAnonymous]
+[EnableCors("Media")]
 [Route("api/media")]
 public sealed class MediaController(MediaLinks links, IPrivateObjectStorage storage) : ControllerBase
 {
