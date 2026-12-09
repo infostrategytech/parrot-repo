@@ -87,7 +87,7 @@
   border: 0;
   border-bottom: var(--ds-hairline) solid var(--colors-surface-border);
   cursor: pointer;
-  transition: background 100ms ease;
+  transition: background var(--ds-inbox-row-hover-motion) ease;
 }
 .inbox-search-result:hover { background: var(--colors-interaction-hover); }
 .inbox-search-result.is-selected { background: var(--colors-accent-brand-subtle); }
@@ -211,12 +211,13 @@
 }
 
 .inbox-workspace {
-  /* Gaps in the token set: no illustration, chip or status-dot sizes. React's. */
+  /* Gaps in the token set: no illustration, chip, status-dot or list-row hover duration. React's. */
   --ds-inbox-mascot: 132px;
   --ds-inbox-stage-mascot: 174px;
   --ds-inbox-stage-measure: 470px;
   --ds-inbox-chip: 28px;
   --ds-inbox-dot: 4px;
+  --ds-inbox-row-hover-motion: 100ms;
 }
 
 /* ── Filter marks, as React draws them ──────────────────────────────────── */
