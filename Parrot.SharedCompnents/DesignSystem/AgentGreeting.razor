@@ -1,0 +1,29 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* The welcome picture (designer, 7 December 2026, chosen over the website's orbit): five happy agents, the shapes and
+   colours a business can give its own, in a gentle arc with the middle one largest. Each says hello in turn, from the
+   middle outwards; their eyes follow the pointer, and a press makes one do its happy turn. Shared by the web's
+   Welcome to yára card and the phone's first business step, so both show the same picture. Decorative: the words
+   beside it say it all. Sizes are local variables, so a smaller screen can set its own. *@
+<div class="@($"agent-greeting {Class}")" aria-hidden="true">
+    @foreach (var (look, index) in Agents.Select((l, i) => (l, i)))
+    {
+        <span class="agent-greeting__agent agent-@index">
+            <PresenceAvatar Direction="look.Direction" Tone="look.Tone" Size="PresenceAvatarSize.Fill" Floating Greet Reactive
+                            CueDelay="@(250 + Math.Abs(index - 2) * 180)" Decorative />
+        </span>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+
+    private static readonly (PresenceAvatarDirection Direction, PresenceAvatarTone Tone)[] Agents =
+    [
+        (PresenceAvatarDirection.Pip, PresenceAvatarTone.Amber),
+        (PresenceAvatarDirection.Luma, PresenceAvatarTone.Coral),
+        (PresenceAvatarDirection.Bloom, PresenceAvatarTone.Violet),
+        (PresenceAvatarDirection.Dot, PresenceAvatarTone.Green),
+        (PresenceAvatarDirection.Ripple, PresenceAvatarTone.Sky),
+    ];
+}
