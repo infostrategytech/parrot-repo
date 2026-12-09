@@ -46,17 +46,24 @@ public class AuthController : ControllerBase
     [Monitor("auth.login", SlowMs = 1500)] // password hashing by design
     [HttpPost("login")]
     [EndpointSummary("Sign in with an email address or a phone number")]
-    [EndpointDescription("Accepts either credential in the same field. Returns a session token plus the profile as it stands; a token is also what the profile endpoints expect as a Bearer header.")]
+    [EndpointDescription("Accepts either credential in the same field. Returns a session token plus the profile as it stands; a token is also what the profile endpoints expect as a Bearer header. When the account has two-factor authentication on, the 200 carries { twoFactor } instead of a session: a code has been emailed, and POST /api/auth/two-factor/verify finishes the sign-in.")]
     [EnableRateLimiting(RateLimitPolicies.Login)]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(TwoFactorRequiredResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<AuthResponse>> LoginAsync([FromBody] LoginRequest request)
     {
-        AuthResponse response = await _authService.LoginAsync(request);
-        return Ok(response);
+        try
+        {
+            return Ok(await _authService.LoginAsync(request));
+        }
+        catch (TwoFactorRequiredException required)
+        {
+            return Ok(new TwoFactorRequiredResponse(required.Challenge));
+        }
     }
 
     [HttpPost("verify-email")]
@@ -209,5 +216,48 @@ public class AuthController : ControllerBase
     {
         string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
         return Ok(new SignedOutResponse(await sessions.RevokeAllAsync(userId, User.SessionId(), "others_revoked")));
+    }
+
+    [Authorize]
+    [AllowWithoutWorkspace]
+    [HttpPost("devices")]
+    [Monitor("auth.devices.register")]
+    [EndpointSummary("Turn on fingerprint log-in for this phone")]
+    [EndpointDescription("Needs a session. Answers with a deviceToken the phone keeps behind its own fingerprint check and trades at POST /api/auth/device-login. Setting up the same phone (X-Yara-Device) again ends its earlier token. The token ends when turned off (POST /api/auth/devices/forget), when the password changes or is reset, or after 90 days unused.")]
+    [EnableRateLimiting(RateLimitPolicies.TwoFactorSettings)]
+    [ProducesResponseType(typeof(TrustedDeviceResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<TrustedDeviceResponse>> RegisterDeviceAsync([FromServices] TrustedDevices devices)
+    {
+        string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
+        (Guid id, string token) = await devices.RegisterAsync(userId);
+        return Ok(new TrustedDeviceResponse(id, token, DateTime.UtcNow + TrustedDevices.IdleLifetime));
+    }
+
+    [Monitor("auth.device_login")]
+    [AllowAnonymous]
+    [HttpPost("device-login")]
+    [EndpointSummary("Log in with a trusted phone (fingerprint log-in)")]
+    [EndpointDescription("Trades the deviceToken from POST /api/auth/devices for a session: the same answer as POST /api/auth/login, without the password or the two-factor code. An unknown, ended or expired token is a 401 (log in with the password and turn it on again); so is a locked account.")]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<AuthResponse>> DeviceLoginAsync([FromBody] DeviceTokenRequest request) =>
+        Ok(await _authService.DeviceLoginAsync(request.DeviceToken));
+
+    [AllowAnonymous]
+    [HttpPost("devices/forget")]
+    [Monitor("auth.devices.forget")]
+    [EndpointSummary("Turn off fingerprint log-in for this phone")]
+    [EndpointDescription("Ends the device token sent: it no longer logs in. Needs no session, so \"Not you?\" on a signed-out phone can end it too. Always 204, whether or not the token was good.")]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ForgetDeviceAsync([FromBody] DeviceTokenRequest request, [FromServices] TrustedDevices devices)
+    {
+        await devices.ForgetAsync(request.DeviceToken, "turned_off");
+        return NoContent();
     }
 }

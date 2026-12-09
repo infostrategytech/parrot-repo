@@ -38,6 +38,15 @@ public static class MobileLiveBackend
             return session;
         });
         services.AddScoped<IMobileSignIn, ApiMobileSignIn>();
+        // Email two-factor: the code that finishes a sign-in, and turning it on and off in Settings › Security.
+        services.AddScoped<ApiMobileTwoFactor>();
+        services.AddScoped<IMobileTwoFactorSignIn>(provider => provider.GetRequiredService<ApiMobileTwoFactor>());
+        services.AddScoped<IMobileEmailChallenge>(provider => provider.GetRequiredService<ApiMobileTwoFactor>());
+        services.AddScoped<IMobileEmailFactor>(provider => provider.GetRequiredService<ApiMobileTwoFactor>());
+        // Continue with Google or Facebook: the web's sign-in in the phone's browser, back to the app with a one-time code.
+        services.AddScoped<IMobileSocialSignIn, ApiMobileSocialSignIn>();
+        // Fingerprint log-in: the phone, once trusted, trades its device token for a session (Settings › Security).
+        services.AddScoped<IMobileDeviceSignIn, ApiMobileDeviceSignIn>();
         services.AddScoped<IMobileEnrollment, ApiMobileEnrollment>();
         services.AddScoped<IMobilePasswordRecovery, ApiMobilePasswordRecovery>();
         services.AddScoped<IMobileWorkspaceSetup, ApiMobileWorkspaceSetup>();

@@ -228,38 +228,29 @@ public sealed class SecuritySettingsTests
         await page.Call(dialog, "SubmitAsync");
         Assert.Null(page.Value<TwoFactorAction?>(page.Root, "_factorAction"));
         var html = System.Net.WebUtility.HtmlDecode(await page.Html());
-        Assert.Contains("Sent to controlled@example.com", html);
-        Assert.Contains("Recovery codes", html);
+        Assert.Contains("Each time you sign in, we email a code to controlled@example.com.", html);
+        Assert.DoesNotContain("Recovery codes", html);
     }
 
     // Designer, 9 November 2026: both ways can be on, so one that can't be reached never locks anyone out.
     [Fact]
-    public async Task TheOtherWayCanBeAddedWithoutNewRecoveryCodesAndOneOfTwoRemoved()
+    public async Task CodesComeByEmailOnly_SoThereIsNoAuthenticatorRecoveryCodesOrChoiceOfWay()
     {
         var api = new SecurityApi(); api.Info = api.Info with { TwoFactorEnabled = true, Methods = [TwoFactorMethod.Email] };
         await using var page = await Page.Open(api);
         var html = System.Net.WebUtility.HtmlDecode(await page.Html());
-        Assert.Contains("Authenticator app", html);
-        Assert.Contains("A way in if you can't get to your email.", html);
-        Assert.DoesNotContain(">Remove<", html); // The only way on goes with Turn off, not Remove.
+        Assert.Contains("Each time you sign in, we email a code to", html);
+        Assert.DoesNotContain("Authenticator app", html);
+        Assert.DoesNotContain("Recovery codes", html);
+        Assert.DoesNotContain(">Add<", html);
+        Assert.DoesNotContain(">Remove<", html);
 
-        await page.Call(page.Root, "OpenWay", TwoFactorAction.Add, (TwoFactorMethod?)TwoFactorMethod.App);
-        var dialog = page.Instance<TwoFactorDialog>();
-        Assert.Contains("Add an authenticator app", await page.Html());
-        Assert.DoesNotContain("Get codes by", await page.Html()); // The way is already chosen.
-        await page.Set(dialog, "_password", "current123"); await page.Call(dialog, "SubmitAsync");
-        Assert.Equal(1, api.AppSetups);
-        await page.Set(dialog, "_code", "123456"); await page.Call(dialog, "SubmitAsync");
-        Assert.Null(page.Value<TwoFactorAction?>(page.Root, "_factorAction")); // No codes to save: they came with the first way.
-        Assert.True(page.Value<AccountSecurityInfo>(page.Root, "_account").Has(TwoFactorMethod.App));
-        Assert.Contains(">Remove<", await page.Html());
-
-        await page.Call(page.Root, "OpenWay", TwoFactorAction.Remove, (TwoFactorMethod?)TwoFactorMethod.Email);
-        var remove = page.Instance<TwoFactorDialog>();
-        Assert.Contains("Remove email codes?", await page.Html());
-        await page.Set(remove, "_password", "current123"); await page.Call(remove, "SubmitAsync");
-        Assert.Equal(1, api.Removals);
-        Assert.False(page.Value<AccountSecurityInfo>(page.Root, "_account").Has(TwoFactorMethod.Email));
+        // Turned off and set up again: the password, then the emailed code, with no "Get codes by" to choose.
+        api.Info = api.Info with { TwoFactorEnabled = false, Methods = [] };
+        await page.Call(page.Root, "LoadAsync");
+        await page.Call(page.Root, "OpenTwoFactor");
+        Assert.DoesNotContain("Get codes by", await page.Html());
+        Assert.Contains("Ask for a code, sent to your email", System.Net.WebUtility.HtmlDecode(await page.Html()));
     }
 
     [Fact]
@@ -281,7 +272,6 @@ public sealed class SecuritySettingsTests
     {
         var api = new SecurityApi(); api.Info = api.Info with { TwoFactorEnabled = true, Methods = [TwoFactorMethod.App] };
         await using var page = await Page.Open(api);
-        Assert.Contains("Recovery codes", await page.Html());
         await page.Call(page.Root, "OpenFactor", TwoFactorAction.ReplaceCodes);
         var dialog = page.Instance<TwoFactorDialog>();
         Assert.Contains("Your old codes will stop working", await page.Html());
@@ -689,7 +679,8 @@ public sealed class SecuritySettingsTests
         public async Task<TwoFactorDialog> BeginFactor(TwoFactorMethod method = TwoFactorMethod.Email)
         {
             await Call(Root, "OpenTwoFactor"); var dialog = Instance<TwoFactorDialog>();
-            await Call(dialog, "PickMethod", method);
+            // No "Get codes by" choice on screen (email only); the dialog still takes a way, for its other paths.
+            await Set(dialog, "_method", method);
             await Set(dialog, "_password", "current123"); await Call(dialog, "SubmitAsync"); return dialog;
         }
         public Task<string> Html() => _renderer.Dispatcher.InvokeAsync(_root.ToHtmlString);

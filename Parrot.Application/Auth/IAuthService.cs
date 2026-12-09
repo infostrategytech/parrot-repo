@@ -7,7 +7,11 @@ public interface IAuthService
     /// <summary>A session when verification is switched off; null when a code is on its way.</summary>
     Task<AuthResponse?> RegisterAsync(RegisterRequest request);
 
+    /// <summary>A session, or <see cref="TwoFactorRequiredException"/> when the account has two-factor on.</summary>
     Task<AuthResponse> LoginAsync(LoginRequest request);
+
+    /// <summary>The emailed code that finishes a sign-in <see cref="LoginAsync"/> or Google/Facebook started.</summary>
+    Task<AuthResponse> CompleteTwoFactorSignInAsync(TwoFactorVerifyRequest request);
 
     Task<AuthResponse> VerifyEmailAsync(VerifyEmailRequest request);
 
@@ -35,4 +39,10 @@ public interface IAuthService
 
     /// <summary>Trades a refresh token for a new access token and a new refresh token. 401 when the session has ended.</summary>
     Task<AuthResponse> RefreshAsync(string? refreshToken);
+
+    /// <summary>
+    /// Fingerprint log-in: trades a phone's device token (TrustedDevices) for a session, without the password or the
+    /// two-factor code. 401 when the phone's fingerprint log-in has ended or the account is locked.
+    /// </summary>
+    Task<AuthResponse> DeviceLoginAsync(string? deviceToken);
 }

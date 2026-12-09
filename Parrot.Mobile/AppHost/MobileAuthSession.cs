@@ -1,6 +1,6 @@
 namespace Parrot.Mobile.AppHost;
 
-public enum MobileSignInProblem { None, InvalidCredentials, VerificationRequired, TooManyAttempts, Offline, Unavailable, Unexpected, TwoFactorRequired, InvalidCode, ExpiredCode }
+public enum MobileSignInProblem { None, InvalidCredentials, VerificationRequired, TooManyAttempts, Offline, Unavailable, Unexpected, TwoFactorRequired, InvalidCode, ExpiredCode, FingerprintEnded }
 
 /// <summary>Only the session lifetime reaches the UI. A real client owns any token and secure storage.</summary>
 public sealed record MobileSignInResult(DateTimeOffset? ExpiresAt, MobileSignInProblem Problem = MobileSignInProblem.None,

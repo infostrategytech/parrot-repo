@@ -17,7 +17,7 @@
     }
     @if (Services.GetService(typeof(IMobileEmailFactor)) is IMobileEmailFactor { CanManage: true } factor)
     {
-        <MobileMenuRow Label="Two-factor authentication" Description="@(factor.AppEnabled ? (factor.Enabled ? "On · App and email" : "On · Authenticator app") : factor.Enabled ? "On · Email codes" : "Off · Add a second step at sign-in")" Glyph="IconName.RiShieldCheckFill" Href="@MobileRoutes.TwoFactor" />
+        <MobileMenuRow Label="Two-factor authentication" Description="@(factor.Enabled ? "On · Email codes" : "Off · Add a second step at sign-in")" Glyph="IconName.RiShieldCheckFill" Href="@MobileRoutes.TwoFactor" />
     }
     <MobileMenuRow Label="Where you're signed in" Description="Review devices with access to your account" Glyph="IconName.RiComputerFill" Href="@MobileRoutes.Sessions" />
     </div>

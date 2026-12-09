@@ -126,13 +126,16 @@ AnthropicSettings anthropicSettings = builder.Configuration.GetSection(Anthropic
 // The options are a singleton so the singleton factory below can share them;
 // the context itself stays one per request. With scoped options, Development's
 // startup validation refuses the factory and the API does not start.
+// Both registrations use the same (capped) connection string, so they share one pool.
+string apiPostgres = Parrot.Infrastructure.Data.PostgresConnections.Harden(
+    builder.Configuration.GetConnectionString("DefaultConnection"), "parrot-api", Parrot.Infrastructure.Data.PostgresConnections.ApiPoolSize);
 builder.Services.AddDbContext<ApplicationDbContext>(
-    options => options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")),
+    options => options.UseNpgsql(apiPostgres),
     contextLifetime: ServiceLifetime.Scoped,
     optionsLifetime: ServiceLifetime.Singleton);
 // Factory for singleton services (e.g. EfCustomerRepository) that create short-lived contexts.
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")),
+    options.UseNpgsql(apiPostgres),
     ServiceLifetime.Singleton);
 
 // Identity
@@ -265,7 +268,9 @@ builder.Services.AddAuthentication(options =>
             context.Request.Query["error"].ToString(),
             context.Request.Query["error_description"].ToString(),
             context.Failure?.Message ?? "(none)");
-        context.Response.Redirect($"{frontend}/login?error=sso_failed");
+        context.Response.Redirect(Parrot.Api.Security.MobileSsoCodes.ChallengeOf(context.Properties) is null
+            ? $"{frontend}/login?error=sso_failed"
+            : Parrot.Api.Security.MobileSsoCodes.ErrorRedirect("sso_failed"));
         context.HandleResponse();
         return Task.CompletedTask;
     };
@@ -293,7 +298,10 @@ if (!string.IsNullOrWhiteSpace(facebookAppId) && !string.IsNullOrWhiteSpace(face
         {
             string frontend = context.HttpContext.RequestServices
                 .GetRequiredService<Microsoft.Extensions.Options.IOptions<Parrot.Application.Auth.FrontendSettings>>().Value.BaseUrl;
-            context.Response.Redirect($"{frontend}/login?error=facebook_failed");
+            // Started in the phone app: back to the app, not the web's login page.
+            context.Response.Redirect(Parrot.Api.Security.MobileSsoCodes.ChallengeOf(context.Properties) is null
+                ? $"{frontend}/login?error=facebook_failed"
+                : Parrot.Api.Security.MobileSsoCodes.ErrorRedirect("facebook_failed"));
             context.HandleResponse();
             return Task.CompletedTask;
         };
@@ -399,6 +407,13 @@ builder.Services.AddRateLimiter(options =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => PerIp(5, 15)));
+
+    // Turning two-factor on and off: setting it up is two or three calls (password, a mistyped code, the code), so
+    // 15 per IP per 15 minutes. Wrong passwords and codes are held back by the account's lockout as well.
+    options.AddPolicy(RateLimitPolicies.TwoFactorSettings, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => PerIp(15, 15)));
 
     // Uploads write to object storage, so they are capped. The limiter runs before authentication, so the
     // partition is the IP: 60 files per minute leaves room for an office behind one address.
@@ -645,11 +660,17 @@ builder.Services.AddHttpClient<IOrientationClient, OrientationClient>(client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Parrot-CRM");
 }).AddHttpMessageHandler(sp => new ThirdPartyCallLogger("Omni-AI orientation", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()));
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<TwoFactorService>();
 // Signed-in devices and their refresh tokens (AuthSessions); the client says what it is in X-Yara-Client / X-Yara-Device.
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IAuthSessionRepository, Parrot.Infrastructure.Auth.EfAuthSessionRepository>();
 builder.Services.AddScoped<IAuthClientContext, Parrot.Api.Security.HttpAuthClientContext>();
 builder.Services.AddScoped<AuthSessions>();
+// Fingerprint log-in: phones trusted to sign their person in with a device token (TrustedDevices).
+builder.Services.AddSingleton<ITrustedDeviceRepository, Parrot.Infrastructure.Auth.EfTrustedDeviceRepository>();
+builder.Services.AddScoped<TrustedDevices>();
+// Google and Facebook sign-in from the phone app: the one-time code it trades for its session.
+builder.Services.AddSingleton<Parrot.Api.Security.MobileSsoCodes>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IWorkspaceRepository, WorkspaceRepository>();
 builder.Services.AddScoped<Parrot.Application.Wallets.IWalletRepository, Parrot.Infrastructure.Wallets.EfWalletRepository>();

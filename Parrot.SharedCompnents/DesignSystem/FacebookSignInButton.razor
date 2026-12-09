@@ -11,7 +11,8 @@
             Type="ButtonType.Button"
             Size="ButtonSize.Large"
             Class="facebook-signin"
-            disabled="@(Busy || Disabled)"
+            Busy="@Busy"
+            disabled="@Disabled"
             @onclick="OnClick">
         <IconLeft>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

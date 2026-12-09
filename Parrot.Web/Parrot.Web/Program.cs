@@ -265,16 +265,17 @@ builder.Services.AddScoped<Parrot.Web.Features.Auth.ResetPassword.State.Password
 builder.Services.AddScoped<Parrot.Web.Features.Auth.ResetPassword.Services.IPasswordResetPreview, Parrot.Web.Features.Auth.ResetPassword.Services.UnavailablePasswordResetPreview>();
 // The Contact page's form: the backend can't receive website messages yet, so the page offers the email instead.
 builder.Services.AddScoped<Parrot.Web.Services.IContactMessages, Parrot.Web.Services.UnavailableContactMessages>();
-// The sign-in waiting for its two-factor code, and the browser's "don't ask again on this device".
+// The sign-in waiting for its two-factor code (emailed; the API never remembers a browser, so every sign-in asks).
 builder.Services.AddScoped<Parrot.Web.Features.Auth.TwoFactor.TwoFactorSignInState>();
 builder.Services.AddScoped<Parrot.Web.Features.Auth.TwoFactor.RememberedDeviceStorage>();
-builder.Services.AddSingleton<Parrot.Web.Features.Auth.TwoFactor.ITwoFactorSignIn, Parrot.Web.Features.Auth.TwoFactor.UnavailableTwoFactorSignIn>();
+builder.Services.AddHttpClient<Parrot.Web.Features.Auth.TwoFactor.ITwoFactorSignIn, Parrot.Web.Features.Auth.TwoFactor.ApiTwoFactorSignIn>(ToApi);
 // Pop-ups and browser notifications while yára is open; Settings asks it for a test.
 builder.Services.AddScoped<Parrot.Web.Features.Notifications.NotificationPopups>();
 builder.Services.AddSingleton<Parrot.Web.Features.Notifications.INotificationFeed, Parrot.Web.Features.Notifications.UnavailableNotificationFeed>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.INotificationSettingsStore, Parrot.Web.Features.Settings.UnavailableNotificationSettings>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.IActivityLog, Parrot.Web.Features.Settings.UnavailableActivityLog>();
-builder.Services.AddSingleton<Parrot.Web.Features.Settings.IAccountSecurity, Parrot.Web.Features.Settings.UnavailableAccountSecurity>();
+// Settings › Security: email two-factor and the signed-in devices, on the signed-in person's session.
+builder.Services.AddScoped<Parrot.Web.Features.Settings.IAccountSecurity, Parrot.Web.Features.Settings.ApiAccountSecurity>();
 builder.Services.AddSingleton<Parrot.Web.Features.Profile.IEmailChange, Parrot.Web.Features.Profile.UnavailableEmailChange>();
 builder.Services.AddSingleton<Parrot.Web.Features.Profile.IProfilePhoto, Parrot.Web.Features.Profile.UnavailableProfilePhoto>();
 // A person brought in by an agent: the API creates and assigns that task (tasks- and agents-backend-requests).

@@ -78,7 +78,8 @@ public class AuthErrorMessagesTests
             Options.Create(new AuthSettings { CheckBreachedPasswords = false }),
             _loggerMock.Object,
             _envMock.Object,
-            AuthSessionFixture.Sessions());
+            AuthSessionFixture.Sessions(),
+            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object));
     }
 
     // ------------------------------------------------------------- Sign In

@@ -30,5 +30,7 @@ public record AuthResponse(
     [property: Description("When the refresh token stops working if it isn't used. Each refresh moves it on.")]
     DateTime? RefreshTokenExpiresAt = null,
     [property: Description("This signed-in device or browser, as GET /api/auth/sessions lists it.")]
-    Guid? SessionId = null
+    Guid? SessionId = null,
+    [property: Description("True when signing in to the account asks for an emailed code. As it was when this session was issued: GET /api/auth/security has it now.")]
+    bool TwoFactorEnabled = false
 );

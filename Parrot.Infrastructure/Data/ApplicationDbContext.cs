@@ -35,6 +35,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
     public DbSet<WorkspacePaymentSettings> WorkspacePaymentSettings => Set<WorkspacePaymentSettings>();
     public DbSet<WorkspaceWallet> WorkspaceWallets => Set<WorkspaceWallet>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
@@ -367,6 +368,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(s => s.RefreshTokenHash).IsUnique().HasDatabaseName("UQ_AuthSessions_RefreshTokenHash");
             entity.HasIndex(s => s.PreviousTokenHash).HasDatabaseName("IX_AuthSessions_PreviousTokenHash");
             entity.HasIndex(s => new { s.UserId, s.RevokedAt }).HasDatabaseName("IX_AuthSessions_User");
+        });
+
+        // Phones with fingerprint log-in on (TrustedDevices). Found by id; the secret is kept only as a hash.
+        builder.Entity<TrustedDevice>(entity =>
+        {
+            entity.HasKey(d => d.Id);
+            entity.Property(d => d.UserId).HasMaxLength(450).IsRequired();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(d => d.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(d => d.DeviceName).HasMaxLength(120);
+            entity.Property(d => d.SecretHash).HasMaxLength(64).IsRequired();
+            entity.Property(d => d.RevokedReason).HasMaxLength(32);
+            entity.HasIndex(d => new { d.UserId, d.RevokedAt }).HasDatabaseName("IX_TrustedDevices_User");
         });
 
         builder.Entity<WorkTask>(entity =>

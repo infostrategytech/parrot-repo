@@ -66,6 +66,8 @@
                 </div>
                 @if (_message is not null) { <InlineError Message="@_message" /> }
             </form>
+            @* Also for someone greeted by name: an account made with Google or Facebook has no password to type. *@
+            <MobileSocialOptions Intent="MobileSocialIntent.SignIn" Disabled="@_busy" BusyChanged="SetSocialBusy" />
         }
     </ChildContent>
     <Footer>
@@ -147,6 +149,9 @@
 
     private void Back() => Nav.NavigateTo(MobileRoutes.Welcome, replace: true);
 
+    // While Google or Facebook is open, the email log-in waits.
+    private void SetSocialBusy(bool busy) => _busy = busy;
+
     private void CreateAccount()
     {
         EnrollmentDraft.Email = _email?.Trim();
@@ -199,7 +204,8 @@
                     Nav.NavigateTo(MobileRoutes.VerifyEmail);
                     return;
                 case MobileSignInProblem.TwoFactorRequired when TwoFactor?.Available == true:
-                    SignInDraft.Email = email;
+                    // Where the code went: the account's address, even when a phone number was typed.
+                    SignInDraft.Email = result.Email ?? email;
                     _password = null;
                     Nav.NavigateTo(MobileRoutes.ConfirmSignIn);
                     return;
@@ -244,6 +250,8 @@
                         Nav.NavigateTo(MobileRoutes.Overview, replace: true);
                         return;
                     }
+                    // Ended on the API (turned off elsewhere, the password changed): only the password from here.
+                    if (result.Problem == MobileSignInProblem.FingerprintEnded) _fingerprintReady = false;
                     _message = ProblemText(result.Problem);
                     break;
                 case MobileBiometricResult.Locked:
@@ -280,6 +288,7 @@
         MobileSignInProblem.TooManyAttempts => "Too many attempts. Wait a few minutes, then try again.",
         MobileSignInProblem.Offline => "We couldn’t reach yára. Check your connection and try again.",
         MobileSignInProblem.Unavailable => "Logging in isn’t available in this build.",
+        MobileSignInProblem.FingerprintEnded => "Fingerprint log-in has ended on this phone. Log in with your password.",
         _ => "Something went wrong on our side. Try again in a moment.",
     };
 
