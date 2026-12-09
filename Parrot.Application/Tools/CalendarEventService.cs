@@ -532,7 +532,10 @@ public sealed class CalendarEventService(
 
         try
         {
-            return await ListBusyWithRetryAsync(workspaceId, connection, fromUtc, toUtc, ct);
+            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, fromUtc, toUtc, ct);
+            logger.LogInformation("Availability checked. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Free={Free} BusyCount={BusyCount}",
+                workspaceId, connection.Id, busy.Count == 0, busy.Count);
+            return busy;
         }
         catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
         {

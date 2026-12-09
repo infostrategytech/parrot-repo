@@ -197,6 +197,10 @@
                             </span>
                             <span class="inbox-search-result__body">
                                 <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@result.Name</Typography>
+                                @if (!string.Equals(result.Name, result.Sender, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <Typography TextStyle="TextStyle.Small12Regular" As="span" Class="inbox-search-result__sender">@result.Sender</Typography>
+                                }
                                 @foreach (InboxSearchSnippetDto snippet in result.Snippets)
                                 {
                                     <Typography TextStyle="TextStyle.Small12Regular" As="p" Class="inbox-search-result__snippet">
