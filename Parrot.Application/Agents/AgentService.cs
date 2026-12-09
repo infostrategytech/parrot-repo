@@ -36,7 +36,7 @@ public class AgentService : IAgentService
         _logger = logger;
     }
 
-    public async Task<AgentResponse> CreateAsync(string workspaceId, AgentInfo request)
+    public async Task<AgentResponse> CreateAsync(string workspaceId, string ownerUserId, AgentInfo request)
     {
         Validate(request);
 
@@ -55,7 +55,7 @@ public class AgentService : IAgentService
         };
 
         await _repository.AddAsync(agent);
-        await AnnounceAsync(agent);
+        await AnnounceAsync(agent, ownerUserId);
         return ToResponse(agent);
     }
 
@@ -68,7 +68,7 @@ public class AgentService : IAgentService
     public async Task<AgentResponse> GetByIdAsync(string workspaceId, Guid agentId) =>
         ToResponse(await OwnedAsync(workspaceId, agentId));
 
-    public async Task<AgentResponse> UpdateAsync(string workspaceId, Guid agentId, AgentInfo request)
+    public async Task<AgentResponse> UpdateAsync(string workspaceId, string ownerUserId, Guid agentId, AgentInfo request)
     {
         Validate(request);
         Agent agent = await OwnedAsync(workspaceId, agentId);
@@ -82,11 +82,11 @@ public class AgentService : IAgentService
         Touch(agent);
 
         await _repository.UpdateAsync(agent);
-        await AnnounceAsync(agent);
+        await AnnounceAsync(agent, ownerUserId);
         return ToResponse(agent);
     }
 
-    public async Task<AgentResponse> SetLiveAsync(string workspaceId, Guid agentId, bool on)
+    public async Task<AgentResponse> SetLiveAsync(string workspaceId, string ownerUserId, Guid agentId, bool on)
     {
         Agent agent = await OwnedAsync(workspaceId, agentId);
 
@@ -96,11 +96,11 @@ public class AgentService : IAgentService
         Touch(agent);
 
         await _repository.UpdateAsync(agent);
-        await AnnounceAsync(agent);
+        await AnnounceAsync(agent, ownerUserId);
         return ToResponse(agent);
     }
 
-    public async Task DeleteAsync(string workspaceId, Guid agentId)
+    public async Task DeleteAsync(string workspaceId, string ownerUserId, Guid agentId)
     {
         Agent agent = await OwnedAsync(workspaceId, agentId);
 
@@ -109,7 +109,7 @@ public class AgentService : IAgentService
         Touch(agent);
 
         await _repository.UpdateAsync(agent);
-        await AnnounceAsync(agent, deleted: true);
+        await AnnounceAsync(agent, ownerUserId, deleted: true);
     }
 
     public async Task<AgentResponse?> ResolveForChannelAsync(string ownerUserId, string channel)
@@ -169,11 +169,14 @@ public class AgentService : IAgentService
         return agent;
     }
 
-    private async Task AnnounceAsync(Agent agent, bool deleted = false)
+    private async Task AnnounceAsync(Agent agent, string ownerUserId, bool deleted = false)
     {
         AgentConfigChangedEvent changed = new()
         {
-            TenantId = agent.WorkspaceId,
+            // ownerUserId is the workspace owner's actual user id (sub claim). For accounts predating
+            // multi-business workspace.Id equalled the owner's user id; for newer accounts they differ.
+            // The orchestrator identifies tenants by this id, so it must be the user id, not the GUID.
+            TenantId = ownerUserId,
             OccurredAt = DateTimeOffset.UtcNow,
             CorrelationId = Activity.Current?.TraceId.ToString(),
             Payload = new AgentConfigChangedPayload
@@ -188,8 +191,8 @@ public class AgentService : IAgentService
 
         try
         {
-            // Keyed by tenant, as the orchestrator keys its own events, so one tenant's events stay in order.
-            await _bus.PublishAsync(_kafka.AgentEventsTopic, agent.WorkspaceId, changed);
+            // Keyed by owner user id so one tenant's events stay in order on the same partition.
+            await _bus.PublishAsync(_kafka.AgentEventsTopic, ownerUserId, changed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

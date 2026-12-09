@@ -5,47 +5,118 @@ using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Parrot.Application.Auth;
 using Parrot.Application.Contracts.CalendarEvents;
+using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Tools;
 using Parrot.Domain.Exceptions;
 
 namespace Parrot.Api.Mcp;
 
 /// <summary>
-/// The agent's Google Calendar tools: check whether the workspace has a calendar connected, and book an appointment
-/// from a conversation. The workspace always comes from the agent's service token, never from the arguments.
+/// The agent's scheduling tools: check whether the workspace has a scheduling tool connected, and book,
+/// cancel or reschedule an appointment from a conversation. Routes to the right underlying provider based on
+/// what the workspace has connected — the agent never needs to know which one. The workspace always comes
+/// from the agent's service token.
 /// </summary>
 [McpServerToolType]
-public sealed class CalendarTools(CalendarEventService events, IHttpContextAccessor http)
+public sealed class SchedulingTools(
+    CalendarEventService calendarEvents,
+    BookingLinkService bookingLinks,
+    IAgentSchedulingProvider provider,
+    IHttpContextAccessor http)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
-    [McpServerTool(Name = "get_calendar_status", Title = "Google Calendar status", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "get_scheduling_status", Title = "Scheduling tool status", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Whether the workspace's Google Calendar is connected. "
+        "Whether the workspace has a scheduling tool connected. "
         + "Call it before offering to book an appointment; don't offer to book when status isn't \"connected\". "
-        + "status: \"connected\" (you can create events), \"not_connected\" (the owner hasn't connected it on the Tools page), "
-        + "or \"needs_attention\" (the owner needs to reconnect it on the Tools page).")]
-    public async Task<JsonElement> GetCalendarStatus(CancellationToken ct = default)
+        + "status: \"connected\" (you can book), \"not_connected\" (the owner hasn't connected a tool on the Tools page), "
+        + "or \"needs_attention\" (the owner needs to reconnect the tool on the Tools page). "
+        + "When connected, booking_type is either \"direct\" (you pick the time — call create_appointment) "
+        + "or \"link\" (the customer picks their own time — call get_booking_options then create_scheduling_link).")]
+    public async Task<JsonElement> GetSchedulingStatus(CancellationToken ct = default)
     {
-        CalendarStatusResponse response = await events.GetStatusAsync(Workspace(), ct);
-        string status = response.Status switch
+        string workspace = Workspace();
+        string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
+
+        if (schedulingProvider == ToolCatalog.GoogleCalendar)
         {
-            CalendarStatus.Connected => "connected",
-            CalendarStatus.NeedsAttention => "needs_attention",
-            _ => "not_connected",
-        };
-        return JsonSerializer.SerializeToElement(new { status }, Json);
+            CalendarStatusResponse response = await calendarEvents.GetStatusAsync(workspace, ct);
+            string status = response.Status switch
+            {
+                CalendarStatus.Connected => "connected",
+                CalendarStatus.NeedsAttention => "needs_attention",
+                _ => "not_connected",
+            };
+            return response.Status == CalendarStatus.Connected
+                ? JsonSerializer.SerializeToElement(new { status, booking_type = "direct" }, Json)
+                : JsonSerializer.SerializeToElement(new { status }, Json);
+        }
+
+        if (schedulingProvider == ToolCatalog.Calendly)
+        {
+            CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(workspace, ct);
+            return response.Connected
+                ? JsonSerializer.SerializeToElement(new { status = "connected", booking_type = "link" }, Json)
+                : JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json);
+        }
+
+        return JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json);
     }
 
-    [McpServerTool(Name = "create_calendar_event", Title = "Book an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [McpServerTool(Name = "get_booking_options", Title = "Booking options", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Adds an appointment to the workspace's Google Calendar from the open conversation. "
+        "Lists the available booking types in this workspace. "
+        + "Only call when get_scheduling_status returns booking_type: \"link\". "
+        + "Call this before create_scheduling_link to find the right option_uri. "
+        + "Returns booking_options, each with uri, name, and duration_minutes.")]
+    public async Task<JsonElement> GetBookingOptions(CancellationToken ct = default)
+    {
+        CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(Workspace(), ct);
+        if (!response.Connected)
+        {
+            throw new McpException("No scheduling tool is connected. The owner can connect one on the Tools page.");
+        }
+
+        var options = response.EventTypes
+            .Where(e => !e.Hidden)
+            .Select(e => new { uri = e.Uri, name = e.Name, duration_minutes = e.DurationMinutes });
+        return JsonSerializer.SerializeToElement(new { booking_options = options }, Json);
+    }
+
+    [McpServerTool(Name = "create_scheduling_link", Title = "Create scheduling link", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description(
+        "Creates a one-time link for a customer to pick their own appointment time. "
+        + "Only call when get_scheduling_status returns booking_type: \"link\". "
+        + "Call get_booking_options first to get the option_uri. "
+        + "Returns booking_url — share this link with the customer so they can choose their slot. "
+        + "Falls back to the option's permanent scheduling URL when one-time links aren't supported on this plan.")]
+    public async Task<JsonElement> CreateSchedulingLink(
+        [Description("The uri of the booking option, from get_booking_options.")] string option_uri,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            BookingLinkResponse link = await bookingLinks.CreateAsync(Workspace(), option_uri, ct);
+            return JsonSerializer.SerializeToElement(
+                new { booking_url = link.Url, option_name = link.EventTypeName, is_one_time_link = link.IsOneTimeLink },
+                Json);
+        }
+        catch (Exception ex) when (ex is NotFoundException or ValidationException)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
+    [McpServerTool(Name = "create_appointment", Title = "Book an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description(
+        "Books an appointment at a specific time from the open conversation. "
+        + "Only call when get_scheduling_status returns booking_type: \"direct\". "
         + "The customer is not notified or invited; the team sees a note in the conversation with the event details and a link. "
-        + "Call get_calendar_status first; don't call this when status isn't \"connected\". "
         + "start_unix is the Unix timestamp (whole seconds, UTC) for when the event starts. "
-        + "Returns the Google Calendar link; share it with the customer when they'd find it useful. "
-        + "On a 503 (Google busy), wait a moment and retry with the same request_id to avoid a duplicate event.")]
-    public async Task<JsonElement> CreateCalendarEvent(
+        + "Returns the calendar link; share it with the customer when they'd find it useful. "
+        + "On a 503 (calendar service busy), wait a moment and retry with the same request_id to avoid a duplicate event.")]
+    public async Task<JsonElement> CreateAppointment(
         [Description("The conversation's connection id.")] Guid connection_id,
         [Description("The customer's sender id in this conversation.")] string sender,
         [Description("The event title, such as \"Appointment with Amaka\".")] string title,
@@ -61,7 +132,7 @@ public sealed class CalendarTools(CalendarEventService events, IHttpContextAcces
         CreateCalendarEventRequest request = new(requestId, title, startsAt, duration_minutes, "UTC", notes);
         try
         {
-            CalendarEventResponse created = await events.CreateAsync(Workspace(), null, agent_name ?? "Agent", connection_id, sender, request, ct);
+            CalendarEventResponse created = await calendarEvents.CreateAsync(Workspace(), null, agent_name ?? "Agent", connection_id, sender, request, ct);
             long startsAtUnix = new DateTimeOffset(created.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds();
             long endsAtUnix = new DateTimeOffset(created.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds();
             return JsonSerializer.SerializeToElement(
@@ -78,21 +149,21 @@ public sealed class CalendarTools(CalendarEventService events, IHttpContextAcces
         }
     }
 
-    [McpServerTool(Name = "cancel_calendar_event", Title = "Cancel an appointment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "cancel_appointment", Title = "Cancel an appointment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
-        "Cancels an appointment that was previously booked with create_calendar_event. "
-        + "Removes it from Google Calendar and leaves a cancellation note in the original conversation. "
+        "Cancels an appointment that was previously booked with create_appointment. "
+        + "Only call when get_scheduling_status returns booking_type: \"direct\". "
+        + "Removes it from the calendar and leaves a cancellation note in the original conversation. "
         + "Safe to call more than once on the same event_id — calling it on an already-cancelled event does nothing. "
-        + "Call get_calendar_status first; don't call this when status isn't \"connected\". "
-        + "On a 503 (Google busy), wait a moment and retry.")]
-    public async Task<JsonElement> CancelCalendarEvent(
-        [Description("The event_id returned by create_calendar_event.")] Guid event_id,
+        + "On a 503 (calendar service busy), wait a moment and retry.")]
+    public async Task<JsonElement> CancelAppointment(
+        [Description("The event_id returned by create_appointment.")] Guid event_id,
         [Description("Your name as the business sees it, for the team's note. Leave out if you don't have it.")] string? agent_name = null,
         CancellationToken ct = default)
     {
         try
         {
-            await events.CancelAsync(Workspace(), null, agent_name ?? "Agent", event_id, ct);
+            await calendarEvents.CancelAsync(Workspace(), null, agent_name ?? "Agent", event_id, ct);
             return JsonSerializer.SerializeToElement(new { cancelled = true, event_id }, Json);
         }
         catch (Exception ex) when (ex is NotFoundException or ValidationException)
@@ -105,16 +176,16 @@ public sealed class CalendarTools(CalendarEventService events, IHttpContextAcces
         }
     }
 
-    [McpServerTool(Name = "reschedule_calendar_event", Title = "Reschedule an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [McpServerTool(Name = "reschedule_appointment", Title = "Reschedule an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
         "Moves an existing appointment to a new time. "
-        + "Updates Google Calendar and leaves a rescheduling note in the original conversation. "
-        + "Call get_calendar_status first; don't call this when status isn't \"connected\". "
+        + "Only call when get_scheduling_status returns booking_type: \"direct\". "
+        + "Updates the calendar and leaves a rescheduling note in the original conversation. "
         + "new_start_unix is the new start time as a Unix timestamp (whole seconds, UTC). "
         + "Returns the updated event details; share the link with the customer when they'd find it useful. "
-        + "On a 503 (Google busy), wait a moment and retry.")]
-    public async Task<JsonElement> RescheduleCalendarEvent(
-        [Description("The event_id returned by create_calendar_event.")] Guid event_id,
+        + "On a 503 (calendar service busy), wait a moment and retry.")]
+    public async Task<JsonElement> RescheduleAppointment(
+        [Description("The event_id returned by create_appointment.")] Guid event_id,
         [Description("The new start time, as a Unix timestamp (whole seconds, UTC).")] long new_start_unix,
         [Description("How long it lasts in minutes, 5 to 720. Defaults to 60.")] int duration_minutes = 60,
         [Description("Your name as the business sees it, for the team's note. Leave out if you don't have it.")] string? agent_name = null,
@@ -124,7 +195,7 @@ public sealed class CalendarTools(CalendarEventService events, IHttpContextAcces
         RescheduleCalendarEventRequest request = new(newStartsAt, duration_minutes, "UTC");
         try
         {
-            CalendarEventResponse updated = await events.RescheduleAsync(Workspace(), null, agent_name ?? "Agent", event_id, request, ct);
+            CalendarEventResponse updated = await calendarEvents.RescheduleAsync(Workspace(), null, agent_name ?? "Agent", event_id, request, ct);
             long startsAtUnix = new DateTimeOffset(updated.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds();
             long endsAtUnix = new DateTimeOffset(updated.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds();
             return JsonSerializer.SerializeToElement(
@@ -145,4 +216,9 @@ public sealed class CalendarTools(CalendarEventService events, IHttpContextAcces
         http.HttpContext?.User.FindFirstValue(ServiceScopes.TenantClaim) is { Length: > 0 } tenant
             ? tenant
             : throw new McpException("The token names no workspace.");
+
+    private string? AgentId() =>
+        http.HttpContext?.User.FindFirstValue(ServiceScopes.AgentIdClaim) is { Length: > 0 } agentId
+            ? agentId
+            : null;
 }

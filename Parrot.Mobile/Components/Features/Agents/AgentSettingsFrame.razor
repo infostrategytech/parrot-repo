@@ -35,7 +35,15 @@ else
             <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@Title</Typography>
             @if (Lede is not null) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-settings__muted">@Lede(agent)</Typography> }
         </header>
-        @ChildContent(agent)
+        @if (Agents.CanEdit)
+        {
+            @ChildContent(agent)
+        }
+        else
+        {
+            <EmptyState Glyph="IconName.RiLock2Fill" Size="EmptyStateSize.Panel" Title="Settings aren’t available for your account"
+                        Description="Ask a workspace administrator if you need to change this agent." />
+        }
     </section>
 }
 
@@ -50,7 +58,9 @@ else
     protected override async Task OnInitializedAsync()
     {
         Agents.Changed += Redraw;
-        await Agents.LoadAsync();
+        // The agent as already read, at once; a reload in progress updates it (designer, 7 December 2026).
+        _agent = Agents.Find(Id);
+        if (!Agents.Loaded) await Agents.LoadAsync();
     }
 
     protected override void OnParametersSet() => _agent = Agents.Find(Id);

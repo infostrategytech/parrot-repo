@@ -15,6 +15,9 @@ public static class ServiceScopes
     public const string TenantClaim = "tenant_id";
     public const string ServiceClaim = "svc";
 
+    /// <summary>The agent whose turn is running; added to the token by the orchestrator when available.</summary>
+    public const string AgentIdClaim = "agent_id";
+
     /// <summary>Lets a service act for a tenant: resolve its agent, read its conversations, decide its approvals.</summary>
     public const string AgentService = "agent:service";
 

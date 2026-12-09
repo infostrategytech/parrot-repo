@@ -11,6 +11,20 @@ public sealed record AgentToday(int Conversations, int AnsweredAlone, int Passed
 {
     public static readonly AgentToday None = new(0, 0, 0);
 
+    /// <summary>
+    /// One agent's channels added up; the team's reply time is averaged over the conversations passed to it. Not for
+    /// the workspace: agents sharing a number answer in the same reply, so use <see cref="IAiOperationsFeed.WorkspaceToday"/>.
+    /// </summary>
+    public static AgentToday Sum(IEnumerable<AgentToday> days)
+    {
+        var list = days.ToList();
+        var passed = list.Sum(d => d.PassedToTeam);
+        var timed = list.Where(d => d.TeamReplyMinutes is not null && d.PassedToTeam > 0).ToList();
+        int? reply = timed.Count == 0 ? null
+            : (int)Math.Round(timed.Sum(d => d.TeamReplyMinutes!.Value * d.PassedToTeam) / (double)timed.Sum(d => d.PassedToTeam));
+        return new(list.Sum(d => d.Conversations), list.Sum(d => d.AnsweredAlone), passed, list.Sum(d => d.TasksCreated), reply);
+    }
+
     /// <summary>Answered alone, as a share of today's conversations (0 when there were none).</summary>
     public int AnsweredShare => Conversations == 0 ? 0 : (int)Math.Round(100.0 * AnsweredAlone / Conversations);
 }

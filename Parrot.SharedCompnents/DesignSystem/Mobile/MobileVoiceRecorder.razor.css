@@ -2,6 +2,23 @@
 .mobile-voice-recorder ::deep .ds-button { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); padding: var(--spacing-none); border-radius: var(--radius-radius-full); flex: 0 0 auto; }
 .mobile-voice-recorder__clock { flex: 0 0 auto; display: grid; gap: var(--spacing-2xs); font-variant-numeric: tabular-nums; }
 .mobile-voice-recorder__clock ::deep :first-child { color: var(--colors-text-muted); }
-/* Missing token: compact live microphone waveform height. */
-.mobile-voice-recorder__level { --ds-mobile-recording-level-height: 28px; height: var(--ds-mobile-recording-level-height); display: flex; align-items: center; flex: 1; min-width: 0; gap: var(--spacing-2xs); overflow: hidden; color: var(--colors-icon-brand); }
-.mobile-voice-recorder__level i { display: block; height: 100%; flex: 1; min-width: 0; background: currentColor; border-radius: var(--radius-radius-full); }
+/* The live wave (voice-wave.js draws it): neutral, as ChatGPT's and Gemini's, fading out on the left as it slides. */
+.mobile-voice-recorder__wave {
+    /* Missing token: live wave height. */
+    --ds-mobile-recording-wave-height: 24px;
+    /* Missing token: the wave's fade-out width on the left. */
+    --ds-mobile-recording-wave-fade: 24px;
+    /* Sized by the row, never by its own pixels (which would feed back and push the buttons off). */
+    display: block; flex: 1 1 0; width: 0; min-width: 0; height: var(--ds-mobile-recording-wave-height);
+    color: var(--colors-icon-secondary);
+    -webkit-mask-image: linear-gradient(to right, transparent, currentColor var(--ds-mobile-recording-wave-fade));
+    mask-image: linear-gradient(to right, transparent, currentColor var(--ds-mobile-recording-wave-fade));
+    transition: opacity var(--ds-motion-fast) ease;
+}
+.mobile-voice-recorder__wave.is-paused { opacity: .5; }
+/* Delete is red here (designer, 7 December 2026): it throws the recording away. */
+.mobile-voice-recorder ::deep .mobile-voice-recorder__delete { color: var(--colors-icon-destructive); }
+/* Both words in one cell, so "Paused" keeps "Recording"'s width and the wave doesn't move. */
+.mobile-voice-recorder__state { display: grid; }
+.mobile-voice-recorder__state ::deep > * { grid-area: 1 / 1; }
+.mobile-voice-recorder__state ::deep .is-off { visibility: hidden; }

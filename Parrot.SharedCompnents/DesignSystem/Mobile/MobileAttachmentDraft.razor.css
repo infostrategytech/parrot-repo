@@ -3,6 +3,7 @@
 .mobile-attachment-draft__glyph { display: grid; place-items: center; color: var(--colors-icon-brand); }
 .mobile-attachment-draft__copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mobile-attachment-draft__voice { flex: 1; min-width: 0; overflow: hidden; }
-.mobile-attachment-draft__voice ::deep .ds-voice-note__bars i { flex: 1; min-width: 0; }
+/* A recorded voice message takes the box's whole width, as a sent one does (designer, 7 December 2026). */
+.mobile-attachment-draft.is-voice { align-self: stretch; width: 100%; box-sizing: border-box; }
 .mobile-attachment-draft ::deep .mobile-attachment-draft__size { color: var(--colors-text-muted); }
 .mobile-attachment-draft ::deep .ds-button { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }

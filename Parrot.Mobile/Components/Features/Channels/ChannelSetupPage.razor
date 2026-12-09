@@ -21,7 +21,7 @@
 else if (_channel is null || _route is null)
 {
     <section class="channel-setup is-centred">
-        <EmptyState Glyph="IconName.RiLinksFill" Title="This way in isn't available" Description="Go back to Channels and choose how to connect." />
+        <EmptyState Glyph="IconName.RiLinksFill" Title="This way in isn't available" Description="@(Connections.CanSetUp ? "Go back to Channels and choose how to connect." : "Connecting from the app isn’t available yet. For now, connect on the web.")" />
     </section>
 }
 else
@@ -260,7 +260,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         Host.BackRequested += BackRequested;
-        if (!Connections.Available || !Enum.TryParse<ChannelId>(ChannelKey, true, out var id)) { _loading = false; return; }
+        if (!Connections.CanSetUp || !Enum.TryParse<ChannelId>(ChannelKey, true, out var id)) { _loading = false; return; }
         try
         {
             _channel = (await Connections.ListAsync(_life.Token)).FirstOrDefault(channel => channel.Id == id);

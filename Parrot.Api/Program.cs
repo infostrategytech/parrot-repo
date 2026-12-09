@@ -600,6 +600,7 @@ builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
 // Events the team adds from conversations to the workspace's Google Calendar.
 builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
 builder.Services.AddScoped<CalendarEventService>();
+builder.Services.AddScoped<IAgentSchedulingProvider, WorkspaceSchedulingProvider>();
 builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .AddHttpMessageHandler(() => new GoogleRetryHandler());
 // Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.
@@ -773,6 +774,7 @@ builder.Services.AddScoped<TikTokAccessTokens>();
 builder.Services.AddScoped<TikTokReplyService>();
 builder.Services.AddScoped<ConversationService>();
 builder.Services.AddScoped<ChannelReadReceipts>();
+builder.Services.AddSingleton<IVoiceTranscoder, FfmpegVoiceTranscoder>();
 builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>();
 builder.Services.AddHttpClient<IFacebookSender, FacebookSender>();
 builder.Services.AddHttpClient<IInstagramSender, InstagramSender>();

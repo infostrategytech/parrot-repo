@@ -41,7 +41,10 @@ internal static class LinkedTaskChecks
         var details = await ((IInboxCustomerData)inbox).ReadAsync(workspace, key, token);
         Check(details.CanCreateTask && details.Tasks.Count == 1 && details.Tasks[0].Id == "T-12", "Linked tasks must match connection and sender.");
         Check(!((await inbox.ReadWorkAsync(workspace, token)).Needs("owner", key)), "Regular linked tasks must not enter Needs you.");
+        // Tasks read in the last minute are reused, so a second read straight away doesn't reach the API.
+        Check((await ((IInboxCustomerData)inbox).ReadAsync(workspace, key, token)).Tasks.Count == 1, "Recent tasks should be reused for customer details.");
         transport.FailList = true;
+        inbox = new ApiInboxData(session, new ApiMobileTaskBoard(session));
         details = await ((IInboxCustomerData)inbox).ReadAsync(workspace, key, token);
         Check(details.Email == "customer@test.invalid" && details.TasksError is not null, "Task errors shouldn't hide customer contact details.");
         transport.FailList = false;

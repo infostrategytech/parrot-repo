@@ -24,10 +24,23 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
 
     [HttpGet]
     [EndpointSummary("This workspace's tools")]
-    [EndpointDescription("connections: the tools connected (status SetupIncomplete, Connected or NeedsAttention; granted: the action ids the provider allowed). canManage: the caller may connect and disconnect them. connectable: the tool ids that can be connected now.")]
+    [EndpointDescription("connections: the tools connected. agentId (optional): also return agentAccess for that agent, populated from the orchestrator — the specialist tool ids currently connected to it.")]
     [ProducesResponseType(typeof(WorkspaceToolsResponse), StatusCodes.Status200OK)]
-    public async Task<ActionResult<WorkspaceToolsResponse>> GetTools(CancellationToken ct) =>
-        Ok(await tools.GetAsync(WorkspaceId, ct));
+    public async Task<ActionResult<WorkspaceToolsResponse>> GetTools([FromQuery] string? agentId, CancellationToken ct) =>
+        Ok(await tools.GetAsync(WorkspaceId, ct, User.UserId(), agentId));
+
+    [HttpPut("agents/{agentId}/{connectionId:guid}")]
+    [EndpointSummary("Connect or disconnect a tool for an agent")]
+    [EndpointDescription("Empty actions disconnect the specialist from the agent in the orchestrator; any actions connect it. The connection must belong to this workspace.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> SetAgentAccess(string agentId, Guid connectionId,
+        [FromBody] SetAgentAccessRequest request, CancellationToken ct)
+    {
+        await tools.SetAgentAccessAsync(WorkspaceId, User.UserId()!, agentId, connectionId, request, ct);
+        return NoContent();
+    }
 
     [HttpPost("setups")]
     [EndpointSummary("Start connecting a tool")]

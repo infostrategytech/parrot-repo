@@ -96,5 +96,5 @@ public sealed class WorkspaceToolsServiceTests
     };
 
     private WorkspaceToolsService Service() =>
-        new(_repository, Options.Create(_settings), Options.Create(new CalendlySettings()), new NullAppLogger<WorkspaceToolsService>());
+        new(_repository, new FakeAgentOrchestratorClient(), Options.Create(_settings), Options.Create(new CalendlySettings()), new NullAppLogger<WorkspaceToolsService>());
 }

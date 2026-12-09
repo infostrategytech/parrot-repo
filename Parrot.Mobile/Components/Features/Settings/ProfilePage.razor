@@ -29,12 +29,19 @@
     else
     {
         <div class="mobile-profile__identity">
-            <AvatarPicker Seed="@_id" Initials="@Initials.From(SavedDisplay.Length > 0 ? SavedDisplay : _person.Email)" ImageUrl="@_person.ImageUrl" Size="AvatarSize.Xl"
-                          Label="@PhotoLabel" Busy="_photoBusy" Disabled="_saving" OnChange="FromFileAsync"
-                          OnPick="@(Device.UsesNativePicker ? EventCallback.Factory.Create(this, FromPhoneAsync) : default)" />
+            @if (Profile.CanChangePhoto)
+            {
+                <AvatarPicker Seed="@_id" Initials="@ProfileInitials" ImageUrl="@_person.ImageUrl" Size="AvatarSize.Xl"
+                              Label="@PhotoLabel" Busy="_photoBusy" Disabled="_saving" OnChange="FromFileAsync"
+                              OnPick="@(Device.UsesNativePicker ? EventCallback.Factory.Create(this, FromPhoneAsync) : default)" />
+            }
+            else
+            {
+                <PetalAvatar Seed="@_id" Initials="@ProfileInitials" ImageUrl="@_person.ImageUrl" Size="AvatarSize.Xl" />
+            }
             <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@Display</Typography>
             <div class="mobile-profile__photo-actions">
-                @if (_person.ImageUrl is not null)
+                @if (Profile.CanChangePhoto && _person.ImageUrl is not null)
                 {
                     <Button Variant="ButtonVariant.Ghost" disabled="@(_photoBusy || _saving)" @onclick="RemovePhotoAsync">Remove photo</Button>
                 }
@@ -146,7 +153,7 @@
     });
     private async Task ChangePhotoAsync(Func<CancellationToken,Task> operation)
     {
-        if (_photoBusy || _saving) return;
+        if (!Profile.CanChangePhoto || _photoBusy || _saving) return;
         _photoBusy = true;
         _photoError = null;
         try { await operation(_life.Token); }
@@ -158,6 +165,7 @@
     private bool Changed => _person is not null && (_first.Trim() != _person.FirstName || _last.Trim() != _person.LastName || PhoneChanged);
     private string SavedDisplay => _person?.DisplayName is { Length: > 0 } name ? name : "";
     private string Display => SavedDisplay.Length > 0 ? SavedDisplay : "Your profile";
+    private string ProfileInitials => Initials.From(SavedDisplay.Length > 0 ? SavedDisplay : _person?.Email);
     protected override async Task OnInitializedAsync()
     {
         Host.BackRequested += SheetBack;
@@ -168,8 +176,8 @@
         _loading = true; _error = null;
         try
         {
-            _id = (await Shell.ReadAsync()).UserId;
-            if (await Profile.ReadAsync() is { } person) Load(person);
+            _id = (await Shell.ReadWorkspaceIdentityAsync(_life.Token)).UserId;
+            if (await Profile.ReadAsync(_life.Token) is { } person) Load(person);
             if (EmailChange.Available) _pendingEmail = await EmailChange.PendingAsync(_life.Token);
         }
         catch (OperationCanceledException) { }
@@ -195,21 +203,26 @@
     private async Task SaveAsync()
     {
         if (!Changed || _saving || _photoBusy || _person is null) return;
-        var phone = _person.Phone;
+        MobileProfilePhone? phone = null;
         if (PhoneChanged)
         {
-            _phoneError = string.IsNullOrWhiteSpace(_phone) && phone.Length > 0
+            _phoneError = string.IsNullOrWhiteSpace(_phone) && _person.Phone.Length > 0
                 ? "You can change your number, but can’t remove it yet." : PhoneCountries.Problem(_country, _phone);
             if (_phoneError is not null) return;
             var national = _country.Code == ContactText.HomeCode && ContactText.Phone(_phone).Number is { } official && official.StartsWith("+234", StringComparison.Ordinal)
                 ? official[4..] : PhoneCountries.National(_country, _phone);
             if (_country.Code.Length + national.Length > 15 || (_country == PhoneCountries.Home && national.Length != 10))
             { _phoneError = _country == PhoneCountries.Home ? "Use a Nigerian number, such as 0803 555 1234." : "Use up to 15 digits including the country code."; return; }
-            phone = national.Length == 0 ? "" : $"+{_country.Code}{national}";
+            if (national.Length > 0) phone = new(_country.Code, national);
         }
+        var first = _first.Trim();
+        var last = _last.Trim();
+        var changes = new MobileProfileUpdate(first == _person.FirstName ? null : first, last == _person.LastName ? null : last, phone);
         _saving = true;
-        try { Load(await Profile.SaveAsync(_person with { FirstName = _first.Trim(), LastName = _last.Trim(), Phone = phone })); Toasts.Show("Profile saved"); }
+        try { Load(await Profile.SaveAsync(changes, _life.Token)); Toasts.Show("Profile saved"); }
+        catch (OperationCanceledException) { }
         catch (MobilePhoneInUseException) { _phoneError = "That number is already on another yára account."; }
+        catch (MobileProfilePhoneException) { _phoneError = "Check the country code and phone number."; }
         catch (Exception) { _error = "Your changes weren’t saved. Try again."; }
         finally { _saving = false; }
     }

@@ -25,15 +25,27 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
 
     public bool IsPreview => false;
 
-    public bool SupportsAgentAccess => false;
+    public bool SupportsAgentAccess => true;
 
-    public async Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default)
+    public async Task<WorkspaceToolsSnapshot> ReadAsync(string? agentId = null, CancellationToken ct = default)
     {
-        using HttpRequestMessage request = Authorized(HttpMethod.Get, "api/tools");
+        string path = agentId is { Length: > 0 } id ? $"api/tools?agentId={Uri.EscapeDataString(id)}" : "api/tools";
+        using HttpRequestMessage request = Authorized(HttpMethod.Get, path);
         using HttpResponseMessage response = await http.SendAsync(request, ct);
         ToolsReply reply = await ReadAsync<ToolsReply>(response, ct);
         List<ToolConnection> connections = [.. (reply.Connections ?? []).Select(MapConnection)];
-        return new WorkspaceToolsSnapshot(connections, [], reply.CanManage, reply.Connectable ?? []);
+
+        List<ToolAgentAccess> agentAccess = [];
+        if (reply.AgentAccess is { } accesses)
+        {
+            foreach (ApiAgentAccess access in accesses)
+            {
+                ToolActionMode mode = access.Mode == "AskFirst" ? ToolActionMode.AskFirst : ToolActionMode.Automatic;
+                agentAccess.Add(new ToolAgentAccess(access.AgentId, access.ConnectionId, access.Actions, mode, 0));
+            }
+        }
+
+        return new WorkspaceToolsSnapshot(connections, agentAccess, reply.CanManage, reply.Connectable ?? []);
     }
 
     private static ToolConnection MapConnection(ApiConnection api)
@@ -62,7 +74,15 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
         await response.EnsureApiSuccessAsync();
     }
 
-    public Task<ToolAgentAccess> SetAccessAsync(ToolAgentAccess access, CancellationToken ct = default) => throw NotBuilt();
+    public async Task<ToolAgentAccess> SetAccessAsync(ToolAgentAccess access, CancellationToken ct = default)
+    {
+        using HttpRequestMessage request = Authorized(HttpMethod.Put, $"api/tools/agents/{Uri.EscapeDataString(access.AgentId)}/{access.ConnectionId}");
+        string mode = access.Mode == ToolActionMode.AskFirst ? "AskFirst" : "Automatic";
+        request.Content = JsonContent.Create(new { actions = access.Actions, mode }, options: Json);
+        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        await response.EnsureApiSuccessAsync();
+        return access;
+    }
 
     /// <summary>Google Calendar: the API answers with Google's sign-in address, or none when it's connected and only changing.</summary>
     public async Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default)
@@ -124,7 +144,10 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
         return request;
     }
 
-    private sealed record ToolsReply(IReadOnlyList<ApiConnection>? Connections, bool CanManage, IReadOnlyList<string>? Connectable);
+    private sealed record ToolsReply(IReadOnlyList<ApiConnection>? Connections, bool CanManage, IReadOnlyList<string>? Connectable,
+        IReadOnlyList<ApiAgentAccess>? AgentAccess = null);
+
+    private sealed record ApiAgentAccess(string AgentId, Guid ConnectionId, IReadOnlyList<string> Actions, string Mode);
 
     // Mirrors the api/tools connection response, including fields the web ToolConnection record doesn't have.
     private sealed record ApiConnection(

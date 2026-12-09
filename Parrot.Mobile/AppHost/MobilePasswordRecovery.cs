@@ -1,6 +1,6 @@
 namespace Parrot.Mobile.AppHost;
 
-public enum MobileChangeProblem { None, WrongCurrent, InvalidNew, Unavailable }
+public enum MobileChangeProblem { None, WrongCurrent, InvalidNew, Unavailable, Wait, SessionExpired, Unconfirmed }
 public interface IMobilePasswordChange
 {
     bool CanChange { get; }

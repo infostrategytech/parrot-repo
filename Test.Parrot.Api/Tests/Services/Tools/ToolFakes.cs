@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Parrot.Application.Agents;
 using Parrot.Application.Conversations;
 using Parrot.Application.Logging;
 using Parrot.Application.Teams;
@@ -386,6 +388,39 @@ internal sealed class FakeNoteStore : IConversationNoteStore
     }
 
     public Task<bool> DeleteAsync(string owner, Guid connection, string sender, string noteId, CancellationToken ct) => Task.FromResult(false);
+}
+
+internal sealed class FakeAgentOrchestratorClient : IAgentOrchestratorClient
+{
+    public Task<ApprovalDecisionResult> DecideApprovalAsync(string ownerUserId, string approvalId, ApprovalDecision decision, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApprovalDecisionResult(null, null, null));
+
+    public Task<JsonElement> GetTraceAsync(string ownerUserId, string traceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(JsonDocument.Parse("{}").RootElement);
+
+    public Task<JsonElement> GetRegistryAsync(string ownerUserId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(JsonDocument.Parse("{}").RootElement);
+
+    public Task<TestTurnResult> RunTestTurnAsync(string ownerUserId, TestTurnRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new TestTurnResult(null, null, null, null, 0));
+
+    public Task<IReadOnlyDictionary<string, ConversationAgentRef>> GetChannelAgentMapAsync(string ownerUserId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, ConversationAgentRef>>(new Dictionary<string, ConversationAgentRef>());
+
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>>> GetConnectionAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>>>(new Dictionary<Guid, IReadOnlyList<ConversationAgentRef>>());
+
+    public Task<IReadOnlyList<ConversationAgentRef>> ListAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ConversationAgentRef>>([]);
+
+    public Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
+    public Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    public Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }
 
 internal sealed class NullAppLogger<T> : IAppLogger<T>

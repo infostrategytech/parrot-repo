@@ -23,27 +23,31 @@ using Test.Parrot.Api.Tests.Services.Tools;
 namespace Test.Parrot.Api.Tests.Mcp;
 
 /// <summary>
-/// The agent's Google Calendar tools end to end: a real MCP client calls them over HTTP with the agent's service
-/// token, as Omni does. The workspace comes from the token; another workspace's token sees nothing.
+/// The agent's scheduling tools end to end: a real MCP client calls them over HTTP with the agent's service
+/// token, as Omni does. The workspace comes from the token; routes to the right provider based on what is
+/// connected; another workspace's token sees nothing.
 /// </summary>
-public sealed class CalendarToolsMcpTests : IAsyncLifetime
+public sealed class SchedulingToolsMcpTests : IAsyncLifetime
 {
     private const string Secret = "test-secret-that-is-long-enough-for-hmac-sha256-0123456789";
     private const string Workspace = "8f14e45f-ceea-467f-a0e6-2b9d1c7f3a21";
     private const string Other = "0b8e2c1d-5f3a-4e7b-9c2d-1a2b3c4d5e6f";
     private const string Customer = "2348012345678";
+    private const string CalendlyEventTypeUri = "https://api.calendly.com/event_types/et1";
 
     private readonly FakeToolConnectionRepository _toolConnections = new();
     private readonly FakeCalendarEventRepository _events = new();
     private readonly FakeConnectionDirectory _connections = new();
     private readonly FakeNoteStore _notes = new();
     private readonly FakeGoogleCalendarClient _calendar = new();
+    private readonly FakeCalendlyAccessTokens _calendlyTokens = new();
+    private readonly FakeCalendlyClient _calendlyClient = new();
     private readonly FakeGoogleAccessTokens _tokens;
     private Guid _connection;
     private WebApplication _app = null!;
     private Uri _endpoint = null!;
 
-    public CalendarToolsMcpTests()
+    public SchedulingToolsMcpTests()
     {
         _tokens = new FakeGoogleAccessTokens(new FakeToolCredentialProtector());
     }
@@ -53,9 +57,13 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         _connection = Guid.NewGuid();
         _connections.Channels[Workspace] = [_connection];
 
-        CalendarEventService service = new(
+        CalendarEventService calendarService = new(
             _toolConnections, _events, _connections, _notes, _tokens, _calendar,
             TimeProvider.System, new NullAppLogger<CalendarEventService>());
+        BookingLinkService bookingService = new(
+            _toolConnections, _calendlyTokens, _calendlyClient, new NullAppLogger<BookingLinkService>());
+        WorkspaceSchedulingProvider schedulingProvider = new(
+            _toolConnections, new FakeAgentOrchestratorClient(), new NullAppLogger<WorkspaceSchedulingProvider>());
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -71,7 +79,9 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
             };
         });
         builder.Services.AddServiceScopePolicy();
-        builder.Services.AddSingleton(service);
+        builder.Services.AddSingleton(calendarService);
+        builder.Services.AddSingleton(bookingService);
+        builder.Services.AddSingleton<IAgentSchedulingProvider>(schedulingProvider);
         builder.Services.AddAgentTools();
 
         _app = builder.Build();
@@ -87,66 +97,135 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     public async Task DisposeAsync() => await _app.DisposeAsync();
 
     [Fact]
-    public async Task The_agent_sees_all_four_calendar_tools_with_their_arguments()
+    public async Task The_agent_sees_all_six_scheduling_tools_with_their_arguments()
     {
         await using McpClient client = await ConnectAsync(Workspace);
 
         IList<McpClientTool> tools = await client.ListToolsAsync();
 
-        McpClientTool status = Assert.Single(tools, t => t.Name == "get_calendar_status");
-        McpClientTool create = Assert.Single(tools, t => t.Name == "create_calendar_event");
-        McpClientTool cancel = Assert.Single(tools, t => t.Name == "cancel_calendar_event");
-        McpClientTool reschedule = Assert.Single(tools, t => t.Name == "reschedule_calendar_event");
+        McpClientTool status = Assert.Single(tools, t => t.Name == "get_scheduling_status");
+        McpClientTool bookingOptions = Assert.Single(tools, t => t.Name == "get_booking_options");
+        McpClientTool schedulingLink = Assert.Single(tools, t => t.Name == "create_scheduling_link");
+        McpClientTool create = Assert.Single(tools, t => t.Name == "create_appointment");
+        McpClientTool cancel = Assert.Single(tools, t => t.Name == "cancel_appointment");
+        McpClientTool reschedule = Assert.Single(tools, t => t.Name == "reschedule_appointment");
         Assert.True(status.ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.True(bookingOptions.ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(cancel.ProtocolTool.Annotations?.DestructiveHint);
         Assert.True(cancel.ProtocolTool.Annotations?.IdempotentHint);
+        Assert.Equal(["option_uri"], Arguments(schedulingLink));
         Assert.Equal(["agent_name", "connection_id", "duration_minutes", "notes", "request_id", "sender", "start_unix", "title"], Arguments(create));
         Assert.Equal(["agent_name", "event_id"], Arguments(cancel));
         Assert.Equal(["agent_name", "duration_minutes", "event_id", "new_start_unix"], Arguments(reschedule));
     }
 
     [Fact]
-    public async Task Get_calendar_status_returns_not_connected_when_there_is_no_calendar()
+    public async Task Get_scheduling_status_returns_not_connected_when_there_is_no_scheduling_tool()
     {
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
 
         Assert.NotEqual(true, result.IsError);
         Assert.Equal("not_connected", Status(result));
     }
 
     [Fact]
-    public async Task Get_calendar_status_returns_connected_when_the_calendar_is_connected()
+    public async Task Get_scheduling_status_returns_connected_with_direct_booking_type_for_calendar()
     {
         ConnectCalendar(Workspace);
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
 
         Assert.Equal("connected", Status(result));
+        Assert.Equal("direct", BookingType(result));
     }
 
     [Fact]
-    public async Task Get_calendar_status_returns_needs_attention_when_the_token_was_revoked()
+    public async Task Get_scheduling_status_returns_connected_with_link_booking_type_for_link_provider()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
+
+        Assert.Equal("connected", Status(result));
+        Assert.Equal("link", BookingType(result));
+    }
+
+    [Fact]
+    public async Task Get_scheduling_status_returns_needs_attention_when_the_token_was_revoked()
     {
         ToolConnection connection = ConnectCalendar(Workspace);
         connection.Status = ToolConnectionStatus.NeedsAttention;
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
 
         Assert.Equal("needs_attention", Status(result));
     }
 
     [Fact]
-    public async Task Create_calendar_event_adds_the_event_and_returns_a_link()
+    public async Task Get_booking_options_returns_the_visible_options()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
+
+        Assert.NotEqual(true, result.IsError);
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        JsonElement options = answer.GetProperty("booking_options");
+        Assert.Equal(1, options.GetArrayLength()); // only the visible one (et1 is visible, et2 is hidden in ConnectCalendly)
+        Assert.Equal(CalendlyEventTypeUri, options[0].GetProperty("uri").GetString());
+        Assert.Equal("30 Minute Meeting", options[0].GetProperty("name").GetString());
+        Assert.Equal(30, options[0].GetProperty("duration_minutes").GetInt32());
+    }
+
+    [Fact]
+    public async Task Create_scheduling_link_returns_the_booking_url_for_the_option()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?>
+        {
+            ["option_uri"] = CalendlyEventTypeUri,
+        });
+
+        Assert.NotEqual(true, result.IsError);
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        Assert.Contains("calendly.com/d/link", answer.GetProperty("booking_url").GetString());
+        Assert.Equal("30 Minute Meeting", answer.GetProperty("option_name").GetString());
+        Assert.True(answer.GetProperty("is_one_time_link").GetBoolean());
+        Assert.Single(_calendlyClient.LinksCreated);
+    }
+
+    [Fact]
+    public async Task Create_scheduling_link_for_an_unknown_option_is_an_error()
+    {
+        ConnectCalendly(Workspace);
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?>
+        {
+            ["option_uri"] = "https://api.calendly.com/event_types/unknown",
+        });
+
+        Assert.True(result.IsError);
+        Assert.Contains("not found", Text(result), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(_calendlyClient.LinksCreated);
+    }
+
+    [Fact]
+    public async Task Create_appointment_adds_the_event_and_returns_a_link()
     {
         ConnectCalendar(Workspace);
         long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("create_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("create_appointment", new Dictionary<string, object?>
         {
             ["connection_id"] = _connection,
             ["sender"] = Customer,
@@ -168,7 +247,7 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Create_calendar_event_with_the_same_request_id_does_not_duplicate_the_event()
+    public async Task Create_appointment_with_the_same_request_id_does_not_duplicate_the_event()
     {
         ConnectCalendar(Workspace);
         string requestId = Guid.NewGuid().ToString();
@@ -180,8 +259,8 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
             ["title"] = "Appointment", ["start_unix"] = startUnix, ["request_id"] = requestId,
         };
 
-        CallToolResult first = await client.CallToolAsync("create_calendar_event", args);
-        CallToolResult second = await client.CallToolAsync("create_calendar_event", args);
+        CallToolResult first = await client.CallToolAsync("create_appointment", args);
+        CallToolResult second = await client.CallToolAsync("create_appointment", args);
 
         Assert.NotEqual(true, first.IsError);
         Assert.NotEqual(true, second.IsError);
@@ -190,14 +269,14 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Create_calendar_event_for_a_conversation_not_in_the_workspace_is_an_error()
+    public async Task Create_appointment_for_a_conversation_not_in_the_workspace_is_an_error()
     {
         ConnectCalendar(Workspace);
         Guid foreignConnection = Guid.NewGuid();
         long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("create_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("create_appointment", new Dictionary<string, object?>
         {
             ["connection_id"] = foreignConnection, ["sender"] = Customer,
             ["title"] = "Appointment", ["start_unix"] = startUnix,
@@ -209,41 +288,40 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Create_calendar_event_when_not_connected_is_an_error()
+    public async Task Create_appointment_when_not_connected_is_an_error()
     {
         long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("create_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("create_appointment", new Dictionary<string, object?>
         {
             ["connection_id"] = _connection, ["sender"] = Customer,
             ["title"] = "Appointment", ["start_unix"] = startUnix,
         });
 
         Assert.True(result.IsError);
-        Assert.Contains("Google Calendar", Text(result));
         Assert.Empty(_events.Events);
     }
 
     [Fact]
-    public async Task Another_workspaces_token_sees_not_connected_even_when_the_workspace_has_a_calendar()
+    public async Task Another_workspaces_token_sees_not_connected_even_when_the_workspace_has_a_scheduling_tool()
     {
         ConnectCalendar(Workspace);
         await using McpClient client = await ConnectAsync(Other);
 
-        CallToolResult result = await client.CallToolAsync("get_calendar_status", new Dictionary<string, object?>());
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
 
         Assert.Equal("not_connected", Status(result));
     }
 
     [Fact]
-    public async Task Cancel_calendar_event_removes_it_from_google_and_returns_cancelled_true()
+    public async Task Cancel_appointment_removes_it_and_returns_cancelled_true()
     {
         ConnectCalendar(Workspace);
         Guid eventId = await BookEvent();
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("cancel_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?>
         {
             ["event_id"] = eventId,
             ["agent_name"] = "Kora",
@@ -258,26 +336,26 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Cancel_calendar_event_called_twice_on_the_same_event_is_a_no_op_the_second_time()
+    public async Task Cancel_appointment_called_twice_on_the_same_event_is_a_no_op_the_second_time()
     {
         ConnectCalendar(Workspace);
         Guid eventId = await BookEvent();
         await using McpClient client = await ConnectAsync(Workspace);
-        await client.CallToolAsync("cancel_calendar_event", new Dictionary<string, object?> { ["event_id"] = eventId });
+        await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = eventId });
 
-        CallToolResult second = await client.CallToolAsync("cancel_calendar_event", new Dictionary<string, object?> { ["event_id"] = eventId });
+        CallToolResult second = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = eventId });
 
         Assert.NotEqual(true, second.IsError);
-        Assert.Single(_calendar.Deleted); // Google called only once
+        Assert.Single(_calendar.Deleted); // calendar service called only once
     }
 
     [Fact]
-    public async Task Cancel_calendar_event_for_an_unknown_id_is_an_error()
+    public async Task Cancel_appointment_for_an_unknown_id_is_an_error()
     {
         ConnectCalendar(Workspace);
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("cancel_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?>
         {
             ["event_id"] = Guid.NewGuid(),
         });
@@ -288,14 +366,14 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reschedule_calendar_event_updates_google_and_returns_the_new_times()
+    public async Task Reschedule_appointment_updates_the_calendar_and_returns_the_new_times()
     {
         ConnectCalendar(Workspace);
         Guid eventId = await BookEvent();
         long newStartUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(4)).ToUnixTimeSeconds();
         await using McpClient client = await ConnectAsync(Workspace);
 
-        CallToolResult result = await client.CallToolAsync("reschedule_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("reschedule_appointment", new Dictionary<string, object?>
         {
             ["event_id"] = eventId,
             ["new_start_unix"] = newStartUnix,
@@ -312,15 +390,15 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reschedule_calendar_event_after_cancellation_is_an_error()
+    public async Task Reschedule_appointment_after_cancellation_is_an_error()
     {
         ConnectCalendar(Workspace);
         Guid eventId = await BookEvent();
         await using McpClient client = await ConnectAsync(Workspace);
-        await client.CallToolAsync("cancel_calendar_event", new Dictionary<string, object?> { ["event_id"] = eventId });
+        await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = eventId });
         long newStartUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(4)).ToUnixTimeSeconds();
 
-        CallToolResult result = await client.CallToolAsync("reschedule_calendar_event", new Dictionary<string, object?>
+        CallToolResult result = await client.CallToolAsync("reschedule_appointment", new Dictionary<string, object?>
         {
             ["event_id"] = eventId,
             ["new_start_unix"] = newStartUnix,
@@ -339,8 +417,8 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         long newStartUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(4)).ToUnixTimeSeconds();
         await using McpClient client = await ConnectAsync(Other);
 
-        CallToolResult cancelResult = await client.CallToolAsync("cancel_calendar_event", new Dictionary<string, object?> { ["event_id"] = eventId });
-        CallToolResult rescheduleResult = await client.CallToolAsync("reschedule_calendar_event", new Dictionary<string, object?>
+        CallToolResult cancelResult = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = eventId });
+        CallToolResult rescheduleResult = await client.CallToolAsync("reschedule_appointment", new Dictionary<string, object?>
         {
             ["event_id"] = eventId, ["new_start_unix"] = newStartUnix,
         });
@@ -363,14 +441,14 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // Books an event and returns its id. Requires the calendar to be connected first.
+    // Books an appointment and returns its id. Requires the calendar to be connected first.
     private async Task<Guid> BookEvent()
     {
         long startUnix = new DateTimeOffset(DateTime.UtcNow.AddHours(2)).ToUnixTimeSeconds();
         McpClient client = await ConnectAsync(Workspace);
         await using (client)
         {
-            CallToolResult result = await client.CallToolAsync("create_calendar_event", new Dictionary<string, object?>
+            CallToolResult result = await client.CallToolAsync("create_appointment", new Dictionary<string, object?>
             {
                 ["connection_id"] = _connection,
                 ["sender"] = Customer,
@@ -398,11 +476,61 @@ public sealed class CalendarToolsMcpTests : IAsyncLifetime
         return connection;
     }
 
+    private ToolConnection ConnectCalendly(string workspaceId)
+    {
+        CalendlyConnectionSettings settings = new()
+        {
+            UserUri = "https://api.calendly.com/users/test",
+            Pending = false,
+            BooksInChat = false,
+            EventTypes =
+            [
+                new CalendlyStoredEventType
+                {
+                    Uri = CalendlyEventTypeUri,
+                    Name = "30 Minute Meeting",
+                    SchedulingUrl = "https://calendly.com/owner/30min",
+                    DurationMinutes = 30,
+                    Active = true,
+                    Hidden = false,
+                    Paid = false,
+                },
+                new CalendlyStoredEventType
+                {
+                    Uri = "https://api.calendly.com/event_types/et2",
+                    Name = "60 Minute Meeting",
+                    SchedulingUrl = "https://calendly.com/owner/60min",
+                    DurationMinutes = 60,
+                    Active = true,
+                    Hidden = true, // hidden: should be excluded from get_booking_options
+                    Paid = false,
+                },
+            ],
+        };
+        ToolConnection connection = new()
+        {
+            WorkspaceId = workspaceId,
+            ToolId = ToolCatalog.Calendly,
+            Status = ToolConnectionStatus.Connected,
+            AccountName = "calendly@example.test",
+            GrantedActions = ["check-availability", "create-bookings"],
+            RefreshTokenEncrypted = "enc:calendly-refresh",
+            SettingsJson = settings.ToJson(),
+            ConnectedAt = DateTime.UtcNow,
+            Revision = 1,
+        };
+        _toolConnections.Connections.Add(connection);
+        return connection;
+    }
+
     private static string[] Arguments(McpClientTool tool) =>
         [.. tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order()];
 
     private static string Status(CallToolResult result) =>
         JsonDocument.Parse(Text(result)).RootElement.GetProperty("status").GetString()!;
+
+    private static string BookingType(CallToolResult result) =>
+        JsonDocument.Parse(Text(result)).RootElement.GetProperty("booking_type").GetString()!;
 
     private static string Text(CallToolResult result) =>
         string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text));

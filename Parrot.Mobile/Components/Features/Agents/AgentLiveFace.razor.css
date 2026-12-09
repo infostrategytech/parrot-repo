@@ -10,8 +10,18 @@
    watch; going to sleep is the system responding). */
 .agent-live-face ::deep .presence-avatar { transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1); }
 .agent-live-face ::deep :is(.presence-avatar__white, .presence-avatar__pupil) { transition: opacity 120ms cubic-bezier(0.23, 1, 0.32, 1); }
-.agent-live-face.is-asleep ::deep .presence-avatar { opacity: .6; }
+/* Asleep: the body rests at 60%, the shut eyes stay a strong dark grey on top (designer, 7 December 2026: dimming the whole
+   face left them faint; white didn't read as asleep). The same grey in light and dark mode, as the face's colours are. */
+.agent-live-face {
+  /* Missing from the token set: the sleeping eyes' grey. */
+  --ds-agent-sleep-eyes: var(--p-color-zinc-700);
+}
+.agent-live-face.is-asleep ::deep :is(.presence-avatar__body, .presence-avatar__shadow, .presence-avatar__echo) { opacity: .6; }
 .agent-live-face.is-asleep ::deep :is(.presence-avatar__white, .presence-avatar__pupil) { opacity: 0; }
 .agent-live-face.is-asleep ::deep .presence-avatar__happy { opacity: 1; transform: scaleY(-1) translateY(2px); transform-origin: center; }
+.agent-live-face.is-asleep ::deep .presence-avatar__happy { stroke: var(--ds-agent-sleep-eyes); }
+/* Dark mode: a 60% body sinks into the dark page and takes the eyes with it, so it rests at 80% with near-black eyes. */
+[data-theme="aurora-dark"] .agent-live-face { --ds-agent-sleep-eyes: var(--p-color-zinc-900); }
+[data-theme="aurora-dark"] .agent-live-face.is-asleep ::deep :is(.presence-avatar__body, .presence-avatar__shadow, .presence-avatar__echo) { opacity: .8; }
 .agent-live-face.is-awake ::deep .presence-avatar { transition-duration: 240ms; }
 .agent-live-face.is-awake ::deep :is(.presence-avatar__white, .presence-avatar__pupil) { transition-duration: 260ms; }

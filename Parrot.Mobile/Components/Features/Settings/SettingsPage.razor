@@ -3,6 +3,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject MobileHostState Host
+@inject IMobileBusinessProfile BusinessProfile
 
 <PageTitle>@MobileBrand.PageTitle(IsAppearance ? "Appearance" : "Settings")</PageTitle>
 
@@ -33,7 +34,7 @@
         @* The business's own settings, under it, as the web groups them (designer, 26 November 2026). *@
         <section class="mobile-settings__group" aria-labelledby="mobile-settings-business">
             <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-settings__subtle" id="mobile-settings-business">Business</Typography>
-            <MobileMenuRow Label="Business profile" Description="Name, logo, hours and contact details" Href="@MobileRoutes.BusinessProfile" Glyph="IconName.RiStore2Fill" />
+            <MobileMenuRow Label="Business profile" Description="@(BusinessProfile.DetailsAvailable ? "Name, logo, hours and contact details" : "Workspace name and logo")" Href="@MobileRoutes.BusinessProfile" Glyph="IconName.RiStore2Fill" />
             <MobileMenuRow Label="Plans &amp; billing" Description="Your plan, usage and invoices" Href="@MobileRoutes.Billing" Glyph="IconName.RiBankCardFill" />
         </section>
     }

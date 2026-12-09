@@ -1,5 +1,5 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /app/data-protection-keys /run/secrets && chown $APP_UID:$APP_UID /run/secrets /app/data-protection-keys && chmod 755 /app/data-protection-keys /run/secrets
 USER $APP_UID
 

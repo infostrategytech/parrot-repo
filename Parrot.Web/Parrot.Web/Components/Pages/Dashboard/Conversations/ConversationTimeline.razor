@@ -12,6 +12,7 @@
 @inject ToastService Toasts
 @inject AuthState Auth
 @inject Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory Knowledge
+@inject Parrot.Web.Features.Dashboard.Workspace.WorkspacePrompt NamePrompt
 
 
 @* The page owns the conversation data (it polls the list and reads the
@@ -490,6 +491,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Known before Take over is chosen, so taking over never waits on it.
+        if (firstRender) NamePrompt.Refresh();
         // "Use in reply" on a task: the answer is waiting in the reply box when the chat opens.
         if (ReplyDraft.Take(Conversation.Id) is { } waiting) { UseAnswer(waiting); StateHasChanged(); }
         await AfterRenderAsync();
@@ -805,6 +808,8 @@
 
     private async Task TakeOverAsync(int? minutes)
     {
+        // Someone without a name gives one first, so the team sees who took over (designer, 7 December 2026).
+        if (!await NamePrompt.EnsureNameAsync()) return;
         await ActAsync(() => Client.TakeOverAsync(Conversation.ConnectionId, Conversation.Sender, minutes, _lifetime.Token));
         // Taken over from Reply: the message it asked for is quoted, ready to type under.
         if (_quoteOnTakeOver is { } message && _actionError is null) Quote(message);

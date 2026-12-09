@@ -26,5 +26,5 @@ public sealed class OrientationController(IOrientationClient orientation) : Cont
     [HttpPost("voice/session")]
     [RequirePermission(WorkspacePermissions.WorkspaceManage)]
     public async Task<ActionResult<OrientationVoiceSession>> StartVoice(CancellationToken cancellationToken) =>
-        Ok(await orientation.StartVoiceSessionAsync(Owner, cancellationToken));
+        Ok(await orientation.StartVoiceSessionAsync(User.AiTenantId() ?? Owner, cancellationToken));
 }

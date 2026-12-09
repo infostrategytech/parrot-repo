@@ -1,0 +1,67 @@
+/* Welcome to yára in the glass sheet: the web card's picture, words and sections, in the sheet's rhythm. */
+.welcome-sheet { display: grid; gap: var(--spacing-xl); }
+.welcome-sheet__agents { display: flex; justify-content: center; padding-block-start: var(--spacing-md); }
+.welcome-sheet__agents ::deep .agent-greeting {
+  /* Gap in the token set: the agents sized for a phone sheet. */
+  --ds-agent-greeting-lg: 80px;
+  --ds-agent-greeting-md: 60px;
+  --ds-agent-greeting-sm: 44px;
+  --ds-agent-greeting-drop: 12px;
+}
+.welcome-sheet__intro { display: grid; gap: var(--spacing-sm); color: var(--colors-text-primary); }
+.welcome-sheet__intro ::deep .welcome-sheet__lede { color: var(--colors-text-secondary); }
+.welcome-sheet__form { display: grid; gap: var(--spacing-md); }
+
+/* A section: a heading row (what it is, and a quiet note on the right), then its fields, as the web's Your Name and
+   Business Logo. */
+.welcome-sheet__section { display: grid; gap: var(--spacing-sm); padding-block-start: var(--spacing-sm); }
+.welcome-sheet__heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); color: var(--colors-text-primary); }
+.welcome-sheet__fields { display: grid; gap: var(--spacing-md); }
+.welcome-sheet ::deep .welcome-sheet__muted { color: var(--colors-text-muted); }
+
+/* Your name slides in under the business name once it has words, as Confirm Password does on sign-up. */
+.welcome-sheet__reveal {
+  /* Missing from the token set: the reveal's length, the web sign-up's. */
+  --ds-welcome-reveal: 360ms;
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: welcome-sheet-reveal var(--ds-welcome-reveal) cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* Clipped while it opens; a little room inside so the fields' focus rings aren't cut. */
+.welcome-sheet__reveal-inner { min-height: 0; overflow: hidden; margin: calc(var(--spacing-2xs) * -1); padding: var(--spacing-2xs); }
+@keyframes welcome-sheet-reveal {
+  from { grid-template-rows: 0fr; margin-top: calc(var(--spacing-md) * -1); opacity: 0; }
+  to { grid-template-rows: 1fr; margin-top: 0; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .welcome-sheet__reveal { animation: none; } }
+
+/* The logo: the web's dashed tile; it opens the sheet's next view (camera or gallery). Once chosen, the picture. */
+.welcome-sheet ::deep .welcome-sheet__logo {
+  /* Gap in the token set: the logo tile's height and its mark. */
+  --ds-welcome-logo-row: 72px;
+  --ds-welcome-logo-mark: 44px;
+  width: 100%;
+  min-height: var(--ds-welcome-logo-row);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-muted);
+  border: var(--ds-hairline) dashed var(--colors-surface-input);
+  border-radius: var(--radius-radius-xl);
+}
+.welcome-sheet__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--ds-welcome-logo-mark);
+  height: var(--ds-welcome-logo-mark);
+  border-radius: var(--radius-radius-lg);
+  color: var(--colors-accent-brand-text);
+  background: var(--colors-accent-brand-subtle);
+  overflow: hidden;
+}
+.welcome-sheet__mark img { width: 100%; height: 100%; object-fit: cover; }
+.welcome-sheet__copy { display: grid; gap: var(--spacing-2xs); text-align: start; }
+.welcome-sheet__ways { display: grid; gap: var(--spacing-xs); }

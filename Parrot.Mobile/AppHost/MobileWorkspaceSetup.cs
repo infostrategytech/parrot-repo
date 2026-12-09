@@ -19,3 +19,20 @@ public sealed class UnavailableMobileWorkspaceSetup : IMobileWorkspaceSetup
     public Task<MobileWorkspaceSetupProblem> CreateAsync(string businessName, ReadOnlyMemory<byte>? logo, string? logoContentType, CancellationToken cancellationToken) =>
         Task.FromResult(MobileWorkspaceSetupProblem.Unavailable);
 }
+
+public enum MobileWorkspaceCreationProblem { None, NameRequired, LogoNotSaved, Rejected, Unconfirmed }
+public sealed record MobileWorkspaceCreationResult(string? WorkspaceId, MobileWorkspaceCreationProblem Problem = MobileWorkspaceCreationProblem.None);
+
+/// <summary>Creates a separate workspace without changing the open workspace or the default sign-in choice.</summary>
+public interface IMobileWorkspaceCreation
+{
+    bool Available { get; }
+    Task<MobileWorkspaceCreationResult> CreateWorkspaceAsync(string name, ReadOnlyMemory<byte>? logo, string? logoContentType, CancellationToken token);
+}
+
+public sealed class UnavailableMobileWorkspaceCreation : IMobileWorkspaceCreation
+{
+    public bool Available => false;
+    public Task<MobileWorkspaceCreationResult> CreateWorkspaceAsync(string name, ReadOnlyMemory<byte>? logo, string? logoContentType, CancellationToken token) =>
+        Task.FromResult(new MobileWorkspaceCreationResult(null, MobileWorkspaceCreationProblem.Rejected));
+}

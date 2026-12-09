@@ -1,0 +1,11 @@
+/* The web's name card on the sheet: the agents, a line on why, then the two fields, in the sheet's own rhythm. */
+.take-over-name { display: grid; gap: var(--spacing-md); }
+.take-over-name__agents { display: flex; justify-content: center; }
+.take-over-name__agents ::deep .agent-greeting {
+  /* Gap in the token set: the agents sized for a sheet. */
+  --ds-agent-greeting-lg: 72px;
+  --ds-agent-greeting-md: 54px;
+  --ds-agent-greeting-sm: 40px;
+  --ds-agent-greeting-drop: 12px;
+}
+.take-over-name ::deep .take-over-name__lede { color: var(--colors-text-secondary); margin-block-end: var(--spacing-xs); }

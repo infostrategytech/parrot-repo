@@ -68,6 +68,8 @@ public interface ITaskBoard
     bool CanOpenConversation => Available;
     event Action<string>? Changed;
     Task<IReadOnlyList<TaskBoardItem>> ListAsync(string workspace, CancellationToken token);
+    /// <summary>The tasks as last read in this workspace, for showing at once while they're read again; null before.</summary>
+    IReadOnlyList<TaskBoardItem>? Kept(string workspace) => null;
     /// <summary>The customers a new task can be for: the business's conversations.</summary>
     Task<IReadOnlyList<TaskCustomerRef>> CustomersAsync(string workspace, CancellationToken token);
     /// <summary>The business's items with their price, for "From Products".</summary>

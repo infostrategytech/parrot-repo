@@ -43,6 +43,9 @@ public sealed class MobileApiSessionData
         ? new(refresh.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(refresh, DateTimeKind.Utc) : refresh.ToUniversalTime())
         : Expiry;
 
+    /// <summary>Who is signed in, and to which workspace. The same across sign-in renewals (every few minutes since the short
+    /// sign-ins), unlike the session itself: what was read for this person and workspace stays good (designer, 7 December 2026).</summary>
+    [JsonIgnore] public string Account => $"{UserId}|{CurrentWorkspaceId}";
     [JsonIgnore] public bool CanRenew => !string.IsNullOrEmpty(RefreshToken) && SignedInUntil > DateTimeOffset.UtcNow;
 
     public MobileSignInResult ToSignInResult() => new(SignedInUntil, Email: Email, NeedsWorkspaceSetup: NeedsWorkspaceSetup);
@@ -187,12 +190,12 @@ public sealed class MobileApiSession
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/auth/logout");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
-            using var _ = await Http.SendAsync(request, cancellationToken);
+            using var _ = await Http.SafeSendAsync(request, cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
     }
 
-    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken, MobileApiSessionData? expectedSession = null)
     {
         // A token about to run out is renewed first, and the request goes with the new one.
         if (Current is { CanRenew: true } current && current.Expiry - DateTimeOffset.UtcNow <= RenewAhead
@@ -202,8 +205,9 @@ public sealed class MobileApiSession
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fresh.Token);
         }
 
-        var response = await Http.SendAsync(request, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.Unauthorized) Refused?.Invoke();
+        var response = await Http.SafeSendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Unauthorized &&
+            (expectedSession is null || ReferenceEquals(Current, expectedSession))) Refused?.Invoke();
         return response;
     }
 
@@ -279,4 +283,32 @@ public sealed class MobileApiSession
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
     }
+}
+
+/// <summary>
+/// Every network call, said the .NET way (designer, 7 December 2026: one crashed the app). Android's network layer reports
+/// a request cancelled by leaving a screen as its own "Canceled" error, and some dropped connections as Java errors, which
+/// screens don't expect. Here a cancelled request is an OperationCanceledException and any other failure an
+/// HttpRequestException, which every screen already handles.
+/// </summary>
+public static class MobileNetwork
+{
+    public static Task<HttpResponseMessage> SafeSendAsync(this HttpClient http, HttpRequestMessage request, CancellationToken cancellationToken) =>
+        SafeSendAsync(http, request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+
+    public static async Task<HttpResponseMessage> SafeSendAsync(this HttpClient http, HttpRequestMessage request, HttpCompletionOption completion, CancellationToken cancellationToken)
+    {
+        try { return await http.SendAsync(request, completion, cancellationToken); }
+        catch (Exception ex) when (ex is not OperationCanceledException and not HttpRequestException) { throw Said(ex, cancellationToken); }
+    }
+
+    public static async Task<byte[]> SafeGetBytesAsync(this HttpClient http, string url, CancellationToken cancellationToken)
+    {
+        try { return await http.GetByteArrayAsync(url, cancellationToken); }
+        catch (Exception ex) when (ex is not OperationCanceledException and not HttpRequestException) { throw Said(ex, cancellationToken); }
+    }
+
+    public static Exception Said(Exception ex, CancellationToken cancellationToken) => cancellationToken.IsCancellationRequested
+        ? new OperationCanceledException("The request was cancelled.", ex, cancellationToken)
+        : new HttpRequestException("The connection failed. Check your connection and try again.", ex);
 }

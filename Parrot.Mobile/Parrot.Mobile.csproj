@@ -90,6 +90,8 @@
         <!-- Native system-area colours read this same export, without a second palette. -->
         <EmbeddedResource Include="..\Parrot.SharedCompnents\wwwroot\css\tokens.css" LogicalName="MobileTheme.tokens.css" />
         <Compile Include="..\Parrot.Web\Parrot.Web\Features\Profile\PhoneCountries.cs" Link="AppHost\PhoneCountries.cs" />
+        <!-- The AI service's question forms, read as the web reads them. -->
+        <Compile Include="..\Parrot.Web\Parrot.Web\Services\OrientationQuestionnaire.cs" Link="AppHost\OrientationQuestionnaire.cs" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(Configuration)' != 'Debug'">

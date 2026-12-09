@@ -1,8 +1,8 @@
 @namespace Parrot.SharedComponents.DesignSystem.Mobile
 @using Parrot.SharedComponents.Features.Inbox
 
-<div class="mobile-attachment-draft" role="group" aria-label="Attachment ready to send">
-    @if (File.IsVoice) { <div class="mobile-attachment-draft__voice"><VoiceNotePlayer @key="File.SelectionId" Url="@File.VoicePreview" Seconds="@(File.VoiceSeconds ?? 0)" /></div> }
+<div class="@($"mobile-attachment-draft{(File.IsVoice ? " is-voice" : null)}")" role="group" aria-label="Attachment ready to send">
+    @if (File.IsVoice) { <div class="mobile-attachment-draft__voice"><VoiceNotePlayer @key="File.SelectionId" Url="@File.VoicePreview" Seconds="@(File.VoiceSeconds ?? 0)" Fill /></div> }
     else if (File.Preview is { } preview) { <img src="@preview" alt="Selected photo" class="mobile-attachment-draft__image" /> }
     else { <span class="mobile-attachment-draft__glyph"><Icon Name="IconName.RiFileTextFill" /></span> }
     @if (!File.IsVoice) { <div class="mobile-attachment-draft__copy">

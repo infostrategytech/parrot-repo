@@ -2,16 +2,25 @@
 
 <article id="@($"mobile-message-{Message.Id}")" tabindex="-1" class="mobile-message @(Message.Outgoing ? "mobile-message--own" : null) @(IsAgent ? "mobile-message--agent" : null) @(Message.Attachments?.Any(file => file.IsImage) == true ? "mobile-message--image" : null)" data-message-id="@Message.Id" data-can-reply="@CanReply.ToString().ToLowerInvariant()">
     <span class="mobile-message__reply-cue" aria-hidden="true"><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></span>
-    @if (Message.Outgoing && VisibleAuthor && !IsAgent)
+    @* The person who replied, when the API names them; nothing rather than "Business" (designer, 7 December 2026). *@
+    @if (Message.Outgoing && VisibleAuthor && !IsAgent && InboxMessageAuthors.Named(Message))
     { <MobileMessageAuthor Identity="Message.Identity" Name="@InboxMessageAuthors.Name(Message)" /> }
+    @* A quote is its own card above the reply, not inside the reply's bubble, with the agent's name over both (the web's
+       Inbox, designer, 7 December 2026). *@
+    <div class="mobile-message__body">
+    @if (Message.ReplyTo is { } quote)
+    {
+        @if (IsAgent && VisibleAuthor && Named)
+        { <header class="mobile-message__agent-heading mobile-message__agent-heading--above"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" Name="@InboxMessageAuthors.Name(Message)" HideAvatar /></header> }
+        <MobileMessageQuote Quote="quote" CustomerName="@CustomerName" OnJump="OnJump" />
+    }
     <div class="mobile-message__bubble">
-        @if (IsAgent && VisibleAuthor)
+        @if (IsAgent && VisibleAuthor && Named && Message.ReplyTo is null)
         { <header class="mobile-message__agent-heading"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" Name="@InboxMessageAuthors.Name(Message)" HideAvatar /></header> }
-        @if (Message.ReplyTo is { } quote) { <MobileMessageQuote Quote="quote" CustomerName="@CustomerName" OnJump="OnJump" /> }
         @foreach (var file in Message.Attachments ?? [])
         {
             @if (file.IsVoice && file.CanPlay)
-            { <VoiceNotePlayer Url="@file.Url" Seconds="@(file.VoiceSeconds ?? 0)" /> }
+            { <VoiceNotePlayer Url="@file.Url" Seconds="@(file.VoiceSeconds ?? 0)" Key="@file.Id" Fill /> }
             else if (file.CanPreview && !_failed.Contains(file.Id))
             {
                 <Button Variant="ButtonVariant.Ghost" Class="mobile-message__photo" aria-label="@($"Preview {file.Name}")" @onclick="@(() => OnOpen.InvokeAsync(file))">
@@ -26,13 +35,15 @@
         }
         @if (!string.IsNullOrWhiteSpace(Message.Text)) { <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-message__text">@Message.Text</Typography> }
     </div>
-    @if (IsAgent && VisibleAuthor && Several && OnAgents.HasDelegate)
+    </div>
+    @if (IsAgent && VisibleAuthor && (Several || Message.ReplyAgents.Count > 0) && OnAgents.HasDelegate)
     {
-        @* A tap on the group lists who worked on the reply (the web's click, as a sheet on the phone). *@
-        <Button Variant="ButtonVariant.Ghost" Class="mobile-message__agent-avatar mobile-message__agents" aria-label="@($"Agents on this reply: {InboxAgentNames.All(Message.AgentsInvolved)}")"
+        @* A tap on the faces lists the agents whose answers made the reply, with what each was asked and answered (the
+           web's "Agents involved", as a sheet on the phone; one agent or several, designer, 6 December 2026). *@
+        <Button Variant="ButtonVariant.Ghost" Class="mobile-message__agent-avatar mobile-message__agents" aria-label="@($"Agents involved in this reply: {InboxAgentNames.All(Message.AgentsInvolved)}")"
                 aria-haspopup="dialog" @onclick="@(() => OnAgents.InvokeAsync(Message))"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></Button>
     }
-    else if (IsAgent && VisibleAuthor)
+    else if (IsAgent && VisibleAuthor && Named)
     { <span class="mobile-message__agent-avatar" aria-hidden="true"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></span> }
     <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-message__meta">
         <span class="sr-only">@(Message.Outgoing ? Several ? InboxAgentNames.All(Message.AgentsInvolved) : InboxMessageAuthors.Name(Message) : CustomerName), </span>
@@ -53,11 +64,12 @@
     [Parameter] public EventCallback<string> OnJump { get; set; }
     [Parameter] public EventCallback<string> OnReply { get; set; }
     [Parameter] public bool CanReply { get; set; }
-    /// <summary>Several agents worked on the reply and their group was tapped: show who they are.</summary>
+    /// <summary>The reply's agents were tapped (several, or any with what they were asked): show who they are and what they said.</summary>
     [Parameter] public EventCallback<InboxChatMessage> OnAgents { get; set; }
     private readonly HashSet<string> _failed = [];
     private bool IsAgent => Message.Outgoing && Message.Identity?.Kind == InboxAuthorKind.Agent;
     private bool Several => IsAgent && Message.AgentsInvolved.Count > 1;
+    private bool Named => InboxMessageAuthors.Named(Message);
     private bool VisibleAuthor => ShowAuthor && !InboxMessageAuthors.IsCurrentUser(Message, CurrentUserId);
     private string Status => Message.Status switch { "read" => "Read", "delivered" => "Delivered", "accepted" or "sent" => "Sent", "pending" => "Sending", "failed" => "Not sent", _ => "Status unknown" };
 }

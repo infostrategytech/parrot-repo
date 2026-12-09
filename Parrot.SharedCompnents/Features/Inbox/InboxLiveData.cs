@@ -53,11 +53,18 @@ public static class InboxMessageAuthors
          string.Equals(person.Id, userId, StringComparison.Ordinal) ||
          message.Identity is null && string.Equals(message.Author, "You", StringComparison.Ordinal));
 
+    // A reply the API doesn't name: "Your team" where words are needed (a screen reader, a quote), never "Business".
     public static string Name(InboxChatMessage message) =>
-        message.Identity?.Name ?? (string.IsNullOrWhiteSpace(message.Author) ? "Business" : message.Author);
+        !string.IsNullOrWhiteSpace(message.Identity?.Name) ? message.Identity.Name
+        : !string.IsNullOrWhiteSpace(message.Author) ? message.Author
+        : message.Identity?.Kind == InboxAuthorKind.Agent ? "Your agents" : "Your team";
+
+    /// <summary>Who sent it is known: the person's or agent's name. A reply without one shows no name or face.</summary>
+    public static bool Named(InboxChatMessage message) => !string.IsNullOrWhiteSpace(message.Identity?.Name) || !string.IsNullOrWhiteSpace(message.Author);
 
     public static bool StartsGroup(InboxChatMessage? previous, InboxChatMessage current) => current.Outgoing &&
-        (previous is null || !previous.Outgoing || previous.Identity?.Id != current.Identity?.Id ||
+        // A reply that quotes starts its own block, so its sender shows above the quote (designer, 7 December 2026).
+        (previous is null || current.ReplyTo is not null || !previous.Outgoing || previous.Identity?.Id != current.Identity?.Id ||
          previous.Identity?.Kind != current.Identity?.Kind || Name(previous) != Name(current) ||
          !previous.AgentsInvolved.Select(agent => agent.Id).SequenceEqual(current.AgentsInvolved.Select(agent => agent.Id)) ||
          current.ReceivedAt - previous.ReceivedAt > TimeSpan.FromMinutes(5));

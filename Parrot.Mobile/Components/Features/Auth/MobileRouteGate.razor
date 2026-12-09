@@ -1,14 +1,11 @@
 @namespace Parrot.Mobile.Components.Features.Auth
 @inject MobileAuthSession Session
+@inject NavigationManager Nav
 @implements IDisposable
 
 @if (Session.RequiresSignIn && !Session.SignedIn && !IsPublic)
 {
     <RedirectToSignIn />
-}
-else if (Session.NeedsWorkspaceSetup && !IsPublic && Route.PageType != typeof(BusinessSetupPage))
-{
-    <RedirectToSignIn Destination="@MobileRoutes.SetUpBusiness" />
 }
 else
 {

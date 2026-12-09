@@ -1,6 +1,6 @@
 namespace Parrot.Mobile.AppHost;
 
-public sealed record MobileWorkspace(string Id, string Name);
+public sealed record MobileWorkspace(string Id, string Name, string? LogoUrl = null);
 public sealed record MobileWorkspacePreference(IReadOnlyList<MobileWorkspace> Workspaces, string? DefaultWorkspaceId);
 public sealed record MobileWorkspaceIdentity(string WorkspaceId, string UserId);
 

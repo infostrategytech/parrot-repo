@@ -108,11 +108,14 @@
 {
     <MobileComposer @ref="_composer" Text="@_draft" TextChanged="value => _draft = value ?? string.Empty" Placeholder="Write as a customer…" AriaLabel="Write as a customer"
                           SendLabel="Ask" MaxLength="300" OnSend="() => AskAsync(_draft)"
-                          OnListen="Listen" ListenStarting="_listenStarting" Listening="_listening" OnHeard="Heard" OnListenCancel="() => _listening = null" OnListenError="ListenFailed" />
+                          Primary="MicGlyph" PrimaryLabel="Say it instead" OnPrimary="Listen" PrimaryBusy="_listenStarting" ListenStarting="_listenStarting" Listening="_listening" OnHeard="Heard" OnListenCancel="() => _listening = null" OnListenError="ListenFailed" />
 }
 </SectionContent>
 
 @code {
+    // The round button while the box is empty: say it instead (the Inbox's composer, designer 7 December 2026).
+    private static readonly RenderFragment MicGlyph = @<Icon Name="IconName.RiMicFill" />;
+
     private sealed class Turn(int number, KnowledgeTestAnswer reply)
     {
         public int Number { get; } = number;

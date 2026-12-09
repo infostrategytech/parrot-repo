@@ -168,7 +168,9 @@ public interface IWorkspaceTools
 
     /// <summary>Agents can be given a tool. Off while tools are used by people only: the agent parts of the screens stay hidden.</summary>
     bool SupportsAgentAccess { get; }
-    Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default);
+    /// <summary>agentId: when provided, also fetches that agent's specialist connections from the orchestrator and
+    /// populates AgentAccess in the snapshot.</summary>
+    Task<WorkspaceToolsSnapshot> ReadAsync(string? agentId = null, CancellationToken ct = default);
 
     /// <summary>Starts connecting, or changing a connection. A connection that's still allowed comes back already
     /// allowed, so changing its settings doesn't sign in again. SignInAgain goes to the provider: to allow more, or
@@ -196,7 +198,7 @@ public sealed class UnavailableWorkspaceTools : IWorkspaceTools
     public bool Available => false;
     public bool IsPreview => false;
     public bool SupportsAgentAccess => false;
-    public Task<WorkspaceToolsSnapshot> ReadAsync(CancellationToken ct = default) => Task.FromResult(new WorkspaceToolsSnapshot([], [], false));
+    public Task<WorkspaceToolsSnapshot> ReadAsync(string? agentId = null, CancellationToken ct = default) => Task.FromResult(new WorkspaceToolsSnapshot([], [], false));
     public Task<ToolSetup> BeginAsync(string toolId, Guid? connectionId = null, bool signInAgain = false, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSetup> CheckAuthorizationAsync(Guid setupId, CancellationToken ct = default) => throw new NotSupportedException();
     public Task<ToolSignInResult> FinishSignInAsync(string? code, string? state, string? error, CancellationToken ct = default) => throw new NotSupportedException();

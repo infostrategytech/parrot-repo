@@ -43,6 +43,9 @@ public sealed partial class ApiInboxData : IInboxNotes, IInboxCustomerData
         var row = await RowAsync(workspace, key, token);
         RequireWorkspace(workspace);
         var platformLink = InboxPlatformLink.For(row?.Channel, key.Sender);
+        // Who they are and their tasks, side by side rather than one after the other (designer, 7 December 2026).
+        var tasksAvailable = taskBoard?.Available == true;
+        var tasksRead = tasksAvailable && taskBoard is not null ? taskBoard.RecentAsync(workspace, token) : null;
         CustomerDto? customer = null;
         try
         {
@@ -59,15 +62,14 @@ public sealed partial class ApiInboxData : IInboxNotes, IInboxCustomerData
             .Select(identity => new InboxCustomerProfile(new(identity.ConnectionId, identity.Sender), identity.Platform,
                 string.IsNullOrWhiteSpace(identity.Username) ? identity.Sender : identity.Username))
             .DistinctBy(profile => profile.Conversation).ToList();
-        var tasksAvailable = taskBoard?.Available == true;
         IReadOnlyList<InboxCustomerTask> tasks = [];
         string? tasksError = null;
-        if (tasksAvailable && taskBoard is not null)
+        if (tasksRead is not null)
         {
             try
             {
                 // An exact connection and sender match, never the customer's name or a guessed cross-channel link.
-                tasks = (await taskBoard.ListAsync(workspace, token))
+                tasks = (await tasksRead)
                     .Where(item => item.Customer?.Conversation == key && item.Task.Kind != "Question" && item.Task.Status is not ("Done" or "Cancelled"))
                     .Select(item => item.Task).ToArray();
             }

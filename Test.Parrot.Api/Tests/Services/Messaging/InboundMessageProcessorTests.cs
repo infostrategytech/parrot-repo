@@ -179,11 +179,11 @@ public class InboundMessageProcessorTests
 
     private sealed class FakeAgentChannelLookup(bool isLive) : IAgentChannelLookup
     {
-        public List<(string Channel, Guid? ConnectionId)> Asked { get; } = [];
+        public List<(string WorkspaceId, string Channel, Guid? ConnectionId)> Asked { get; } = [];
 
         public Task<bool> IsAgentLiveAsync(string workspaceId, string channel, Guid? connectionId, CancellationToken ct)
         {
-            Asked.Add((channel, connectionId));
+            Asked.Add((workspaceId, channel, connectionId));
             return Task.FromResult(isLive);
         }
     }
@@ -745,7 +745,7 @@ public class InboundMessageProcessorTests
 
         await Processor(agentChannelLookup: lookup).ProcessAsync(Inbound(), CancellationToken.None);
 
-        Assert.Equal([("whatsapp", (Guid?)Connection)], lookup.Asked);
+        Assert.Equal([("user-1", "whatsapp", (Guid?)Connection)], lookup.Asked);
     }
 
     [Fact]

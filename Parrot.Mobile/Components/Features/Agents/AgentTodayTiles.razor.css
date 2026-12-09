@@ -5,10 +5,10 @@
     padding: var(--spacing-md); border-radius: var(--radius-radius-lg); background: var(--colors-surface-muted);
     color: var(--colors-text-primary); text-align: start;
 }
-.agent-today ::deep .agent-today__tile {
+.agent-today ::deep button.agent-today__tile {
     -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.agent-today ::deep .agent-today__tile:active { transform: scale(.97); }
+.agent-today ::deep button.agent-today__tile:active { transform: scale(.97); }
 .agent-today ::deep .agent-today__muted { color: var(--colors-text-muted); }
 .agent-today__icon { display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); margin-block-end: var(--spacing-2xs); border-radius: var(--radius-radius-lg); }
 .agent-today__icon.is-conversations { color: var(--colors-accent-pink-text); background: var(--colors-accent-pink-subtle); }
@@ -19,5 +19,5 @@
 .agent-today__figure ::deep .agent-today__share { color: var(--colors-accent-emerald-text); }
 
 @media (prefers-reduced-motion: reduce) {
-    .agent-today ::deep .agent-today__tile:active { transform: none; }
+    .agent-today ::deep button.agent-today__tile:active { transform: none; }
 }

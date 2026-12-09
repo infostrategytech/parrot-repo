@@ -96,6 +96,8 @@ public sealed class AgentSettings
     }
     public bool CanCheckOrders { get; set; }
 
+    public bool CanPlaceOrders { get; set; } = true;
+
     /// <summary>Asks for a name and phone number before handing over, so the team can follow up.</summary>
     public bool CanTakeDetails { get; set; } = true;
 
@@ -150,6 +152,7 @@ public sealed class AgentSettings
         // Sales suggests what to buy; support and orders look orders up.
         CanRecommend = role is AgentRoleTemplate.Sales or AgentRoleTemplate.Orders or AgentRoleTemplate.Custom;
         CanCheckOrders = role is AgentRoleTemplate.Support or AgentRoleTemplate.Orders;
+        CanPlaceOrders = true;
         CanTakeDetails = true;
         HandOverWhenUpset = true;
         HandOverAfterMisses = true;

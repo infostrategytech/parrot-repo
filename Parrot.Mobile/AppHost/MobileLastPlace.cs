@@ -37,6 +37,7 @@ public sealed class MobileLastPlace(IMobileDeviceMemory memory, TimeProvider? cl
     {
         if (string.IsNullOrWhiteSpace(route)) return false;
         var path = route.Split('?', '#')[0];
+        if (path == MobileRoutes.AddWorkspace) return false;
         return path == MobileRoutes.Overview || path.StartsWith(MobileRoutes.Overview + "/", StringComparison.Ordinal);
     }
 }

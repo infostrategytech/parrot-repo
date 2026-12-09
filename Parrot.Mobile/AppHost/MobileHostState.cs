@@ -1,9 +1,18 @@
 namespace Parrot.Mobile.AppHost;
 
-/// <summary>Host appearance only, never a product session or demo data store.</summary>
+/// <summary>Host appearance and UI navigation, never a product session or demo data store.</summary>
 public sealed class MobileHostState
 {
     internal bool ShowOverviewConcept { get; set; }
+    /// <summary>A new account has just signed up and still names its business: Welcome to yára opens over Overview
+    /// (the demo's accounts aren't marked as needing setup, so the sign-up says so here).</summary>
+    public bool WelcomePending { get; set; }
+    /// <summary>Whether the signed-in person has a first name, once known; kept for the session so a take-over never waits
+    /// on it twice. Set again whenever the profile is saved.</summary>
+    public bool? HasName { get; set; }
+    /// <summary>Welcome to yára is done: the business's name, for the top bar straight away.</summary>
+    public event Action<string>? WelcomeDone;
+    public void WelcomeFinished(string businessName) => WelcomeDone?.Invoke(businessName);
     public event Action<bool>? ThemeChanged;
     public event Func<bool>? BackRequested;
     public event Action? AppSuspended;

@@ -2,6 +2,7 @@
 @using Parrot.Web.Features.Dashboard.Workspace
 @inject AuthState AuthState
 @inject IWorkspaceSetupService WorkspaceSetup
+@inject Parrot.Web.Features.Profile.ProfileClient Profile
 @inject WorkspacePrompt Prompt
 @inject NavigationManager Nav
 @implements IDisposable
@@ -19,7 +20,13 @@
 
    Creating another (designer, 9 November 2026) is the same card, exactly, in a ContentModal rather than a Dialog:
    the wash, the channels flowing into the hub, the title and the fields as they were, with the close button in the
-   corner and Create Workspace above Cancel. The welcome stays a Dialog: it can't be closed. *@
+   corner and Create Workspace above Cancel. The welcome stays a Dialog: it can't be closed.
+
+   The welcome also asks the person's own name (designer, 7 December 2026): sign-up takes only an email, and the
+   Inbox shows a teammate's name when they take over from the AI. It comes progressively, as Confirm Password does on
+   sign-up: once the business name has words, "Your Name" slides in under it. It stays once shown, so nothing typed is
+   lost. First name is required; last name can be left empty (its label says only "Last Name", designer 7 December 2026). Saved to the profile before the workspace. Anyone whose profile
+   already has a first name isn't asked. *@
 
 @* The ContentModal's own frame gives way to the card: no header band (the close button floats in the corner) and
    no footer rule; the card's own width and padding. *@
@@ -33,6 +40,23 @@
                 @(_creating ? "Creating Workspace…" : "Create Workspace")
             </Button>
             <Button Variant="ButtonVariant.Secondary" FullWidth disabled="@_creating" @onclick="Close">Cancel</Button>
+        </Footer>
+    </ContentModal>
+</div>
+
+@* Asked when someone whose account has no name takes over a conversation (designer, 7 December 2026): the welcome
+   card, for the name only. The same wash and agents; Save and Take Over carries on with the take-over, and closing
+   it leaves the conversation with the AI. *@
+<div class="workspace-create-host">
+    <ContentModal Open="_naming" Title="What should your team call you?" TitleVisuallyHidden="true"
+                  Busy="_savingName" OnSubmit="SaveNameAsync" OnClose="CancelName" InitialFocusId="person-first-name"
+                  Ambient="Wash">
+        <ChildContent>@NameCard</ChildContent>
+        <Footer Context="formId">
+            <Button Type="ButtonType.Submit" form="@formId" FullWidth Busy="_savingName" disabled="@(string.IsNullOrWhiteSpace(_firstName) && !_savingName)">
+                @(_savingName ? "Saving…" : "Save and Take Over")
+            </Button>
+            <Button Variant="ButtonVariant.Secondary" FullWidth disabled="@_savingName" @onclick="CancelName">Cancel</Button>
         </Footer>
     </ContentModal>
 </div>
@@ -56,23 +80,54 @@
     // The slow colour wash behind the card.
     private RenderFragment Wash => __builder =>
     {
-        <div class="workspace-dialog-gradient @(HasEnteredBusinessName ? "has-business-name" : null)">
+        <div class="workspace-dialog-gradient @(WashLit ? "has-business-name" : null)">
             <span class="workspace-dialog-gradient__wash wash-cyan"></span>
             <span class="workspace-dialog-gradient__wash wash-violet"></span>
             <span class="workspace-dialog-gradient__wash wash-pink"></span>
         </div>
     };
 
+
     private RenderFragment StoreIcon => @<Icon Name="IconName.RiStore2Fill" Size="IconSize.Sm" />;
 
     // The card itself, the same in the welcome and in Create a workspace.
+    // The wash brightens once the card's first field has words.
+    private bool WashLit => _naming ? !string.IsNullOrWhiteSpace(_firstName) : HasEnteredBusinessName;
+
+    // The welcome's picture: the happy agents (AgentGreeting, shared with the phone's first business step).
+    private RenderFragment Agents => @<AgentGreeting />;
+
+    // The card for the name only, asked before a take-over.
+    private RenderFragment NameCard => __builder =>
+    {
+        <div class="workspace-dialog @(WashLit ? "has-business-name" : null)">
+            @Agents
+            <div class="workspace-dialog__intro">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h2" Class="workspace-dialog__title" aria-hidden="true">What should your team call you?</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your team sees your name when you reply to customers, instead of your email. You can change it later in Settings.</Typography>
+            </div>
+            @* The ContentModal's body is already the form: Enter submits it. *@
+            <div class="workspace-name-form">
+                <Input FloatingLabel="First Name" Id="person-first-name" @bind-Value="_firstName" @bind-Value:after="ClearFirstNameError"
+                       Error="@(!string.IsNullOrEmpty(_firstNameError))" HelperText="@_firstNameError" autocomplete="given-name" />
+                <Input FloatingLabel="Last Name" Id="person-last-name" @bind-Value="_lastName" autocomplete="family-name" />
+            </div>
+            @if (_nameSaveError is not null)
+            {
+                <InlineError Message="@_nameSaveError" />
+            }
+        </div>
+    };
+
     private RenderFragment Card => __builder =>
     {
         <div class="workspace-dialog @(HasEnteredBusinessName ? "has-business-name" : null)">
-            @* One drawing space for lines and marks alike. Each mark is placed at the
-               same point its line ends, as a percentage of the stage, so the two
-               stay joined at any dialog width. The stage is always the drawing's
-               own height, so nothing stretches vertically. *@
+            @Agents
+
+            @* The original drawing, set aside on 7 December 2026 while the picture above is explored; kept to bring
+               back. One drawing space for lines and marks alike. Each mark is placed at the same point its line ends,
+               as a percentage of the stage, so the two stay joined at any dialog width. The stage is always the
+               drawing's own height, so nothing stretches vertically.
             <div class="workspace-ai-visual" aria-hidden="true">
                 <svg class="workspace-ai-visual__orbits" viewBox="0 0 416 164" preserveAspectRatio="none">
                     <path class="workspace-orbit" d="M208 124 C160 124 104 112 64 84" />
@@ -97,6 +152,7 @@
                     <CadenceMark Size="34" Tight />
                 </span>
             </div>
+            *@
 
             <div class="workspace-dialog__intro">
                 <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h2" Class="workspace-dialog__title" aria-hidden="true">
@@ -113,7 +169,7 @@
             {
                 @* The ContentModal's body is already the form: Enter submits it. *@
                 <div class="workspace-name-form">
-                    <Input FloatingLabel="Name" Id="workspace-business-name" @bind-Value="_businessName" @bind-Value:after="ClearNameError"
+                    <Input FloatingLabel="Business Name" Id="workspace-business-name" @bind-Value="_businessName" @bind-Value:after="ClearNameError"
                            Error="@(!string.IsNullOrEmpty(_businessNameError))" HelperText="@_businessNameError" autocomplete="organization"
                            IconLeft="StoreIcon" />
                 </div>
@@ -123,9 +179,27 @@
                 @* A form of one text field, so Enter submits it the way the button
                    does. The dialog's own button sits outside it, in the footer. *@
                 <form class="workspace-name-form" novalidate @onsubmit="CreateWorkspaceAsync" @onsubmit:preventDefault="true">
-                    <Input FloatingLabel="Name" Id="workspace-business-name" @bind-Value="_businessName" @bind-Value:after="ClearNameError"
+                    <Input FloatingLabel="Business Name" Id="workspace-business-name" @bind-Value="_businessName" @bind-Value:after="ClearNameError"
                            Error="@(!string.IsNullOrEmpty(_businessNameError))" HelperText="@_businessNameError" autocomplete="organization"
                            IconLeft="StoreIcon" />
+                    @if (_personShown)
+                    {
+                        <div class="workspace-person-reveal">
+                            <div class="workspace-person-reveal__inner">
+                                <div class="workspace-person">
+                                    <div class="workspace-person__heading">
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">Your Name</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span">Your team sees it when you reply</Typography>
+                                    </div>
+                                    <div class="workspace-person__fields">
+                                        <Input FloatingLabel="First Name" Id="workspace-first-name" @bind-Value="_firstName" @bind-Value:after="ClearFirstNameError"
+                                               Error="@(!string.IsNullOrEmpty(_firstNameError))" HelperText="@_firstNameError" autocomplete="given-name" />
+                                        <Input FloatingLabel="Last Name" Id="workspace-last-name" @bind-Value="_lastName" autocomplete="family-name" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
                 </form>
             }
 
@@ -184,7 +258,25 @@
         </div>
     };
 
-    private void ClearNameError() => _businessNameError = null;
+    private void ClearNameError()
+    {
+        _businessNameError = null;
+        if (!_another && _asksName && HasEnteredBusinessName) _personShown = true;
+    }
+
+    private void ClearFirstNameError() => _firstNameError = null;
+
+    // Whether to ask: a new account has no name, so it asks until the profile says otherwise. Read while the business
+    // name is being typed, so it's known before the fields would slide in.
+    private async Task ReadNameAsync()
+    {
+        try
+        {
+            var me = await Profile.GetAsync();
+            if (!string.IsNullOrWhiteSpace(me.FirstName) && !_personShown) { _asksName = false; await InvokeAsync(StateHasChanged); }
+        }
+        catch (Exception) { }
+    }
 
     private const long MaxLogoBytes = 2 * 1024 * 1024;
     private static readonly HashSet<string> AcceptedLogoTypes = ["image/png", "image/jpeg", "image/webp"];
@@ -207,8 +299,13 @@
     private string? _createError;
     private bool _creating;
 
+    // The person's name, asked on the welcome only.
+    private bool _asksName = true, _personShown, _nameSaved;
+    private string? _firstName, _lastName, _firstNameError;
+    private bool AsksNameHere => !_another && _asksName;
+
     private bool HasEnteredBusinessName => !string.IsNullOrWhiteSpace(_businessName);
-    private bool CanCreateWorkspace => !_creating && !_reading && HasEnteredBusinessName;
+    private bool CanCreateWorkspace => !_creating && !_reading && HasEnteredBusinessName && (!AsksNameHere || !string.IsNullOrWhiteSpace(_firstName));
 
     private string Title => _another ? "Create a workspace" : "Welcome to yára";
 
@@ -217,7 +314,9 @@
         // Naming the business is the owner's; a team member in a workspace not named yet is not asked.
         _open = AuthState.IsAuthenticated && AuthState.CurrentUser is { IsOwner: true }
             && string.IsNullOrWhiteSpace(AuthState.CurrentUser.BusinessName);
+        if (_open) _ = ReadNameAsync();
         Prompt.CreateRequested += OpenForAnother;
+        Prompt.NameRequested += OpenForName;
     }
 
     private void OpenForAnother() => _ = InvokeAsync(() =>
@@ -294,11 +393,10 @@
         if (_creating || _reading) return;
 
         var name = _businessName?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            _businessNameError = "Enter your business name.";
-            return;
-        }
+        var first = _firstName?.Trim();
+        _businessNameError = string.IsNullOrWhiteSpace(name) ? "Enter your business name." : null;
+        _firstNameError = AsksNameHere && _personShown && string.IsNullOrWhiteSpace(first) ? "Enter your first name." : null;
+        if (_businessNameError is not null || _firstNameError is not null) return;
 
         _businessNameError = null;
         _createError = null;
@@ -307,14 +405,22 @@
         {
             if (_another)
             {
-                await WorkspaceSetup.CreateAndSwitchAsync(name, _logo);
+                await WorkspaceSetup.CreateAndSwitchAsync(name!, _logo);
                 // A fresh circuit, so nothing the old workspace loaded (its
                 // inbox, agents, channels, live connection) is carried over.
                 Nav.NavigateTo("/dashboard", forceLoad: true, replace: true);
                 return;
             }
 
-            await WorkspaceSetup.SaveAsync(name, _logo);
+            // The name first, so a retry after a failed workspace save doesn't send it again.
+            if (AsksNameHere && !_nameSaved)
+            {
+                var last = _lastName?.Trim();
+                await Profile.UpdateAsync(new() { FirstName = first, LastName = string.IsNullOrEmpty(last) ? null : last });
+                _nameSaved = true;
+                Prompt.NameAnswered(true);
+            }
+            await WorkspaceSetup.SaveAsync(name!, _logo);
             _open = false;
         }
         catch (ApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
@@ -333,5 +439,50 @@
         }
     }
 
-    public void Dispose() => Prompt.CreateRequested -= OpenForAnother;
+    // ── The name before a take-over ──
+    private bool _naming, _savingName;
+    private string? _nameSaveError;
+
+    private void OpenForName() => _ = InvokeAsync(() =>
+    {
+        // The welcome or another card is open: answer no, nothing is taken over.
+        if (_open) { Prompt.NameAnswered(false); return; }
+        _firstName = _lastName = _firstNameError = _nameSaveError = null;
+        _naming = true;
+        StateHasChanged();
+    });
+
+    private void CancelName()
+    {
+        if (_savingName) return;
+        _naming = false;
+        Prompt.NameAnswered(false);
+    }
+
+    private async Task SaveNameAsync()
+    {
+        if (_savingName) return;
+        var first = _firstName?.Trim();
+        _firstNameError = string.IsNullOrWhiteSpace(first) ? "Enter your first name." : null;
+        if (_firstNameError is not null) return;
+        _savingName = true;
+        _nameSaveError = null;
+        try
+        {
+            var last = _lastName?.Trim();
+            await Profile.UpdateAsync(new() { FirstName = first, LastName = string.IsNullOrEmpty(last) ? null : last });
+            _naming = false;
+            Prompt.NameAnswered(true);
+        }
+        catch (ApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest) { _nameSaveError = ex.UserMessage; }
+        catch (Exception) { _nameSaveError = "We could not save your name. Try again."; }
+        finally { _savingName = false; }
+    }
+
+    public void Dispose()
+    {
+        Prompt.CreateRequested -= OpenForAnother;
+        Prompt.NameRequested -= OpenForName;
+        Prompt.NameAnswered(false);
+    }
 }
