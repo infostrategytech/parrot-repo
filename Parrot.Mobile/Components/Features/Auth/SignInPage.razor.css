@@ -1,3 +1,6 @@
 /* Laid out by AuthScreen. Forgot password on the left, Not you? on the right, both under the password. */
 .auth-sign-in__links { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }
 .auth-sign-in__links ::deep .auth-sign-in__switch { margin-inline-start: auto; margin-inline-end: calc(var(--spacing-md) * -1); color: var(--colors-text-primary); }
+/* Log in fills the row; the fingerprint, when it's on, is a square at its end. A little more room above the social pair. */
+.auth-sign-in__primary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--spacing-sm); margin-block-start: var(--spacing-xs); }
+.auth-sign-in__primary ::deep .auth-sign-in__fingerprint .ds-button__icon { color: var(--colors-text-primary); }

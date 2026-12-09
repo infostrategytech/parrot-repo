@@ -26,3 +26,19 @@
   color: var(--ds-facebook-label);
   background: var(--ds-facebook-fill);
 }
+
+/* Short, side by side with Google: the same white button with a grey outline (Meta allows a white button with the
+   blue mark), on one row with no space above. */
+.facebook-signin-wrap ::deep .facebook-signin--short {
+  margin-top: 0;
+  color: var(--ds-google-label);
+  background: var(--ds-google-fill);
+  border: var(--ds-hairline) solid var(--colors-surface-input);
+}
+.facebook-signin-wrap ::deep .facebook-signin--short:hover:not(:disabled) {
+  color: var(--ds-google-label);
+  background: color-mix(in srgb, var(--ds-google-label) var(--ds-google-hover-mix), var(--ds-google-fill));
+  filter: none;
+}
+.facebook-signin-wrap ::deep .facebook-signin--short.is-busy:disabled { color: var(--ds-google-label); background: var(--ds-google-fill); }
+.facebook-signin-wrap ::deep .facebook-signin--short svg { color: var(--ds-facebook-fill); }
