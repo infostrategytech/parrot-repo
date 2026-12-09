@@ -754,7 +754,7 @@ public sealed class CalendarEventAvailabilityTests
         CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
 
         Assert.Single(_calendar.Inserted);
-        Assert.NotNull(result.Id);
+        Assert.NotEqual(Guid.Empty, result.Id);
         Assert.Equal(ToolConnectionStatus.Connected, _connection.Status); // must NOT be marked NeedsAttention
     }
 
@@ -888,19 +888,121 @@ public sealed class CalendarEventAvailabilityTests
         Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
     }
 
+    // --- Local-record overlap guard (runs before Google) ---
+
+    [Fact]
+    public async Task CreateAsync_WhenLocalRecordAlreadyCoversTheSlot_RejectsWithoutCallingGoogle()
+    {
+        // A previously booked event at exactly the same time (09:00–10:00 UTC).
+        _events.Events.Add(new CalendarEvent
+        {
+            Id = Guid.NewGuid(), WorkspaceId = Mine, ToolConnectionId = _connection.Id,
+            ChannelConnectionId = _whatsApp, CustomerSender = "2348000000000",
+            Title = "Earlier appointment", StartsAt = new DateTime(2026, 12, 2, 9, 0, 0),
+            EndsAt = new DateTime(2026, 12, 2, 10, 0, 0), TimeZone = Lagos,
+        });
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.SlotTaken, error.Message);
+        Assert.Equal(0, _calendar.BusyCalls); // Google was not asked
+        Assert.Equal(0, _calendar.Calls);     // Google insert was not attempted
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenLocalRecordIsPartiallyOverlapping_RejectsWithoutCallingGoogle()
+    {
+        // A meeting that overlaps by 30 minutes (09:30–10:30 UTC, overlaps our 09:00–10:00 slot).
+        _events.Events.Add(new CalendarEvent
+        {
+            Id = Guid.NewGuid(), WorkspaceId = Mine, ToolConnectionId = _connection.Id,
+            ChannelConnectionId = _whatsApp, CustomerSender = "2348000000000",
+            Title = "Overlapping appointment", StartsAt = new DateTime(2026, 12, 2, 9, 30, 0),
+            EndsAt = new DateTime(2026, 12, 2, 10, 30, 0), TimeZone = Lagos,
+        });
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default));
+
+        Assert.Equal(CalendarEventService.SlotTaken, error.Message);
+        Assert.Equal(0, _calendar.BusyCalls);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenLocalRecordWasCancelled_DoesNotCountItAsOverlap()
+    {
+        _events.Events.Add(new CalendarEvent
+        {
+            Id = Guid.NewGuid(), WorkspaceId = Mine, ToolConnectionId = _connection.Id,
+            ChannelConnectionId = _whatsApp, CustomerSender = "2348000000000",
+            Title = "Cancelled appointment", StartsAt = new DateTime(2026, 12, 2, 9, 0, 0),
+            EndsAt = new DateTime(2026, 12, 2, 10, 0, 0), TimeZone = Lagos,
+            CancelledAt = new DateTime(2026, 12, 1, 8, 0, 0),
+        });
+
+        CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        Assert.NotEqual(Guid.Empty, result.Id);
+        Assert.Single(_calendar.Inserted);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenLocalRecordAlreadyCoversTheNewSlot_RejectsWithoutCallingGoogle()
+    {
+        CalendarEvent ev = AddEvent();
+        // Another event that occupies the new slot (3 Dec 13:00–14:00 UTC = same as NewTime()).
+        _events.Events.Add(new CalendarEvent
+        {
+            Id = Guid.NewGuid(), WorkspaceId = Mine, ToolConnectionId = _connection.Id,
+            ChannelConnectionId = _whatsApp, CustomerSender = "2348000000000",
+            Title = "Another appointment", StartsAt = new DateTime(2026, 12, 3, 13, 0, 0),
+            EndsAt = new DateTime(2026, 12, 3, 14, 0, 0), TimeZone = Lagos,
+        });
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default));
+
+        Assert.Equal(CalendarEventService.SlotTaken, error.Message);
+        Assert.Equal(0, _calendar.BusyCalls);
+        Assert.Empty(_calendar.Updated);
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenReschedulingToTheSameSlotAsItself_DoesNotCountItselfAsAnOverlap()
+    {
+        // The event lives at 09:00–10:00 UTC (2 Dec). NewTime() is a different slot, so this test uses the
+        // event's own current slot as the target to prove the self-exclusion is wired up.
+        CalendarEvent ev = AddEvent();
+        RescheduleCalendarEventRequest sameTime = new(new DateTime(2026, 12, 2, 10, 0, 0), 60, Lagos); // 09:00 UTC
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, sameTime, default);
+
+        Assert.Single(_calendar.Updated);
+        Assert.Equal(ev.Id, result.Id);
+    }
+
     // --- AllowDoubleBooking bypass ---
 
     [Fact]
     public async Task CreateAsync_WhenAllowDoubleBookingIsOn_SkipsCheckAndProceedsWithInsert()
     {
         _connection.SettingsJson = new GoogleCalendarConnectionSettings { AllowDoubleBooking = true }.ToJson();
+        // Both a local record and a Google busy period overlap the requested slot.
+        _events.Events.Add(new CalendarEvent
+        {
+            Id = Guid.NewGuid(), WorkspaceId = Mine, ToolConnectionId = _connection.Id,
+            ChannelConnectionId = _whatsApp, CustomerSender = "2348000000000",
+            Title = "Earlier appointment", StartsAt = new DateTime(2026, 12, 2, 9, 0, 0),
+            EndsAt = new DateTime(2026, 12, 2, 10, 0, 0), TimeZone = Lagos,
+        });
         _calendar.BusyPeriods.Add((new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0)));
 
         CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
 
         Assert.Single(_calendar.Inserted);
-        Assert.NotNull(result.Id);
-        Assert.Equal(0, _calendar.BusyCalls); // guard was not called
+        Assert.NotEqual(Guid.Empty, result.Id);
+        Assert.Equal(0, _calendar.BusyCalls); // neither local nor Google guard was called
     }
 
     [Fact]

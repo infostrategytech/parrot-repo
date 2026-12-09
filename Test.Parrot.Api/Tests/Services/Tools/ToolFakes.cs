@@ -373,6 +373,17 @@ internal sealed class FakeCalendarEventRepository : ICalendarEventRepository
         ev.TimeZone = timeZone;
         return Task.FromResult(true);
     }
+
+    public Task<bool> HasOverlapAsync(string workspaceId, DateTime startsAt, DateTime endsAt, Guid? excludeId, CancellationToken ct)
+    {
+        bool found = Events.Any(e =>
+            e.WorkspaceId == workspaceId
+            && e.CancelledAt == null
+            && (excludeId == null || e.Id != excludeId)
+            && e.StartsAt < endsAt
+            && e.EndsAt > startsAt);
+        return Task.FromResult(found);
+    }
 }
 
 /// <summary>Each workspace's channel connections.</summary>
