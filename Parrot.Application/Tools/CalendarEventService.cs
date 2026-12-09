@@ -41,6 +41,7 @@ public sealed class CalendarEventService(
     public const string Busy = "Google Calendar didn't answer. Try again in a moment.";
     public const string Refused = "Google Calendar couldn't add this event. Check the time and details, then try again.";
     public const string NoSuchTime = "That time doesn't exist in your time zone (the clocks change then). Choose another time.";
+    public const string SlotTaken = "That time is already booked. Please choose another time.";
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -89,6 +90,31 @@ public sealed class CalendarEventService(
         }
 
         GoogleCalendarEvent sent = new(request.RequestId.ToString("N"), wanted.Title, wanted.Notes, wanted.Start, wanted.End, wanted.Zone.Id);
+
+        // Reject if the calendar is already busy in this window.
+        try
+        {
+            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, wanted.StartUtc, wanted.EndUtc, ct);
+            if (busy.Count > 0)
+            {
+                ToolMetrics.CalendarEvent("slot_taken");
+                throw new ValidationException(SlotTaken);
+            }
+        }
+        catch (ValidationException) { throw; }
+        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        {
+            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+            throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex)
+        {
+            logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
+                workspaceId, connection.Id, ex.Failure);
+            ToolMetrics.CalendarEvent("google_busy");
+            throw new ServiceUnavailableException(Busy, ex);
+        }
+
         string? link;
         try
         {
@@ -293,6 +319,30 @@ public sealed class CalendarEventService(
             throw new ValidationException(NotConnected);
         }
 
+        // Reject if the new time slot is already occupied by another event.
+        try
+        {
+            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, newTime.StartUtc, newTime.EndUtc, ct);
+            if (busy.Count > 0)
+            {
+                ToolMetrics.CalendarEvent("slot_taken");
+                throw new ValidationException(SlotTaken);
+            }
+        }
+        catch (ValidationException) { throw; }
+        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        {
+            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+            throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex)
+        {
+            logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} EventId={EventId} Failure={Failure}",
+                workspaceId, eventId, ex.Failure);
+            ToolMetrics.CalendarEvent("reschedule_busy");
+            throw new ServiceUnavailableException(Busy, ex);
+        }
+
         try
         {
             await UpdateWithRetryAsync(workspaceId, connection, ev.Id.ToString("N"), newTime.Start, newTime.End, newTime.Zone.Id, ct);
@@ -398,6 +448,53 @@ public sealed class CalendarEventService(
         {
             tokens.Forget(connection);
             await calendar.UpdateEventTimesAsync(await AccessTokenAsync(workspaceId, connection, ct), eventId, start, end, timeZone, ct);
+        }
+    }
+
+    private async Task<IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)>> ListBusyWithRetryAsync(
+        string workspaceId, ToolConnection connection, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
+    {
+        try
+        {
+            return await calendar.ListBusyPeriodsAsync(await AccessTokenAsync(workspaceId, connection, ct), fromUtc, toUtc, ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
+        {
+            tokens.Forget(connection);
+            return await calendar.ListBusyPeriodsAsync(await AccessTokenAsync(workspaceId, connection, ct), fromUtc, toUtc, ct);
+        }
+    }
+
+    /// <summary>Returns the busy intervals (UTC) on the workspace's Google Calendar within [fromUtc, toUtc).
+    /// An empty list means the slot is free. Throws ValidationException when the calendar isn't connected.</summary>
+    public async Task<IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)>> CheckAvailabilityAsync(
+        string workspaceId, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
+    {
+        ToolConnection? found = await FindCalendarAsync(workspaceId, ct);
+        if (found?.Status == ToolConnectionStatus.NeedsAttention)
+        {
+            throw new ValidationException(Reconnect);
+        }
+
+        if (found is not { Status: ToolConnectionStatus.Connected, RefreshTokenEncrypted: not null } connection)
+        {
+            throw new ValidationException(NotConnected);
+        }
+
+        try
+        {
+            return await ListBusyWithRetryAsync(workspaceId, connection, fromUtc, toUtc, ct);
+        }
+        catch (GoogleCalendarException ex) when (ex.Failure is GoogleCalendarFailure.AccessLost or GoogleCalendarFailure.TokenRejected)
+        {
+            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+            throw new ValidationException(Reconnect);
+        }
+        catch (GoogleCalendarException ex)
+        {
+            logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
+                workspaceId, connection.Id, ex.Failure);
+            throw new ServiceUnavailableException(Busy, ex);
         }
     }
 

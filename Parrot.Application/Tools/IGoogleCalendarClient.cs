@@ -40,4 +40,7 @@ public interface IGoogleCalendarClient
 
     /// <summary>Replaces the start, end and time zone of an existing event. Throws GoogleCalendarException.</summary>
     Task UpdateEventTimesAsync(string accessToken, string eventId, DateTime start, DateTime end, string timeZone, CancellationToken ct);
+
+    /// <summary>Returns the busy intervals (UTC) on the main calendar that overlap [fromUtc, toUtc). Throws GoogleCalendarException.</summary>
+    Task<IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)>> ListBusyPeriodsAsync(string accessToken, DateTime fromUtc, DateTime toUtc, CancellationToken ct);
 }

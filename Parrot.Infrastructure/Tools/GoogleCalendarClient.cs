@@ -14,6 +14,7 @@ namespace Parrot.Infrastructure.Tools;
 public sealed class GoogleCalendarClient(HttpClient http) : IGoogleCalendarClient
 {
     private const string Events = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+    private const string FreeBusy = "https://www.googleapis.com/calendar/v3/freeBusy";
 
     public async Task<string?> InsertEventAsync(string accessToken, GoogleCalendarEvent calendarEvent, CancellationToken ct)
     {
@@ -89,8 +90,51 @@ public sealed class GoogleCalendarClient(HttpClient http) : IGoogleCalendarClien
         }
     }
 
+    public async Task<IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)>> ListBusyPeriodsAsync(string accessToken, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
+    {
+        object body = new
+        {
+            timeMin = Rfc3339Utc(fromUtc),
+            timeMax = Rfc3339Utc(toUtc),
+            items = new[] { new { id = "primary" } },
+        };
+        using HttpRequestMessage request = new(HttpMethod.Post, FreeBusy) { Content = JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        (HttpStatusCode status, JsonDocument answer) = await SendAsync(request, ct);
+        using (answer)
+        {
+            ThrowIfFailed(status, answer);
+            return ParseBusyPeriods(answer);
+        }
+    }
+
+    private static IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> ParseBusyPeriods(JsonDocument answer)
+    {
+        List<(DateTime, DateTime)> result = [];
+        if (!answer.RootElement.TryGetProperty("calendars", out JsonElement calendars)
+            || !calendars.TryGetProperty("primary", out JsonElement primary)
+            || !primary.TryGetProperty("busy", out JsonElement busy))
+        {
+            return result;
+        }
+
+        foreach (JsonElement period in busy.EnumerateArray())
+        {
+            if (period.TryGetProperty("start", out JsonElement start) && period.TryGetProperty("end", out JsonElement end)
+                && DateTimeOffset.TryParse(start.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset s)
+                && DateTimeOffset.TryParse(end.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset e))
+            {
+                result.Add((s.UtcDateTime, e.UtcDateTime));
+            }
+        }
+
+        return result;
+    }
+
     // Google reads a dateTime without an offset as a time in the event's timeZone.
     private static string WallClock(DateTime time) => time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static string Rfc3339Utc(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     private static string? LinkOf(JsonDocument answer) =>
         answer.RootElement.TryGetProperty("htmlLink", out JsonElement link) ? link.GetString() : null;
