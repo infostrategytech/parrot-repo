@@ -143,6 +143,23 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
 
         Assert.Equal("connected", Status(result));
         Assert.Equal("direct", BookingType(result));
+        // Default: overlap guard is on, so allow_overlapping_appointments is false.
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        Assert.False(answer.GetProperty("allow_overlapping_appointments").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Get_scheduling_status_exposes_allow_overlapping_appointments_when_turned_on()
+    {
+        ToolConnection connection = ConnectCalendar(Workspace);
+        connection.SettingsJson = new GoogleCalendarConnectionSettings { AllowDoubleBooking = true }.ToJson();
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
+
+        Assert.Equal("connected", Status(result));
+        JsonElement answer = JsonDocument.Parse(Text(result)).RootElement;
+        Assert.True(answer.GetProperty("allow_overlapping_appointments").GetBoolean());
     }
 
     [Fact]

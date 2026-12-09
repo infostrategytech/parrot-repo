@@ -48,12 +48,15 @@ public sealed class CalendarEventService(
     public async Task<CalendarStatusResponse> GetStatusAsync(string workspaceId, CancellationToken ct)
     {
         ToolConnection? connection = await FindCalendarAsync(workspaceId, ct);
-        return new CalendarStatusResponse(connection switch
+        CalendarStatus status = connection switch
         {
             { Status: ToolConnectionStatus.Connected, RefreshTokenEncrypted: not null } => CalendarStatus.Connected,
             { Status: ToolConnectionStatus.NeedsAttention } => CalendarStatus.NeedsAttention,
             _ => CalendarStatus.NotConnected,
-        });
+        };
+        bool allowDoubleBooking = status == CalendarStatus.Connected
+            && GoogleCalendarConnectionSettings.TryParse(connection!.SettingsJson) is { AllowDoubleBooking: true };
+        return new CalendarStatusResponse(status, allowDoubleBooking);
     }
 
     public async Task<CalendarEventResponse> CreateAsync(
@@ -91,35 +94,43 @@ public sealed class CalendarEventService(
 
         GoogleCalendarEvent sent = new(request.RequestId.ToString("N"), wanted.Title, wanted.Notes, wanted.Start, wanted.End, wanted.Zone.Id);
 
-        // Reject if the calendar is already busy in this window.
-        try
+        // Skip the overlap guard when the workspace has opted into double booking.
+        if (GoogleCalendarConnectionSettings.TryParse(connection.SettingsJson) is { AllowDoubleBooking: true })
         {
-            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, wanted.StartUtc, wanted.EndUtc, ct);
-            if (busy.Count > 0)
+            logger.LogInformation("Availability check skipped: overlapping appointments are allowed. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+        }
+        else
+        {
+            // Reject if the calendar is already busy in this window.
+            try
             {
-                logger.LogInformation("Booking rejected: slot already busy. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
-                ToolMetrics.CalendarEvent("slot_taken");
-                throw new ValidationException(SlotTaken);
+                IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, wanted.StartUtc, wanted.EndUtc, ct);
+                if (busy.Count > 0)
+                {
+                    logger.LogInformation("Booking rejected: slot already busy. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+                    ToolMetrics.CalendarEvent("slot_taken");
+                    throw new ValidationException(SlotTaken);
+                }
             }
-        }
-        catch (ValidationException) { throw; }
-        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
-        {
-            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
-            throw new ValidationException(Reconnect);
-        }
-        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
-        {
-            // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
-            // Don't mark NeedsAttention — the insert below will catch a genuine access revocation.
-            logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
-        }
-        catch (GoogleCalendarException ex)
-        {
-            logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
-                workspaceId, connection.Id, ex.Failure);
-            ToolMetrics.CalendarEvent("google_busy");
-            throw new ServiceUnavailableException(Busy, ex);
+            catch (ValidationException) { throw; }
+            catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
+            {
+                await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+                throw new ValidationException(Reconnect);
+            }
+            catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
+            {
+                // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
+                // Don't mark NeedsAttention — the insert below will catch a genuine access revocation.
+                logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+            }
+            catch (GoogleCalendarException ex)
+            {
+                logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure}",
+                    workspaceId, connection.Id, ex.Failure);
+                ToolMetrics.CalendarEvent("google_busy");
+                throw new ServiceUnavailableException(Busy, ex);
+            }
         }
 
         string? link;
@@ -326,35 +337,43 @@ public sealed class CalendarEventService(
             throw new ValidationException(NotConnected);
         }
 
-        // Reject if the new time slot is already occupied by another event.
-        try
+        // Skip the overlap guard when the workspace has opted into double booking.
+        if (GoogleCalendarConnectionSettings.TryParse(connection.SettingsJson) is { AllowDoubleBooking: true })
         {
-            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, newTime.StartUtc, newTime.EndUtc, ct);
-            if (busy.Count > 0)
+            logger.LogInformation("Availability check skipped: overlapping appointments are allowed. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+        }
+        else
+        {
+            // Reject if the new time slot is already occupied by another event.
+            try
             {
-                logger.LogInformation("Reschedule rejected: slot already busy. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
-                ToolMetrics.CalendarEvent("slot_taken");
-                throw new ValidationException(SlotTaken);
+                IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, newTime.StartUtc, newTime.EndUtc, ct);
+                if (busy.Count > 0)
+                {
+                    logger.LogInformation("Reschedule rejected: slot already busy. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+                    ToolMetrics.CalendarEvent("slot_taken");
+                    throw new ValidationException(SlotTaken);
+                }
             }
-        }
-        catch (ValidationException) { throw; }
-        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
-        {
-            await MarkNeedsAttentionAsync(workspaceId, connection, ex);
-            throw new ValidationException(Reconnect);
-        }
-        catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
-        {
-            // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
-            // Don't mark NeedsAttention — the update below will catch a genuine access revocation.
-            logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
-        }
-        catch (GoogleCalendarException ex)
-        {
-            logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} EventId={EventId} Failure={Failure}",
-                workspaceId, eventId, ex.Failure);
-            ToolMetrics.CalendarEvent("reschedule_busy");
-            throw new ServiceUnavailableException(Busy, ex);
+            catch (ValidationException) { throw; }
+            catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
+            {
+                await MarkNeedsAttentionAsync(workspaceId, connection, ex);
+                throw new ValidationException(Reconnect);
+            }
+            catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
+            {
+                // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
+                // Don't mark NeedsAttention — the update below will catch a genuine access revocation.
+                logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+            }
+            catch (GoogleCalendarException ex)
+            {
+                logger.LogWarning(ex, "Availability check failed: Google busy or unreachable. WorkspaceId={WorkspaceId} EventId={EventId} Failure={Failure}",
+                    workspaceId, eventId, ex.Failure);
+                ToolMetrics.CalendarEvent("reschedule_busy");
+                throw new ServiceUnavailableException(Busy, ex);
+            }
         }
 
         try

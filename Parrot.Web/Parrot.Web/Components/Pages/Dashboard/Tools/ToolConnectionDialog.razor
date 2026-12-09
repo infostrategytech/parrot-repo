@@ -303,6 +303,7 @@
     private CalendlyDraft? _calendly;
     private CalendarDraft? _calendar;
     private SheetDraft? _sheet;
+    private bool _allowOverlapping;
     // Google's file picker (its demo stand-in) and the sheet picked in it.
     private bool _pickerOpen;
     private string? _picked;
@@ -391,6 +392,16 @@
                 <Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_busy" @onclick="AllowMoreAsync">Allow in Google</Button></Action>
             </InlineError>
         }
+        @if (canChange)
+        {
+            <div class="tool-dialog__check">
+                <Checkbox State="@(_allowOverlapping ? CheckboxState.Checked : CheckboxState.Unchecked)"
+                          StateChanged="state => ToggleOverlappingAsync(state == CheckboxState.Checked)"
+                          Label="Allow overlapping appointments"
+                          Description="When on, your agent can book any time slot even if the calendar already has an event then."
+                          Disabled="_busy" />
+            </div>
+        }
     </section>;
 
     // Who can use it: the agent this page came from, the only agent, or none yet ("Not now").
@@ -426,6 +437,7 @@
             _wasOpen = true; _request?.Cancel(); _request?.Dispose(); _request = new();
             _current = Connection; _setup = null; _error = null; _busy = _providerOpen = _agentOpen = false;
             _calendly = null; _calendar = null; _sheet = null; _pickerOpen = false; _picked = null; _isNew = Connection is null;
+            _allowOverlapping = Connection?.AllowDoubleBooking ?? false;
             _agentId = Agents.FirstOrDefault(agent => agent.Id == ContextAgentId)?.Id ?? (Agents.Count == 1 ? Agents[0].Id : null);
             _step = Connection?.Status == ToolConnectionStatus.Connected ? Step.Manage : Step.Authorization;
             _returnPending = _step == Step.Authorization && ReturnedSetup is not null;
@@ -628,6 +640,12 @@
     }
     private void BackFromReview() => Go(Step.Configure);
     private void Changed() => _error = null;
+
+    private Task ToggleOverlappingAsync(bool on) => RunAsync(async ct =>
+    {
+        _allowOverlapping = on;
+        _current = await Store.UpdateGoogleCalendarSettingsAsync(_current!.Id, on, ct);
+    });
 
     // What was chosen, said plainly; the agents' access is listed separately.
     private IEnumerable<(string Label, string Value)> Facts(ToolConnection connection)

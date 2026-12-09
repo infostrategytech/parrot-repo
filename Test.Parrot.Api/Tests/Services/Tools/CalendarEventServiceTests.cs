@@ -874,6 +874,35 @@ public sealed class CalendarEventAvailabilityTests
         Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
     }
 
+    // --- AllowDoubleBooking bypass ---
+
+    [Fact]
+    public async Task CreateAsync_WhenAllowDoubleBookingIsOn_SkipsCheckAndProceedsWithInsert()
+    {
+        _connection.SettingsJson = new GoogleCalendarConnectionSettings { AllowDoubleBooking = true }.ToJson();
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 2, 9, 0, 0), new DateTime(2026, 12, 2, 10, 0, 0)));
+
+        CalendarEventResponse result = await Service().CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        Assert.Single(_calendar.Inserted);
+        Assert.NotNull(result.Id);
+        Assert.Equal(0, _calendar.BusyCalls); // guard was not called
+    }
+
+    [Fact]
+    public async Task RescheduleAsync_WhenAllowDoubleBookingIsOn_SkipsCheckAndProceedsWithUpdate()
+    {
+        _connection.SettingsJson = new GoogleCalendarConnectionSettings { AllowDoubleBooking = true }.ToJson();
+        CalendarEvent ev = AddEvent();
+        _calendar.BusyPeriods.Add((new DateTime(2026, 12, 3, 13, 0, 0), new DateTime(2026, 12, 3, 14, 0, 0)));
+
+        CalendarEventResponse result = await Service().RescheduleAsync(Mine, "user-1", "ada@business.test", ev.Id, NewTime(), default);
+
+        Assert.Single(_calendar.Updated);
+        Assert.Equal(ev.Id, result.Id);
+        Assert.Equal(0, _calendar.BusyCalls); // guard was not called
+    }
+
     // 2 Dec 2026, 10:00 Lagos = 09:00 UTC, 60 minutes.
     private static CreateCalendarEventRequest Request() =>
         new(Guid.NewGuid(), "Appointment with Ada", new DateTime(2026, 12, 2, 10, 0, 0), 60, Lagos, null);

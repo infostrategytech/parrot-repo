@@ -33,7 +33,10 @@ public sealed class SchedulingTools(
         + "status: \"connected\" (you can book), \"not_connected\" (the owner hasn't connected a tool on the Tools page), "
         + "or \"needs_attention\" (the owner needs to reconnect the tool on the Tools page). "
         + "When connected, booking_type is either \"direct\" (you pick the time — call create_appointment) "
-        + "or \"link\" (the customer picks their own time — call get_booking_options then create_scheduling_link).")]
+        + "or \"link\" (the customer picks their own time — call get_booking_options then create_scheduling_link). "
+        + "For direct booking, allow_overlapping_appointments tells you whether the workspace has turned off the overlap guard. "
+        + "When false (default), create_appointment and reschedule_appointment reject a slot that is already booked — use check_availability first. "
+        + "When true, bookings are added regardless of what is already on the calendar.")]
     public async Task<JsonElement> GetSchedulingStatus(CancellationToken ct = default)
     {
         string workspace = Workspace();
@@ -49,7 +52,7 @@ public sealed class SchedulingTools(
                 _ => "not_connected",
             };
             return response.Status == CalendarStatus.Connected
-                ? JsonSerializer.SerializeToElement(new { status, booking_type = "direct" }, Json)
+                ? JsonSerializer.SerializeToElement(new { status, booking_type = "direct", allow_overlapping_appointments = response.AllowDoubleBooking }, Json)
                 : JsonSerializer.SerializeToElement(new { status }, Json);
         }
 

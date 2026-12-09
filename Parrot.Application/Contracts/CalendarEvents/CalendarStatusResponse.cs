@@ -15,5 +15,6 @@ public enum CalendarStatus
     NeedsAttention,
 }
 
-/// <summary>Whether the workspace's Google Calendar can take events, for the inbox's event form.</summary>
-public sealed record CalendarStatusResponse(CalendarStatus Status);
+/// <summary>Whether the workspace's Google Calendar can take events, for the inbox's event form.
+/// AllowDoubleBooking: when true, the booking guard is bypassed and events can be added to any time slot.</summary>
+public sealed record CalendarStatusResponse(CalendarStatus Status, bool AllowDoubleBooking = false);
