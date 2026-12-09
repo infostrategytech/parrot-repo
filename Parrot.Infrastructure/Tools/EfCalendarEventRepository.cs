@@ -50,4 +50,16 @@ public sealed class EfCalendarEventRepository(IDbContextFactory<ApplicationDbCon
                 .SetProperty(e => e.TimeZone, timeZone), ct);
         return rows > 0;
     }
+
+    public async Task<bool> HasOverlapAsync(string workspaceId, DateTime startsAt, DateTime endsAt, Guid? excludeId, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.CalendarEvents
+            .Where(e => e.WorkspaceId == workspaceId
+                && e.CancelledAt == null
+                && (excludeId == null || e.Id != excludeId)
+                && e.StartsAt < endsAt
+                && e.EndsAt > startsAt)
+            .AnyAsync(ct);
+    }
 }

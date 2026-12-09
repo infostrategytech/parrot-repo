@@ -15,4 +15,8 @@ public interface ICalendarEventRepository
 
     /// <summary>Updates start, end and time zone. False when the event wasn't found or is cancelled.</summary>
     Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct);
+
+    /// <summary>True when any active (non-cancelled) event in the workspace overlaps [startsAt, endsAt),
+    /// optionally excluding one event (e.g. the one being rescheduled).</summary>
+    Task<bool> HasOverlapAsync(string workspaceId, DateTime startsAt, DateTime endsAt, Guid? excludeId, CancellationToken ct);
 }

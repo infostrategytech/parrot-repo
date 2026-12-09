@@ -812,6 +812,13 @@ builder.Services.AddSingleton<Parrot.Api.Realtime.AgentEventsRouter>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.AgentEventsConsumer>();
 
 // Controllers & OpenAPI
+// The media endpoint is served cross-origin (the web app and API are on different domains).
+// The signed URL is the credential — no cookies or auth headers — so AllowAnyOrigin is safe.
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Media", policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
+});
+
 // Every signed-in request is checked against the person's access in the
 // session's workspace; see WorkspaceAccessFilter.
 builder.Services.AddControllers(options =>
@@ -976,6 +983,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// CORS before auth so preflight requests (OPTIONS) are answered without a token.
+app.UseCors();
 
 // After authentication, so a policy can count per account (TeamInvite does);
 // before authorization, so a refused request is still counted, as before.

@@ -101,7 +101,16 @@ public sealed class CalendarEventService(
         }
         else
         {
-            // Reject if the calendar is already busy in this window.
+            // Check our own records first — fast, and catches the common race where two requests
+            // ask Google at the same moment before either has written its event.
+            if (await events.HasOverlapAsync(workspaceId, wanted.StartUtc, wanted.EndUtc, null, ct))
+            {
+                logger.LogInformation("Booking rejected: local records already have an event in this window. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+                ToolMetrics.CalendarEvent("slot_taken");
+                throw new ValidationException(SlotTaken);
+            }
+
+            // Also check Google for events that exist outside our system.
             try
             {
                 IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, wanted.StartUtc, wanted.EndUtc, ct);
@@ -344,7 +353,14 @@ public sealed class CalendarEventService(
         }
         else
         {
-            // Reject if the new time slot is already occupied by another event.
+            // Check our own records first (excluding this event), then Google for events outside our system.
+            if (await events.HasOverlapAsync(workspaceId, newTime.StartUtc, newTime.EndUtc, eventId, ct))
+            {
+                logger.LogInformation("Reschedule rejected: local records already have an event in this window. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+                ToolMetrics.CalendarEvent("slot_taken");
+                throw new ValidationException(SlotTaken);
+            }
+
             try
             {
                 IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, newTime.StartUtc, newTime.EndUtc, ct);
@@ -516,7 +532,10 @@ public sealed class CalendarEventService(
 
         try
         {
-            return await ListBusyWithRetryAsync(workspaceId, connection, fromUtc, toUtc, ct);
+            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await ListBusyWithRetryAsync(workspaceId, connection, fromUtc, toUtc, ct);
+            logger.LogInformation("Availability checked. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Free={Free} BusyCount={BusyCount}",
+                workspaceId, connection.Id, busy.Count == 0, busy.Count);
+            return busy;
         }
         catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.TokenRejected)
         {
