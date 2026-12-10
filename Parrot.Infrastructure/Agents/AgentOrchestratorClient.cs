@@ -167,9 +167,11 @@ public sealed class AgentOrchestratorClient(
                 new InvalidOperationException("OmniAi:Enabled is false or OmniAi:BaseUrl is not an absolute URL."));
         }
 
+        string? requestBody = body is not null ? JsonSerializer.Serialize(body, body.GetType(), Wire) : null;
+
         using HttpRequestMessage request = new(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.MintForAiService(ownerUserId));
-        if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: Wire);
+        if (requestBody is not null) request.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
 
         HttpResponseMessage response;
         try
@@ -178,7 +180,7 @@ public sealed class AgentOrchestratorClient(
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "orchestrator.unreachable Method={Method} Path={Path}", method, path);
+            logger.LogWarning(ex, "orchestrator.unreachable Method={Method} Path={Path} OwnerUserId={OwnerUserId}", method, path, ownerUserId);
             throw new ServiceUnavailableException(Unavailable, ex);
         }
 
@@ -195,15 +197,18 @@ public sealed class AgentOrchestratorClient(
 
             if (!response.IsSuccessStatusCode)
             {
-                // The body may say anything; it is for the log, never for the client.
+                // The body is the orchestrator's own error message; never surfaced to callers, only to logs.
                 string detail = await response.Content.ReadAsStringAsync(cancellationToken);
+                string truncated = detail.Length > 500 ? detail[..500] : detail;
+                string? truncatedRequest = requestBody is { Length: > 500 } ? requestBody[..500] : requestBody;
                 logger.LogWarning(
-                    "orchestrator.failed Method={Method} Path={Path} Status={Status} BodyLength={BodyLength}",
+                    "orchestrator.failed Method={Method} Path={Path} Status={Status} OwnerUserId={OwnerUserId} RequestBody={RequestBody} ResponseBody={ResponseBody}",
                     method,
                     path,
                     (int)response.StatusCode,
-                    detail.Length);
-                logger.LogDebug("orchestrator.failed_body Path={Path} Body={Body}", path, detail);
+                    ownerUserId,
+                    truncatedRequest,
+                    truncated);
                 HttpRequestException status = new($"Orchestrator answered {(int)response.StatusCode}.", null, response.StatusCode);
                 throw new ServiceUnavailableException(Unavailable, status);
             }
