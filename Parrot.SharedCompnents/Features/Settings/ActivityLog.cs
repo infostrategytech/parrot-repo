@@ -29,10 +29,11 @@ public sealed record ActivityChange(string Field, string? From, string? To);
 /// <param name="Link">Where the thing lives in yára now, to open it (null once it's gone).</param>
 /// <param name="Device">For sign-ins and security changes: the browser and system.</param>
 /// <param name="Location">For sign-ins and security changes: roughly where, from the address.</param>
+/// <param name="Client">Where the change was made from: "web", "mobile" or "unknown".</param>
 public sealed record ActivityEvent(
     string Id, DateTime OccurredAt, ActivityActor Actor, string Action,
     string? Subject = null, string? Detail = null, IReadOnlyList<ActivityChange>? Changes = null,
-    string? Link = null, string? Device = null, string? Location = null);
+    string? Link = null, string? Device = null, string? Location = null, string? Client = null);
 
 /// <summary>What the list is narrowed to. <see cref="Days"/>: 1 for today, 7, 30, or null for any time.</summary>
 public sealed record ActivityQuery(string? Search = null, string? ActorId = null, ActivityArea? Area = null, int? Days = null, int Offset = 0, int Limit = 15);
@@ -40,7 +41,7 @@ public sealed record ActivityQuery(string? Search = null, string? ActorId = null
 /// <summary>One page of events, newest first; the total for the query; and everyone who appears, for the Who filter.</summary>
 public sealed record ActivityPage(IReadOnlyList<ActivityEvent> Items, int Total, IReadOnlyList<ActivityActor> Actors);
 
-/// <summary>The business's activity log. The API doesn't keep one yet (activity-backend-requests).</summary>
+/// <summary>The business's activity log (the API's, ApiActivityLog).</summary>
 public interface IActivityLog
 {
     /// <summary>False until the API records events: the page says the log is coming instead of looking empty.</summary>
@@ -131,6 +132,29 @@ public static class ActivityWords
         _ => IconName.RiFileList3Fill,
     };
 
+    /// <summary>The first part of a type for an area, as the API filters by it.</summary>
+    public static string? AreaKey(ActivityArea area) => area switch
+    {
+        ActivityArea.Agents => "agents",
+        ActivityArea.Products => "catalog",
+        ActivityArea.Tools => "tools",
+        ActivityArea.Channels => "channels",
+        ActivityArea.Customers => "customers",
+        ActivityArea.Security => "security",
+        ActivityArea.Business => "business",
+        ActivityArea.Team => "team",
+        ActivityArea.Billing => "billing",
+        _ => null,
+    };
+
+    /// <summary>Where a change was made from, as people say it.</summary>
+    public static string? ClientName(string? client) => client switch
+    {
+        "web" => "Web",
+        "mobile" => "Mobile app",
+        _ => null,
+    };
+
     /// <summary>The area a type belongs to, from its first part ("team" in "team.invited").</summary>
     public static ActivityArea AreaOf(string action) => action.Split('.')[0] switch
     {
@@ -153,7 +177,7 @@ public static class ActivityWords
         var d = e.Detail ?? "";
         return e.Action switch
         {
-            "security.signed_in" => "Signed in on a new device",
+            "security.signed_in" => d.Length > 0 ? $"Signed in with {d}" : "Signed in",
             "security.password_changed" => "Changed their password",
             "security.password_reset" => "Reset their password from an email link",
             "security.two_factor_on" => "Turned on two-factor authentication",
@@ -162,7 +186,8 @@ public static class ActivityWords
             "security.two_factor_method_added" => d.Length > 0 ? $"Added {d} for two-factor authentication" : "Added a way to get sign-in codes",
             "security.two_factor_method_removed" => d.Length > 0 ? $"Removed {d} from two-factor authentication" : "Removed a way to get sign-in codes",
             "security.email_changed" => "Changed their sign-in email",
-            "security.devices_signed_out" => "Signed out their other devices",
+            "security.devices_signed_out" => d.Length > 0 ? $"Signed out their other devices ({d})" : "Signed out their other devices",
+            "security.device_signed_out" => d.Length > 0 ? $"Signed out {d}" : "Signed out a device",
             "team.invited" => d.Length > 0 ? $"Invited {s} as {d}" : $"Invited {s}",
             "team.invite_resent" => $"Sent {s} their invite again",
             "team.invite_withdrawn" => $"Withdrew {s}'s invite",

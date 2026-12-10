@@ -52,6 +52,8 @@ public sealed class SessionEndpointsTests : IAsyncLifetime
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton(_ => _sessions);
         builder.Services.AddSingleton(Mock.Of<IAuthService>());
+        // Signing devices out is logged for the activity log.
+        builder.Services.AddSingleton<global::Parrot.Application.Audit.IAuditTrail>(new Test.Parrot.Api.Tests.Audit.RecordingAuditTrail());
         builder.Services.AddScoped<global::Parrot.Application.Logging.IRequestContext, global::Parrot.Application.Logging.RequestContext>();
         builder.Services.AddControllers(options => options.Filters.Add<SessionActiveFilter>())
             .AddApplicationPart(typeof(AuthController).Assembly);

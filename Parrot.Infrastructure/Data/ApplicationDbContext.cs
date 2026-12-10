@@ -36,6 +36,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
     public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<WorkspacePaymentSettings> WorkspacePaymentSettings => Set<WorkspacePaymentSettings>();
     public DbSet<WorkspaceWallet> WorkspaceWallets => Set<WorkspaceWallet>();
     public DbSet<WalletTransaction> WalletTransactions => Set<WalletTransaction>();
@@ -380,6 +381,29 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(d => d.SecretHash).HasMaxLength(64).IsRequired();
             entity.Property(d => d.RevokedReason).HasMaxLength(32);
             entity.HasIndex(d => new { d.UserId, d.RevokedAt }).HasDatabaseName("IX_TrustedDevices_User");
+        });
+
+        // The activity log (AuditEvent): append-only, read newest first per business, filtered by who did it.
+        builder.Entity<AuditEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.Sequence).UseIdentityAlwaysColumn();
+            entity.Property(e => e.OwnerId).HasMaxLength(450).IsRequired();
+            entity.Property(e => e.WorkspaceId).HasMaxLength(450);
+            entity.Property(e => e.ActorKind).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ActorId).HasMaxLength(450);
+            entity.Property(e => e.ActorName).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.ActorRole).HasMaxLength(100);
+            entity.Property(e => e.Action).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Subject).HasMaxLength(300);
+            entity.Property(e => e.Detail).HasMaxLength(200);
+            entity.Property(e => e.ChangesJson).HasColumnType("jsonb");
+            entity.Property(e => e.Link).HasMaxLength(300);
+            entity.Property(e => e.Client).HasMaxLength(16).IsRequired();
+            entity.Property(e => e.Device).HasMaxLength(120);
+            entity.HasIndex(e => new { e.OwnerId, e.OccurredAt, e.Sequence }).IsDescending(false, true, true).HasDatabaseName("IX_AuditEvents_Owner_Time");
+            entity.HasIndex(e => new { e.OwnerId, e.ActorId }).HasDatabaseName("IX_AuditEvents_Owner_Actor");
         });
 
         builder.Entity<WorkTask>(entity =>

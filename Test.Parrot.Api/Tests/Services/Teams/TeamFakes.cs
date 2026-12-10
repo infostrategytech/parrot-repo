@@ -161,11 +161,11 @@ public static class TeamFixture
 
     /// <summary>A workspace service over fakes. Pass a team to give people grants.</summary>
     public static WorkspaceService Workspaces(FakeWorkspaceRepository workspaces, IAppLogger<WorkspaceService>? logger = null,
-        FakeTeamRepository? team = null, IConnectionSourceSyncService? sources = null)
+        FakeTeamRepository? team = null, IConnectionSourceSyncService? sources = null, global::Parrot.Application.Audit.IAuditTrail? audit = null)
     {
         team ??= new FakeTeamRepository();
         return new WorkspaceService(workspaces, team, Access(workspaces, team), sources ?? Mock.Of<IConnectionSourceSyncService>(),
-            logger ?? Mock.Of<IAppLogger<WorkspaceService>>());
+            logger ?? Mock.Of<IAppLogger<WorkspaceService>>(), audit);
     }
 
     /// <summary>A real access service over fakes, with a cache of its own so tests never share answers.</summary>

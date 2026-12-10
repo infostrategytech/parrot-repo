@@ -43,7 +43,8 @@ public sealed class TwoFactorService(
     IOptions<AuthSettings> authSettings,
     IWebHostEnvironment env,
     TimeProvider clock,
-    IAppLogger<TwoFactorService> logger)
+    IAppLogger<TwoFactorService> logger,
+    Parrot.Application.Audit.IAuditTrail? audit = null)
 {
     public const string EmailMethod = "email";
     public static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(10);
@@ -195,6 +196,7 @@ public sealed class TwoFactorService(
             }
 
             await NotifyAsync(user, on: true);
+            if (audit is not null) await audit.RecordForPersonAsync(user.Id, Parrot.Application.Audit.AuditActions.TwoFactorOn);
         }
 
         return await ReadAsync(userId);
@@ -250,6 +252,7 @@ public sealed class TwoFactorService(
             }
 
             await NotifyAsync(user, on: false);
+            if (audit is not null) await audit.RecordForPersonAsync(user.Id, Parrot.Application.Audit.AuditActions.TwoFactorOff);
         }
 
         return await ReadAsync(userId);

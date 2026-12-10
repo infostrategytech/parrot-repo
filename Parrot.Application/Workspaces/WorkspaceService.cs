@@ -16,14 +16,17 @@ public class WorkspaceService : IWorkspaceService
     private readonly IWorkspaceAccessService _access;
     private readonly IConnectionSourceSyncService _sources;
     private readonly IAppLogger<WorkspaceService> _logger;
+    private readonly Parrot.Application.Audit.IAuditTrail? _audit;
 
     public WorkspaceService(
         IWorkspaceRepository repository,
         ITeamRepository team,
         IWorkspaceAccessService access,
         IConnectionSourceSyncService sources,
-        IAppLogger<WorkspaceService> logger)
+        IAppLogger<WorkspaceService> logger,
+        Parrot.Application.Audit.IAuditTrail? audit = null)
     {
+        _audit = audit;
         _repository = repository;
         _team = team;
         _access = access;
@@ -100,6 +103,7 @@ public class WorkspaceService : IWorkspaceService
     public async Task<WorkspaceResponse> UpdateAsync(string userId, string workspaceId, UpdateWorkspaceRequest request)
     {
         Workspace workspace = await GetOwnedAsync(userId, workspaceId);
+        string? wasName = workspace.Name, wasLogo = workspace.LogoUrl;
 
         if (request.Name is not null)
         {
@@ -119,6 +123,21 @@ public class WorkspaceService : IWorkspaceService
         using (_logger.BeginEntityScope("Workspace", workspace.Id))
         {
             _logger.LogInformation("Workspace updated by {UserId}", userId);
+        }
+
+        if (_audit is not null)
+        {
+            if (wasName != workspace.Name)
+            {
+                await _audit.RecordAsync(workspace.OwnerId, workspace.Id, userId, Parrot.Application.Audit.AuditActions.BusinessProfileChanged,
+                    workspace.Name, changes: [new Parrot.Application.Audit.AuditChange("Business name", wasName, workspace.Name)]);
+            }
+
+            if (wasLogo != workspace.LogoUrl)
+            {
+                await _audit.RecordAsync(workspace.OwnerId, workspace.Id, userId, Parrot.Application.Audit.AuditActions.BusinessLogoChanged,
+                    workspace.Name, workspace.LogoUrl is null ? "removed" : wasLogo is null ? "added" : "replaced");
+            }
         }
 
         return ToResponse(workspace, workspaceId);

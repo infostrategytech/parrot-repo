@@ -1,3 +1,4 @@
+using Parrot.Application.Audit;
 using Test.Parrot.Api.Tests.Services.Teams;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -99,9 +100,11 @@ public class AuthServiceTests
             AuthSessionFixture.Sessions(_sessions),
             TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object),
             _unitOfWork,
-            Devices);
+            Devices,
+            _audit);
 
     private readonly RecordingUnitOfWork _unitOfWork = new();
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
     private readonly FakeTrustedDeviceRepository _devices = new();
     private TrustedDevices Devices => new(_devices, new FixedAuthClient("mobile", "Pixel 8"), TimeProvider.System);
@@ -230,6 +233,59 @@ public class AuthServiceTests
         Assert.Equal(user.BusinessName, response.BusinessName);
         Assert.False(response.TwoFactorEnabled);
         _userManagerMock.Verify(m => m.ResetAccessFailedCountAsync(user), Times.Once);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Activity log
+    // ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ASignIn_IsLoggedForThePerson_WithHowTheySignedIn_AndAFailedOneIsNot()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByEmailAsync(user.Email!)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.IsLockedOutAsync(user)).ReturnsAsync(false);
+        _userManagerMock.Setup(m => m.CheckPasswordAsync(user, "correct")).ReturnsAsync(true);
+        _userManagerMock.Setup(m => m.ResetAccessFailedCountAsync(user)).ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.AccessFailedAsync(user)).ReturnsAsync(IdentityResult.Success);
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "wrong" }));
+        Assert.Empty(_audit.Entries);
+
+        await _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" });
+
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail.Entry signedIn = _audit.Single(AuditActions.SignedIn);
+        Assert.Equal(("person", user.Id, "a password"), (signedIn.Kind, signedIn.Actor, signedIn.Detail));
+    }
+
+    [Fact]
+    public async Task WithTwoFactorOn_TheSignInIsLoggedOnlyOnceTheCodeIsRight()
+    {
+        ApplicationUser user = TwoFactorUser();
+        TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+            _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "correct" }));
+        Assert.Empty(_audit.Entries);
+
+        await _sut.CompleteTwoFactorSignInAsync(new TwoFactorVerifyRequest(required.Challenge.Id, "482913"));
+
+        Assert.Equal("two-factor authentication", _audit.Single(AuditActions.SignedIn).Detail);
+    }
+
+    [Fact]
+    public async Task ChangingOrResettingThePassword_IsLoggedForThePerson()
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.ChangePasswordAsync(user, "old", "a new passphrase")).ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.ResetPasswordAsync(user, "tok", "another passphrase")).ReturnsAsync(IdentityResult.Success);
+
+        await _sut.ChangePasswordAsync(user.Id, new ChangePasswordRequest { CurrentPassword = "old", NewPassword = "a new passphrase", ConfirmNewPassword = "a new passphrase" });
+        await _sut.ResetPasswordAsync(new ResetPasswordRequest { UserId = user.Id, Token = "tok", NewPassword = "another passphrase", ConfirmNewPassword = "another passphrase" });
+
+        Assert.Equal(
+            [AuditActions.PasswordChanged, AuditActions.PasswordReset],
+            _audit.Entries.Select(e => e.Action));
+        Assert.All(_audit.Entries, e => Assert.Equal(("person", user.Id), (e.Kind, e.Actor)));
     }
 
     // ---------------------------------------------------------------------------

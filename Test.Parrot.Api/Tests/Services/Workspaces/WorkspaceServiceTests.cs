@@ -130,6 +130,30 @@ public class WorkspaceServiceTests
     }
 
     [Fact]
+    public async Task UpdateAsync_LogsARename_WithBeforeAndAfter_AndTheLogoSeparately_AndNothingWhenNothingChanged()
+    {
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        WorkspaceService sut = TeamFixture.Workspaces(_repository, sources: _sources.Object, audit: audit);
+        _repository.Seed("ws", Tenant, name: "Before");
+
+        await sut.UpdateAsync(Tenant, "ws", new UpdateWorkspaceRequest { Name = "Before" });
+        Assert.Empty(audit.Entries);
+
+        await sut.UpdateAsync(Tenant, "ws", new UpdateWorkspaceRequest { Name = "After", LogoUrl = "https://cdn.example.com/logo.png" });
+        await sut.UpdateAsync(Tenant, "ws", new UpdateWorkspaceRequest { LogoUrl = string.Empty });
+
+        Assert.Equal(
+            [
+                ("business.profile_changed", "After", (string?)null),
+                ("business.logo_changed", "After", "added"),
+                ("business.logo_changed", "After", "removed"),
+            ],
+            audit.Entries.Select(e => (e.Action, e.Subject, e.Detail)));
+        Assert.All(audit.Entries, e => Assert.Equal((Tenant, "ws", Tenant), (e.OwnerId, e.WorkspaceId, e.Actor)));
+        Assert.Equal(("Business name", "Before", "After"), (audit.Entries[0].Changes![0].Field, audit.Entries[0].Changes![0].From, audit.Entries[0].Changes![0].To));
+    }
+
+    [Fact]
     public async Task UpdateAsync_OnAWorkspaceSomeoneElseOwns_IsNotFound_AndChangesNothing()
     {
         Workspace theirs = _repository.Seed("theirs", "another-tenant", name: "Theirs");

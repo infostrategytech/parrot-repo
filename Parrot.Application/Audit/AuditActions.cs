@@ -1,0 +1,53 @@
+namespace Parrot.Application.Audit;
+
+/// <summary>
+/// The activity log's event types: the area first, then what happened. The web and the app turn each into its own
+/// sentence, so these never change once used; a new kind gets a new type.
+/// </summary>
+public static class AuditActions
+{
+    // Sign-in & security: a person's own account, logged in every business they're in.
+    public const string SignedIn = "security.signed_in";
+    public const string PasswordChanged = "security.password_changed";
+    public const string PasswordReset = "security.password_reset";
+    public const string TwoFactorOn = "security.two_factor_on";
+    public const string TwoFactorOff = "security.two_factor_off";
+    public const string EmailChanged = "security.email_changed";
+    public const string DeviceSignedOut = "security.device_signed_out";
+    public const string DevicesSignedOut = "security.devices_signed_out";
+
+    // Team: the owner's team, logged in the owner's business.
+    public const string TeamInvited = "team.invited";
+    public const string TeamInviteResent = "team.invite_resent";
+    public const string TeamInviteWithdrawn = "team.invite_withdrawn";
+    public const string TeamJoined = "team.joined";
+    public const string TeamAccessChanged = "team.access_changed";
+    public const string TeamRemoved = "team.removed";
+    public const string TeamRoleCreated = "team.role_created";
+    public const string TeamRoleEdited = "team.role_edited";
+    public const string TeamRoleDeleted = "team.role_deleted";
+
+    // Business profile.
+    public const string BusinessProfileChanged = "business.profile_changed";
+    public const string BusinessLogoChanged = "business.logo_changed";
+
+    // Channels and tools.
+    public const string ChannelConnected = "channels.connected";
+    public const string ChannelDisconnected = "channels.disconnected";
+    public const string ToolConnected = "tools.connected";
+    public const string ToolDisconnected = "tools.disconnected";
+
+    /// <summary>The areas, as the first part of a type, for the Area filter.</summary>
+    public static readonly IReadOnlySet<string> Areas = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "agents", "catalog", "tools", "channels", "customers", "security", "business", "team", "billing",
+    };
+}
+
+/// <summary>Who did it.</summary>
+public static class AuditActorKinds
+{
+    public const string Person = "person";
+    public const string Agent = "agent";
+    public const string System = "system";
+}

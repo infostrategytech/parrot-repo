@@ -11,8 +11,8 @@
 @* Settings › Activity log (designer, 9 November 2026): an audit log, who changed what and when, read-only. Made of the
    app's own parts, as Customers and Tasks are: search and filters on the right above the shared table, a row per
    event, and its details in a side panel (as Customer details). Day-to-day work (messages, tasks) stays where it
-   happens; this is for setup, access, security and sensitive actions. The API doesn't keep a log yet
-   (activity-backend-requests); the demo records what is done in it. *@
+   happens; this is for setup, access, security and sensitive actions. Read from the API (ApiActivityLog), which also
+   says whether each change was made on the web or in the phone app. *@
 <div class="activity">
     @if (!Log.Available)
     {
@@ -128,6 +128,13 @@
                         <dt><Typography TextStyle="TextStyle.Small12Medium" As="span">Area</Typography></dt>
                         <dd><Typography TextStyle="TextStyle.BodySmallMedium" As="span">@ActivityWords.AreaName(ActivityWords.AreaOf(e.Action))</Typography></dd>
                     </div>
+                    @if (ActivityWords.ClientName(e.Client) is { } madeFrom)
+                    {
+                        <div>
+                            <dt><Typography TextStyle="TextStyle.Small12Medium" As="span">Made from</Typography></dt>
+                            <dd><Typography TextStyle="TextStyle.BodySmallMedium" As="span">@madeFrom</Typography></dd>
+                        </div>
+                    }
                     @if (e.Device is { } device)
                     {
                         <div>

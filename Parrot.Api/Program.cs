@@ -705,6 +705,10 @@ builder.Services.AddSingleton<Parrot.Api.Realtime.RedisAccessCacheBroadcast>();
 builder.Services.AddSingleton<Parrot.Application.Teams.IAccessCacheBroadcast>(sp => sp.GetRequiredService<Parrot.Api.Realtime.RedisAccessCacheBroadcast>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Parrot.Api.Realtime.RedisAccessCacheBroadcast>());
 builder.Services.AddScoped<Parrot.Application.Teams.ITeamService, Parrot.Application.Teams.TeamService>();
+// The activity log: what people change in a business, who and where from (see AuditTrail).
+builder.Services.AddScoped<Parrot.Application.Audit.IAuditEventStore, Parrot.Infrastructure.Audit.EfAuditEventStore>();
+builder.Services.AddScoped<Parrot.Application.Audit.AuditTrail>();
+builder.Services.AddScoped<Parrot.Application.Audit.IAuditTrail>(sp => sp.GetRequiredService<Parrot.Application.Audit.AuditTrail>());
 builder.Services.AddSingleton<Parrot.Application.Teams.InviteTokens>();
 builder.Services.AddScoped<Parrot.Application.Teams.IInviteSignUpService, Parrot.Application.Teams.InviteSignUpService>();
 

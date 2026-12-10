@@ -197,12 +197,23 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> RevokeSessionAsync(Guid id, [FromServices] AuthSessions sessions)
+    public async Task<IActionResult> RevokeSessionAsync(Guid id, [FromServices] AuthSessions sessions, [FromServices] Parrot.Application.Audit.IAuditTrail audit)
     {
         string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
-        return await sessions.RevokeAsync(userId, id, "revoked")
-            ? NoContent()
-            : throw new NotFoundException("That session has already ended.");
+        // Which device, for the activity log: read before it ends.
+        string? device = (await sessions.ListAsync(userId)).FirstOrDefault(s => s.Id == id)?.DeviceName;
+        if (!await sessions.RevokeAsync(userId, id, "revoked"))
+        {
+            throw new NotFoundException("That session has already ended.");
+        }
+
+        // Ending this session is signing out, not a security change.
+        if (id != User.SessionId())
+        {
+            await audit.RecordForPersonAsync(userId, Parrot.Application.Audit.AuditActions.DeviceSignedOut, device);
+        }
+
+        return NoContent();
     }
 
     [Authorize]
@@ -212,10 +223,16 @@ public class AuthController : ControllerBase
     [EndpointDescription("Ends every session of the account but the one making this request. Answers with how many were ended.")]
     [ProducesResponseType(typeof(SignedOutResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<SignedOutResponse>> SignOutOthersAsync([FromServices] AuthSessions sessions)
+    public async Task<ActionResult<SignedOutResponse>> SignOutOthersAsync([FromServices] AuthSessions sessions, [FromServices] Parrot.Application.Audit.IAuditTrail audit)
     {
         string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
-        return Ok(new SignedOutResponse(await sessions.RevokeAllAsync(userId, User.SessionId(), "others_revoked")));
+        int ended = await sessions.RevokeAllAsync(userId, User.SessionId(), "others_revoked");
+        if (ended > 0)
+        {
+            await audit.RecordForPersonAsync(userId, Parrot.Application.Audit.AuditActions.DevicesSignedOut, ended == 1 ? "1 device" : $"{ended} devices");
+        }
+
+        return Ok(new SignedOutResponse(ended));
     }
 
     [Authorize]

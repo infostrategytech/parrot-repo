@@ -15,7 +15,8 @@ public sealed class FacebookConnectionService(
     IFacebookCredentialProtector protector,
     IConnectionSourceSyncService sourceSyncService,
     IAppLogger<FacebookConnectionService> logger,
-    IOptions<FacebookSettings> options) : IFacebookConnectionService
+    IOptions<FacebookSettings> options,
+    Parrot.Application.Audit.IAuditTrail? audit = null) : IFacebookConnectionService
 {
     // Creates the connection and its verify token on first call; afterwards replays the same credentials.
     public async Task<FacebookSetupResponse> GetSetupAsync(string workspaceId, CancellationToken cancellationToken = default)
@@ -88,6 +89,8 @@ public sealed class FacebookConnectionService(
             throw new ValidationException("Enter a valid Page access token.");
         await repository.SavePageAsync(connection.Id, workspaceId, request.PageId, request.PageName.Trim(),
             protector.Protect(token), cancellationToken);
+        if (audit is not null)
+            await audit.RecordWorkspaceChangeAsync(workspaceId, Parrot.Application.Audit.AuditActions.ChannelConnected, $"Facebook ({request.PageName.Trim()})", ct: cancellationToken);
 
         // Best-effort: publish the Facebook page source so the AI knows this workspace is on Messenger.
         try
@@ -106,6 +109,9 @@ public sealed class FacebookConnectionService(
         FacebookConnection connection = await repository.GetByOwnerAsync(workspaceId, cancellationToken)
             ?? throw new NotFoundException("There is no Facebook connection to disconnect.");
         await repository.DisableAsync(connection.Id, workspaceId, DateTime.UtcNow, cancellationToken);
+        if (audit is not null)
+            await audit.RecordWorkspaceChangeAsync(workspaceId, Parrot.Application.Audit.AuditActions.ChannelDisconnected,
+                connection.PageName is { Length: > 0 } page ? $"Facebook ({page})" : "Facebook", ct: cancellationToken);
 
         // Best-effort: deactivate sources so the AI snapshot no longer lists this connection.
         try { await sourceSyncService.DeactivateConnectionSourcesAsync(workspaceId, connection.Id, cancellationToken); }

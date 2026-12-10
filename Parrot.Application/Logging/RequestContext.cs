@@ -11,4 +11,7 @@ public class RequestContext : IRequestContext
     public string? RequestPath { get; set; }
 
     public string? UserAgent { get; set; }
+
+    /// <summary>Which app the request came from: web, mobile or unknown.</summary>
+    public string Client { get; set; } = "unknown";
 }

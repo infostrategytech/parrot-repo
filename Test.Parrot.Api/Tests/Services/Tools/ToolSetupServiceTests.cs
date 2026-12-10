@@ -267,6 +267,8 @@ public sealed class ToolSetupServiceTests
 
         Assert.Equal((ToolConnectionStatus.Connected, revision + 1, "owner@business.test"), (connected.Status, connected.Revision, connected.AccountName));
         Assert.Equal("owner", _repository.Connections[0].ConnectedBy);
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail.Entry logged = _audit.Single(global::Parrot.Application.Audit.AuditActions.ToolConnected);
+        Assert.Equal((Mine, "owner", "Google Calendar (owner@business.test)"), (logged.WorkspaceId, logged.Actor, logged.Subject));
     }
 
     [Fact]
@@ -317,8 +319,10 @@ public sealed class ToolSetupServiceTests
     private readonly FakeCalendlyClient _calendlyApi = new();
     private readonly CalendlySettings _calendlySettings = new(); // Enabled = false by default
 
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
+
     private ToolSetupService Service() => new(_repository, _protector, _google, _calendlyOAuth, _calendlyApi,
-        Options.Create(_settings), Options.Create(_calendlySettings), TimeProvider.System, new NullAppLogger<ToolSetupService>());
+        Options.Create(_settings), Options.Create(_calendlySettings), TimeProvider.System, new NullAppLogger<ToolSetupService>(), _audit);
 
     private async Task<(Guid ConnectionId, string State)> StartAsync()
     {

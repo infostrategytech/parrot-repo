@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Parrot.Application.Audit;
 using Parrot.Application.Data;
 using Parrot.Application.DTOs.Auth;
 using Parrot.Application.Email;
@@ -45,6 +46,7 @@ public class AuthService : IAuthService
     private readonly TwoFactorService _twoFactor;
     private readonly TrustedDevices? _devices;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail? _audit;
 
     /// <summary>The claim naming the session (AuthSession) an access token belongs to.</summary>
     public const string SessionClaim = "sid";
@@ -63,8 +65,10 @@ public class AuthService : IAuthService
         AuthSessions sessions,
         TwoFactorService twoFactor,
         IUnitOfWork unitOfWork,
-        TrustedDevices? devices = null)
+        TrustedDevices? devices = null,
+        IAuditTrail? audit = null)
     {
+        _audit = audit;
         _unitOfWork = unitOfWork;
         _twoFactor = twoFactor;
         _devices = devices;
@@ -148,7 +152,7 @@ public class AuthService : IAuthService
             _logger.LogInformation("User logged in successfully. Email: {Email}", user.Email);
         }
 
-        return await BuildAuthResponseAsync(user);
+        return await BuildAuthResponseAsync(user, signedInWith: "a password");
     }
 
     public async Task<AuthResponse?> RegisterAsync(RegisterRequest request)
@@ -378,6 +382,8 @@ public class AuthService : IAuthService
         {
             _logger.LogInformation("Password reset successfully. Email: {Email} SessionsEnded={Ended}", user.Email, ended);
         }
+
+        if (_audit is not null) await _audit.RecordForPersonAsync(user.Id, AuditActions.PasswordReset);
     }
 
     public async Task ChangePasswordAsync(string userId, ChangePasswordRequest request, Guid? currentSession = null)
@@ -415,6 +421,8 @@ public class AuthService : IAuthService
         {
             _logger.LogInformation("Password changed successfully. Email: {Email} OtherSessionsEnded={Ended}", user.Email, ended);
         }
+
+        if (_audit is not null) await _audit.RecordForPersonAsync(user.Id, AuditActions.PasswordChanged);
     }
 
     public async Task<AuthResponse> ExternalLoginAsync(string email, string provider, string providerKey, bool handoff = false)
@@ -471,7 +479,7 @@ public class AuthService : IAuthService
             _logger.LogInformation("User signed in via {Provider}. Email: {Email}", provider, email);
         }
 
-        return await BuildAuthResponseAsync(user, handoff);
+        return await BuildAuthResponseAsync(user, handoff, signedInWith: provider);
     }
 
     // The account row is already committed by the time the verification code
@@ -635,19 +643,26 @@ public class AuthService : IAuthService
             _logger.LogInformation("User logged in with a trusted phone. Email: {Email} Device={DeviceId}", user.Email, device.Id);
         }
 
-        return await BuildAuthResponseAsync(user);
+        return await BuildAuthResponseAsync(user, signedInWith: "fingerprint");
     }
 
     public async Task<AuthResponse> CompleteTwoFactorSignInAsync(TwoFactorVerifyRequest request)
     {
         ApplicationUser user = await _twoFactor.VerifySignInAsync(request.ChallengeId, request.Code);
-        return await BuildAuthResponseAsync(user);
+        return await BuildAuthResponseAsync(user, signedInWith: "two-factor authentication");
     }
 
-    private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, bool handoff = false)
+    /// <param name="signedInWith">How they proved it's them, for the activity log ("a password", "Google",
+    /// "fingerprint"…); null when this isn't a sign-in to log (a new account's first session).</param>
+    private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, bool handoff = false, string? signedInWith = null)
     {
         WorkspaceAccess access = await _workspaces.ResolveForSignInAsync(user);
         (AuthSession session, string refresh) = await _sessions.StartAsync(user.Id, access.Workspace.Id, handoff);
+        if (signedInWith is not null && _audit is not null)
+        {
+            await _audit.RecordForPersonAsync(user.Id, AuditActions.SignedIn, signedInWith);
+        }
+
         return BuildAuthResponse(user, access, session.Id, refresh, session.ExpiresAt);
     }
 

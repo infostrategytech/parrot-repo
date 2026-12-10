@@ -114,6 +114,24 @@ public class FacebookSetupTests
 
     // Disconnecting stops the Page's webhooks at once; setting up again gets a new callback URL.
     [Fact]
+    public async Task TheActivityLog_RecordsThePageConnected_AndDisconnected_ByWhoeverIsSignedIn()
+    {
+        MemoryFacebookRepository repository = new();
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        FacebookConnectionService service = NewService(repository, audit);
+        FacebookSetupResponse setup = await service.GetSetupAsync("owner");
+        Assert.True(await service.VerifyWebhookAsync(repository.Connection!.WebhookIdentifier, "subscribe", setup.VerifyToken));
+
+        await service.SavePageAsync("owner", new FacebookPageRequest { PageId = "123456", PageName = " Support Page ", AccessToken = "page-secret" });
+        await service.DisableAsync("owner");
+
+        Assert.Equal(
+            [(global::Parrot.Application.Audit.AuditActions.ChannelConnected, "Facebook (Support Page)"), (global::Parrot.Application.Audit.AuditActions.ChannelDisconnected, "Facebook (Support Page)")],
+            audit.Entries.Select(e => (e.Action, e.Subject)));
+        Assert.All(audit.Entries, e => Assert.Equal(("signed-in", "owner"), (e.Kind, e.WorkspaceId)));
+    }
+
+    [Fact]
     public async Task DisconnectStopsTheOldReference_AndSetupStartsAFreshConnection()
     {
         MemoryFacebookRepository repository = new();
@@ -184,11 +202,12 @@ public class FacebookSetupTests
         Assert.Null(repository.Connection);
     }
 
-    private static FacebookConnectionService NewService(MemoryFacebookRepository repository) =>
+    private static FacebookConnectionService NewService(MemoryFacebookRepository repository, global::Parrot.Application.Audit.IAuditTrail? audit = null) =>
         new(repository, new TestProtector(),
             Mock.Of<IConnectionSourceSyncService>(),
             Mock.Of<IAppLogger<FacebookConnectionService>>(),
-            Options.Create(new FacebookSettings { WebhookBaseUrl = "https://api.example.com" }));
+            Options.Create(new FacebookSettings { WebhookBaseUrl = "https://api.example.com" }),
+            audit);
 
     private sealed class TestProtector : IFacebookCredentialProtector
     {

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Parrot.Application.Audit;
 using Parrot.Application.Data;
 using Parrot.Application.DTOs.Teams;
 using Parrot.Application.Email;
@@ -77,6 +78,7 @@ public sealed class TeamService : ITeamService
     private readonly TimeProvider _clock;
     private readonly IAppLogger<TeamService> _logger;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuditTrail? _audit;
 
     public TeamService(
         ITeamRepository team,
@@ -89,8 +91,10 @@ public sealed class TeamService : ITeamService
         InviteTokens tokens,
         TimeProvider clock,
         IAppLogger<TeamService> logger,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IAuditTrail? audit = null)
     {
+        _audit = audit;
         _team = team;
         _workspaces = workspaces;
         _access = access;
@@ -147,6 +151,7 @@ public sealed class TeamService : ITeamService
             _logger.LogInformation("Role {RoleId} created", role.Id);
         }
 
+        await AuditAsync(ownerId, AuditActions.TeamRoleCreated, role.Name);
         return ToResponse(role, 0);
     }
 
@@ -180,6 +185,8 @@ public sealed class TeamService : ITeamService
     {
         string ownerId = RequireTeamOwner(access);
         OwnerRole role = await GetOwnRoleOrThrowAsync(ownerId, roleId);
+        string wasName = role.Name;
+        List<string> wasPermissions = [.. role.Permissions];
 
         role.Name = ToRoleName(request.Name);
         role.NormalizedName = role.Name.ToUpperInvariant();
@@ -202,6 +209,20 @@ public sealed class TeamService : ITeamService
         {
             _logger.LogInformation("Role {RoleId} changed; {Holders} people hold it", role.Id, holders.Count);
         }
+
+        List<AuditChange> changes = [];
+        if (wasName != role.Name)
+        {
+            changes.Add(new AuditChange("Name", wasName, role.Name));
+        }
+
+        string wasAllowed = PermissionLabels(wasPermissions), allowed = PermissionLabels(role.Permissions);
+        if (wasAllowed != allowed)
+        {
+            changes.Add(new AuditChange("Permissions", wasAllowed, allowed));
+        }
+
+        await AuditAsync(ownerId, AuditActions.TeamRoleEdited, role.Name, changes: changes);
 
         return ToResponse(role, holders.Count);
     }
@@ -230,6 +251,8 @@ public sealed class TeamService : ITeamService
         {
             _logger.LogInformation("Role {RoleId} deleted", role.Id);
         }
+
+        await AuditAsync(ownerId, AuditActions.TeamRoleDeleted, role.Name);
     }
 
     public async Task<TeamResponse> GetTeamAsync(WorkspaceAccess access)
@@ -326,7 +349,10 @@ public sealed class TeamService : ITeamService
             _logger.LogInformation("Invite {InviteId} sent with {GrantCount} grants", invite.Id, grants.Count);
         }
 
-        return ToResponse(invite, await RoleBookAsync(ownerId));
+        Dictionary<Guid, OwnerRole> book = await RoleBookAsync(ownerId);
+        await AuditAsync(ownerId, AuditActions.TeamInvited, $"{fullName} ({email})", RoleNames(grants.Select(g => (g.SystemRole, g.CustomRoleId)), book),
+            [new AuditChange("Access", null, await AccessTextAsync(ownerId, grants.Select(g => (g.WorkspaceId, g.SystemRole, g.CustomRoleId, g.Channels)), book))]);
+        return ToResponse(invite, book);
     }
 
     public async Task<TeamInviteResponse> ResendInviteAsync(WorkspaceAccess access, string inviterUserId, Guid inviteId)
@@ -351,6 +377,8 @@ public sealed class TeamService : ITeamService
             _logger.LogInformation("Invite {InviteId} resent", invite.Id);
         }
 
+        await AuditAsync(ownerId, AuditActions.TeamInviteResent, $"{invite.FullName} ({invite.Email})");
+
         return ToResponse(invite, await RoleBookAsync(ownerId));
     }
 
@@ -373,6 +401,8 @@ public sealed class TeamService : ITeamService
         {
             _logger.LogInformation("Invite {InviteId} withdrawn", invite.Id);
         }
+
+        await AuditAsync(ownerId, AuditActions.TeamInviteWithdrawn, $"{invite.FullName} ({invite.Email})");
     }
 
     public async Task<TeamMemberResponse> UpdateMemberAsync(WorkspaceAccess access, string memberUserId, UpdateMemberRequest request)
@@ -394,13 +424,19 @@ public sealed class TeamService : ITeamService
             _logger.LogInformation("Member {UserId} given {GrantCount} grants", memberUserId, grants.Count);
         }
 
-        return ToResponse(user, grants, await RoleBookAsync(ownerId));
+        Dictionary<Guid, OwnerRole> book = await RoleBookAsync(ownerId);
+        string was = await AccessTextAsync(ownerId, held.Select(g => (g.WorkspaceId, g.SystemRole, g.CustomRoleId, g.Channels)), book);
+        string now = await AccessTextAsync(ownerId, grants.Select(g => (g.WorkspaceId, g.SystemRole, g.CustomRoleId, g.Channels)), book);
+        await AuditAsync(ownerId, AuditActions.TeamAccessChanged, MemberName(user), changes: was == now ? [] : [new AuditChange("Access", was, now)]);
+        return ToResponse(user, grants, book);
     }
 
     public async Task RemoveMemberAsync(WorkspaceAccess access, string memberUserId)
     {
         string ownerId = RequireTeamOwner(access);
-        await GetMemberOrThrowAsync(ownerId, memberUserId);
+        ApplicationUser member = await GetMemberOrThrowAsync(ownerId, memberUserId);
+        Dictionary<Guid, OwnerRole> book = await RoleBookAsync(ownerId);
+        string had = await AccessTextAsync(ownerId, (await _team.ListGrantsAsync(ownerId, memberUserId)).Select(g => (g.WorkspaceId, g.SystemRole, g.CustomRoleId, g.Channels)), book);
 
         await _team.ReplaceGrantsAsync(ownerId, memberUserId, []);
         await _access.ForgetAsync(ownerId, memberUserId);
@@ -409,6 +445,8 @@ public sealed class TeamService : ITeamService
         {
             _logger.LogInformation("Member {UserId} removed", memberUserId);
         }
+
+        await AuditAsync(ownerId, AuditActions.TeamRemoved, MemberName(member), changes: [new AuditChange("Access", had, null)]);
     }
 
     public async Task<InvitePreviewResponse> PreviewInviteAsync(string token)
@@ -497,6 +535,12 @@ public sealed class TeamService : ITeamService
 
                 await GrantAsync(invite, userId);
             });
+
+            if (_audit is not null)
+            {
+                await _audit.RecordAsync(invite.OwnerId, null, userId, AuditActions.TeamJoined,
+                    detail: RoleNames(invite.Grants.Select(g => (g.SystemRole, g.CustomRoleId)), await RoleBookAsync(invite.OwnerId)));
+            }
         }
 
         // Start in the first workspace the invite reaches that still exists.
@@ -626,6 +670,42 @@ public sealed class TeamService : ITeamService
         return Guid.TryParse(roleId, out Guid id) && await _team.GetRoleAsync(ownerId, id) is { } role
             ? role
             : throw new NotFoundException("Role not found.");
+    }
+
+    // ---------------------------------------------------------------- Activity log
+
+    // The person doing it is the owner: running the team is theirs alone.
+    private Task AuditAsync(string ownerId, string action, string? subject = null, string? detail = null, IReadOnlyList<AuditChange>? changes = null) =>
+        _audit?.RecordAsync(ownerId, null, ownerId, action, subject, detail, changes) ?? Task.CompletedTask;
+
+    private static string MemberName(ApplicationUser user) => AuditTrail.NameOf(user);
+
+    private static string RoleNames(IEnumerable<(string? SystemRole, Guid? CustomRoleId)> grants, Dictionary<Guid, OwnerRole> roles) =>
+        string.Join(", ", grants.Select(g => g.CustomRoleId is { } custom
+                ? roles.GetValueOrDefault(custom)?.Name ?? "a role"
+                : WorkspaceRoles.FindById(g.SystemRole)?.Name ?? "a role")
+            .Distinct());
+
+    // Each grant as one line: "Analyst in Lagos store, WhatsApp only", joined with "; ".
+    private async Task<string> AccessTextAsync(string ownerId, IEnumerable<(string? WorkspaceId, string? SystemRole, Guid? CustomRoleId, List<string> Channels)> grants, Dictionary<Guid, OwnerRole> roles)
+    {
+        IReadOnlyList<Workspace> workspaces = await _workspaces.ListByOwnerAsync(ownerId);
+        return string.Join("; ", grants.Select(g =>
+        {
+            string role = RoleNames([(g.SystemRole, g.CustomRoleId)], roles);
+            string where = g.WorkspaceId is null ? AllWorkspaces.ToLowerInvariant() : workspaces.FirstOrDefault(w => w.Id == g.WorkspaceId)?.Name ?? "a workspace";
+            string channels = g.Channels.Count == 0
+                ? "all channels"
+                : string.Join(", ", g.Channels.Select(c => WorkspaceChannels.All.FirstOrDefault(k => k.Key == c)?.Label ?? c)) + " only";
+            return $"{role} in {where}, {channels}";
+        }));
+    }
+
+    private static string PermissionLabels(IEnumerable<string> keys)
+    {
+        HashSet<string> held = keys.ToHashSet(StringComparer.Ordinal);
+        List<string> labels = WorkspacePermissions.Grantable.Where(p => held.Contains(p.Key)).Select(p => p.Label).ToList();
+        return labels.Count == 0 ? "None" : string.Join(", ", labels);
     }
 
     private async Task<Dictionary<Guid, OwnerRole>> RoleBookAsync(string ownerId) =>
