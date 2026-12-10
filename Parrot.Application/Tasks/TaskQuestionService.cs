@@ -16,9 +16,15 @@ namespace Parrot.Application.Tasks;
 public sealed class TaskQuestionService(
     ITaskQuestionRepository questions,
     TaskService tasks,
+    ITaskQuestionNotifier notifier,
     TimeProvider clock,
     IAppLogger<TaskQuestionService> logger)
 {
+    /// <summary>What <see cref="TaskQuestionChangedEvent.Change"/> says happened.</summary>
+    public const string Asked = "asked";
+    public const string Answered = "answered";
+    public const string Closed = "closed";
+
     public const int MaxText = 1000;
 
     /// <summary>How many questions a list carries.</summary>
@@ -99,6 +105,7 @@ public sealed class TaskQuestionService(
 
         logger.LogInformation("task_question.asked WorkspaceId={WorkspaceId} TaskNumber={TaskNumber} QuestionId={QuestionId} AskedById={AskedById} AskedOfId={AskedOfId}",
             workspaceId, number, asked.Question.Id, asked.Question.AskedById, asked.Question.AskedOfId);
+        await NotifyAsync(workspaceId, asked, Asked, userId, ct);
         return ToResponse(asked);
     }
 
@@ -120,6 +127,7 @@ public sealed class TaskQuestionService(
         }, ct);
 
         logger.LogInformation("task_question.answered WorkspaceId={WorkspaceId} TaskNumber={TaskNumber} QuestionId={QuestionId}", workspaceId, number, questionId);
+        await NotifyAsync(workspaceId, answered, Answered, userId, ct);
         return ToResponse(answered);
     }
 
@@ -138,7 +146,17 @@ public sealed class TaskQuestionService(
         }, ct, skipWhenClosed: true);
 
         logger.LogInformation("task_question.closed WorkspaceId={WorkspaceId} TaskNumber={TaskNumber} QuestionId={QuestionId}", workspaceId, number, questionId);
+        await NotifyAsync(workspaceId, closed, Closed, userId, ct);
         return ToResponse(closed);
+    }
+
+    private Task NotifyAsync(string workspaceId, TaskQuestionEntry entry, string change, string userId, CancellationToken ct)
+    {
+        WorkTaskQuestion q = entry.Question;
+        TaskPersonResponse askedBy = new(q.AskedById, q.AskedByName);
+        TaskPersonResponse askedOf = new(q.AskedOfId, q.AskedOfName);
+        TaskPersonResponse by = userId == q.AskedOfId ? askedOf : askedBy;
+        return notifier.ChangedAsync(workspaceId, entry.ConnectionId, new TaskQuestionChangedEvent(q.Id, entry.TaskNumber, change, by, askedBy, askedOf), ct);
     }
 
     // Loads and checks the question is the person's to read, then applies the change once: a repeat of the last

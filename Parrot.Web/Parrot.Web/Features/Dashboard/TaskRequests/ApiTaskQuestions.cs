@@ -6,7 +6,9 @@ using System.Text.Json;
 using Parrot.Application.Contracts.TaskQuestions;
 using Parrot.Application.Tasks;
 using Parrot.Web.Features.Auth.State;
+using Parrot.Web.Features.Notifications;
 using Parrot.Web.Services;
+using Parrot.Web.Services.Realtime;
 
 namespace Parrot.Web.Features.Dashboard.TaskRequests;
 
@@ -14,18 +16,66 @@ namespace Parrot.Web.Features.Dashboard.TaskRequests;
 /// Questions about tasks between teammates, as the API keeps them for the session's workspace. The API enforces who
 /// may read and change each one. What it refuses (a second question to the same person, a stale screen, a teammate who
 /// can't open the chat) comes back as an InvalidOperationException with its words, which the screens show as they
-/// are; anything else is the ApiException the screens treat as "try again". Every change that saves tells the
-/// screens to read again.
+/// are; anything else is the ApiException the screens treat as "try again". Every change that saves, here or by a
+/// teammate (pushed live), tells the screens to read again; a teammate's question or answer for you also pops up.
 /// </summary>
-public sealed class ApiTaskQuestions(HttpClient http, AuthState auth) : ITaskQuestions
+public sealed class ApiTaskQuestions : ITaskQuestions, IDisposable
 {
     private const string Prefix = "T-";
 
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web);
 
+    private readonly HttpClient _http;
+    private readonly AuthState _auth;
+    private readonly RealtimeClient _realtime;
+    private readonly NotificationPopups _popups;
+
+    public ApiTaskQuestions(HttpClient http, AuthState auth, RealtimeClient realtime, NotificationPopups popups)
+    {
+        (_http, _auth, _realtime, _popups) = (http, auth, realtime, popups);
+        realtime.TaskQuestionChanged += OnPushedAsync;
+        realtime.Reconnected += OnReconnectedAsync;
+    }
+
     public bool Available => true;
 
     public event Action? Changed;
+
+    // A teammate's change: read again, and pop up what is now this person's move.
+    private Task OnPushedAsync(TaskQuestionChangedEvent change)
+    {
+        if (Alert(change, _auth.CurrentUser?.UserId) is { } alert) _popups.Alert(alert);
+        Changed?.Invoke();
+        return Task.CompletedTask;
+    }
+
+    // Whatever was pushed while the connection was down was missed live.
+    private Task OnReconnectedAsync()
+    {
+        Changed?.Invoke();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>What pops up for <paramref name="me"/>: a question asked of them, or an answer to theirs, by someone else.</summary>
+    public static NotificationAlert? Alert(TaskQuestionChangedEvent change, string? me)
+    {
+        if (me is null || change.By.Id == me) return null;
+        string task = Prefix + change.TaskNumber.ToString(CultureInfo.InvariantCulture);
+        string who = change.By.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? change.By.Name;
+        string? title = change.Change switch
+        {
+            TaskQuestionService.Asked when change.AskedOf.Id == me => $"{who} asked you a question about {task}",
+            TaskQuestionService.Answered when change.AskedBy.Id == me => $"{who} answered your question about {task}",
+            _ => null,
+        };
+        return title is null ? null : new NotificationAlert($"task-question:{change.QuestionId}:{change.Change}", title, "Teammate question", $"/dashboard/tasks/{task}");
+    }
+
+    public void Dispose()
+    {
+        _realtime.TaskQuestionChanged -= OnPushedAsync;
+        _realtime.Reconnected -= OnReconnectedAsync;
+    }
 
     public async Task<IReadOnlyList<TaskQuestion>> ListAsync(CancellationToken ct = default)
     {
@@ -96,11 +146,11 @@ public sealed class ApiTaskQuestions(HttpClient http, AuthState auth) : ITaskQue
 
     private async Task<T?> RequestAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct)
     {
-        string token = auth.IsAuthenticated ? auth.CurrentUser!.Token : throw new InvalidOperationException("Sign in to work on tasks.");
+        string token = _auth.IsAuthenticated ? _auth.CurrentUser!.Token : throw new InvalidOperationException("Sign in to work on tasks.");
         using HttpRequestMessage request = new(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = JsonContent.Create(body, body.GetType(), options: WriteOptions);
-        using HttpResponseMessage response = await http.SendAsync(request, ct);
+        using HttpResponseMessage response = await _http.SendAsync(request, ct);
         await response.EnsureApiSuccessAsync();
         if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0) return default;
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);

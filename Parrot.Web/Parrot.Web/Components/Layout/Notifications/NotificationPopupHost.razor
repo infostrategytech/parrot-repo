@@ -27,6 +27,7 @@
     {
         Feed.Changed += OnFeedChanged;
         Popups.TestRequested += OnTest;
+        Popups.AlertRequested += OnAlert;
         if (!Feed.Available) return;
         // What's here already is the bell's to show, not a pop-up's.
         try { NotificationDelivery.Arrived(await Feed.ReadAsync(), _known); } catch (HttpRequestException) { }
@@ -72,6 +73,20 @@
         StateHasChanged();
     });
 
+    // Something that needs you, arrived live: held in quiet hours, and shown only when pop-ups are on.
+    private void OnAlert(NotificationAlert alert) => _ = InvokeAsync(async () =>
+    {
+        if (_disposed) return;
+        NotificationSettings settings;
+        try { settings = await SettingsStore.ReadAsync(); }
+        catch (HttpRequestException) { return; }
+        if (NotificationDelivery.Quiet(settings, DateTimeOffset.UtcNow, Clock.Zone) || settings.Popups == PopupLevel.Off && !settings.Push) return;
+        if (await AwayAsync() && settings.Push && await BrowserAsync(alert.Title, alert.Meta, alert.Id, alert.Href)) return;
+        if (settings.Popups == PopupLevel.Off) return;
+        Show(new(alert.Id, alert.Title, $"{alert.Meta} · Just now", IconName.RiQuestionAnswerFill, NotificationListTone.Brand, ActionLabel: "Open"), alert.Href, null);
+        StateHasChanged();
+    });
+
     private void Show(NotificationPopupItem item, string? href, string? itemId)
     {
         _links[item.Id] = (href, itemId);
@@ -113,6 +128,7 @@
         _disposed = true;
         Feed.Changed -= OnFeedChanged;
         Popups.TestRequested -= OnTest;
+        Popups.AlertRequested -= OnAlert;
         if (_alerts is not null) { try { await _alerts.DisposeAsync(); } catch (JSDisconnectedException) { } }
     }
 }

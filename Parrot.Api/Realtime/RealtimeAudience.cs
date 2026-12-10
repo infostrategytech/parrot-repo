@@ -9,6 +9,9 @@ public interface IRealtimeAudience
     /// <summary>The connections whose person's access in the workspace passes <paramref name="allowed"/>.</summary>
     Task<IReadOnlyList<string>> FilterAsync(string workspaceId, IReadOnlyList<string> connections, Func<WorkspaceAccess, bool> allowed);
 
+    /// <summary>As <see cref="FilterAsync"/>, for a push that depends on who the person is: given their user id and access.</summary>
+    Task<IReadOnlyList<string>> FilterPeopleAsync(string workspaceId, IReadOnlyList<string> connections, Func<string, WorkspaceAccess, bool> allowed);
+
     /// <summary>For a conversation event: someone who may read conversations, on that connection's channel.</summary>
     Task<IReadOnlyList<string>> ForConversationAsync(string workspaceId, IReadOnlyList<string> connections, Guid? connectionId) =>
         FilterAsync(workspaceId, connections, a =>
@@ -32,7 +35,10 @@ public sealed class RealtimeAudience(IServiceScopeFactory scopes, ILogger<Realti
 
     public void Remove(string connectionId) => _connections.TryRemove(connectionId, out _);
 
-    public async Task<IReadOnlyList<string>> FilterAsync(string workspaceId, IReadOnlyList<string> connections, Func<WorkspaceAccess, bool> allowed)
+    public Task<IReadOnlyList<string>> FilterAsync(string workspaceId, IReadOnlyList<string> connections, Func<WorkspaceAccess, bool> allowed) =>
+        FilterPeopleAsync(workspaceId, connections, (_, access) => allowed(access));
+
+    public async Task<IReadOnlyList<string>> FilterPeopleAsync(string workspaceId, IReadOnlyList<string> connections, Func<string, WorkspaceAccess, bool> allowed)
     {
         if (connections.Count == 0)
         {
@@ -53,7 +59,7 @@ public sealed class RealtimeAudience(IServiceScopeFactory scopes, ILogger<Realti
 
             if (!byUser.TryGetValue(who.UserId, out bool may))
             {
-                may = await access.GetAsync(who.UserId, workspaceId) is { } found && allowed(found);
+                may = await access.GetAsync(who.UserId, workspaceId) is { } found && allowed(who.UserId, found);
                 byUser[who.UserId] = may;
             }
 

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Parrot.Application.Contracts.TaskQuestions;
@@ -7,6 +8,10 @@ using Parrot.Application.Tasks;
 using Parrot.Domain.Entities;
 using Parrot.Web.Features.Auth.State;
 using Parrot.Web.Features.Dashboard.TaskRequests;
+using Parrot.Web.Features.Notifications;
+using Parrot.Web.Services.Realtime;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Test.Parrot.Api.Tests.Web.TaskRequests;
 
@@ -19,14 +24,31 @@ public sealed class ApiTaskQuestionsTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly Api _api = new();
+    private readonly RealtimeClient _realtime;
+    private readonly NotificationPopups _popups = new();
+    private readonly List<NotificationAlert> _alerts = [];
     private readonly ApiTaskQuestions _questions;
 
     public ApiTaskQuestionsTests()
     {
         AuthState auth = new();
         auth.SetUser(new AuthResponse { UserId = "me", WorkspaceId = "ws", Token = "token", ExpiresAt = DateTime.UtcNow.AddHours(1) });
-        _questions = new ApiTaskQuestions(new HttpClient(_api) { BaseAddress = new Uri("http://api/") }, auth);
+        _realtime = new RealtimeClient(auth, new ConfigurationBuilder().Build(), NullLogger<RealtimeClient>.Instance);
+        _popups.AlertRequested += _alerts.Add;
+        _questions = new ApiTaskQuestions(new HttpClient(_api) { BaseAddress = new Uri("http://api/") }, auth, _realtime, _popups);
     }
+
+    // What the hub's "taskQuestionChanged" does, without a hub.
+    private async Task PushAsync(TaskQuestionChangedEvent change)
+    {
+        Func<TaskQuestionChangedEvent, Task>? handler = (Func<TaskQuestionChangedEvent, Task>?)typeof(RealtimeClient)
+            .GetField(nameof(RealtimeClient.TaskQuestionChanged), BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_realtime);
+        await handler!(change);
+    }
+
+    private static TaskQuestionChangedEvent Pushed(string change, string by, string askedBy = "me", string askedOf = "mo") =>
+        new(QuestionId, 12, change, new TaskPersonResponse(by, by == "me" ? "Ngozi Eze" : "Mo Demo"),
+            new TaskPersonResponse(askedBy, "Ngozi Eze"), new TaskPersonResponse(askedOf, "Mo Demo"));
 
     private static TaskQuestionResponse Response(int revision = 1, string? answer = null, bool closed = false, Guid? connection = null) =>
         new(QuestionId, 12, connection ?? Connection, "234801", "Is the red velvet still available?",
@@ -151,6 +173,57 @@ public sealed class ApiTaskQuestionsTests
         TaskEventResponse entry = new(DateTime.UtcNow, action, "Someone", "id", other, "target", null);
 
         Assert.Equal(expected, TaskWords.What(entry, TaskKind.Order));
+    }
+
+    [Fact]
+    public async Task ATeammatesAnswerToMyQuestion_PopsUp_AndTheScreensReadAgain()
+    {
+        int changed = 0;
+        _questions.Changed += () => changed++;
+
+        await PushAsync(Pushed(TaskQuestionService.Answered, by: "mo"));
+
+        NotificationAlert alert = Assert.Single(_alerts);
+        Assert.Equal(("Mo answered your question about T-12", "/dashboard/tasks/T-12"), (alert.Title, alert.Href));
+        Assert.Equal(1, changed);
+    }
+
+    [Fact]
+    public void AQuestionAskedOfMe_PopsUp_WithoutTheCustomerOrTheWords()
+    {
+        NotificationAlert? alert = ApiTaskQuestions.Alert(Pushed(TaskQuestionService.Asked, by: "mo", askedBy: "mo", askedOf: "me"), "me");
+
+        Assert.Equal("Mo asked you a question about T-12", alert?.Title);
+    }
+
+    [Theory]
+    [InlineData(TaskQuestionService.Asked, "me", "me", "mo")] // My own question: nothing to tell me.
+    [InlineData(TaskQuestionService.Answered, "me", "mo", "me")] // My own answer.
+    [InlineData(TaskQuestionService.Closed, "mo", "mo", "me")] // Closing is never my move.
+    [InlineData(TaskQuestionService.Asked, "mo", "mo", "eve")] // The owner reads it, but it isn't theirs.
+    public void AChangeThatIsntMyMove_DoesntPopUp(string change, string by, string askedBy, string askedOf)
+    {
+        Assert.Null(ApiTaskQuestions.Alert(Pushed(change, by, askedBy, askedOf), "me"));
+    }
+
+    [Fact]
+    public async Task MyOwnChange_PushedBack_RereadsWithoutAPopUp()
+    {
+        int changed = 0;
+        _questions.Changed += () => changed++;
+
+        await PushAsync(Pushed(TaskQuestionService.Asked, by: "me"));
+
+        Assert.Empty(_alerts);
+        Assert.Equal(1, changed);
+    }
+
+    [Fact]
+    public void AfterDisposing_PushesAreNoLongerHeard()
+    {
+        _questions.Dispose();
+
+        Assert.Null(typeof(RealtimeClient).GetField(nameof(RealtimeClient.TaskQuestionChanged), BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_realtime));
     }
 
     private sealed class Api : HttpMessageHandler

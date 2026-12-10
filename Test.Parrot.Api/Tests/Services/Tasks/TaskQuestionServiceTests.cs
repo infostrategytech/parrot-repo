@@ -27,6 +27,7 @@ public sealed class TaskQuestionServiceTests
     private readonly FakeConnectionDirectory _connections = new();
     private readonly FakeWorkTaskRepository _tasks = new();
     private readonly FakeTaskQuestionRepository _questions;
+    private readonly RecordingNotifier _notifier = new();
     private readonly Mock<UserManager<ApplicationUser>> _users =
         new(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
     private readonly Dictionary<string, ApplicationUser> _people = [];
@@ -57,7 +58,7 @@ public sealed class TaskQuestionServiceTests
         _questions = new FakeTaskQuestionRepository(_tasks);
         _access = TeamFixture.Access(_workspaces, _team, _connections);
         _taskService = new TaskService(_tasks, _questions, _workspaces, _team, _access, _connections, _users.Object, TimeProvider.System);
-        _service = new TaskQuestionService(_questions, _taskService, TimeProvider.System, Mock.Of<IAppLogger<TaskQuestionService>>());
+        _service = new TaskQuestionService(_questions, _taskService, _notifier, TimeProvider.System, Mock.Of<IAppLogger<TaskQuestionService>>());
     }
 
     private void User(string id, string first) =>
@@ -388,5 +389,47 @@ public sealed class TaskQuestionServiceTests
         Assert.True(closed.Closed);
         Assert.Equal(asked.Revision + 1, closed.Revision);
         await Assert.ThrowsAsync<ConflictException>(() => Answer("ada", closed));
+    }
+
+    [Fact]
+    public async Task EachChange_IsPushedToThePeopleItsFor_WithWhoMadeIt_AndNeverTheWords()
+    {
+        TaskResponse task = await WhatsAppTask();
+
+        TaskQuestionResponse asked = await Ask(Owner, "ada", task.Number, "Secret recipe question");
+        TaskQuestionResponse answered = await Answer("ada", asked, "Secret recipe answer");
+        await Close(Owner, answered);
+
+        Assert.Equal([TaskQuestionService.Asked, TaskQuestionService.Answered, TaskQuestionService.Closed], _notifier.Pushed.Select(p => p.Change.Change));
+        Assert.Equal([Owner, "ada", Owner], _notifier.Pushed.Select(p => p.Change.By.Id));
+        Assert.All(_notifier.Pushed, p =>
+        {
+            Assert.Equal((Ws, (Guid?)_whatsApp, asked.Id, task.Number), (p.WorkspaceId, p.ConnectionId, p.Change.QuestionId, p.Change.TaskNumber));
+            Assert.Equal(("Ngozi", "Ada"), (p.Change.AskedBy.Name, p.Change.AskedOf.Name));
+        });
+        Assert.DoesNotContain(_notifier.Pushed, p => p.Change.ToString().Contains("Secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ARefusedChange_IsNotPushed()
+    {
+        TaskResponse task = await WhatsAppTask();
+        TaskQuestionResponse asked = await Ask(Owner, "ada", task.Number);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => Close("ada", asked));
+        await Assert.ThrowsAsync<ValidationException>(() => Ask(Owner, "ben", task.Number));
+
+        Assert.Single(_notifier.Pushed);
+    }
+
+    private sealed class RecordingNotifier : ITaskQuestionNotifier
+    {
+        public List<(string WorkspaceId, Guid? ConnectionId, TaskQuestionChangedEvent Change)> Pushed { get; } = [];
+
+        public Task ChangedAsync(string workspaceId, Guid? connectionId, TaskQuestionChangedEvent change, CancellationToken ct)
+        {
+            Pushed.Add((workspaceId, connectionId, change));
+            return Task.CompletedTask;
+        }
     }
 }

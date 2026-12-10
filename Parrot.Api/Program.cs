@@ -813,6 +813,7 @@ builder.Services.AddSignalR()
     .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddSingleton<Parrot.Api.Realtime.MessagePersistedRouter>();
 builder.Services.AddSingleton<IReceiptNotifier, Parrot.Api.Realtime.HubReceiptNotifier>();
+builder.Services.AddSingleton<Parrot.Application.Tasks.ITaskQuestionNotifier, Parrot.Api.Realtime.HubTaskQuestionNotifier>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.RealtimeDeliveryService>();
 builder.Services.AddSingleton<Parrot.Api.Realtime.MessageSettledRouter>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.MessageSettledDeliveryService>();

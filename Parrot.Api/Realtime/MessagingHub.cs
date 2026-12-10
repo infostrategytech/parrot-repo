@@ -41,6 +41,9 @@ public sealed class MessagingHub(
     /// <summary>The client method an agent's activity (a turn, an approval asked for, an escalation) is pushed to.</summary>
     public const string AgentActivityMethod = "agentActivity";
 
+    /// <summary>The client method a question about a task is pushed to when it's asked, answered or closed.</summary>
+    public const string TaskQuestionChangedMethod = "taskQuestionChanged";
+
     public override async Task OnConnectedAsync()
     {
         if (!await StillAllowedAsync()) return;

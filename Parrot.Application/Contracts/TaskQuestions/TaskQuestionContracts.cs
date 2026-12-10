@@ -36,3 +36,16 @@ public sealed record AnswerTaskQuestionRequest(Guid RequestId, int Revision, str
 
 /// <summary><paramref name="Revision"/> is the one the screen read.</summary>
 public sealed record CloseTaskQuestionRequest(Guid RequestId, int Revision);
+
+/// <summary>
+/// Pushed live to the person who asked, the person asked and the workspace's owner when a question changes, so their
+/// screens read it again. Never the words: they come from the read. <paramref name="Change"/> is asked, answered or
+/// closed; <paramref name="By"/> made it.
+/// </summary>
+public sealed record TaskQuestionChangedEvent(
+    Guid QuestionId,
+    int TaskNumber,
+    string Change,
+    TaskPersonResponse By,
+    TaskPersonResponse AskedBy,
+    TaskPersonResponse AskedOf);
