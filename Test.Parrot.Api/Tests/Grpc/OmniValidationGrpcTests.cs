@@ -181,8 +181,8 @@ public class OmniValidationGrpcTests
             .ValidateUser(asOmniAsks, Call(caller));
 
         Assert.True(response.Valid);
-        // The orchestrator keeps the owner's agents under the owner's user id.
-        Assert.Equal(UserId, asOmniAsks.TenantId);
+        // The AI service keys its data on tenant_id, which the web app's session sets to the workspace.
+        Assert.Equal(WorkspaceId, asOmniAsks.TenantId);
     }
 
     [Fact]
