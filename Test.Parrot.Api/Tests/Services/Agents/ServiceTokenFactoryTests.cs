@@ -103,17 +103,17 @@ public class ServiceTokenFactoryTests
         Assert.True(validated.ValidTo <= DateTime.UtcNow.Add(ServiceTokenFactory.Lifetime).AddSeconds(5));
     }
 
-    // The AI service treats this token as the owner's session: sub and tenant_id name the owner, whose
-    // agents it keeps, and workspace_id the workspace. On accounts from before workspaces the two are one id.
+    // The AI service treats this token as the owner's session: sub names the owner, and workspace_id and
+    // tenant_id the workspace, as the session does. On accounts from before workspaces they are all one id.
     [Theory]
     [InlineData(Owner, "ws-1")]
     [InlineData(Owner, Owner)]
-    public void MintForAiService_NamesTheOwnerAndTheWorkspaceApart(string owner, string workspace)
+    public void MintForAiService_NamesTheOwnerAndTheirWorkspaceAsTheSessionDoes(string owner, string workspace)
     {
         ClaimsPrincipal principal = Validate(CreateSut().MintForAiService(owner, workspace), out _);
 
         Assert.Equal(owner, principal.FindFirstValue("sub"));
-        Assert.Equal(owner, principal.FindFirstValue(ServiceScopes.TenantClaim));
+        Assert.Equal(workspace, principal.FindFirstValue(ServiceScopes.TenantClaim));
         Assert.Equal(workspace, principal.FindFirstValue(WorkspaceClaims.WorkspaceId));
         Assert.Null(principal.FindFirstValue(ServiceScopes.ServiceClaim));
     }

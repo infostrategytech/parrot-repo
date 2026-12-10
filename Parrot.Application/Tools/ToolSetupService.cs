@@ -211,7 +211,8 @@ public sealed class ToolSetupService(
             return new ToolSignInResponse(connectionId, Expired);
         }
 
-        logger.LogInformation("Google Calendar signed in. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
+        logger.LogInformation("Google Calendar signed in. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Scopes={Scopes} CanCheckAvailability={CanCheckAvailability}",
+            workspaceId, connectionId, string.Join(' ', grant.Scopes), GoogleCalendarScopes.CanCheckAvailability(grant.Scopes));
         return new ToolSignInResponse(connectionId, Allowed);
     }
 

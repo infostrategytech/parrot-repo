@@ -38,10 +38,11 @@ public interface IServiceTokenFactory
     string MintForCatalogOrders(string workspaceId);
 
     /// <summary>
-    /// Mints a session-like JWT for calling the AI service, as the workspace's owner
-    /// acting in that workspace. The AI service hands it back to Parrot's ValidateUser,
-    /// which checks <c>sub</c> may act in <c>workspace_id</c>, and keys the tenant on
-    /// <c>tenant_id</c>, the owner's user id its agents are stored under.
+    /// Mints a JWT for calling the AI service as the workspace's owner, naming the same
+    /// user, workspace and tenant as the owner's own session in that workspace. The AI
+    /// service hands it back to Parrot's ValidateUser, which checks <c>sub</c> may act in
+    /// <c>workspace_id</c>, and keys its data on <c>tenant_id</c>: the web app creates agents
+    /// and channel links with the session, whose <c>tenant_id</c> is the workspace id.
     /// </summary>
     string MintForAiService(string ownerUserId, string workspaceId);
 }
@@ -110,14 +111,14 @@ public sealed class ServiceTokenFactory(IJwtHelper jwt) : IServiceTokenFactory
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceId);
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        // Shaped like the owner's own session, because the AI service treats it as one and
-        // asks ValidateUser whether sub may act in workspace_id. Since workspaces, the first
-        // workspace's id is not the owner's user id, so the two must not be the same value.
+        // The same three ids as the owner's session (AuthService.BuildAuthResponse), so the AI
+        // service validates it as that session and finds what the session created. Since
+        // workspaces, the first workspace's id is not the owner's user id.
         Claim[] claims =
         [
             new Claim(JwtRegisteredClaimNames.Sub, ownerUserId),
             new Claim(WorkspaceClaims.WorkspaceId, workspaceId),
-            new Claim(ServiceScopes.TenantClaim, ownerUserId),
+            new Claim(ServiceScopes.TenantClaim, workspaceId),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new Claim(JwtRegisteredClaimNames.Iat, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
         ];

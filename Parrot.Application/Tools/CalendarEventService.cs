@@ -129,9 +129,8 @@ public sealed class CalendarEventService(
             }
             catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
             {
-                // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
                 // Don't mark NeedsAttention — the insert below will catch a genuine access revocation.
-                logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+                logger.LogWarning(ex, "Availability check skipped: Google refused reading the calendar events. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
             }
             catch (GoogleCalendarException ex)
             {
@@ -379,9 +378,8 @@ public sealed class CalendarEventService(
             }
             catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
             {
-                // The connected token's scope may not cover FreeBusy (calendar.events.owned vs calendar.events).
                 // Don't mark NeedsAttention — the update below will catch a genuine access revocation.
-                logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
+                logger.LogWarning(ex, "Availability check skipped: Google refused reading the calendar events. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
             }
             catch (GoogleCalendarException ex)
             {
@@ -545,9 +543,8 @@ public sealed class CalendarEventService(
         }
         catch (GoogleCalendarException ex) when (ex.Failure == GoogleCalendarFailure.AccessLost)
         {
-            // The connected scope (calendar.events.owned) may not cover the FreeBusy endpoint.
             // Don't mark NeedsAttention — the booking tools catch genuine access loss on the write call.
-            logger.LogWarning(ex, "Availability check skipped: insufficient scope or access lost on FreeBusy query. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+            logger.LogWarning(ex, "Availability check skipped: Google refused reading the calendar events. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
             throw new ServiceUnavailableException("Calendar availability couldn't be checked. Try booking directly with create_appointment.", ex);
         }
         catch (GoogleCalendarException ex)

@@ -52,7 +52,8 @@ public sealed class GoogleOAuthClient(HttpClient http, IOptions<GoogleCalendarSe
 
         // Google says an hour; an answer without it is taken as a short one.
         int seconds = root.TryGetProperty("expires_in", out JsonElement expires) && expires.TryGetInt32(out int value) ? value : 300;
-        return new GoogleAccessToken(token, TimeSpan.FromSeconds(seconds));
+        string[] scopes = root.TryGetProperty("scope", out JsonElement scope) ? (scope.GetString() ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
+        return new GoogleAccessToken(token, TimeSpan.FromSeconds(seconds), scopes);
     }
 
     // The ID token came straight from Google's token endpoint over TLS, so its claims are read without checking its

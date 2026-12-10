@@ -14,7 +14,10 @@ namespace Parrot.Infrastructure.Tools;
 public sealed class GoogleCalendarClient(HttpClient http) : IGoogleCalendarClient
 {
     private const string Events = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
-    private const string FreeBusy = "https://www.googleapis.com/calendar/v3/freeBusy";
+    private const string BusyFields = "nextPageToken,timeZone,items(status,transparency,eventType,start,end,attendees(self,responseStatus))";
+
+    // A window is at most 12 hours, so one page of 250 nearly always does; the cap only bounds a runaway.
+    private const int MaxBusyPages = 10;
 
     public async Task<string?> InsertEventAsync(string accessToken, GoogleCalendarEvent calendarEvent, CancellationToken ct)
     {
@@ -90,46 +93,114 @@ public sealed class GoogleCalendarClient(HttpClient http) : IGoogleCalendarClien
         }
     }
 
+    // Read from the events list rather than freeBusy: freeBusy needs a scope Parrot doesn't ask for, while the events
+    // list works with calendar.events and calendar.events.owned. Only the fields that decide busy-ness are asked for,
+    // so no titles or attendee emails come back.
     public async Task<IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)>> ListBusyPeriodsAsync(string accessToken, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
     {
-        object body = new
-        {
-            timeMin = Rfc3339Utc(fromUtc),
-            timeMax = Rfc3339Utc(toUtc),
-            items = new[] { new { id = "primary" } },
-        };
-        using HttpRequestMessage request = new(HttpMethod.Post, FreeBusy) { Content = JsonContent.Create(body) };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        (HttpStatusCode status, JsonDocument answer) = await SendAsync(request, ct);
-        using (answer)
-        {
-            ThrowIfFailed(status, answer);
-            return ParseBusyPeriods(answer);
-        }
-    }
-
-    private static IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> ParseBusyPeriods(JsonDocument answer)
-    {
+        DateTime from = DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc);
+        DateTime to = DateTime.SpecifyKind(toUtc, DateTimeKind.Utc);
         List<(DateTime, DateTime)> result = [];
-        if (!answer.RootElement.TryGetProperty("calendars", out JsonElement calendars)
-            || !calendars.TryGetProperty("primary", out JsonElement primary)
-            || !primary.TryGetProperty("busy", out JsonElement busy))
+        string? pageToken = null;
+        for (int page = 0; page < MaxBusyPages; page++)
         {
-            return result;
-        }
-
-        foreach (JsonElement period in busy.EnumerateArray())
-        {
-            if (period.TryGetProperty("start", out JsonElement start) && period.TryGetProperty("end", out JsonElement end)
-                && DateTimeOffset.TryParse(start.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset s)
-                && DateTimeOffset.TryParse(end.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out DateTimeOffset e))
+            string url = $"{Events}?timeMin={Uri.EscapeDataString(Rfc3339Utc(from))}&timeMax={Uri.EscapeDataString(Rfc3339Utc(to))}"
+                + $"&singleEvents=true&maxResults=250&fields={Uri.EscapeDataString(BusyFields)}"
+                + (pageToken is null ? string.Empty : $"&pageToken={Uri.EscapeDataString(pageToken)}");
+            using HttpRequestMessage request = new(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            (HttpStatusCode status, JsonDocument answer) = await SendAsync(request, ct);
+            using (answer)
             {
-                result.Add((s.UtcDateTime, e.UtcDateTime));
+                ThrowIfFailed(status, answer);
+                AddBusyPeriods(answer.RootElement, from, to, result);
+                pageToken = Text(answer.RootElement, "nextPageToken");
+            }
+
+            if (string.IsNullOrEmpty(pageToken))
+            {
+                break;
             }
         }
 
         return result;
     }
+
+    private static void AddBusyPeriods(JsonElement root, DateTime from, DateTime to, List<(DateTime, DateTime)> result)
+    {
+        if (!root.TryGetProperty("items", out JsonElement items) || items.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        TimeZoneInfo zone = Text(root, "timeZone") is { Length: > 0 } id && TimeZoneInfo.TryFindSystemTimeZoneById(id, out TimeZoneInfo? found)
+            ? found
+            : TimeZoneInfo.Utc;
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            if (!MakesBusy(item) || TimeOf(item, "start", zone) is not { } start || TimeOf(item, "end", zone) is not { } end)
+            {
+                continue;
+            }
+
+            // Clipped to the window asked about, as freeBusy did.
+            DateTime startsAt = start < from ? from : start;
+            DateTime endsAt = end > to ? to : end;
+            if (endsAt > startsAt)
+            {
+                result.Add((DateTime.SpecifyKind(startsAt, DateTimeKind.Unspecified), DateTime.SpecifyKind(endsAt, DateTimeKind.Unspecified)));
+            }
+        }
+    }
+
+    // Leaves out what Google's own free/busy leaves out: cancelled, marked "free", working location, and invitations
+    // the account declined.
+    private static bool MakesBusy(JsonElement item)
+    {
+        if (Text(item, "status") == "cancelled" || Text(item, "transparency") == "transparent" || Text(item, "eventType") == "workingLocation")
+        {
+            return false;
+        }
+
+        if (item.TryGetProperty("attendees", out JsonElement attendees) && attendees.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement attendee in attendees.EnumerateArray())
+            {
+                if (attendee.TryGetProperty("self", out JsonElement self) && self.ValueKind == JsonValueKind.True)
+                {
+                    return Text(attendee, "responseStatus") != "declined";
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // A timed event has dateTime with an offset; an all-day one has only a date, read as midnight in the calendar's zone.
+    private static DateTime? TimeOf(JsonElement item, string property, TimeZoneInfo zone)
+    {
+        if (!item.TryGetProperty(property, out JsonElement bound))
+        {
+            return null;
+        }
+
+        if (Text(bound, "dateTime") is { } dateTime
+            && DateTimeOffset.TryParse(dateTime, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset at))
+        {
+            return at.UtcDateTime;
+        }
+
+        if (Text(bound, "date") is { } date
+            && DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime day))
+        {
+            return TimeZoneInfo.ConvertTimeToUtc(day, zone);
+        }
+
+        return null;
+    }
+
+    private static string? Text(JsonElement element, string property) =>
+        element.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     // Google reads a dateTime without an offset as a time in the event's timeZone.
     private static string WallClock(DateTime time) => time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);

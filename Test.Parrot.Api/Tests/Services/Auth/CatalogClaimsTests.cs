@@ -54,7 +54,7 @@ public class CatalogClaimsTests
         Assert.DoesNotContain("catalog:ai-tools", scopes);
     }
 
-    private static object CreateService(IJwtHelper jwt)
+    internal static object CreateService(IJwtHelper jwt)
     {
         // AuthService has a long constructor; resolve it reflectively with mocks so this
         // test does not have to change every time an unrelated dependency is added.

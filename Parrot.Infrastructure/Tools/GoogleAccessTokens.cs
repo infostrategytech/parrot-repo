@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Caching.Memory;
+using Parrot.Application.Logging;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
 
@@ -11,7 +12,8 @@ namespace Parrot.Infrastructure.Tools;
 /// for it instead of asking Google again. Each API instance keeps its own: a few extra refreshes across instances cost
 /// nothing, and the token never leaves the process.
 /// </summary>
-public sealed class GoogleAccessTokens(IGoogleOAuthClient oauth, IToolCredentialProtector protector, IMemoryCache cache) : IGoogleAccessTokens
+public sealed class GoogleAccessTokens(IGoogleOAuthClient oauth, IToolCredentialProtector protector, IMemoryCache cache, IAppLogger<GoogleAccessTokens> logger)
+    : IGoogleAccessTokens
 {
     private static readonly TimeSpan Margin = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan Shortest = TimeSpan.FromMinutes(1);
@@ -49,11 +51,30 @@ public sealed class GoogleAccessTokens(IGoogleOAuthClient oauth, IToolCredential
             TimeSpan keep = token.Lifetime - Margin;
             cache.Set(key, token.Token, keep < Shortest ? Shortest : keep);
             ToolMetrics.AccessTokens.Add(1, new KeyValuePair<string, object?>("source", "refreshed"));
+            LogScopes(connection, token.Scopes);
             return token;
         }
         finally
         {
             Fetching.TryRemove(key, out _);
+        }
+    }
+
+    // Once per refresh (about hourly per connection), so live shows whether a connection's grant can do what the agent
+    // asks of it. Scope names are public URLs, not secrets.
+    private void LogScopes(ToolConnection connection, IReadOnlyList<string> scopes)
+    {
+        const string Message = "Google Calendar token refreshed. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Scopes={Scopes} CanCreateEvents={CanCreateEvents} CanCheckAvailability={CanCheckAvailability}";
+        string granted = scopes.Count > 0 ? string.Join(' ', scopes) : "(not given)";
+        bool canCreateEvents = GoogleCalendarScopes.CanCreateEvents(scopes);
+        bool canCheckAvailability = GoogleCalendarScopes.CanCheckAvailability(scopes);
+        if (canCreateEvents && canCheckAvailability)
+        {
+            logger.LogInformation(Message, connection.WorkspaceId, connection.Id, granted, canCreateEvents, canCheckAvailability);
+        }
+        else
+        {
+            logger.LogWarning(Message, connection.WorkspaceId, connection.Id, granted, canCreateEvents, canCheckAvailability);
         }
     }
 }

@@ -4,8 +4,9 @@ namespace Parrot.Application.Tools;
 /// Email: the Google account, to show which one is connected.</summary>
 public sealed record GoogleGrant(string? RefreshToken, IReadOnlyList<string> Scopes, string? Email);
 
-/// <summary>A short-lived token for Google's APIs, and how long Google said it lasts.</summary>
-public sealed record GoogleAccessToken(string Token, TimeSpan Lifetime);
+/// <summary>A short-lived token for Google's APIs, how long Google said it lasts, and the scopes it carries (empty when
+/// Google didn't say).</summary>
+public sealed record GoogleAccessToken(string Token, TimeSpan Lifetime, IReadOnlyList<string> Scopes);
 
 /// <summary>Google's OAuth endpoints, for connecting a workspace's Google account.</summary>
 public interface IGoogleOAuthClient
