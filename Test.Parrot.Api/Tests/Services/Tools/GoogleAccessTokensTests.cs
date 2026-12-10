@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
+using Parrot.Application.Logging;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
 using Parrot.Infrastructure.Tools;
@@ -11,6 +12,7 @@ public sealed class GoogleAccessTokensTests
 {
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly SlowGoogle _google = new();
+    private readonly RecordingLogger _logger = new();
     private readonly ToolConnection _connection = new()
     {
         WorkspaceId = "ws-1",
@@ -77,7 +79,68 @@ public sealed class GoogleAccessTokensTests
         Assert.Equal("access-2", token);
     }
 
-    private GoogleAccessTokens Tokens() => new(_google, new FakeToolCredentialProtector(), _cache);
+    [Fact]
+    public async Task GetAsync_WhenRefreshed_LogsTheGrantedScopesAndWhatTheyAllow()
+    {
+        _google.Scopes = ["openid", "https://www.googleapis.com/auth/calendar.events"];
+
+        await Tokens().GetAsync(_connection, default);
+
+        (string level, string message, object?[] args) = Assert.Single(_logger.Entries);
+        Assert.Equal("Information", level);
+        Assert.Contains("Scopes={Scopes}", message);
+        Assert.Contains("CanCheckAvailability={CanCheckAvailability}", message);
+        Assert.Contains("openid https://www.googleapis.com/auth/calendar.events", args);
+        Assert.Equal([true, true], args.OfType<bool>());
+        Assert.DoesNotContain(args, a => a is string text && text.StartsWith("access-"));
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenTheScopesDontAllowCheckingAvailability_LogsAWarning()
+    {
+        _google.Scopes = ["openid", "email"];
+
+        await Tokens().GetAsync(_connection, default);
+
+        (string level, _, object?[] args) = Assert.Single(_logger.Entries);
+        Assert.Equal("Warning", level);
+        Assert.Equal([false, false], args.OfType<bool>());
+    }
+
+    [Fact]
+    public async Task GetAsync_FromTheCache_LogsNothingMore()
+    {
+        await Tokens().GetAsync(_connection, default);
+        await Tokens().GetAsync(_connection, default);
+
+        Assert.Single(_logger.Entries);
+    }
+
+    private GoogleAccessTokens Tokens() => new(_google, new FakeToolCredentialProtector(), _cache, _logger);
+
+    private sealed class RecordingLogger : IAppLogger<GoogleAccessTokens>
+    {
+        public List<(string Level, string Message, object?[] Args)> Entries { get; } = [];
+
+        public void LogDebug(string message, params object?[] args) { }
+
+        public void LogInformation(string message, params object?[] args) => Entries.Add(("Information", message, args));
+
+        public void LogWarning(string message, params object?[] args) => Entries.Add(("Warning", message, args));
+
+        public void LogWarning(Exception exception, string message, params object?[] args) => Entries.Add(("Warning", message, args));
+
+        public void LogError(string message, params object?[] args) => Entries.Add(("Error", message, args));
+
+        public void LogError(Exception exception, string message, params object?[] args) => Entries.Add(("Error", message, args));
+
+        public IDisposable BeginEntityScope(string entityType, string entityId) => new Scope();
+
+        private sealed class Scope : IDisposable
+        {
+            public void Dispose() { }
+        }
+    }
 
     private sealed class SlowGoogle : IGoogleOAuthClient
     {
@@ -86,6 +149,8 @@ public sealed class GoogleAccessTokensTests
         public TaskCompletionSource? Gate { get; set; }
 
         public bool Fails { get; set; }
+
+        public IReadOnlyList<string> Scopes { get; set; } = ["https://www.googleapis.com/auth/calendar.events"];
 
         public int Refreshes => _refreshes;
 
@@ -97,7 +162,7 @@ public sealed class GoogleAccessTokensTests
                 await gate.Task;
             }
 
-            return Fails ? throw new GoogleAccessRevokedException("invalid_grant") : new GoogleAccessToken($"access-{n}", TimeSpan.FromHours(1));
+            return Fails ? throw new GoogleAccessRevokedException("invalid_grant") : new GoogleAccessToken($"access-{n}", TimeSpan.FromHours(1), Scopes);
         }
 
         public Task<GoogleGrant> ExchangeCodeAsync(string code, string codeVerifier, string redirectUri, CancellationToken ct) => throw new NotSupportedException();

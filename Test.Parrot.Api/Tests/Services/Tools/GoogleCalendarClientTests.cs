@@ -64,6 +64,96 @@ public sealed class GoogleCalendarClientTests
         Assert.DoesNotContain("Ada", error.Message);
     }
 
+    private static readonly DateTime From = new(2026, 12, 10, 9, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime To = new(2026, 12, 10, 10, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task ListBusyPeriodsAsync_ReadsTheMainCalendarsEventsInTheWindow()
+    {
+        // freeBusy needs a permission Parrot doesn't ask for; the events list works with calendar.events(.owned).
+        ControlledHandler handler = new((HttpStatusCode.OK, """
+            {"timeZone":"Africa/Lagos","items":[{"status":"confirmed","start":{"dateTime":"2026-12-10T10:30:00+01:00"},"end":{"dateTime":"2026-12-10T11:30:00+01:00"}}]}
+            """));
+
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await new GoogleCalendarClient(new HttpClient(handler)).ListBusyPeriodsAsync("access-1", From, To, default);
+
+        (HttpMethod method, string url, string? token, _) = Assert.Single(handler.Requests);
+        Assert.Equal((HttpMethod.Get, "access-1"), (method, token));
+        Assert.StartsWith("https://www.googleapis.com/calendar/v3/calendars/primary/events?", url);
+        Assert.Contains("timeMin=2026-12-10T09%3A00%3A00Z", url);
+        Assert.Contains("timeMax=2026-12-10T10%3A00%3A00Z", url);
+        Assert.Contains("singleEvents=true", url);
+        Assert.DoesNotContain("summary", url);
+        Assert.Equal((new DateTime(2026, 12, 10, 9, 30, 0), To), Assert.Single(busy));
+    }
+
+    [Fact]
+    public async Task ListBusyPeriodsAsync_LeavesOutEventsThatDontMakeTheCalendarBusy()
+    {
+        ControlledHandler handler = new((HttpStatusCode.OK, """
+            {"timeZone":"UTC","items":[
+              {"status":"cancelled","start":{"dateTime":"2026-12-10T09:00:00Z"},"end":{"dateTime":"2026-12-10T10:00:00Z"}},
+              {"status":"confirmed","transparency":"transparent","start":{"dateTime":"2026-12-10T09:00:00Z"},"end":{"dateTime":"2026-12-10T10:00:00Z"}},
+              {"status":"confirmed","eventType":"workingLocation","start":{"dateTime":"2026-12-10T09:00:00Z"},"end":{"dateTime":"2026-12-10T10:00:00Z"}},
+              {"status":"confirmed","attendees":[{"self":true,"responseStatus":"declined"}],"start":{"dateTime":"2026-12-10T09:00:00Z"},"end":{"dateTime":"2026-12-10T10:00:00Z"}},
+              {"status":"tentative","attendees":[{"self":true,"responseStatus":"accepted"}],"start":{"dateTime":"2026-12-10T09:15:00Z"},"end":{"dateTime":"2026-12-10T09:45:00Z"}}
+            ]}
+            """));
+
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await new GoogleCalendarClient(new HttpClient(handler)).ListBusyPeriodsAsync("access-1", From, To, default);
+
+        Assert.Equal((new DateTime(2026, 12, 10, 9, 15, 0), new DateTime(2026, 12, 10, 9, 45, 0)), Assert.Single(busy));
+    }
+
+    [Fact]
+    public async Task ListBusyPeriodsAsync_ReadsAnAllDayEventInTheCalendarsZone()
+    {
+        ControlledHandler handler = new((HttpStatusCode.OK, """
+            {"timeZone":"Africa/Lagos","items":[{"status":"confirmed","start":{"date":"2026-12-10"},"end":{"date":"2026-12-11"}}]}
+            """));
+
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await new GoogleCalendarClient(new HttpClient(handler))
+            .ListBusyPeriodsAsync("access-1", new DateTime(2026, 12, 9, 22, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 9, 23, 30, 0, DateTimeKind.Utc), default);
+
+        // Lagos midnight is 23:00 UTC the day before.
+        Assert.Equal((new DateTime(2026, 12, 9, 23, 0, 0), new DateTime(2026, 12, 9, 23, 30, 0)), Assert.Single(busy));
+    }
+
+    [Fact]
+    public async Task ListBusyPeriodsAsync_FollowsEveryPage()
+    {
+        ControlledHandler handler = new(
+            (HttpStatusCode.OK, """{"nextPageToken":"page-2","items":[]}"""),
+            (HttpStatusCode.OK, """{"items":[{"status":"confirmed","start":{"dateTime":"2026-12-10T09:00:00Z"},"end":{"dateTime":"2026-12-10T09:30:00Z"}}]}"""));
+
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await new GoogleCalendarClient(new HttpClient(handler)).ListBusyPeriodsAsync("access-1", From, To, default);
+
+        Assert.Single(busy);
+        Assert.Contains("pageToken=page-2", handler.Requests[1].Url);
+    }
+
+    [Fact]
+    public async Task ListBusyPeriodsAsync_WhenGoogleRefuses_SaysWhy()
+    {
+        ControlledHandler handler = new((HttpStatusCode.Forbidden, """{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"""));
+
+        GoogleCalendarException error = await Assert.ThrowsAsync<GoogleCalendarException>(() =>
+            new GoogleCalendarClient(new HttpClient(handler)).ListBusyPeriodsAsync("access-1", From, To, default));
+
+        Assert.Equal(GoogleCalendarFailure.AccessLost, error.Failure);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ReturnsTheScopesGoogleGranted()
+    {
+        ControlledHandler handler = new((HttpStatusCode.OK, """{"access_token":"access-9","expires_in":3599,"scope":"openid https://www.googleapis.com/auth/calendar.events"}"""));
+        GoogleOAuthClient client = new(new HttpClient(handler), Options.Create(new GoogleCalendarSettings { ClientId = "id", ClientSecret = "secret" }));
+
+        GoogleAccessToken token = await client.RefreshAsync("refresh-1", default);
+
+        Assert.Equal(["openid", "https://www.googleapis.com/auth/calendar.events"], token.Scopes);
+    }
+
     [Theory]
     [InlineData("invalid_grant", true)]
     [InlineData("invalid_client", false)]

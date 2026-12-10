@@ -152,7 +152,7 @@ internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
         Refreshed.Add(refreshToken);
         return RefreshFails is { } failure
             ? Task.FromException<GoogleAccessToken>(failure)
-            : Task.FromResult(new GoogleAccessToken($"access-{refreshToken}-{Refreshed.Count}", TimeSpan.FromHours(1)));
+            : Task.FromResult(new GoogleAccessToken($"access-{refreshToken}-{Refreshed.Count}", TimeSpan.FromHours(1), ["https://www.googleapis.com/auth/calendar.events"]));
     }
 }
 
