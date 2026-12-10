@@ -153,6 +153,7 @@ internal static class RealtimeChecks
         public bool Connected(string workspace) => Online;
         public event Action<MobileInboxSignal>? Signal;
         public event Action<string>? QueueChanged { add { } remove { } }
+        public event Action<string>? TasksChanged { add { } remove { } }
         public void Send(MobileInboxSignal change) => Signal?.Invoke(change);
     }
     private sealed class ThreadTransport : HttpMessageHandler

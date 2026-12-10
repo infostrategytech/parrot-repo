@@ -18,6 +18,8 @@ public interface IMobileInboxRealtime
     bool Connected(string workspace);
     event Action<MobileInboxSignal>? Signal;
     event Action<string>? QueueChanged;
+    /// <summary>A teammate's question about a task was asked, answered or closed, or pushes may have been missed.</summary>
+    event Action<string>? TasksChanged;
 }
 
 /// <summary>One authenticated messaging connection per foreground app and token. No background notification registration.</summary>
@@ -34,6 +36,7 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
     private bool _disposed;
     public event Action<MobileInboxSignal>? Signal;
     public event Action<string>? QueueChanged;
+    public event Action<string>? TasksChanged;
 
     public MobileInboxRealtime(MobileApiSession api, MobileHostState host)
     {
@@ -123,10 +126,13 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
                 });
                 // The agent's event is scoped by the server, but its key isn't the Inbox's connection/sender tuple.
                 connection.On<AgentSignal>("agentActivity", _ => Publish(session, token, MobileInboxSignalKind.Agent));
+                // Sent only to the asker, the person asked and the owner; it names the task, never the text.
+                connection.On<TaskQuestionSignal>("taskQuestionChanged", _ => TasksCatchUp(session, token));
                 await connection.StartAsync(token);
                 if (!Current(session, token)) return;
                 Volatile.Write(ref _connected, session);
                 Publish(session, token, MobileInboxSignalKind.Refresh);
+                TasksCatchUp(session, token);
                 using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(token);
                 var beat = HeartbeatAsync(connection, () => QueueCatchUp(session, token), heartbeat.Token);
                 try { await Task.WhenAny(closed.Task, beat).WaitAsync(token); }
@@ -167,6 +173,8 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
         !token.IsCancellationRequested && Foreground && session.Expiry > DateTimeOffset.UtcNow && ReferenceEquals(_api.Current, session);
     private void QueueCatchUp(MobileApiSessionData session, CancellationToken token)
     { if (Current(session, token)) QueueChanged?.Invoke(session.CurrentWorkspaceId); }
+    private void TasksCatchUp(MobileApiSessionData session, CancellationToken token)
+    { if (Current(session, token)) TasksChanged?.Invoke(session.CurrentWorkspaceId); }
     private void Publish(MobileApiSessionData session, CancellationToken token, MobileInboxSignalKind kind, Guid? connection = null, string? sender = null)
     {
         if (!Current(session, token)) return;
@@ -191,4 +199,5 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
     private sealed record MessageSignal(Guid? ConnectionId, string? WorkspaceId, bool Outgoing, string? Sender, string? Receiver);
     private sealed record ThreadSignal(Guid ConnectionId, string? Customer);
     private sealed record AgentSignal(string? Type);
+    private sealed record TaskQuestionSignal(Guid QuestionId, int TaskNumber);
 }

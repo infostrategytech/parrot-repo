@@ -98,7 +98,7 @@ public partial class ConversationPage
     {
         _toolsOpen = false; _takeoverOpen = false; _noteError = null;
         _panel = ThreadSheet.Customer;
-        if (!_customerLoading && (_customer is null || !TaskWork.Available)) _ = LoadCustomerAsync();
+        if (!_customerLoading) _ = LoadCustomerAsync();
         if (!_customerMediaLoaded && !_customerMediaLoading) _ = LoadCustomerMediaAsync(true);
     }
     private string PanelTitle => SavedView ? SavedTitle : _panel switch { ThreadSheet.TaskQuestion => "Teammate question", ThreadSheet.SavedReplies => "Saved replies", ThreadSheet.NewNote => "Add internal note", ThreadSheet.DeleteNote => "Delete internal note?", ThreadSheet.Notes => "Internal notes", ThreadSheet.Tasks => "Customer tasks", ThreadSheet.Media => "Media & files", _ => "Customer details" };
