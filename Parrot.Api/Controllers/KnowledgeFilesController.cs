@@ -37,7 +37,10 @@ public sealed class KnowledgeFilesController(IPrivateObjectStorage storage, IApp
         if (file.Length == 0 || file.Length > MaxFileBytes)
             return BadRequest(new { ErrorCode = "INVALID_FILE", Message = "File must be between 1 B and 10 MB." });
 
-        string workspaceId = User.WorkspaceId()
+        // Key on the workspace owner's user ID (AiTenantId), not the workspace ID.
+        // Omni's service token carries tenant_id = owner user ID (how ServiceTokenFactory mints it),
+        // so the serve endpoint reconstructs the same key; workspace_id differs on multi-workspace accounts.
+        string workspaceId = User.AiTenantId()
             ?? throw new UnauthorizedException("Sign in to continue.");
 
         string fileId = Guid.NewGuid().ToString("N");
