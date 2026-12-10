@@ -822,11 +822,33 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
                 await using Stream raw = file.Open();
                 // Transcode to OGG/Opus so WhatsApp renders a voice note (green waveform) rather than
                 // a file attachment. The original is already stored above for inbox playback.
-                await using Stream content = voiceTranscoder is not null
-                    ? await voiceTranscoder.ToOggOpusAsync(raw, timeout)
-                    : raw;
+                Stream transcodedContent;
+                string contentType;
+                if (voiceTranscoder is not null)
+                {
+                    try
+                    {
+                        transcodedContent = await voiceTranscoder.ToOggOpusAsync(raw, timeout);
+                        contentType = "audio/ogg; codecs=opus";
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // ffmpeg failed (wrong flags, missing codec, process crash): log and send the raw file.
+                        // WhatsApp may still reject it, but the error becomes visible in logs.
+                        logger?.LogWarning(ex, "voice.transcode_failed OwnerId={OwnerId} — sending raw audio instead", owner);
+                        raw.Position = 0;
+                        transcodedContent = raw;
+                        contentType = file.ContentType;
+                    }
+                }
+                else
+                {
+                    transcodedContent = raw;
+                    contentType = file.ContentType;
+                }
+                await using Stream content = transcodedContent;
                 // WhatsApp docs: "OPUS codecs only; base audio/ogg not supported" — the codec parameter is required.
-                string contentType = voiceTranscoder is not null ? "audio/ogg; codecs=opus" : file.ContentType;
+                logger?.LogInformation("voice.send OwnerId={OwnerId} ContentType={ContentType}", owner, contentType);
                 return (await sender.SendMediaAsync(connection.PhoneNumberId!, accessToken, recipient,
                     MediaKinds.Audio, contentType, "voice.ogg", content, null, timeout), null);
             }

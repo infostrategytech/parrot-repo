@@ -24,7 +24,7 @@ public sealed class ChannelStatusLoader(IIntegrationsService integrations, Chann
         try
         {
             var connections = await integrations.GetWhatsAppConnectionsAsync(token, cancellationToken);
-            channels.SetWhatsApp(connections.FirstOrDefault(c => c.DisabledAt is null) ?? connections.FirstOrDefault());
+            channels.SetWhatsApp(connections.FirstOrDefault(c => c.DisabledAt is null));
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException) { ok = false; }
 

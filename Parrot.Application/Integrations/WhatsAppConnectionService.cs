@@ -43,7 +43,7 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceId);
         WhatsAppConnection? existing = await FindExistingAsync(workspaceId);
         if (existing is not null)
-            return Resume(existing);
+            return await ResumeAsync(existing);
         string name = request.Name?.Trim() ?? string.Empty;
         if (name.Length is 0 or > 128)
         {
@@ -69,7 +69,7 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
             // Another tab may have created the owner's connection while this request was running.
             existing = await FindExistingAsync(workspaceId);
             if (existing is null) throw;
-            return Resume(existing);
+            return await ResumeAsync(existing);
         }
         return ToSetup(connection, verifyToken);
     }
@@ -79,10 +79,13 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
         .OrderBy(c => c.DisabledAt.HasValue)
         .ThenBy(c => c.CreatedAt).ThenBy(c => c.Id).FirstOrDefault();
 
-    private WhatsAppConnectionSetupResponse Resume(WhatsAppConnection connection)
+    private async Task<WhatsAppConnectionSetupResponse> ResumeAsync(WhatsAppConnection connection)
     {
         if (connection.DisabledAt.HasValue)
-            throw new ConflictException("Your WhatsApp connection is disabled. Contact support to continue.");
+        {
+            await _repository.EnableAsync(connection.Id, connection.WorkspaceId);
+            connection.DisabledAt = null;
+        }
         return ToSetup(connection, _protector.Unprotect(connection.VerifyTokenEncrypted));
     }
 

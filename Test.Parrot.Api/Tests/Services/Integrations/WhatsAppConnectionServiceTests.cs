@@ -169,14 +169,18 @@ public class WhatsAppConnectionServiceTests
     }
 
     [Fact]
-    public async Task Create_DoesNotReplaceDisabledConnection()
+    public async Task Create_ReenablesDisabledConnectionInsteadOfCreatingNew()
     {
         WhatsAppConnection connection = Connection();
         connection.DisabledAt = DateTime.UtcNow;
         _repository.Setup(r => r.GetByOwnerAsync("owner")).ReturnsAsync(new[] { connection });
+        _repository.Setup(r => r.EnableAsync(connection.Id, "owner")).Returns(Task.CompletedTask);
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService().CreateAsync("owner", new() { Name = "WhatsApp Business" }));
+        WhatsAppConnectionSetupResponse result = await CreateService().CreateAsync("owner", new() { Name = "WhatsApp Business" });
+
+        Assert.Equal(connection.Id, result.Connection.Id);
+        Assert.Equal(_protector.Unprotect(connection.VerifyTokenEncrypted), result.VerifyToken);
+        _repository.Verify(r => r.EnableAsync(connection.Id, "owner"), Times.Once);
         _repository.Verify(r => r.AddAsync(It.IsAny<WhatsAppConnection>()), Times.Never);
     }
 

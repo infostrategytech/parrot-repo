@@ -195,8 +195,10 @@ public class ChannelsState
     private BusinessChannel BuildWhatsApp(ChannelInfo info)
     {
         var connection = WhatsAppConnection;
-        var disabled = connection?.DisabledAt is not null;
-        var connected = connection is not null && !disabled && !_dismissed.Contains(info.Id)
+        var dismissed = _dismissed.Contains(info.Id);
+        // A user-initiated disconnect adds to _dismissed; don't treat that as needing attention.
+        var disabled = !dismissed && connection?.DisabledAt is not null;
+        var connected = connection is not null && !disabled && !dismissed
             && (connection.SetupStatus == "receiving-configured" || connection.FirstMessageReceivedAt is not null || _whatsAppVerified);
 
         return new BusinessChannel

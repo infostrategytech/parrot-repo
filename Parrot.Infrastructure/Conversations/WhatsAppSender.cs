@@ -81,7 +81,7 @@ public sealed class WhatsAppSender(HttpClient http, IOptions<WhatsAppSettings> o
         using HttpRequestMessage upload = new(HttpMethod.Post, $"https://graph.facebook.com/{version}/{Uri.EscapeDataString(phoneNumberId)}/media");
         upload.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         StreamContent file = new(content);
-        file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        file.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
         upload.Content = new MultipartFormDataContent { { new StringContent("whatsapp"), "messaging_product" }, { new StringContent(contentType), "type" }, { file, "file", fileName } };
         string mediaId;
         HttpResponseMessage uploadResponse;
