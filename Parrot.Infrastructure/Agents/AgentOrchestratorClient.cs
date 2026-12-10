@@ -24,6 +24,7 @@ namespace Parrot.Infrastructure.Agents;
 public sealed class AgentOrchestratorClient(
     HttpClient http,
     IServiceTokenFactory tokens,
+    ITenantIdLookup tenants,
     IOptions<OmniAiSettings> settings,
     ILogger<AgentOrchestratorClient> logger) : IAgentOrchestratorClient
 {
@@ -170,7 +171,7 @@ public sealed class AgentOrchestratorClient(
         string? requestBody = body is not null ? JsonSerializer.Serialize(body, body.GetType(), Wire) : null;
 
         using HttpRequestMessage request = new(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.MintForAiService(ownerUserId));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await tokens.MintForAiServiceAsync(tenants, ownerUserId, cancellationToken));
         if (requestBody is not null) request.Content = new StringContent(requestBody, System.Text.Encoding.UTF8, "application/json");
 
         HttpResponseMessage response;

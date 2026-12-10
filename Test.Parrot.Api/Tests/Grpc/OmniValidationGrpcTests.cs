@@ -1,13 +1,17 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Reflection;
 using System.Security.Claims;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Parrot.Application.Agents;
 using Parrot.Application.Auth;
 using Parrot.Application.Teams;
+using Parrot.Application.Utils;
+using Parrot.Application.Workspaces;
 using Parrot.APi.Grpc.Services;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
@@ -153,6 +157,32 @@ public class OmniValidationGrpcTests
 
         Assert.False(response.Valid);
         access.VerifyNoOtherCalls();
+    }
+
+    // The token Parrot mints to call the AI service comes back here: Omni decodes it and asks about its own claims.
+    // On accounts made since workspaces, the owner's user id is not the workspace id, so both must be in the token.
+    [Fact]
+    public async Task ValidateUser_AiServiceTokenWhereWorkspaceIsNotTheOwnersId_IsValid()
+    {
+        ServiceTokenFactory factory = new(new JwtHelper(Options.Create(new JwtSettings
+        {
+            Secret = "super-secret-key-that-is-at-least-32-chars!!", Issuer = "ParrotApi", Audience = "ParrotApp", ExpirationInMinutes = 60,
+        })));
+        JwtSecurityToken minted = new JwtSecurityTokenHandler().ReadJwtToken(factory.MintForAiService(UserId, WorkspaceId));
+        ClaimsPrincipal caller = Principal([.. minted.Claims]);
+        ValidateUserRequest asOmniAsks = new()
+        {
+            UserId = minted.Subject,
+            TenantId = minted.Claims.First(c => c.Type == ServiceScopes.TenantClaim).Value,
+            WorkspaceId = minted.Claims.First(c => c.Type == WorkspaceClaims.WorkspaceId).Value,
+        };
+
+        ValidateUserResponse response = await Users(AccessReturns(WorkspaceAccess.ForOwner(new Workspace { Id = WorkspaceId, OwnerId = UserId })))
+            .ValidateUser(asOmniAsks, Call(caller));
+
+        Assert.True(response.Valid);
+        // The orchestrator keeps the owner's agents under the owner's user id.
+        Assert.Equal(UserId, asOmniAsks.TenantId);
     }
 
     [Fact]

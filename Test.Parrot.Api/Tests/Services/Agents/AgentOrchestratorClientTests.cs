@@ -16,15 +16,25 @@ namespace Test.Parrot.Api.Tests.Services.Agents;
 public class AgentOrchestratorClientTests
 {
     private const string Owner = "owner-1";
+    private const string Workspace = "ws-1";
+
+    // The owner's workspace is not their user id, as on every account made since workspaces.
+    private static ITenantIdLookup Tenants()
+    {
+        Mock<ITenantIdLookup> tenants = new();
+        tenants.Setup(t => t.FindAiServiceIdentityAsync(Owner, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AiServiceIdentity(Owner, Workspace));
+        return tenants.Object;
+    }
 
     private static (AgentOrchestratorClient Client, FakeHandler Handler) Create(HttpStatusCode status, string body, bool enabled = true)
     {
         FakeHandler handler = new(status, body);
         HttpClient http = new(handler) { BaseAddress = new Uri("http://omni-ai:8000/") };
         Mock<IServiceTokenFactory> tokens = new();
-        tokens.Setup(t => t.MintForAiService(Owner)).Returns("service-token");
+        tokens.Setup(t => t.MintForAiService(Owner, Workspace)).Returns("service-token");
         AgentOrchestratorClient client = new(
-            http, tokens.Object, Options.Create(new OmniAiSettings { Enabled = enabled, BaseUrl = "http://omni-ai:8000" }), NullLogger<AgentOrchestratorClient>.Instance);
+            http, tokens.Object, Tenants(), Options.Create(new OmniAiSettings { Enabled = enabled, BaseUrl = "http://omni-ai:8000" }), NullLogger<AgentOrchestratorClient>.Instance);
         return (client, handler);
     }
 
@@ -179,8 +189,8 @@ public class AgentOrchestratorClientTests
                 """,
         });
         Mock<IServiceTokenFactory> tokens = new();
-        tokens.Setup(t => t.MintForAiService(Owner)).Returns("service-token");
-        AgentOrchestratorClient client = new(new HttpClient(handler) { BaseAddress = new Uri("http://omni-ai:8000/") }, tokens.Object,
+        tokens.Setup(t => t.MintForAiService(Owner, Workspace)).Returns("service-token");
+        AgentOrchestratorClient client = new(new HttpClient(handler) { BaseAddress = new Uri("http://omni-ai:8000/") }, tokens.Object, Tenants(),
             Options.Create(new OmniAiSettings { Enabled = true, BaseUrl = "http://omni-ai:8000" }), NullLogger<AgentOrchestratorClient>.Instance);
 
         IReadOnlyDictionary<Guid, IReadOnlyList<ConversationAgentRef>> agents = await client.GetConnectionAgentsAsync(Owner);
@@ -190,6 +200,41 @@ public class AgentOrchestratorClientTests
         // Kora is switched off there and Ada isn't live: no agent answers on that number.
         Assert.False(agents.ContainsKey(quiet));
         Assert.All(handler.Authorizations, a => Assert.Equal("Bearer service-token", a));
+    }
+
+    // The message worker holds the workspace id, the API the owner's user id: either way the token names both, told apart.
+    [Theory]
+    [InlineData("ws-new")]
+    [InlineData("owner-new")]
+    public async Task GetRegistryAsync_CalledWithEitherId_MintsAsTheOwnerInTheirWorkspace(string calledWith)
+    {
+        FakeHandler handler = new(HttpStatusCode.OK, "{}");
+        Mock<ITenantIdLookup> tenants = new();
+        tenants.Setup(t => t.FindAiServiceIdentityAsync(calledWith, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AiServiceIdentity("owner-new", "ws-new"));
+        Mock<IServiceTokenFactory> tokens = new();
+        tokens.Setup(t => t.MintForAiService("owner-new", "ws-new")).Returns("owner-in-workspace");
+        AgentOrchestratorClient client = new(new HttpClient(handler) { BaseAddress = new Uri("http://omni-ai:8000/") }, tokens.Object, tenants.Object,
+            Options.Create(new OmniAiSettings { Enabled = true, BaseUrl = "http://omni-ai:8000" }), NullLogger<AgentOrchestratorClient>.Instance);
+
+        await client.GetRegistryAsync(calledWith);
+
+        Assert.Equal("Bearer owner-in-workspace", handler.Authorization);
+    }
+
+    [Fact]
+    public async Task GetRegistryAsync_WhenTheIdNamesNoWorkspace_StillCallsWithThatIdAlone()
+    {
+        FakeHandler handler = new(HttpStatusCode.OK, "{}");
+        Mock<IServiceTokenFactory> tokens = new();
+        tokens.Setup(t => t.MintForAiService("unknown", "unknown")).Returns("one-id");
+        AgentOrchestratorClient client = new(new HttpClient(handler) { BaseAddress = new Uri("http://omni-ai:8000/") }, tokens.Object,
+            new Mock<ITenantIdLookup>().Object,
+            Options.Create(new OmniAiSettings { Enabled = true, BaseUrl = "http://omni-ai:8000" }), NullLogger<AgentOrchestratorClient>.Instance);
+
+        await client.GetRegistryAsync("unknown");
+
+        Assert.Equal("Bearer one-id", handler.Authorization);
     }
 
     [Fact]
