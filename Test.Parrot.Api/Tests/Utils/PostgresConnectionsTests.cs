@@ -47,6 +47,24 @@ public class PostgresConnectionsTests
     }
 
     [Fact]
+    public void Postgres_is_asked_to_end_a_session_left_idle_inside_a_transaction()
+    {
+        NpgsqlConnectionStringBuilder built = new(PostgresConnections.Harden(Plain, "parrot-api", PostgresConnections.ApiPoolSize));
+
+        Assert.Equal("-c idle_in_transaction_session_timeout=60000", built.Options);
+    }
+
+    [Fact]
+    public void Startup_options_the_host_set_are_kept_and_its_own_timeout_wins()
+    {
+        NpgsqlConnectionStringBuilder other = new(PostgresConnections.Harden(Plain + ";Options=-c statement_timeout=5000", "parrot-api", 30));
+        Assert.Equal("-c statement_timeout=5000 -c idle_in_transaction_session_timeout=60000", other.Options);
+
+        NpgsqlConnectionStringBuilder own = new(PostgresConnections.Harden(Plain + ";Options=-c idle_in_transaction_session_timeout=0", "parrot-api", 30));
+        Assert.Equal("-c idle_in_transaction_session_timeout=0", own.Options);
+    }
+
+    [Fact]
     public void The_parrot_services_leave_the_catalog_room_under_postgres_default_limit()
     {
         // API + gRPC + up to four worker processes. The catalog's pools (writer, reader, migrator, relays) take 23 more,

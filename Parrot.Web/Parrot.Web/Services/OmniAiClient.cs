@@ -16,8 +16,11 @@ namespace Parrot.Web.Services;
 /// There is no SessionExpiryHandler on this client: a 401 here can mean the service does not share
 /// Parrot's signing key, and that must not sign the owner out of Parrot.
 /// </remarks>
-public sealed class OmniAiClient(HttpClient http, AuthState auth)
+public sealed class OmniAiClient(HttpClient http, AuthState auth) : IDisposable
 {
+    /// <summary>The circuit has ended: its client and handlers go (the shared connection pool stays).</summary>
+    public void Dispose() => http.Dispose();
+
     /// <summary>The service's own names: agent_id, use_case, is_live.</summary>
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
