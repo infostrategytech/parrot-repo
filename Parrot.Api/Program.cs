@@ -652,6 +652,9 @@ builder.Services.AddScoped<IPaymentNotifier, TaskPaymentNotifier>();
 builder.Services.AddSingleton<IPaymentConversationLookup, MongoPaymentConversationLookup>();
 builder.Services.AddScoped<PaymentConfirmationService>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.PaymentExpiryService>();
+// Warns about database sessions left idle inside a transaction, from any service (see IdleTransactionMonitor).
+if (builder.Configuration.GetValue("Database:IdleTransactionCheck", true))
+    builder.Services.AddHostedService<Parrot.Api.Monitoring.IdleTransactionMonitor>();
 
 builder.Services.AddHttpClient<IAgentOrchestratorClient, AgentOrchestratorClient>(client =>
 {
