@@ -200,5 +200,63 @@ public class AuditTrailTests
         Assert.Equal(["ada", "owner"], page.Actors.Select(a => a.Id));
     }
 
+    // ---- Events from the catalog service (Products & Services) ----
+
+    private static CatalogEventMessage CatalogEvent(string json, string type = "ItemActivity", Guid? id = null, string? user = "ada", Guid? workspace = null) => new(
+        id ?? Guid.NewGuid(), "owner", workspace, user, type, new DateTime(2026, 12, 9, 14, 0, 0, DateTimeKind.Utc),
+        System.Text.Json.JsonDocument.Parse(json).RootElement.Clone());
+
+    [Fact]
+    public void A_catalog_item_activity_reads_as_a_log_entry()
+    {
+        Guid workspace = Guid.NewGuid();
+        AuditImport import = CatalogActivity.ToImport(CatalogEvent("""
+            {"action":"edited","name":"Quilted bag","changes":[{"field":"Price","from":"NGN 4,000","to":"NGN 4,500"}],"client":"mobile","device":"Pixel 8"}
+            """, workspace: workspace))!;
+
+        Assert.Equal((AuditActions.CatalogItemEdited, "Quilted bag", workspace.ToString("D"), "owner", "ada", "mobile", "Pixel 8"),
+            (import.Action, import.Subject, import.WorkspaceId, import.OwnerId, import.ActorUserId, import.Client, import.Device));
+        Assert.Equal([new AuditChange("Price", "NGN 4,000", "NGN 4,500")], import.Changes);
+    }
+
+    [Theory]
+    [InlineData("ProductUpdated", """{"action":"edited","name":"Bag"}""")]
+    [InlineData("ItemActivity", """{"action":"retyped","name":"Bag"}""")]
+    [InlineData("ItemActivity", """[]""")]
+    public void Row_changes_and_unknown_actions_are_not_logged(string type, string payload)
+    {
+        Assert.Null(CatalogActivity.ToImport(CatalogEvent(payload, type)));
+    }
+
+    [Fact]
+    public async Task A_catalog_event_is_logged_once_with_its_own_time_actor_role_and_app()
+    {
+        _workspaces.Setup(w => w.GetByIdAsync(It.IsAny<string>())).ReturnsAsync(Workspace("ws-1"));
+        _client.Client = "web";
+        AuditImport import = CatalogActivity.ToImport(CatalogEvent("""{"action":"added","name":"Quilted bag","client":"mobile","device":"Pixel 8"}""", user: "owner", workspace: Guid.NewGuid()))!;
+
+        await _sut.RecordImportedAsync(import);
+        await _sut.RecordImportedAsync(import);
+
+        AuditEvent e = Assert.Single(_store.Events);
+        Assert.Equal((import.Id, new DateTime(2026, 12, 9, 14, 0, 0), "owner", "ws-1"), (e.Id, e.OccurredAt, e.OwnerId, e.WorkspaceId));
+        Assert.Equal(("person", "owner", "Tolu Adeyemi", "Owner"), (e.ActorKind, e.ActorId, e.ActorName, e.ActorRole));
+        // Where the item was changed from, not where this server read it.
+        Assert.Equal(("mobile", "Pixel 8"), (e.Client, e.Device));
+        Assert.Equal((AuditActions.CatalogItemAdded, "Quilted bag", "/dashboard/products"), (e.Action, e.Subject, e.Link));
+    }
+
+    [Fact]
+    public async Task A_catalog_change_by_a_service_token_is_yaras_and_an_unknown_workspace_goes_to_the_owner_named()
+    {
+        AuditImport import = CatalogActivity.ToImport(CatalogEvent("""{"action":"deleted","name":"Old tote"}""", user: Guid.NewGuid().ToString(), workspace: Guid.NewGuid()))!;
+
+        await _sut.RecordImportedAsync(import);
+
+        AuditEvent e = Assert.Single(_store.Events);
+        Assert.Equal(("owner", null, "system", null, "yára"), (e.OwnerId, e.WorkspaceId, e.ActorKind, e.ActorId, e.ActorName));
+        Assert.Equal("unknown", e.Client);
+    }
+
     private static Workspace Workspace(string id, string owner = "owner") => new() { Id = id, OwnerId = owner, Name = id };
 }

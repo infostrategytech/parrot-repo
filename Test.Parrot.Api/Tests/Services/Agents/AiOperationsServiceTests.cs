@@ -63,8 +63,10 @@ public class AiOperationsServiceTests
             .ReturnsAsync((string owner, IReadOnlyCollection<string> keys, CancellationToken _) =>
                 (IReadOnlyDictionary<string, (Guid Connection, string Sender)>)keys.Where(k => owner == Owner && _inbox.ContainsKey(k)).ToDictionary(k => k, k => _inbox[k]));
         _sut = new AiOperationsService(_activity, _agents.Object, _orchestrator.Object, _waiting, _conversations.Object, _takeovers.Object,
-            new MemoryCache(new MemoryCacheOptions()), new FixedTimeProvider(Now), _logger.Object);
+            new MemoryCache(new MemoryCacheOptions()), new FixedTimeProvider(Now), _logger.Object, _audit);
     }
+
+    private readonly global::Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
     // An open item on the AI service's waiting list: a hand-over unless it says otherwise.
     private WaitingListItem Waiting(
@@ -844,6 +846,36 @@ public class AiOperationsServiceTests
         Assert.Equal("approved", record.Resolution);
         Assert.Equal("user-ngozi", record.ResolvedBy);
         Assert.Equal(Now.UtcDateTime, record.ResolvedAt);
+    }
+
+    // The activity log: who decided, for which agent, and what it asked, in the agent's workspace.
+    [Theory]
+    [InlineData("approved", global::Parrot.Application.Audit.AuditActions.AgentApprovalAllowed)]
+    [InlineData("denied", global::Parrot.Application.Audit.AuditActions.AgentApprovalDeclined)]
+    public async Task DecideApprovalAsync_IsLoggedAsThePersonsDecision(string decision, string action)
+    {
+        _agents.Setup(a => a.GetByIdAsync(Guid.Parse(Nova)))
+            .ReturnsAsync(new Agent { Id = Guid.Parse(Nova), WorkspaceId = "ws-catering", Name = "Nova", Description = "", MascotUrl = "x" });
+        BolaApproval();
+        OrchestratorAnswers("completed");
+
+        await Decide(decision);
+
+        global::Test.Parrot.Api.Tests.Audit.RecordingAuditTrail.Entry entry = _audit.Single(action);
+        Assert.Equal((Owner, "ws-catering", "user-ngozi", "Nova", "Refund above the limit"),
+            (entry.OwnerId, entry.WorkspaceId, entry.Actor, entry.Subject, entry.Detail));
+    }
+
+    // Someone else's decision stood: nothing of this person's happened.
+    [Fact]
+    public async Task DecideApprovalAsync_AlreadyDecided_IsNotLogged()
+    {
+        BolaApproval();
+        OrchestratorAnswers(ApprovalDecisionStatus.AlreadyDecided);
+
+        await Decide();
+
+        Assert.Empty(_audit.Entries);
     }
 
     // Deciding closes the approval's waiting item at the AI service; the list isn't served from the copy read before.

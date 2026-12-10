@@ -31,3 +31,20 @@ public sealed record AuditEventResponse(
 
 /// <summary>One page, newest first; the total the query matches; and everyone in the log, for the Who filter.</summary>
 public sealed record AuditPageResponse(IReadOnlyList<AuditEventResponse> Items, int Total, IReadOnlyList<AuditActorResponse> Actors);
+
+/// <summary>An event another service saw happen, for <see cref="AuditTrail.RecordImportedAsync"/>.</summary>
+/// <param name="Id">The other service's id for it, so a second delivery isn't logged twice.</param>
+/// <param name="OwnerId">The business, when the workspace isn't known here.</param>
+/// <param name="Client">web, mobile or unknown, as the request to the other service said.</param>
+public sealed record AuditImport(
+    Guid Id,
+    DateTime OccurredAt,
+    string? WorkspaceId,
+    string? OwnerId,
+    string? ActorUserId,
+    string Action,
+    string? Subject,
+    string? Detail = null,
+    IReadOnlyList<AuditChange>? Changes = null,
+    string? Client = null,
+    string? Device = null);

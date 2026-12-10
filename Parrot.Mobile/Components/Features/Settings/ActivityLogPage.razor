@@ -41,7 +41,7 @@
         else if (_items.Count == 0)
         {
             <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="activity-page__muted">
-                @(_area is null ? "Nothing has changed yet. Changes to your team, security and business show up here." : "Nothing in this area yet.")
+                @(_area is null ? "Nothing has changed yet. Changes to your agents, products, customers, channels, team and business show up here." : "Nothing in this area yet.")
             </Typography>
         }
         else
@@ -79,7 +79,7 @@
 
 @code {
     private const int PageSize = 20;
-    private static readonly ActivityArea[] Areas = [ActivityArea.Team, ActivityArea.Security, ActivityArea.Business, ActivityArea.Channels, ActivityArea.Tools];
+    private static readonly ActivityArea[] Areas = [ActivityArea.Agents, ActivityArea.Products, ActivityArea.Customers, ActivityArea.Channels, ActivityArea.Tools, ActivityArea.Team, ActivityArea.Security, ActivityArea.Business];
 
     private readonly CancellationTokenSource _life = new();
     private readonly List<ActivityEvent> _items = [];

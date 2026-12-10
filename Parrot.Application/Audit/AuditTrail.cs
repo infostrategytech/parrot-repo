@@ -23,7 +23,8 @@ public interface IAuditTrail
         string? detail = null, IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default);
 
     /// <summary>A change in one workspace made by the person signed in on this request (yára itself when nobody is).</summary>
-    Task RecordWorkspaceChangeAsync(string workspaceId, string action, string? subject = null, string? detail = null, CancellationToken ct = default);
+    Task RecordWorkspaceChangeAsync(string workspaceId, string action, string? subject = null, string? detail = null,
+        IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default);
 
     /// <summary>A change to a person's own account: logged in every business they're in.</summary>
     Task RecordForPersonAsync(string userId, string action, string? detail = null, CancellationToken ct = default);
@@ -97,8 +98,9 @@ public sealed class AuditTrail(
         }
     }
 
-    public Task RecordWorkspaceChangeAsync(string workspaceId, string action, string? subject = null, string? detail = null, CancellationToken ct = default) =>
-        RecordInWorkspaceAsync(workspaceId, client.UserId, action, subject, detail, null, ct);
+    public Task RecordWorkspaceChangeAsync(string workspaceId, string action, string? subject = null, string? detail = null,
+        IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default) =>
+        RecordInWorkspaceAsync(workspaceId, client.UserId, action, subject, detail, changes, ct);
 
     public async Task RecordForPersonAsync(string userId, string action, string? detail = null, CancellationToken ct = default)
     {
@@ -137,6 +139,46 @@ public sealed class AuditTrail(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Failed(ex, action, userId);
+        }
+    }
+
+    /// <summary>
+    /// An event another service saw happen (the catalog's item changes), logged under its own id and time and as
+    /// coming from the app it said. Logged once however often it's delivered. The workspace's owner gets it; when
+    /// the workspace isn't known here, <paramref name="import"/>'s owner does. An actor who isn't a person here (a
+    /// service's token) is logged as yára.
+    /// </summary>
+    public async Task RecordImportedAsync(AuditImport import, CancellationToken ct = default)
+    {
+        try
+        {
+            if (await store.ExistsAsync(import.Id, ct))
+            {
+                return;
+            }
+
+            Workspace? workspace = import.WorkspaceId is { Length: > 0 } id ? await workspaces.GetByIdAsync(id) : null;
+            string? owner = workspace?.OwnerId ?? import.OwnerId;
+            if (string.IsNullOrEmpty(owner))
+            {
+                logger.LogWarning("audit.import_no_business Action={Action} EventId={EventId}", import.Action, import.Id);
+                return;
+            }
+
+            ApplicationUser? user = import.ActorUserId is { Length: > 0 } actor ? await users.FindByIdAsync(actor) : null;
+            string? actorId = user?.Id;
+            string? workspaceId = workspace?.Id;
+            AuditEvent e = Make(owner, workspaceId, actorId, user is null ? SystemName : NameOf(user), await RoleAsync(owner, workspaceId, actorId),
+                import.Action, import.Subject, import.Detail, import.Changes, LinkFor(import.Action));
+            e.Id = import.Id;
+            e.OccurredAt = DateTime.SpecifyKind(import.OccurredAt, DateTimeKind.Utc);
+            e.Client = ClientOf(import.Client);
+            e.Device = Clip(import.Device, 120);
+            await store.AddAsync([e], ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Failed(ex, import.Action, import.ActorUserId);
         }
     }
 
@@ -270,6 +312,9 @@ public sealed class AuditTrail(
         "business" => "/dashboard/settings/business",
         "channels" => "/dashboard/channels",
         "tools" => "/dashboard/tools",
+        "agents" => "/dashboard/ai-operations",
+        "catalog" => "/dashboard/products",
+        "customers" => "/dashboard/customers",
         _ => null,
     };
 

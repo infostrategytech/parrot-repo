@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
+using Parrot.Application.Audit;
 using Parrot.Application.Contracts.Conversations;
 using Parrot.Application.Conversations;
 using Parrot.Application.Logging;
@@ -25,7 +26,8 @@ public sealed class AiOperationsService(
     IHumanTakeoverStore humanTakeover,
     IMemoryCache cache,
     TimeProvider clock,
-    IAppLogger<AiOperationsService> logger) : IAiOperationsService
+    IAppLogger<AiOperationsService> logger,
+    IAuditTrail? audit = null) : IAiOperationsService
 {
     public const int DefaultRecent = 20;
     public const int MaxRecent = 100;
@@ -377,8 +379,8 @@ public sealed class AiOperationsService(
 
         // Only an approval still waiting on an open item in this workspace, on a channel the person reaches. The body
         // never says whose it is, or whether it exists elsewhere.
-        if (!await IsApprovalWaitingAsync(ownerUserId, userToken, reach, approvalId, cancellationToken))
-            throw new NotFoundException(ApprovalNotFound);
+        OpenItem waiting = await WaitingApprovalAsync(ownerUserId, userToken, reach, approvalId, cancellationToken)
+            ?? throw new NotFoundException(ApprovalNotFound);
 
         ApprovalDecisionResult result;
         try
@@ -411,6 +413,11 @@ public sealed class AiOperationsService(
                 // feeds the day's reply-time figure.
                 logger.LogWarning(exception, "ai_operations.approval_record_failed OwnerId={OwnerId} ApprovalId={ApprovalId}", ownerUserId, approvalId);
             }
+
+            if (audit is not null)
+            {
+                await AuditDecisionAsync(audit, ownerUserId, decidedBy, decision, waiting, cancellationToken);
+            }
         }
 
         return new ApprovalDecisionResponse(approvalId, decision, result.TurnId, result.Status, result.Reply);
@@ -419,16 +426,48 @@ public sealed class AiOperationsService(
     // In the shared copy or, failing that, read afresh: the chat can show an approval from the agent's live event a few
     // seconds before the copy is read again, and an empty copy may only mean the AI service didn't answer last time.
     // A read that fails now says so, rather than reading as "not waiting".
-    private async Task<bool> IsApprovalWaitingAsync(
+    private async Task<OpenItem?> WaitingApprovalAsync(
         string ownerUserId, string userToken, IReadOnlySet<Guid>? reach, string approvalId, CancellationToken cancellationToken)
     {
         bool Waits(OpenItem open) => PendingApprovalOf(open.Item)?.ApprovalId == approvalId;
-        if ((await OpenItemsAsync(ownerUserId, userToken, reach, cancellationToken)).Any(Waits)) return true;
+        if ((await OpenItemsAsync(ownerUserId, userToken, reach, cancellationToken)).FirstOrDefault(Waits) is { } cached) return cached;
 
         IReadOnlyList<OpenItem> fresh = await LinkAsync(ownerUserId, await waitingList.ListOpenAsync(userToken, cancellationToken), cancellationToken);
         cache.Set(WaitingKey(ownerUserId), fresh, WaitingFreshFor);
-        return fresh.Any(o => (reach is null || reach.Contains(o.ConnectionId)) && Waits(o));
+        return fresh.FirstOrDefault(o => (reach is null || reach.Contains(o.ConnectionId)) && Waits(o));
     }
+
+    // "Approved Nova's request: Refund above the limit", in the workspace the agent works in. The log never fails the decision.
+    private async Task AuditDecisionAsync(IAuditTrail trail, string ownerUserId, string decidedBy, string decision, OpenItem waiting, CancellationToken ct)
+    {
+        string? workspaceId = null;
+        try
+        {
+            if (waiting.Item.AgentId is { } id && Guid.TryParse(id, out Guid agentId))
+            {
+                workspaceId = (await agents.GetByIdAsync(agentId))?.WorkspaceId;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "ai_operations.approval_audit_agent_unread OwnerId={OwnerId}", ownerUserId);
+        }
+
+        await trail.RecordAsync(
+            ownerUserId,
+            workspaceId,
+            decidedBy,
+            decision == AgentActivityTypes.Resolution.Approved ? AuditActions.AgentApprovalAllowed : AuditActions.AgentApprovalDeclined,
+            subject: string.IsNullOrWhiteSpace(waiting.AgentName) ? "the AI agent" : waiting.AgentName,
+            detail: RequestWords(PendingApprovalOf(waiting.Item)),
+            ct: ct);
+    }
+
+    /// <summary>What the agent asked for: its own reason, else the tool it wanted to use; null when it said neither.</summary>
+    public static string? RequestWords(ConversationApproval? approval) =>
+        approval?.Reason is { } reason && !string.IsNullOrWhiteSpace(reason) ? reason.Trim()
+        : approval?.Tool is { } tool && !string.IsNullOrWhiteSpace(tool) ? tool.Trim()
+        : null;
 
     /// <summary>Today's figures from the day's turn reports and the requests decided in it.</summary>
     public static AgentTodayResponse Today(

@@ -27,6 +27,9 @@ public sealed class EfAuditEventStore(ApplicationDbContext db) : IAuditEventStor
         }
     }
 
+    public Task<bool> ExistsAsync(Guid id, CancellationToken ct = default) =>
+        db.AuditEvents.AsNoTracking().AnyAsync(e => e.Id == id, ct);
+
     public async Task<(IReadOnlyList<AuditEvent> Items, int Total, IReadOnlyList<AuditEvent> Actors)> ListAsync(
         string ownerId, AuditQuery query, DateTime now, CancellationToken ct = default)
     {

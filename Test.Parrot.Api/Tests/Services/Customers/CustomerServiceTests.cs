@@ -299,6 +299,44 @@ public class CustomerServiceTests
             _service.GetLinksAsync(Owner, id, CancellationToken.None));
     }
 
+    // ---- Activity log ----
+
+    [Fact]
+    public async Task Adding_merging_and_separating_customers_is_logged_by_name()
+    {
+        global::Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        CustomerService service = new(_repository, audit);
+        Guid primaryId = Guid.NewGuid();
+        Guid linkedId = Guid.NewGuid();
+        _repository.Seed(new Customer { Id = primaryId, WorkspaceId = Owner, Name = "Ada WA", Stage = "Customer" });
+        _repository.Seed(new Customer { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer" });
+
+        await service.CreateAsync(Owner, new CreateCustomerRequest("Tolu Ade", null, null, null, null, null, null), CancellationToken.None);
+        LinkedCustomerProfileResponse merged = await service.LinkAsync(Owner, primaryId, linkedId, CancellationToken.None);
+        await service.UnlinkAsync(Owner, primaryId, merged.Links[0].Id, CancellationToken.None);
+
+        Assert.Equal(
+        [
+            (global::Parrot.Application.Audit.AuditActions.CustomerAdded, "Tolu Ade"),
+            (global::Parrot.Application.Audit.AuditActions.CustomersMerged, "Ada IG into Ada WA"),
+            (global::Parrot.Application.Audit.AuditActions.CustomersSeparated, "Ada IG from Ada WA"),
+        ], audit.Entries.Select(e => (e.Action, e.Subject!)));
+        Assert.All(audit.Entries, e => Assert.Equal(Owner, e.WorkspaceId));
+    }
+
+    [Fact]
+    public async Task A_refused_merge_is_not_logged()
+    {
+        global::Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        CustomerService service = new(_repository, audit);
+        Guid id = Guid.NewGuid();
+        _repository.Seed(new Customer { Id = id, WorkspaceId = Owner, Name = "Ada", Stage = "Customer" });
+
+        await Assert.ThrowsAsync<NotFoundException>(() => service.LinkAsync(Owner, id, Guid.NewGuid(), CancellationToken.None));
+
+        Assert.Empty(audit.Entries);
+    }
+
     // ---- LinkAsync ----
 
     [Fact]

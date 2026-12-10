@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Parrot.Catalog.Application.Contracts;
+using Parrot.Catalog.Application.Events;
 using Parrot.Catalog.Application.Pagination;
 using Parrot.Catalog.Application.Security;
 using Parrot.Catalog.Application.Services;
@@ -88,6 +89,21 @@ public sealed class ItemService : AdminServiceBase, IItemService
         _log = log;
     }
 
+    /// <summary>
+    /// One <see cref="CatalogEventTypes.ItemActivity"/> for the person's action, in the same transaction as the write,
+    /// for the business's activity log: who (the message's user), what, and from which app.
+    /// </summary>
+    private void Activity(Guid productId, string action, string name, IReadOnlyList<ItemActivityChange>? changes = null) =>
+        Enqueue(AggregateTypes.Product, productId, CatalogEventTypes.ItemActivity, new
+        {
+            product_id = productId,
+            action,
+            name,
+            changes = (changes ?? []).Select(c => new { field = c.Field, from = c.From, to = c.To }),
+            client = Tenant.Client,
+            device = Tenant.Device,
+        });
+
     // An item's photos live under the workspace's own prefix, which the media table also requires.
     private string PhotoPrefix => $"tenants/{TenantId:D}/items/";
 
@@ -171,7 +187,9 @@ public sealed class ItemService : AdminServiceBase, IItemService
                 await _products.PublishAsync(product.Id, c);
             }
 
-            return await GetAsync(product.Id, c);
+            ItemResponse added = await GetAsync(product.Id, c);
+            Activity(added.Id, ItemActivity.Added, added.Name);
+            return added;
         }, ct);
     }
 
@@ -192,6 +210,7 @@ public sealed class ItemService : AdminServiceBase, IItemService
                 throw new ConflictException("A live item cannot go back to being a draft.");
             }
 
+            ItemResponse before = await GetAsync(id, c);
             CatalogEntity catalog = await Db.Catalogs.AsNoTracking().FirstAsync(x => x.Id == product.CatalogId, c);
             await _products.UpdateAsync(id, new UpdateProductRequest(request.CategoryId, request.Name, product.Attributes, Description: request.Description), c);
             await ApplyFormFieldsAsync(id, request, c);
@@ -202,12 +221,21 @@ public sealed class ItemService : AdminServiceBase, IItemService
             }
 
             removed = await ApplyPhotosAsync(id, request.Photos, c);
-            if (request.Status == ProductStatus.Published && product.Status != ProductStatus.Published)
+            bool publishing = request.Status == ProductStatus.Published && product.Status != ProductStatus.Published;
+            if (publishing)
             {
                 await _products.PublishAsync(id, c);
             }
 
-            return await GetAsync(id, c);
+            ItemResponse after = await GetAsync(id, c);
+            IReadOnlyList<ItemActivityChange> changes = ItemActivity.Changes(before, after);
+            if (publishing || changes.Count > 0)
+            {
+                // Named as it was, so "Edited Quilted bag" reads right when the edit renamed it.
+                Activity(id, publishing ? ItemActivity.Published : ItemActivity.Edited, before.Name, changes);
+            }
+
+            return after;
         }, ct);
 
         await DeleteFilesAsync(removed);
@@ -232,7 +260,13 @@ public sealed class ItemService : AdminServiceBase, IItemService
         await WriteAsync(async c =>
         {
             List<MediaAsset> media = await Db.Media.AsNoTracking().Where(m => m.ProductId == id && m.DeletedAt == null).ToListAsync(c);
+            string? name = await Db.Products.AsNoTracking().Where(p => p.Id == id && p.DeletedAt == null).Select(p => p.Name).FirstOrDefaultAsync(c);
             await _products.DeleteAsync(id, c);
+            if (name is not null)
+            {
+                Activity(id, ItemActivity.Deleted, name);
+            }
+
             foreach (MediaAsset photo in media)
             {
                 await _media.DeleteAsync(photo.Id, c);

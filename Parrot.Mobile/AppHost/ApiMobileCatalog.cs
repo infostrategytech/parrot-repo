@@ -19,7 +19,16 @@ namespace Parrot.Mobile.AppHost;
 public sealed class ApiMobileCatalog(MobileApiSession api, HttpClient catalog) : ICatalogStore, ICatalogPhotos
 {
     private static readonly Uri Address = new("https://catalogue-api.irechargetech.com/");
-    private static readonly HttpClient LiveClient = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = Address };
+    private static readonly HttpClient LiveClient = Live();
+
+    // Says it's the phone app and which phone, as the API's calls do, so the activity log can show where an item was changed from.
+    private static HttpClient Live()
+    {
+        HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = Address };
+        http.DefaultRequestHeaders.TryAddWithoutValidation("X-Yara-Client", "mobile");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("X-Yara-Device", MobileApiSession.DeviceName());
+        return http;
+    }
 
     public ApiMobileCatalog(MobileApiSession api) : this(api, LiveClient) { }
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using Parrot.Application.Audit;
 using Parrot.Application.DTOs.Agents;
 using Parrot.Application.Integrations;
 using Parrot.Application.Logging;
@@ -27,13 +28,15 @@ public class AgentService : IAgentService
     private readonly IMessageBus _bus;
     private readonly KafkaSettings _kafka;
     private readonly IAppLogger<AgentService> _logger;
+    private readonly IAuditTrail? _audit;
 
-    public AgentService(IAgentRepository repository, IMessageBus bus, IOptions<KafkaSettings> kafka, IAppLogger<AgentService> logger)
+    public AgentService(IAgentRepository repository, IMessageBus bus, IOptions<KafkaSettings> kafka, IAppLogger<AgentService> logger, IAuditTrail? audit = null)
     {
         _repository = repository;
         _bus = bus;
         _kafka = kafka.Value;
         _logger = logger;
+        _audit = audit;
     }
 
     public async Task<AgentResponse> CreateAsync(string workspaceId, string ownerUserId, AgentInfo request)
@@ -56,6 +59,7 @@ public class AgentService : IAgentService
 
         await _repository.AddAsync(agent);
         await AnnounceAsync(agent, ownerUserId);
+        await AuditAsync(agent, AuditActions.AgentCreated);
         return ToResponse(agent);
     }
 
@@ -72,6 +76,8 @@ public class AgentService : IAgentService
     {
         Validate(request);
         Agent agent = await OwnedAsync(workspaceId, agentId);
+        AgentFacts before = AgentFacts.Of(agent);
+        string wasName = agent.Name;
 
         agent.Name = request.Name.Trim();
         agent.Description = request.Description;
@@ -83,12 +89,20 @@ public class AgentService : IAgentService
 
         await _repository.UpdateAsync(agent);
         await AnnounceAsync(agent, ownerUserId);
+        IReadOnlyList<AuditChange> changes = AgentFacts.Changes(before, AgentFacts.Of(agent));
+        if (changes.Count > 0)
+        {
+            // Named as it was: "Edited Nova" reads right even when the edit renamed it (the change shows the new name).
+            await AuditAsync(agent, AuditActions.AgentEdited, changes: changes, subject: wasName);
+        }
+
         return ToResponse(agent);
     }
 
     public async Task<AgentResponse> SetLiveAsync(string workspaceId, string ownerUserId, Guid agentId, bool on)
     {
         Agent agent = await OwnedAsync(workspaceId, agentId);
+        bool wasLive = IsLive(agent);
 
         agent.IsActive = on;
         // The owner has decided about it, so it is a draft no longer, whichever way the switch went.
@@ -97,6 +111,11 @@ public class AgentService : IAgentService
 
         await _repository.UpdateAsync(agent);
         await AnnounceAsync(agent, ownerUserId);
+        if (IsLive(agent) != wasLive)
+        {
+            await AuditAsync(agent, on ? AuditActions.AgentTurnedOn : AuditActions.AgentTurnedOff);
+        }
+
         return ToResponse(agent);
     }
 
@@ -110,6 +129,7 @@ public class AgentService : IAgentService
 
         await _repository.UpdateAsync(agent);
         await AnnounceAsync(agent, ownerUserId, deleted: true);
+        await AuditAsync(agent, AuditActions.AgentDeleted);
     }
 
     public async Task<AgentResponse?> ResolveForChannelAsync(string ownerUserId, string channel)
@@ -203,6 +223,10 @@ public class AgentService : IAgentService
                 agent.Version);
         }
     }
+
+    // By whoever is signed in on this request, in the agent's workspace.
+    private Task AuditAsync(Agent agent, string action, string? detail = null, IReadOnlyList<AuditChange>? changes = null, string? subject = null) =>
+        _audit?.RecordWorkspaceChangeAsync(agent.WorkspaceId, action, subject ?? agent.Name, detail, changes) ?? Task.CompletedTask;
 
     private static AgentResponse ToResponse(Agent agent) => new()
     {

@@ -37,6 +37,26 @@ public static class AuditActions
     public const string ToolConnected = "tools.connected";
     public const string ToolDisconnected = "tools.disconnected";
 
+    // AI agents.
+    public const string AgentCreated = "agents.created";
+    public const string AgentEdited = "agents.edited";
+    public const string AgentTurnedOn = "agents.turned_on";
+    public const string AgentTurnedOff = "agents.turned_off";
+    public const string AgentDeleted = "agents.deleted";
+    public const string AgentApprovalAllowed = "agents.approval_allowed";
+    public const string AgentApprovalDeclined = "agents.approval_declined";
+
+    // Customers: what's done to the list by hand, not each conversation's routine updates.
+    public const string CustomerAdded = "customers.added";
+    public const string CustomersMerged = "customers.merged";
+    public const string CustomersSeparated = "customers.separated";
+
+    // Products & Services: written from the catalog service's events (catalog.events).
+    public const string CatalogItemAdded = "catalog.item_added";
+    public const string CatalogItemEdited = "catalog.item_edited";
+    public const string CatalogItemPublished = "catalog.item_published";
+    public const string CatalogItemDeleted = "catalog.item_deleted";
+
     /// <summary>The areas, as the first part of a type, for the Area filter.</summary>
     public static readonly IReadOnlySet<string> Areas = new HashSet<string>(StringComparer.Ordinal)
     {

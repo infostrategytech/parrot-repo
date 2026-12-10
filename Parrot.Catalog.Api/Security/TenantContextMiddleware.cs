@@ -27,6 +27,7 @@ public sealed class TenantContextMiddleware
             string actor = context.User.FindFirstValue("sub") ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
             string? owner = context.User.FindFirstValue(Parrot.Catalog.Application.Security.CatalogClaims.OwnerId);
             tenant.Establish(tenantId, actor, CatalogAuthentication.ScopesOf(context.User), requestId, owner is { Length: <= 256 } ? owner : null);
+            tenant.DescribeOrigin(context.Request.Headers["X-Yara-Client"].FirstOrDefault(), context.Request.Headers["X-Yara-Device"].FirstOrDefault());
             using (_logger.BeginScope(new Dictionary<string, object?> { ["TenantId"] = tenantId, ["Actor"] = actor }))
             {
                 await _next(context);

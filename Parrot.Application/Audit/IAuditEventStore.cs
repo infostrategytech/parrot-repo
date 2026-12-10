@@ -11,6 +11,9 @@ public interface IAuditEventStore
     /// </summary>
     Task AddAsync(IReadOnlyList<AuditEvent> events, CancellationToken ct = default);
 
+    /// <summary>Whether an event with this id is already kept: events from another service may be delivered twice.</summary>
+    Task<bool> ExistsAsync(Guid id, CancellationToken ct = default);
+
     /// <summary>One page of a business's log, the total the query matches, and everyone in its whole log.</summary>
     Task<(IReadOnlyList<AuditEvent> Items, int Total, IReadOnlyList<AuditEvent> Actors)> ListAsync(
         string ownerId, AuditQuery query, DateTime now, CancellationToken ct = default);

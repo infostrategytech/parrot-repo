@@ -26,6 +26,8 @@ internal sealed class MemoryAuditStore : IAuditEventStore
         return Task.CompletedTask;
     }
 
+    public Task<bool> ExistsAsync(Guid id, CancellationToken ct = default) => Task.FromResult(Events.Any(e => e.Id == id));
+
     public Task<(IReadOnlyList<AuditEvent> Items, int Total, IReadOnlyList<AuditEvent> Actors)> ListAsync(
         string ownerId, AuditQuery query, DateTime now, CancellationToken ct = default)
     {
@@ -58,9 +60,10 @@ internal sealed class RecordingAuditTrail : IAuditTrail
         return Task.CompletedTask;
     }
 
-    public Task RecordWorkspaceChangeAsync(string workspaceId, string action, string? subject = null, string? detail = null, CancellationToken ct = default)
+    public Task RecordWorkspaceChangeAsync(string workspaceId, string action, string? subject = null, string? detail = null,
+        IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default)
     {
-        Entries.Add(new("signed-in", null, workspaceId, null, action, subject, detail, null));
+        Entries.Add(new("signed-in", null, workspaceId, null, action, subject, detail, changes));
         return Task.CompletedTask;
     }
 

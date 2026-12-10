@@ -834,6 +834,8 @@ builder.Services.AddSingleton<Parrot.Api.Realtime.RealtimeAudience>();
 builder.Services.AddSingleton<Parrot.Api.Realtime.IRealtimeAudience>(sp => sp.GetRequiredService<Parrot.Api.Realtime.RealtimeAudience>());
 builder.Services.AddSingleton<Parrot.Api.Realtime.AgentEventsRouter>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.AgentEventsConsumer>();
+// Products & Services changes, from the catalog service's events, into the activity log.
+builder.Services.AddHostedService<Parrot.Api.Realtime.CatalogActivityConsumer>();
 
 // Controllers & OpenAPI
 // The media endpoint is served cross-origin (the web app and API are on different domains).

@@ -228,7 +228,7 @@ if (Uri.TryCreate(builder.Configuration["CatalogApi:BaseUrl"], UriKind.Absolute,
         new HttpClient(new ActivityHandler(sp.GetRequiredService<ActivityState>())
         {
             InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>()) { InnerHandler = SharedConnections.To(sp, SharedConnections.Catalog) },
-        }) { BaseAddress = catalogUri },
+        }) { BaseAddress = catalogUri, DefaultRequestHeaders = { { "X-Yara-Client", "web" }, { "X-Yara-Device", "Web browser" } } },
         sp.GetRequiredService<AuthState>(),
         sp.GetRequiredService<ILogger<Parrot.Web.Features.Dashboard.Catalog.ApiCatalogStore>>()));
 else
