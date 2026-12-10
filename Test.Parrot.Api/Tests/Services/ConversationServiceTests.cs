@@ -980,6 +980,9 @@ public class ConversationServiceTests
     {
         public Task<string?> FindOwnerIdAsync(string workspaceId, CancellationToken ct) =>
             Task.FromResult(ownerId);
+
+        public Task<AiServiceIdentity?> FindAiServiceIdentityAsync(string workspaceOrOwnerId, CancellationToken ct) =>
+            Task.FromResult<AiServiceIdentity?>(ownerId is null ? null : new AiServiceIdentity(ownerId, workspaceOrOwnerId));
     }
 
     private ConversationService CreateWithTakeover(FakeHumanTakeoverStore store)

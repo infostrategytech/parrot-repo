@@ -18,6 +18,7 @@ namespace Parrot.Infrastructure.Agents;
 public sealed class OrientationClient(
     HttpClient http,
     IServiceTokenFactory tokens,
+    ITenantIdLookup tenants,
     IOptions<OmniAiSettings> settings,
     ILogger<OrientationClient> logger) : IOrientationClient
 {
@@ -37,7 +38,7 @@ public sealed class OrientationClient(
         }
 
         using HttpRequestMessage request = new(HttpMethod.Post, "api/v1/orientation/voice/session");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.MintForAiService(ownerUserId));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await tokens.MintForAiServiceAsync(tenants, ownerUserId, cancellationToken));
         // A free ngrok tunnel answers a browser-looking request with its warning page instead.
         request.Headers.Add("ngrok-skip-browser-warning", "1");
 

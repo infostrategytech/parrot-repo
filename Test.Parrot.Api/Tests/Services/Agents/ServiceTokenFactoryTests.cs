@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Parrot.Application.Auth;
 using Parrot.Application.Utils;
+using Parrot.Application.Workspaces;
 
 namespace Test.Parrot.Api.Tests.Services.Agents;
 
@@ -100,5 +101,20 @@ public class ServiceTokenFactoryTests
         Assert.Equal(ServiceScopes.CatalogAiTools, Assert.Single(principal.FindAll(ServiceScopes.ScopeClaim)).Value);
         Assert.Equal(ServiceTokenFactory.Service, principal.FindFirstValue(ServiceScopes.ServiceClaim));
         Assert.True(validated.ValidTo <= DateTime.UtcNow.Add(ServiceTokenFactory.Lifetime).AddSeconds(5));
+    }
+
+    // The AI service treats this token as the owner's session: sub and tenant_id name the owner, whose
+    // agents it keeps, and workspace_id the workspace. On accounts from before workspaces the two are one id.
+    [Theory]
+    [InlineData(Owner, "ws-1")]
+    [InlineData(Owner, Owner)]
+    public void MintForAiService_NamesTheOwnerAndTheWorkspaceApart(string owner, string workspace)
+    {
+        ClaimsPrincipal principal = Validate(CreateSut().MintForAiService(owner, workspace), out _);
+
+        Assert.Equal(owner, principal.FindFirstValue("sub"));
+        Assert.Equal(owner, principal.FindFirstValue(ServiceScopes.TenantClaim));
+        Assert.Equal(workspace, principal.FindFirstValue(WorkspaceClaims.WorkspaceId));
+        Assert.Null(principal.FindFirstValue(ServiceScopes.ServiceClaim));
     }
 }

@@ -74,6 +74,7 @@ builder.Services.AddHttpClient("AgentOrchestrator", client =>
 builder.Services.AddSingleton<IAgentOrchestratorClient>(sp => new AgentOrchestratorClient(
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("AgentOrchestrator"),
     sp.GetRequiredService<IServiceTokenFactory>(),
+    sp.GetRequiredService<ITenantIdLookup>(),
     sp.GetRequiredService<IOptions<OmniAiSettings>>(),
     sp.GetRequiredService<ILogger<AgentOrchestratorClient>>()));
 builder.Services.AddSingleton<IAgentChannelLookup, OmniAiAgentChannelLookup>();

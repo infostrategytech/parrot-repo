@@ -16,6 +16,16 @@ namespace Test.Parrot.Api.Tests.Services.Agents;
 public class OrientationClientTests
 {
     private const string Owner = "owner-1";
+    private const string Workspace = "ws-1";
+
+    // The owner's workspace is not their user id, as on every account made since workspaces.
+    private static ITenantIdLookup Tenants()
+    {
+        Mock<ITenantIdLookup> tenants = new();
+        tenants.Setup(t => t.FindAiServiceIdentityAsync(Owner, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AiServiceIdentity(Owner, Workspace));
+        return tenants.Object;
+    }
 
     private const string Session = """
         {"signedUrl":"wss://api.elevenlabs.io/v1/convai/conversation?agent_id=a&conversation_signature=s",
@@ -28,8 +38,8 @@ public class OrientationClientTests
         Handler handler = new(status, body);
         HttpClient http = new(handler) { BaseAddress = new Uri("https://orientation.example/") };
         Mock<IServiceTokenFactory> tokens = new();
-        tokens.Setup(t => t.MintForAiService(Owner)).Returns("service-token");
-        OrientationClient client = new(http, tokens.Object,
+        tokens.Setup(t => t.MintForAiService(Owner, Workspace)).Returns("service-token");
+        OrientationClient client = new(http, tokens.Object, Tenants(),
             Options.Create(new OmniAiSettings { Enabled = enabled, OrientationUrl = "https://orientation.example" }),
             NullLogger<OrientationClient>.Instance);
         return (client, handler);
@@ -68,8 +78,8 @@ public class OrientationClientTests
         Handler handler = new(HttpStatusCode.TooManyRequests, """{"detail":"Voice session start limit exceeded"}""") { RetryAfterSeconds = 60 };
         HttpClient http = new(handler) { BaseAddress = new Uri("https://orientation.example/") };
         Mock<IServiceTokenFactory> tokens = new();
-        tokens.Setup(t => t.MintForAiService(Owner)).Returns("service-token");
-        OrientationClient client = new(http, tokens.Object,
+        tokens.Setup(t => t.MintForAiService(Owner, Workspace)).Returns("service-token");
+        OrientationClient client = new(http, tokens.Object, Tenants(),
             Options.Create(new OmniAiSettings { Enabled = true, OrientationUrl = "https://orientation.example" }), NullLogger<OrientationClient>.Instance);
 
         ConflictException error = await Assert.ThrowsAsync<ConflictException>(() => client.StartVoiceSessionAsync(Owner));
