@@ -30,11 +30,13 @@ public sealed class TeamRepository(ApplicationDbContext db) : ITeamRepository
     // of the team) or with both the old and the new ones.
     public async Task ReplaceGrantsAsync(string ownerId, string userId, IReadOnlyList<WorkspaceGrant> grants)
     {
-        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync();
-        await db.WorkspaceGrants.Where(g => g.OwnerId == ownerId && g.UserId == userId).ExecuteDeleteAsync();
-        db.WorkspaceGrants.AddRange(grants);
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
+        // Part of the caller's unit of work when there is one (accepting an invite); its own transaction otherwise.
+        await DbTransactions.RunAsync(db, async ct =>
+        {
+            await db.WorkspaceGrants.Where(g => g.OwnerId == ownerId && g.UserId == userId).ExecuteDeleteAsync(ct);
+            db.WorkspaceGrants.AddRange(grants);
+            await db.SaveChangesAsync(ct);
+        });
     }
 
     public async Task<IReadOnlyList<OwnerRole>> ListRolesAsync(string ownerId) =>

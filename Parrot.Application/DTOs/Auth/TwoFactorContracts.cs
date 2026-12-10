@@ -5,7 +5,7 @@ namespace Parrot.Application.DTOs.Auth;
 /// <summary>A sign-in whose password (or Google or Facebook) checked out, waiting for the code emailed to the account.</summary>
 [Description("Sent instead of a session when the account has two-factor authentication on. A 6-digit code has been emailed; POST it with id to /api/auth/two-factor/verify.")]
 public sealed record TwoFactorChallengeResponse(
-    [property: Description("The sign-in waiting for its code. Works for 10 minutes.")]
+    [property: Description("The sign-in waiting for its code. Works for 10 minutes; a resend answers with a new one to use instead.")]
     string Id,
     [property: Description("How the code came: always \"email\".")]
     string Method,

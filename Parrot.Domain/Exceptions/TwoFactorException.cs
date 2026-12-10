@@ -11,6 +11,8 @@ public sealed class TwoFactorException : DomainException
     public const string WrongCodeError = "TWO_FACTOR_WRONG_CODE";
     public const string ExpiredError = "TWO_FACTOR_EXPIRED";
     public const string LockedError = "TWO_FACTOR_LOCKED";
+    public const string ResendWaitError = "TWO_FACTOR_RESEND_WAIT";
+    public const string NotSentError = "TWO_FACTOR_NOT_SENT";
 
     private readonly HttpStatusCode _status;
     private readonly string _code;
@@ -35,6 +37,16 @@ public sealed class TwoFactorException : DomainException
         new(signingIn ? HttpStatusCode.Unauthorized : HttpStatusCode.BadRequest, ExpiredError, signingIn
             ? "This sign-in has expired. Sign in again."
             : "This setup has expired. Start again.");
+
+    // Ends the sign-in, as an expired one does (the apps already start again on that code); only the words differ.
+    public static TwoFactorException TooManyResends() =>
+        new(HttpStatusCode.Unauthorized, ExpiredError, "You've asked for a new code too many times. Sign in again.");
+
+    public static TwoFactorException ResendTooSoon() =>
+        new(HttpStatusCode.BadRequest, ResendWaitError, "A code was just sent. Wait a few seconds, then ask for another.");
+
+    public static TwoFactorException NotSent() =>
+        new(HttpStatusCode.ServiceUnavailable, NotSentError, "We couldn't send the code just now. Try again in a moment.");
 
     public static TwoFactorException Locked(bool signingIn) =>
         new(signingIn ? HttpStatusCode.Unauthorized : HttpStatusCode.BadRequest, LockedError, signingIn

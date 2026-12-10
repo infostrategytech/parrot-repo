@@ -37,6 +37,8 @@
 /* The action, pinned at the foot under the thumb; with the keyboard open it sits right on top of it. */
 .auth-screen__actions { display: grid; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-lg) var(--spacing-lg); }
 .auth-screen__actions ::deep .ds-button { width: 100%; }
+/* A screen whose foot has nothing to show this time (Log in for a returning person) keeps no empty strip. */
+.auth-screen__actions:not(:has(*)) { display: none; }
 .auth-screen__actions ::deep .auth-screen__note { color: var(--colors-text-muted); text-align: center; text-wrap: pretty; }
 
 /* The welcome screen: the picture and the words in the middle, the ways in below. */

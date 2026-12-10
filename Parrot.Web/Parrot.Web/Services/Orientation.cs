@@ -9,8 +9,11 @@ using Parrot.SharedComponents.Services;
 namespace Parrot.Web.Services;
 
 /// <summary>The AI service's HttpClient for responses read as they arrive: no timeout, each read is cancelled by its caller.</summary>
-public sealed class OmniAiStreams(HttpClient http)
+public sealed class OmniAiStreams(HttpClient http) : IDisposable
 {
+    /// <summary>The circuit has ended: its client and handlers go (the shared connection pool stays).</summary>
+    public void Dispose() => http.Dispose();
+
     public HttpClient Http => http;
 }
 

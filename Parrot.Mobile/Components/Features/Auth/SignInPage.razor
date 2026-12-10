@@ -66,25 +66,25 @@
                 </div>
                 @if (_message is not null) { <InlineError Message="@_message" /> }
             </form>
+            @* Log in right under the form; beside it, the fingerprint, once it's on for this person on this phone. *@
+            <div class="auth-sign-in__primary">
+                <Button Size="ButtonSize.Large" FullWidth Type="ButtonType.Submit" form="mobile-sign-in" Busy="@(_busy && !_checkingFingerprint)" disabled="@_busy">Log in</Button>
+                @if (_fingerprintReady)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Large" Class="auth-sign-in__fingerprint" aria-label="Log in with fingerprint"
+                            Busy="_checkingFingerprint" disabled="@_busy" @onclick="FingerprintAsync">
+                        <IconLeft><Icon Name="IconName.RiFingerprintFill" Size="IconSize.Md" /></IconLeft>
+                    </Button>
+                }
+            </div>
             @* Also for someone greeted by name: an account made with Google or Facebook has no password to type. *@
-            <MobileSocialOptions Intent="MobileSocialIntent.SignIn" Disabled="@_busy" BusyChanged="SetSocialBusy" />
+            <MobileSocialOptions Intent="MobileSocialIntent.SignIn" Compact Disabled="@_busy" BusyChanged="SetSocialBusy" />
         }
     </ChildContent>
     <Footer>
-        @if (SignIn.Available)
+        @if (SignIn.Available && _returning is null && Enrollment.Available)
         {
-            <Button Size="ButtonSize.Large" Type="ButtonType.Submit" form="mobile-sign-in" Busy="@(_busy && !_checkingFingerprint)" disabled="@_busy">Log in</Button>
-            @if (_fingerprintReady)
-            {
-                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" Busy="_checkingFingerprint" disabled="@_busy" @onclick="FingerprintAsync">
-                    <IconLeft><Icon Name="IconName.RiFingerprintFill" Size="IconSize.Md" /></IconLeft>
-                    <ChildContent>Log in with fingerprint</ChildContent>
-                </Button>
-            }
-            else if (_returning is null && Enrollment.Available)
-            {
-                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="CreateAccount">New to yára? Create an account</Button>
-            }
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="CreateAccount">New to yára? Create an account</Button>
         }
     </Footer>
 </AuthScreen>

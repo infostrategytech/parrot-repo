@@ -109,7 +109,10 @@ public sealed class FakeTeamRepository : ITeamRepository
         return Task.CompletedTask;
     }
 
-    public Task UpdateInviteAsync(TeamInvite invite) => Task.CompletedTask;
+    /// <summary>Set by a test to make marking an invite used fail, as a dropped connection would.</summary>
+    public Exception? UpdateInviteFails { get; set; }
+
+    public Task UpdateInviteAsync(TeamInvite invite) => UpdateInviteFails is { } fail ? Task.FromException(fail) : Task.CompletedTask;
 }
 
 /// <summary>A workspace's connections, set by the test.</summary>

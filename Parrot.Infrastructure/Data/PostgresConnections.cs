@@ -9,12 +9,20 @@ namespace Parrot.Infrastructure.Data;
 /// who holds what) and lets idle connections go after a minute rather than five.
 /// Values the connection string sets itself win: a Maximum Pool Size other than 100, a Connection Idle Lifetime
 /// other than 300 or any Application Name are kept, so a host can still tune a service without a release.
+///
+/// A connection left idle inside an open transaction (work that awaited something slow, or forgot to commit) keeps
+/// its locks and its pool slot until it's closed. Each connection asks Postgres to end such a session after
+/// <see cref="IdleInTransactionSeconds"/>: the transaction rolls back, the locks go, and the pool drops the broken
+/// connection. A connection string that sets idle_in_transaction_session_timeout itself (in Options) keeps its own.
 /// </summary>
 public static class PostgresConnections
 {
     private const int NpgsqlDefaultMaxPoolSize = 100;
     private const int NpgsqlDefaultIdleLifetimeSeconds = 300;
     public const int IdleLifetimeSeconds = 60;
+
+    /// <summary>How long a session may sit idle inside a transaction before Postgres ends it.</summary>
+    public const int IdleInTransactionSeconds = 60;
 
     /// <summary>The API: one pool for requests and the singletons that create short-lived contexts.</summary>
     public const int ApiPoolSize = 30;
@@ -56,6 +64,19 @@ public static class PostgresConnections
             builder.MinPoolSize = builder.MaxPoolSize;
         }
 
+        EndIdleTransactions(builder, IdleInTransactionSeconds);
         return builder.ConnectionString;
+    }
+
+    /// <summary>Adds idle_in_transaction_session_timeout to the startup Options, unless they set it already.</summary>
+    public static void EndIdleTransactions(NpgsqlConnectionStringBuilder builder, int seconds)
+    {
+        string options = builder.Options ?? string.Empty;
+        if (options.Contains("idle_in_transaction_session_timeout", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        builder.Options = $"{options} -c idle_in_transaction_session_timeout={seconds * 1000}".Trim();
     }
 }

@@ -10,6 +10,7 @@ using Parrot.Application.Teams;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 using Test.Parrot.Api.Tests.Services.Workspaces;
+using Test.Parrot.Api.Tests.Data;
 
 namespace Test.Parrot.Api.Tests.Services.Teams;
 
@@ -35,7 +36,7 @@ public class CustomRoleTests
         env.SetupGet(e => e.EnvironmentName).Returns("Development");
         _sut = new TeamService(_team, _workspaces, _access, users.Object, Mock.Of<IEmailService>(),
             Options.Create(new EmailSettings { SmtpHost = "s", SmtpUser = "u", SmtpPassword = "p", FromAddress = "f@x.com", FromName = "O", BaseUrl = "https://app" }),
-            env.Object, TeamFixture.InviteTokens(), TimeProvider.System, Mock.Of<IAppLogger<TeamService>>());
+            env.Object, TeamFixture.InviteTokens(), TimeProvider.System, Mock.Of<IAppLogger<TeamService>>(), new RecordingUnitOfWork());
     }
 
     private async Task<WorkspaceAccess> OwnerAccess(string owner = Owner, string ws = "ws-1") => (await _access.GetAsync(owner, ws))!;

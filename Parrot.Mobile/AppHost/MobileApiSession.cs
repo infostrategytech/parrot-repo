@@ -92,6 +92,15 @@ public sealed class MobileApiSession
 
     public void ClearPendingTwoFactor() { lock (_gate) _pendingTwoFactor = null; }
 
+    /// <summary>A resend answers with a new challenge (more time): finish with that one, if it's still this sign-in.</summary>
+    public void RenewPendingTwoFactor(string previousId, string id)
+    {
+        lock (_gate)
+        {
+            if (_pendingTwoFactor is { } pending && pending.Id == previousId) _pendingTwoFactor = pending with { Id = id };
+        }
+    }
+
     internal async Task<MobileSignInResult> AcceptSignInAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var session = await response.Content.ReadFromJsonAsync<MobileApiSessionData>(cancellationToken);

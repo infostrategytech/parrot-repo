@@ -17,14 +17,14 @@
                 <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>Or continue with</Typography>
             </div>
         }
-        <div class="mobile-social__buttons">
+        <div class="@(Compact ? "mobile-social__buttons mobile-social__buttons--compact" : "mobile-social__buttons")">
             @if (Social.IsAvailable(MobileSocialProvider.Google))
             {
-                <GoogleSignInButton Busy="@(_running && _provider == MobileSocialProvider.Google)" Disabled="@(Disabled || _running)" OnClick="ChooseGoogle" />
+                <GoogleSignInButton Busy="@(_running && _provider == MobileSocialProvider.Google)" Disabled="@(Disabled || _running)" OnClick="ChooseGoogle" Short="Compact" />
             }
             @if (Social.IsAvailable(MobileSocialProvider.Facebook))
             {
-                <FacebookSignInButton Busy="@(_running && _provider == MobileSocialProvider.Facebook)" Disabled="@(Disabled || _running)" OnClick="ChooseFacebook" />
+                <FacebookSignInButton Busy="@(_running && _provider == MobileSocialProvider.Facebook)" Disabled="@(Disabled || _running)" OnClick="ChooseFacebook" Short="Compact" />
             }
         </div>
         @if (Preview && Divider)
@@ -65,6 +65,9 @@
     [Parameter] public EventCallback OnSignedIn { get; set; }
     /// <summary>"Or continue with" above the buttons; off where they are the first ways in (the welcome screen).</summary>
     [Parameter] public bool Divider { get; set; } = true;
+    /// <summary>"Google" and "Facebook" side by side under the log-in form; full-width "Continue with …" rows where they
+    /// are the first ways in (the welcome screen).</summary>
+    [Parameter] public bool Compact { get; set; }
     private readonly CancellationTokenSource _lifetime = new();
     private MobileSocialProvider _provider;
     private bool _open, _running;

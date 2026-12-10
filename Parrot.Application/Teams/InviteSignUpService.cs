@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Parrot.Application.Auth;
+using Parrot.Application.Data;
 using Parrot.Application.DTOs.Auth;
 using Parrot.Application.DTOs.Teams;
 using Parrot.Application.Logging;
@@ -24,7 +25,8 @@ public sealed class InviteSignUpService(
     ITeamService team,
     IAuthService auth,
     UserManager<ApplicationUser> userManager,
-    IAppLogger<InviteSignUpService> logger) : IInviteSignUpService
+    IAppLogger<InviteSignUpService> logger,
+    IUnitOfWork unitOfWork) : IInviteSignUpService
 {
     public async Task<AuthResponse> SignUpAndAcceptAsync(string token, InviteSignUpRequest request)
     {
@@ -46,12 +48,20 @@ public sealed class InviteSignUpService(
             throw new ConflictException($"An account already uses {invite.Email}. Sign in to accept the invite.");
         }
 
-        ApplicationUser user = existing is null
-            ? await CreateAsync(invite, firstName, lastName, request.Password)
-            : await ClaimAsync(existing, invite, firstName, lastName, request.Password);
+        // One commit for the account and joining the team: apart, a failure in between left an account that
+        // belongs to no team, and the invite link then refused to make it again.
+        (string userId, string workspaceId) = await unitOfWork.ExecuteAsync(async _ =>
+        {
+            ApplicationUser user = existing is null
+                ? await CreateAsync(invite, firstName, lastName, request.Password)
+                : await ClaimAsync(existing, invite, firstName, lastName, request.Password);
 
-        string workspaceId = await team.AcceptInviteAsync(user.Id, token);
-        return await auth.SwitchWorkspaceAsync(user.Id, workspaceId);
+            return (user.Id, await team.AcceptInviteAsync(user.Id, token));
+        });
+
+        // After the commit: the session is written on its own connection and names the account, which has to be
+        // there for it to see.
+        return await auth.SwitchWorkspaceAsync(userId, workspaceId);
     }
 
     private async Task<ApplicationUser> CreateAsync(TeamInvite invite, string firstName, string? lastName, string password)

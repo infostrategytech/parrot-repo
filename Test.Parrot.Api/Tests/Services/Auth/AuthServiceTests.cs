@@ -16,6 +16,7 @@ using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 using Parrot.Application.Workspaces;
 using Test.Parrot.Api.Tests.Services.Workspaces;
+using Test.Parrot.Api.Tests.Data;
 
 namespace Test.Parrot.Api.Tests.Services.Auth;
 
@@ -97,7 +98,10 @@ public class AuthServiceTests
             _envMock.Object,
             AuthSessionFixture.Sessions(_sessions),
             TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object),
+            _unitOfWork,
             Devices);
+
+    private readonly RecordingUnitOfWork _unitOfWork = new();
 
     private readonly FakeTrustedDeviceRepository _devices = new();
     private TrustedDevices Devices => new(_devices, new FixedAuthClient("mobile", "Pixel 8"), TimeProvider.System);
@@ -1584,5 +1588,43 @@ public class AuthServiceTests
         await _sut.ResetPasswordAsync(new ResetPasswordRequest { UserId = user.Id, Token = "reset-token", NewPassword = "NewPass1!", ConfirmNewPassword = "NewPass1!" });
 
         Assert.Equal("password_reset", Assert.Single(_devices.Devices).RevokedReason);
+    }
+
+    // ---------------------------------------------------------------------------
+    // First Google or Facebook sign-in: the account and its login, one commit
+    // ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ExternalLoginAsync_WhenLinkingTheLoginFails_TakesTheNewAccountBack()
+    {
+        _userManagerMock.Setup(m => m.FindByEmailAsync("new@shop.ng")).ReturnsAsync((ApplicationUser?)null);
+        _userManagerMock.Setup(m => m.CreateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.AddLoginAsync(It.IsAny<ApplicationUser>(), It.IsAny<UserLoginInfo>()))
+            .ReturnsAsync(IdentityResult.Failed(new IdentityError { Code = "LoginAlreadyAssociated", Description = "Taken." }));
+
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.ExternalLoginAsync("new@shop.ng", "Google", "google-key"));
+
+        // Before, the account stayed with no way in and its address taken; now both go together.
+        Assert.Equal((0, 1), (_unitOfWork.Committed, _unitOfWork.RolledBack));
+        Assert.Empty(_sessions.Sessions);
+    }
+
+    [Fact]
+    public async Task ExternalLoginAsync_ForANewAccount_CommitsItWithItsLogin_ThenStartsTheSession()
+    {
+        _userManagerMock.Setup(m => m.FindByEmailAsync("new@shop.ng")).ReturnsAsync((ApplicationUser?)null);
+        _userManagerMock.Setup(m => m.CreateAsync(It.IsAny<ApplicationUser>()))
+            .Callback<ApplicationUser>(u => u.Id = "new-user")
+            .ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.AddLoginAsync(It.IsAny<ApplicationUser>(), It.IsAny<UserLoginInfo>())).ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.UpdateAsync(It.IsAny<ApplicationUser>())).ReturnsAsync(IdentityResult.Success);
+
+        AuthResponse response = await _sut.ExternalLoginAsync("new@shop.ng", "Google", "google-key");
+
+        Assert.Equal((1, 0), (_unitOfWork.Committed, _unitOfWork.RolledBack));
+        Assert.Equal("new-user", response.UserId);
+        Assert.Single(_sessions.Sessions);
+        _userManagerMock.Verify(m => m.AddLoginAsync(It.Is<ApplicationUser>(u => u.Id == "new-user"),
+            It.Is<UserLoginInfo>(l => l.LoginProvider == "Google" && l.ProviderKey == "google-key")), Times.Once);
     }
 }

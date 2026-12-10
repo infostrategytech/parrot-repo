@@ -21,8 +21,11 @@ namespace Parrot.Web.Features.Dashboard.Catalog;
 /// <para>Categories are created as they're needed. The service doesn't keep their order
 /// or delete them yet, so the order shown is the service's.</para>
 /// </summary>
-public sealed class ApiCatalogStore(HttpClient http, AuthState auth, ILogger<ApiCatalogStore>? logger = null) : ICatalogStore
+public sealed class ApiCatalogStore(HttpClient http, AuthState auth, ILogger<ApiCatalogStore>? logger = null) : ICatalogStore, IDisposable
 {
+    /// <summary>The circuit has ended: its client and handlers go (the shared connection pool stays).</summary>
+    public void Dispose() => http.Dispose();
+
     private readonly ILogger<ApiCatalogStore> _log = logger ?? NullLogger<ApiCatalogStore>.Instance;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

@@ -25,7 +25,7 @@ public sealed class TwoFactorController(IAuthService auth, TwoFactorService twoF
     [HttpPost("two-factor/verify")]
     [EndpointSummary("Finish a sign-in with the emailed code")]
     [EndpointDescription("For a sign-in that answered { twoFactor }: the challenge id and the 6-digit code from the email. Answers with the session, as POST /api/auth/login does. Wrong codes count toward the account's lockout.")]
-    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [EnableRateLimiting(RateLimitPolicies.TwoFactorVerify)]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
@@ -36,10 +36,12 @@ public sealed class TwoFactorController(IAuthService auth, TwoFactorService twoF
     [AllowAnonymous]
     [HttpPost("two-factor/resend")]
     [EndpointSummary("Email the sign-in code again")]
-    [EndpointDescription("Sends the code for the same challenge again; the id stays the same.")]
-    [EnableRateLimiting(RateLimitPolicies.ResendVerification)]
+    [EndpointDescription("Emails a code again and answers with a new challenge id, good for another 10 minutes (up to 30 minutes from the sign-in): finish with that one. Codes already emailed still work. Up to 5 resends per sign-in, 20 seconds apart: too soon is a 400 TWO_FACTOR_RESEND_WAIT, too many a 401 TWO_FACTOR_EXPIRED (sign in again). An email that couldn't be sent is a 503 TWO_FACTOR_NOT_SENT.")]
+    [EnableRateLimiting(RateLimitPolicies.TwoFactorResend)]
     [ProducesResponseType(typeof(TwoFactorChallengeResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<TwoFactorChallengeResponse>> ResendAsync([FromBody] TwoFactorResendRequest request) =>
         Ok(await twoFactor.ResendSignInAsync(request.ChallengeId));
