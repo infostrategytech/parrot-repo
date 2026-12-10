@@ -37,7 +37,10 @@ public sealed class KnowledgeFilesController(IPrivateObjectStorage storage, IApp
         if (file.Length == 0 || file.Length > MaxFileBytes)
             return BadRequest(new { ErrorCode = "INVALID_FILE", Message = "File must be between 1 B and 10 MB." });
 
-        string workspaceId = User.WorkspaceId()
+        // Key on the workspace owner's user ID (AiTenantId), not the workspace ID.
+        // Omni's service token carries tenant_id = owner user ID (how ServiceTokenFactory mints it),
+        // so the serve endpoint reconstructs the same key; workspace_id differs on multi-workspace accounts.
+        string workspaceId = User.AiTenantId()
             ?? throw new UnauthorizedException("Sign in to continue.");
 
         string fileId = Guid.NewGuid().ToString("N");
@@ -62,8 +65,14 @@ public sealed class KnowledgeFilesController(IPrivateObjectStorage storage, IApp
         string tenantId = Tenant();
         string key = StorageKey(tenantId, id);
 
+        logger.LogInformation("knowledge.file.serve FileId={FileId} TenantId={TenantId} Key={Key}", id, tenantId, key);
+
         StoredObjectInfo? info = await storage.StatAsync(key, cancellationToken);
-        if (info is null) return NotFound();
+        if (info is null)
+        {
+            logger.LogWarning("knowledge.file.serve.not_found FileId={FileId} TenantId={TenantId} Key={Key}", id, tenantId, key);
+            return NotFound();
+        }
 
         StoredObject? stored = await storage.GetAsync(key, cancellationToken);
         if (stored is null) return NotFound();

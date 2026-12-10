@@ -26,7 +26,7 @@ public sealed class ToolSetupService(
     TimeProvider clock,
     IAppLogger<ToolSetupService> logger)
 {
-    public const string EventsScope = "https://www.googleapis.com/auth/calendar.events.owned";
+    public const string EventsScope = "https://www.googleapis.com/auth/calendar.events";
     public const string NotAvailable = "Connecting this tool isn't available yet.";
     public const string SignInFirst = "Sign in with Google first, then save.";
     public const string CalendlySignInFirst = "Sign in with Calendly first, then save.";

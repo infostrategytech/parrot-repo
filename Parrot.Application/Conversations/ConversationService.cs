@@ -825,7 +825,8 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
                 await using Stream content = voiceTranscoder is not null
                     ? await voiceTranscoder.ToOggOpusAsync(raw, timeout)
                     : raw;
-                string contentType = voiceTranscoder is not null ? "audio/ogg" : file.ContentType;
+                // WhatsApp docs: "OPUS codecs only; base audio/ogg not supported" — the codec parameter is required.
+                string contentType = voiceTranscoder is not null ? "audio/ogg; codecs=opus" : file.ContentType;
                 return (await sender.SendMediaAsync(connection.PhoneNumberId!, accessToken, recipient,
                     MediaKinds.Audio, contentType, "voice.ogg", content, null, timeout), null);
             }
