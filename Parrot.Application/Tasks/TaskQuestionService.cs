@@ -43,12 +43,15 @@ public sealed class TaskQuestionService(
         return [.. found.Select(ToResponse)];
     }
 
-    /// <summary>Who the person can ask about the task: everyone else who works tasks and whose channels reach it.</summary>
-    public async Task<List<TaskTeammateResponse>> TeammatesAsync(string workspaceId, string userId, WorkspaceAccess access, int number, CancellationToken ct)
+    /// <summary>
+    /// Who works tasks and whose channels reach this one: who it can be passed to or asked about. The person asking
+    /// is in it, so a menu can offer them the task; they can't ask themselves.
+    /// </summary>
+    public async Task<List<TaskTeammateResponse>> TeammatesAsync(string workspaceId, WorkspaceAccess access, int number, CancellationToken ct)
     {
         TaskResponse task = await ReachableTaskAsync(workspaceId, access, number, ct);
-        List<TaskTeammate> askable = await AskableAsync(workspaceId, task.Customer?.ConnectionId, userId);
-        return [.. askable.Select(t => new TaskTeammateResponse(t.Person.Id, t.Person.Name, t.Access.Role, t.Access.Can(WorkspacePermissions.ConversationsReply)))];
+        List<TaskTeammate> reaching = [.. (await tasks.TeammatesAsync(workspaceId)).Where(t => Reaches(task.Customer?.ConnectionId, t.Access.AllowedConnections))];
+        return [.. reaching.Select(t => new TaskTeammateResponse(t.Person.Id, t.Person.Name, t.Access.Role, t.Access.Can(WorkspacePermissions.ConversationsReply)))];
     }
 
     public async Task<TaskQuestionResponse> AskAsync(string workspaceId, string userId, WorkspaceAccess access, int number,
@@ -163,9 +166,6 @@ public sealed class TaskQuestionService(
     // The task, if the person's channels reach it: one they can't reach is not found, as one that doesn't exist.
     private async Task<TaskResponse> ReachableTaskAsync(string workspaceId, WorkspaceAccess access, int number, CancellationToken ct) =>
         await tasks.FindAsync(workspaceId, access.AllowedConnections, number, ct) ?? throw new NotFoundException("Task not found.");
-
-    private async Task<List<TaskTeammate>> AskableAsync(string workspaceId, Guid? connectionId, string userId) =>
-        [.. (await tasks.TeammatesAsync(workspaceId)).Where(t => t.Person.Id != userId && Reaches(connectionId, t.Access.AllowedConnections))];
 
     private static bool CanRead(WorkTaskQuestion question, string userId, WorkspaceAccess access) =>
         access.IsOwner || question.AskedById == userId || question.AskedOfId == userId;

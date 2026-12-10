@@ -36,10 +36,10 @@ public sealed class TaskQuestionsController(TaskQuestionService questions) : Con
     public async Task<IActionResult> ForTask(int number, CancellationToken cancellationToken = default) =>
         Ok(await questions.ForTaskAsync(Workspace, Me, Access, number, cancellationToken));
 
-    /// <summary>Who you can ask about the task.</summary>
+    /// <summary>Who the task can be passed to or asked about, you included.</summary>
     [HttpGet("{number:int}/teammates")]
     public async Task<IActionResult> Teammates(int number, CancellationToken cancellationToken = default) =>
-        Ok(await questions.TeammatesAsync(Workspace, Me, Access, number, cancellationToken));
+        Ok(await questions.TeammatesAsync(Workspace, Access, number, cancellationToken));
 
     [HttpPost("{number:int}/questions")]
     public async Task<IActionResult> Ask(int number, [FromBody] AskTaskQuestionRequest request, CancellationToken cancellationToken = default)

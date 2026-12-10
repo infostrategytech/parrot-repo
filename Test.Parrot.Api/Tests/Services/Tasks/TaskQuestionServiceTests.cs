@@ -203,18 +203,19 @@ public sealed class TaskQuestionServiceTests
     }
 
     [Fact]
-    public async Task Teammates_AreEveryoneElseWhoWorksTasksAndReachesTheConversation_WithTheirRoleAndWhetherTheyReply()
+    public async Task Teammates_AreEveryoneWhoWorksTasksAndReachesTheConversation_YouIncluded_WithTheirRoleAndWhetherTheyReply()
     {
         OwnerRole viewer = _team.Role(Owner, "Viewer", WorkspacePermissions.ConversationsView);
         User("dan", "Dan");
         _team.Grant("dan", Ws, viewer);
         TaskResponse task = await WhatsAppTask();
 
-        List<TaskTeammateResponse> teammates = await _service.TeammatesAsync(Ws, "ada", await AccessOf("ada"), task.Number, default);
+        List<TaskTeammateResponse> teammates = await _service.TeammatesAsync(Ws, await AccessOf("ada"), task.Number, default);
 
         Assert.Equal(
             [
                 new TaskTeammateResponse(Owner, "Ngozi", WorkspaceRoles.Owner, true),
+                new TaskTeammateResponse("ada", "Ada", WorkspaceRoles.ConversationManager, true),
                 new TaskTeammateResponse("eve", "Eve", WorkspaceRoles.ConversationManager, true),
                 new TaskTeammateResponse("dan", "Dan", "Viewer", false),
             ],
@@ -226,7 +227,7 @@ public sealed class TaskQuestionServiceTests
     {
         TaskResponse task = await WhatsAppTask();
 
-        await Assert.ThrowsAsync<NotFoundException>(async () => await _service.TeammatesAsync(Ws, "ben", await AccessOf("ben"), task.Number, default));
+        await Assert.ThrowsAsync<NotFoundException>(async () => await _service.TeammatesAsync(Ws, await AccessOf("ben"), task.Number, default));
     }
 
     [Fact]
