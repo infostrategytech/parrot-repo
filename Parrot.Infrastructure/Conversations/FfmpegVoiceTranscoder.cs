@@ -5,14 +5,16 @@ namespace Parrot.Infrastructure.Conversations;
 
 /// <summary>
 /// Converts any supported audio format to OGG/Opus using the system ffmpeg binary.
-/// WhatsApp renders a green waveform voice note only when it receives OGG/Opus with voice:true;
-/// any other container arrives as a file attachment. This handles all client recordings:
-/// AAC (.m4a) from iOS, WebM/Opus from web and Android.
+/// WhatsApp renders a green waveform voice note only when it receives OGG/Opus with the Opus codec.
+/// This handles all client recordings: AAC (.m4a) from iOS, WebM/Opus from web and Android.
+/// CBR at 32 kbps, mono, 48 kHz — WhatsApp's media engine rejects VBR or non-standard rates.
 /// </summary>
 public sealed class FfmpegVoiceTranscoder : IVoiceTranscoder
 {
     public async Task<Stream> ToOggOpusAsync(Stream input, CancellationToken ct)
     {
+        // No media extension: ffmpeg probes file content (magic bytes), not the extension, so this is safe
+        // for both WebM/Opus (Chrome/Android) and AAC/MP4 (iOS) inputs.
         string inputPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.audio");
         string outputPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.ogg");
         try
@@ -24,7 +26,8 @@ public sealed class FfmpegVoiceTranscoder : IVoiceTranscoder
                 .FromFileInput(inputPath)
                 .OutputToFile(outputPath, overwrite: true, options => options
                     .WithAudioCodec("libopus")
-                    .WithCustomArgument("-vbr on"))
+                    // CBR 32 kbps, mono, 48 kHz: WhatsApp rejects VBR Opus and non-standard sample rates.
+                    .WithCustomArgument("-b:a 32k -vbr off -ac 1 -ar 48000"))
                 .CancellableThrough(ct)
                 .ProcessAsynchronously();
 
