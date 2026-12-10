@@ -550,6 +550,8 @@ builder.Services.AddScoped<CustomerService>();
 builder.Services.AddSingleton<Parrot.Application.Tasks.IWorkTaskRepository, Parrot.Infrastructure.Tasks.EfWorkTaskRepository>();
 builder.Services.AddScoped<Parrot.Application.Tasks.ITaskAgentDirectory, Parrot.Infrastructure.Agents.OmniAiTaskAgentDirectory>();
 builder.Services.AddScoped<Parrot.Application.Tasks.TaskService>();
+builder.Services.AddSingleton<Parrot.Application.Tasks.ITaskQuestionRepository, Parrot.Infrastructure.Tasks.EfTaskQuestionRepository>();
+builder.Services.AddScoped<Parrot.Application.Tasks.TaskQuestionService>();
 builder.Services.AddScoped<IAiOperationsService, AiOperationsService>();
 
 // Calls to the orchestrator carry a short-lived service token for the owner.

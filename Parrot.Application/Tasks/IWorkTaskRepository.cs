@@ -21,6 +21,9 @@ public interface IWorkTaskRepository
     /// </summary>
     Task<List<WorkTask>> ListForCustomerAsync(string workspaceId, Guid connectionId, string sender, DateTime closedSince, int limit, CancellationToken ct);
 
+    /// <summary>One task with its history; null when the workspace has no task of that number.</summary>
+    Task<WorkTask?> FindAsync(string workspaceId, int number, CancellationToken ct);
+
     /// <summary>
     /// Saves a new task with its first history entry, numbering it next in its
     /// workspace. Two tasks added at once never share a number.

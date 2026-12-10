@@ -17,6 +17,7 @@ namespace Parrot.Application.Tasks;
 /// </summary>
 public sealed class TaskService(
     IWorkTaskRepository tasks,
+    ITaskQuestionRepository questions,
     IWorkspaceRepository workspaces,
     ITeamRepository team,
     IWorkspaceAccessService access,
@@ -82,6 +83,10 @@ public sealed class TaskService(
         List<WorkTask> found = [.. theirs.Where(t => t.Payment is { } p && (id is { } g ? p.OrderId == g : p.Reference == order))];
         return found.Count > 0 ? CustomerTasks.View(found, Now) : CustomerTasks.NoTaskForOrder(Now);
     }
+
+    /// <summary>One task, if the person's channels reach it; null otherwise, as for one that doesn't exist.</summary>
+    public async Task<TaskResponse?> FindAsync(string workspaceId, IReadOnlySet<Guid>? reach, int number, CancellationToken ct) =>
+        await tasks.FindAsync(workspaceId, number, ct) is { } task && Reaches(task, reach) ? ToResponse(task) : null;
 
     /// <summary>The owner, then the team members whose access to this workspace lets them work tasks.</summary>
     public async Task<TaskTeamResponse> TeamAsync(string workspaceId, string userId, CancellationToken ct)
@@ -249,7 +254,7 @@ public sealed class TaskService(
         if (string.IsNullOrWhiteSpace(state)) throw new ValidationException("That isn't a status a task can have.");
         TaskPersonResponse me = await PersonAsync(userId);
 
-        return await ChangeAsync(workspaceId, reach, number, task =>
+        TaskResponse changed = await ChangeAsync(workspaceId, reach, number, task =>
         {
             // The type's own status by code first (Confirmed is a status and not a state), then one of the five states.
             WorkTaskStage target = WorkTaskStages.Find(task.Kind, state)
@@ -263,6 +268,11 @@ public sealed class TaskService(
             MoveTo(task, target);
             return Event(WorkTaskActions.State, me, target.Code);
         }, ct);
+
+        // A closed task has nothing left to ask about. Run on every close, so a retry finishes what a failure left.
+        if (changed.State is nameof(WorkTaskState.Done) or nameof(WorkTaskState.Cancelled))
+            await questions.CloseOpenForTaskAsync(changed.Id, Now, ct);
+        return changed;
     }
 
     public async Task<TaskResponse> SetUrgentAsync(string workspaceId, string userId, IReadOnlySet<Guid>? reach, int number, bool urgent, CancellationToken ct)
@@ -482,27 +492,31 @@ public sealed class TaskService(
         (await PeopleAsync(workspaceId)).FirstOrDefault(p => p.Id == assigneeId)
         ?? throw new ValidationException("That person can't be given tasks in this workspace.");
 
-    private async Task<List<TaskPersonResponse>> PeopleAsync(string workspaceId)
+    private async Task<List<TaskPersonResponse>> PeopleAsync(string workspaceId) =>
+        [.. (await TeammatesAsync(workspaceId)).Select(t => t.Person)];
+
+    /// <summary>The owner, then the team members whose access to this workspace lets them work tasks, each with that access.</summary>
+    public async Task<List<TaskTeammate>> TeammatesAsync(string workspaceId)
     {
         Workspace workspace = await workspaces.GetByIdAsync(workspaceId)
             ?? throw new NotFoundException("Workspace not found.");
 
-        List<string> ids = [workspace.OwnerId];
+        List<(string Id, WorkspaceAccess Access)> found = [(workspace.OwnerId, WorkspaceAccess.ForOwner(workspace))];
         foreach (WorkspaceGrant grant in await team.ListTeamGrantsAsync(workspace.OwnerId))
         {
-            if (grant.WorkspaceId is not null && grant.WorkspaceId != workspaceId || ids.Contains(grant.UserId)) continue;
+            if (grant.WorkspaceId is not null && grant.WorkspaceId != workspaceId || found.Any(f => f.Id == grant.UserId)) continue;
             // Their access here, as every request reads it: their workspace grant or the all-workspaces one, and its role now.
-            if (await access.GetAsync(grant.UserId, workspaceId) is { } granted && CanWork(granted)) ids.Add(grant.UserId);
+            if (await access.GetAsync(grant.UserId, workspaceId) is { } granted && CanWork(granted)) found.Add((grant.UserId, granted));
         }
 
-        List<TaskPersonResponse> people = [];
-        foreach (string id in ids)
+        List<TaskTeammate> teammates = [];
+        foreach ((string id, WorkspaceAccess granted) in found)
         {
             // An account deleted since it joined can't be given anything.
-            if (await users.FindByIdAsync(id) is { } user) people.Add(new TaskPersonResponse(user.Id, NameOf(user)));
+            if (await users.FindByIdAsync(id) is { } user) teammates.Add(new TaskTeammate(new TaskPersonResponse(user.Id, NameOf(user)), granted));
         }
 
-        return people;
+        return teammates;
     }
 
     private async Task<TaskPersonResponse> PersonAsync(string userId) =>

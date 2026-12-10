@@ -32,6 +32,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<WorkTask> WorkTasks => Set<WorkTask>();
     public DbSet<WorkTaskEvent> WorkTaskEvents => Set<WorkTaskEvent>();
+    public DbSet<WorkTaskQuestion> WorkTaskQuestions => Set<WorkTaskQuestion>();
 
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
@@ -445,6 +446,34 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.TargetId).HasMaxLength(64);
             entity.Property(e => e.Note).HasMaxLength(1000);
             entity.HasIndex(e => e.TaskId);
+        });
+
+        builder.Entity<WorkTaskQuestion>(entity =>
+        {
+            entity.HasKey(q => q.Id);
+            entity.Property(q => q.Id).ValueGeneratedNever();
+            entity.Property(q => q.WorkspaceId).IsRequired();
+            entity.HasOne<WorkTask>().WithMany().HasForeignKey(q => q.TaskId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(q => q.Text).HasMaxLength(1000).IsRequired();
+            entity.Property(q => q.Answer).HasMaxLength(1000);
+            entity.Property(q => q.AskedById).HasMaxLength(64).IsRequired();
+            entity.Property(q => q.AskedByName).HasMaxLength(256).IsRequired();
+            entity.Property(q => q.AskedOfId).HasMaxLength(64).IsRequired();
+            entity.Property(q => q.AskedOfName).HasMaxLength(256).IsRequired();
+            entity.Property(q => q.ClosedById).HasMaxLength(64);
+            // A screen that read an older revision can't overwrite a newer one.
+            entity.Property(q => q.Revision).IsConcurrencyToken();
+            entity.Ignore(q => q.IsClosed);
+            entity.Ignore(q => q.IsAnswered);
+
+            entity.HasIndex(q => new { q.WorkspaceId, q.AskRequestId }).IsUnique();
+            // One open question at a time from one person to another about a task.
+            entity.HasIndex(q => new { q.TaskId, q.AskedById, q.AskedOfId }).IsUnique()
+                .HasFilter("\"ClosedAt\" IS NULL")
+                .HasDatabaseName("IX_WorkTaskQuestions_OneOpen");
+            entity.HasIndex(q => new { q.WorkspaceId, q.AskedOfId, q.ClosedAt });
+            entity.HasIndex(q => new { q.WorkspaceId, q.AskedById, q.ClosedAt });
         });
 
         // A payment link's order: priced from the catalog when the link was made, kept in kobo.
