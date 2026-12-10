@@ -81,6 +81,15 @@ public class WhatsAppConnectionRepository : IWhatsAppConnectionRepository
                 .SetProperty(c => c.UpdatedAt, disabledAt));
     }
 
+    public async Task EnableAsync(Guid id, string workspaceId)
+    {
+        await _db.WhatsAppConnections
+            .Where(c => c.Id == id && c.WorkspaceId == workspaceId && c.DisabledAt != null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.DisabledAt, (DateTime?)null)
+                .SetProperty(c => c.UpdatedAt, DateTime.UtcNow));
+    }
+
     public async Task SaveAccessTokenAsync(Guid id, string workspaceId, string encryptedToken)
     {
         int count = await _db.WhatsAppConnections

@@ -16,4 +16,5 @@ public interface IWhatsAppConnectionRepository
     /// <summary>Stores the number Meta shows for the connection, when it differs from the one held.</summary>
     Task SaveDisplayPhoneNumberAsync(Guid id, string displayPhoneNumber);
     Task DisableAsync(Guid id, string workspaceId, DateTime disabledAt);
+    Task EnableAsync(Guid id, string workspaceId);
 }
