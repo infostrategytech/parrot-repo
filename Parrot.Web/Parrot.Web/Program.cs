@@ -62,6 +62,14 @@ void ToApi(HttpClient c)
     c.DefaultRequestHeaders.Add("X-Yara-Client", "web");
     c.DefaultRequestHeaders.Add("X-Yara-Device", "Web browser");
 }
+// Connections: one pool per service for the whole app, from IHttpClientFactory. The clients made per circuit
+// below wrap their own handlers (progress bar, session expiry, Omni-AI call log) around the shared pool, so a
+// circuit no longer opens sockets of its own that wait for the garbage collector to close them. The pool renews
+// its connections every few minutes, so a changed DNS address is picked up.
+static SocketsHttpHandler Pooled() => new() { PooledConnectionLifetime = TimeSpan.FromMinutes(5), PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1) };
+builder.Services.AddHttpClient(SharedConnections.Api).ConfigurePrimaryHttpMessageHandler(Pooled).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient(SharedConnections.OmniAi).ConfigurePrimaryHttpMessageHandler(Pooled).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient(SharedConnections.Catalog).ConfigurePrimaryHttpMessageHandler(Pooled).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 builder.Services.AddHttpClient<ILoginService, LoginService>(ToApi);
 builder.Services.AddHttpClient<IRegisterService, RegisterService>(ToApi);
 builder.Services.AddHttpClient<IForgotPasswordService, ForgotPasswordService>(ToApi);
@@ -78,7 +86,7 @@ builder.Services.AddScoped<HttpClient>(sp => new HttpClient(new ActivityHandler(
 {
     InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>())
     {
-        InnerHandler = new HttpClientHandler(),
+        InnerHandler = SharedConnections.To(sp, SharedConnections.Api),
     },
 }) { BaseAddress = new Uri(apiBaseUrl), DefaultRequestHeaders = { { "X-Yara-Client", "web" }, { "X-Yara-Device", "Web browser" } } });
 builder.Services.AddScoped<IIntegrationsService, IntegrationsService>();
@@ -149,7 +157,7 @@ Uri? omniBaseUrl = Uri.TryCreate(builder.Configuration["OmniAi:BaseUrl"], UriKin
 builder.Services.AddScoped(sp => new OmniAiClient(
     new HttpClient(new ActivityHandler(sp.GetRequiredService<ActivityState>())
     {
-        InnerHandler = new ThirdPartyCallLogger("Omni-AI", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()) { InnerHandler = new HttpClientHandler() },
+        InnerHandler = new ThirdPartyCallLogger("Omni-AI", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()) { InnerHandler = SharedConnections.To(sp, SharedConnections.OmniAi) },
     })
     {
         BaseAddress = omniBaseUrl,
@@ -157,7 +165,7 @@ builder.Services.AddScoped(sp => new OmniAiClient(
     },
     sp.GetRequiredService<AuthState>()));
 builder.Services.AddScoped(sp => new OmniAiStreams(new HttpClient(
-    new ThirdPartyCallLogger("Omni-AI", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()) { InnerHandler = new HttpClientHandler() })
+    new ThirdPartyCallLogger("Omni-AI", sp.GetRequiredService<ILogger<ThirdPartyCallLogger>>()) { InnerHandler = SharedConnections.To(sp, SharedConnections.OmniAi) })
 {
     BaseAddress = omniBaseUrl,
     Timeout = Timeout.InfiniteTimeSpan,
@@ -219,7 +227,7 @@ if (Uri.TryCreate(builder.Configuration["CatalogApi:BaseUrl"], UriKind.Absolute,
     builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Catalog.ICatalogStore>(sp => new Parrot.Web.Features.Dashboard.Catalog.ApiCatalogStore(
         new HttpClient(new ActivityHandler(sp.GetRequiredService<ActivityState>())
         {
-            InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>()) { InnerHandler = new HttpClientHandler() },
+            InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>()) { InnerHandler = SharedConnections.To(sp, SharedConnections.Catalog) },
         }) { BaseAddress = catalogUri },
         sp.GetRequiredService<AuthState>(),
         sp.GetRequiredService<ILogger<Parrot.Web.Features.Dashboard.Catalog.ApiCatalogStore>>()));

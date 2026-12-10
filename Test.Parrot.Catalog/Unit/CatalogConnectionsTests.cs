@@ -30,6 +30,17 @@ public class CatalogConnectionsTests
     }
 
     [Fact]
+    public void Postgres_ends_a_catalog_session_left_idle_inside_a_transaction_unless_the_host_says_otherwise()
+    {
+        NpgsqlConnectionStringBuilder plain = new(CatalogConnections.Harden(Plain, "catalog-api:writer", CatalogConnections.WriterPoolSize));
+        Assert.Equal("-c idle_in_transaction_session_timeout=60000", plain.Options);
+
+        string own = CatalogConnections.Harden(Plain + ";Options=-c idle_in_transaction_session_timeout=5000", "catalog-relay", CatalogConnections.RelayPoolSize);
+        Assert.Equal("-c idle_in_transaction_session_timeout=5000", new NpgsqlConnectionStringBuilder(own).Options);
+        TenantConnectionInterceptor.AssertSafe(own, "Relay");
+    }
+
+    [Fact]
     public void The_catalog_pools_take_the_23_connections_the_platform_budget_allows_them()
     {
         // Writer, reader and migrator in catalog-api, a relay in-process there and one standalone.
