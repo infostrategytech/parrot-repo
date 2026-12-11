@@ -1,7 +1,10 @@
+using Parrot.Application.Audit;
 using Parrot.Application.Contracts.CalendarEvents;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
+
+using Test.Parrot.Api.Tests.Audit;
 
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
@@ -63,6 +66,18 @@ public sealed class CalendarEventServiceTests
         Assert.Equal((Mine, _whatsApp, "2348012345678", "ada@business.test"), (note.Owner, note.Connection, note.Sender, note.AuthorName));
         Assert.StartsWith("Added to Google Calendar: Appointment with Ada, Wed 2 Dec 2026, 10:00–11:00 (Africa/Lagos)", note.Text);
         Assert.Contains(added.Link!, note.Text);
+    }
+
+    [Fact]
+    public async Task CreateAsync_IsLoggedAsABookingByWhoAddedIt_WithWhen()
+    {
+        RecordingAuditTrail audit = new();
+
+        await Service(audit).CreateAsync(Mine, "user-1", "ada@business.test", _whatsApp, "2348012345678", Request(), default);
+
+        RecordingAuditTrail.Entry logged = audit.Single(AuditActions.BookingCreated);
+        Assert.Equal((Mine, "user-1", "Appointment with Ada", "Wed 2 Dec 2026, 10:00–11:00 (Africa/Lagos)"),
+            (logged.WorkspaceId, logged.Actor, logged.Subject, logged.Detail));
     }
 
     [Fact]
@@ -306,6 +321,9 @@ public sealed class CalendarEventServiceTests
     private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
+    private CalendarEventService Service(IAuditTrail audit) => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>(), audit);
+
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -544,6 +562,21 @@ public sealed class CalendarEventRescheduleTests
     }
 
     [Fact]
+    public async Task Moving_and_cancelling_are_logged_with_the_old_and_new_time()
+    {
+        RecordingAuditTrail audit = new();
+
+        await Service(audit).RescheduleAsync(Mine, "user-1", "ada@business.test", _event.Id, NewTime(), default);
+        await Service(audit).CancelAsync(Mine, "user-2", "bisi@business.test", _event.Id, default);
+
+        RecordingAuditTrail.Entry moved = audit.Single(AuditActions.BookingRescheduled);
+        Assert.Equal(("user-1", "Appointment with Ada", "Thu 3 Dec 2026, 14:00–15:00 (Africa/Lagos)"), (moved.Actor, moved.Subject, moved.Detail));
+        Assert.Equal(new AuditChange("Time", "Wed 2 Dec 2026, 10:00–11:00 (Africa/Lagos)", "Thu 3 Dec 2026, 14:00–15:00 (Africa/Lagos)"), Assert.Single(moved.Changes!));
+        RecordingAuditTrail.Entry cancelled = audit.Single(AuditActions.BookingCancelled);
+        Assert.Equal(("user-2", "Thu 3 Dec 2026, 14:00–15:00 (Africa/Lagos)"), (cancelled.Actor, cancelled.Detail));
+    }
+
+    [Fact]
     public async Task RescheduleAsync_WhenAlreadyCancelled_SaysSoWithoutTouchingGoogle()
     {
         _event.CancelledAt = Now.UtcDateTime.AddMinutes(-5);
@@ -660,6 +693,9 @@ public sealed class CalendarEventRescheduleTests
 
     private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
+
+    private CalendarEventService Service(IAuditTrail audit) => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>(), audit);
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {

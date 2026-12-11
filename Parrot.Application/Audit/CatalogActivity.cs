@@ -40,6 +40,7 @@ public static class CatalogActivity
             "edited" => AuditActions.CatalogItemEdited,
             "published" => AuditActions.CatalogItemPublished,
             "deleted" => AuditActions.CatalogItemDeleted,
+            "availability" => AuditActions.CatalogItemAvailability,
             _ => null,
         };
         if (action is null)

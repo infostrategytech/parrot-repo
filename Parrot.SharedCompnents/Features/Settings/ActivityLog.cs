@@ -7,7 +7,7 @@ namespace Parrot.Web.Features.Settings;
 /// never two places grouped as one). <see cref="Other"/> is for a type the frontend doesn't know yet; it isn't offered
 /// as a filter.
 /// </summary>
-public enum ActivityArea { Agents, Products, Tools, Channels, Customers, Security, Business, Team, Billing, Other, Inbox }
+public enum ActivityArea { Agents, Products, Tools, Channels, Customers, Security, Business, Team, Billing, Other, Inbox, Tasks, Orders, Bookings }
 
 /// <summary>Who did it: a person on the team, an AI agent, or yára itself (a connection lost, a link expiring).</summary>
 public enum ActorKind { Person, Agent, System }
@@ -84,6 +84,8 @@ public static class ActivityTime
         _ when link.StartsWith("/dashboard/products", StringComparison.Ordinal) => "Open Products & Services",
         _ when link.StartsWith("/dashboard/customers", StringComparison.Ordinal) => "Open Customers",
         _ when link.StartsWith("/dashboard/inbox", StringComparison.Ordinal) => "Open Inbox",
+        _ when link.StartsWith("/dashboard/tasks", StringComparison.Ordinal) => "Open Tasks",
+        _ when link.StartsWith("/dashboard/wallet", StringComparison.Ordinal) => "Open Wallet",
         _ => "Open",
     };
 }
@@ -98,7 +100,8 @@ public static class ActivityWords
     /// <summary>The Area filter's choices, in the app's own order: the rail's pages, then Settings' tabs.</summary>
     public static IReadOnlyList<ActivityArea> Areas { get; } =
     [
-        ActivityArea.Inbox, ActivityArea.Agents, ActivityArea.Products, ActivityArea.Tools, ActivityArea.Channels, ActivityArea.Customers,
+        ActivityArea.Inbox, ActivityArea.Tasks, ActivityArea.Orders, ActivityArea.Bookings, ActivityArea.Agents, ActivityArea.Products,
+        ActivityArea.Tools, ActivityArea.Channels, ActivityArea.Customers,
         ActivityArea.Security, ActivityArea.Business, ActivityArea.Team, ActivityArea.Billing,
     ];
 
@@ -106,6 +109,9 @@ public static class ActivityWords
     public static string AreaName(ActivityArea area) => area switch
     {
         ActivityArea.Inbox => "Inbox",
+        ActivityArea.Tasks => "Tasks",
+        ActivityArea.Orders => "Orders & payments",
+        ActivityArea.Bookings => "Bookings",
         ActivityArea.Agents => "Agents",
         ActivityArea.Products => "Products & Services",
         ActivityArea.Tools => "Tools",
@@ -122,6 +128,9 @@ public static class ActivityWords
     public static IconName AreaIcon(ActivityArea area) => area switch
     {
         ActivityArea.Inbox => IconName.RiChat3Fill,
+        ActivityArea.Tasks => IconName.RiClipboardFill,
+        ActivityArea.Orders => IconName.RiBankCardFill,
+        ActivityArea.Bookings => IconName.RiCalendarCheckFill,
         ActivityArea.Agents => IconName.RiRobot3Fill,
         ActivityArea.Products => IconName.RiShoppingBag3Fill,
         ActivityArea.Tools => IconName.RiExchangeBoxFill,
@@ -138,6 +147,9 @@ public static class ActivityWords
     public static string? AreaKey(ActivityArea area) => area switch
     {
         ActivityArea.Inbox => "inbox",
+        ActivityArea.Tasks => "tasks",
+        ActivityArea.Orders => "orders",
+        ActivityArea.Bookings => "bookings",
         ActivityArea.Agents => "agents",
         ActivityArea.Products => "catalog",
         ActivityArea.Tools => "tools",
@@ -162,6 +174,9 @@ public static class ActivityWords
     public static ActivityArea AreaOf(string action) => action.Split('.')[0] switch
     {
         "inbox" => ActivityArea.Inbox,
+        "tasks" => ActivityArea.Tasks,
+        "orders" => ActivityArea.Orders,
+        "bookings" => ActivityArea.Bookings,
         "agents" => ActivityArea.Agents,
         "catalog" => ActivityArea.Products,
         "tools" => ActivityArea.Tools,
@@ -232,6 +247,30 @@ public static class ActivityWords
             "catalog.item_edited" => $"Edited {s}",
             "catalog.item_published" => $"Published {s}",
             "catalog.item_deleted" => $"Deleted {s}",
+            "catalog.item_availability" => $"Changed whether {s} is available",
+            "catalog.imported" => d.Length > 0 ? $"Brought in the {s}: {d}" : $"Brought in the {s}",
+            "tasks.created" => d.Length > 0 ? $"Added a task ({d}): {s}" : $"Added a task: {s}",
+            "tasks.raised" => d.Length > 0 ? $"Raised a task from a chat ({d}): {s}" : $"Raised a task from a chat: {s}",
+            "tasks.edited" => $"Edited the task {s}",
+            "tasks.status_changed" => d.Length > 0 ? $"Moved {s} to {d}" : $"Changed the status of {s}",
+            "tasks.completed" or "tasks.cancelled" => d.Length > 0 ? $"Marked {s} {d}" : $"Closed {s}",
+            "tasks.assigned" => d.Length > 0 ? $"Gave {s} to {d}" : $"Assigned {s}",
+            "tasks.unassigned" => d.Length > 0 ? $"Took {s} off {d}" : $"Left {s} with nobody",
+            "tasks.priority_changed" => d.Length > 0 ? $"Marked {s} {d}" : $"Changed whether {s} is urgent",
+            "tasks.due_changed" => $"Changed when {s} is due",
+            "tasks.payment_changed" => d.Length > 0 ? $"Set {s}'s payment to {d}" : $"Changed {s}'s payment",
+            "tasks.note_added" => d.Length > 0 ? $"Added a note to {s}: {d}" : $"Added a note to {s}",
+            "orders.created" => d.Length > 0 ? $"Sent a checkout to {s}: {d}" : $"Sent a checkout to {s}",
+            "orders.cancelled" => d.Length > 0 ? $"Cancelled {s}'s order: {d}" : $"Cancelled {s}'s order",
+            "orders.checkout_expired" => $"{s}'s checkout ran out before they pressed Pay",
+            "orders.link_created" => d.Length > 0 ? $"Made a payment link for {s} ({d})" : $"Made a payment link for {s}",
+            "orders.link_expired" => $"{s}'s payment link ran out unpaid",
+            "orders.payment_failed" => d.Length > 0 ? $"{s}'s payment couldn't be started: {d}" : $"{s}'s payment couldn't be started",
+            "orders.paid" => d.Length > 0 ? $"Received {s}'s payment: {d}" : $"Received {s}'s payment",
+            "orders.payment_needs_attention" => d.Length > 0 ? $"{s}'s payment needs a look: {d}" : $"{s}'s payment needs a look",
+            "bookings.created" => d.Length > 0 ? $"Booked {s} for {d}" : $"Booked {s}",
+            "bookings.rescheduled" => d.Length > 0 ? $"Moved {s} to {d}" : $"Moved {s}",
+            "bookings.cancelled" => d.Length > 0 ? $"Cancelled {s} ({d})" : $"Cancelled {s}",
             "customers.imported" => $"Imported {d}",
             "customers.added" => $"Added {s} as a customer",
             "customers.merged" => $"Merged {s}",

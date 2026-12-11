@@ -18,6 +18,9 @@ public static class ItemActivity
     public const string Published = "published";
     public const string Deleted = "deleted";
 
+    /// <summary>Only the availability changed, from the list's quick switch.</summary>
+    public const string AvailabilityChanged = "availability";
+
     private const int MaxValue = 300;
 
     public static IReadOnlyList<ItemActivityChange> Changes(ItemResponse before, ItemResponse after)

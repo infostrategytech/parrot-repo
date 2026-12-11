@@ -250,8 +250,17 @@ public sealed class ItemService : AdminServiceBase, IItemService
             throw new NotFoundException("Item", id);
         }
 
+        ItemResponse before = await GetAsync(id, c);
         await ApplyAvailabilityAsync(id, request, c);
-        return await GetAsync(id, c);
+        ItemResponse after = await GetAsync(id, c);
+        string? was = ItemActivity.Availability(before.Availability);
+        string? now = ItemActivity.Availability(after.Availability);
+        if (!string.Equals(was, now, StringComparison.Ordinal))
+        {
+            Activity(id, ItemActivity.AvailabilityChanged, before.Name, [new ItemActivityChange("Availability", was, now)]);
+        }
+
+        return after;
     }, ct);
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)

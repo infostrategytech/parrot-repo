@@ -72,4 +72,11 @@ internal sealed class RecordingAuditTrail : IAuditTrail
         Entries.Add(new("person", null, null, userId, action, null, detail, null));
         return Task.CompletedTask;
     }
+
+    public Task RecordByAgentAsync(string workspaceId, string? agentId, string agentName, string action, string? subject = null,
+        string? detail = null, IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default)
+    {
+        Entries.Add(new("agent", null, workspaceId, agentName, action, subject, detail, changes));
+        return Task.CompletedTask;
+    }
 }

@@ -28,6 +28,11 @@ public interface IAuditTrail
 
     /// <summary>A change to a person's own account: logged in every business they're in.</summary>
     Task RecordForPersonAsync(string userId, string action, string? detail = null, CancellationToken ct = default);
+
+    /// <summary>Something an AI agent did in one workspace: logged in its owner's business, as the agent.</summary>
+    /// <param name="agentId">The agent's id as Omni-AI knows it; null when the agent gave none.</param>
+    Task RecordByAgentAsync(string workspaceId, string? agentId, string agentName, string action, string? subject = null,
+        string? detail = null, IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -139,6 +144,29 @@ public sealed class AuditTrail(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Failed(ex, action, userId);
+        }
+    }
+
+    public async Task RecordByAgentAsync(string workspaceId, string? agentId, string agentName, string action, string? subject = null,
+        string? detail = null, IReadOnlyList<AuditChange>? changes = null, CancellationToken ct = default)
+    {
+        try
+        {
+            if (await workspaces.GetByIdAsync(workspaceId) is not { } workspace)
+            {
+                return;
+            }
+
+            string name = string.IsNullOrWhiteSpace(agentName) ? "AI agent" : agentName.Trim();
+            AuditEvent e = Make(workspace.OwnerId, workspaceId, null, name, null, action, subject, detail, changes, LinkFor(action));
+            e.ActorKind = AuditActorKinds.Agent;
+            // Kept apart from people's ids, so the Who filter never mixes an agent up with a person.
+            e.ActorId = Clip($"agent:{(string.IsNullOrWhiteSpace(agentId) ? name : agentId.Trim())}", 200);
+            await store.AddAsync([e], ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Failed(ex, action, agentId);
         }
     }
 
@@ -316,6 +344,9 @@ public sealed class AuditTrail(
         "catalog" => "/dashboard/products",
         "customers" => "/dashboard/customers",
         "inbox" => "/dashboard/inbox",
+        "tasks" => "/dashboard/tasks",
+        "orders" => "/dashboard/wallet",
+        "bookings" => "/dashboard/inbox",
         _ => null,
     };
 

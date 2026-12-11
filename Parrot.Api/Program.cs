@@ -712,6 +712,7 @@ builder.Services.AddScoped<Parrot.Application.Audit.IAuditTrail>(sp => sp.GetReq
 builder.Services.AddScoped<Parrot.Application.Audit.InviteExpiries>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.InviteExpiryLogService>();
 builder.Services.AddScoped<Parrot.Application.Conversations.InboxActivity>();
+builder.Services.AddScoped<Parrot.Application.Payments.OrderActivity>();
 builder.Services.AddSingleton<Parrot.Application.Teams.InviteTokens>();
 builder.Services.AddScoped<Parrot.Application.Teams.IInviteSignUpService, Parrot.Application.Teams.InviteSignUpService>();
 

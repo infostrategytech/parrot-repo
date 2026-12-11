@@ -558,6 +558,27 @@ public class ItemsApiTests
         Assert.Equal("user-" + workspace.ToString("N"), await ColumnAsync("user_id", workspace, item.Id, "ItemActivity"));
     }
 
+    // The list's quick switch: one activity event saying what the availability was and is; the same again, none.
+    [PostgresFact]
+    public async Task The_quick_availability_switch_is_one_activity_event_with_before_and_after()
+    {
+        Guid workspace = Guid.NewGuid();
+        using HttpClient owner = _fx.Client(workspace, Owner);
+        ItemResponse item = await Add(owner, "Quilted bag", """{"mode":"in_stock","quantity":5}""", "draft");
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.PatchAsync($"/api/catalog/items/{item.Id}/availability", CatalogApiFixture.Raw("""{"mode":"in_stock","available":false}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PatchAsync($"/api/catalog/items/{item.Id}/availability", CatalogApiFixture.Raw("""{"mode":"in_stock","available":false}"""))).StatusCode);
+
+        string json = await _fx.Database.ScalarAsync<string>(_fx.Database.Relay, workspace,
+            "SELECT json_agg(payload ORDER BY created_at, id)::text FROM catalog.outbox WHERE aggregate_id = @id AND event_type = 'ItemActivity' AND payload->>'action' = 'availability'",
+            new Npgsql.NpgsqlParameter("id", item.Id));
+        JsonElement switched = Assert.Single(JsonDocument.Parse(json).RootElement.EnumerateArray());
+        Assert.Equal("Quilted bag", switched.GetProperty("name").GetString());
+        JsonElement change = Assert.Single(switched.GetProperty("changes").EnumerateArray());
+        Assert.Equal(("Availability", "In stock (5)", "Not on offer"),
+            (change.GetProperty("field").GetString(), change.GetProperty("from").GetString(), change.GetProperty("to").GetString()));
+    }
+
     [Fact]
     public void Item_facts_read_as_the_screens_show_them()
     {

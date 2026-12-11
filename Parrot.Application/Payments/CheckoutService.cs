@@ -32,7 +32,8 @@ public sealed partial class CheckoutService(
     CheckoutLinks links,
     IOptions<PaymentSettings> settings,
     TimeProvider clock,
-    ILogger<CheckoutService> logger)
+    ILogger<CheckoutService> logger,
+    OrderActivity? activity = null)
 {
     public const int MaxItems = 20;
     public const int MaxQuantity = 999;
@@ -165,6 +166,15 @@ public sealed partial class CheckoutService(
         foreach (PaymentOrder older in replaced)
         {
             await ReleaseQuietlyAsync(older);
+        }
+
+        if (activity is not null)
+        {
+            await activity.CreatedAsync(order, CancellationToken.None);
+            foreach (PaymentOrder older in replaced)
+            {
+                await activity.ReplacedAsync(older, CancellationToken.None);
+            }
         }
 
         logger.LogInformation("Cart made. Workspace={Workspace} Order={Order} Agent={Agent} TotalMinor={Total} Hold={Hold} Replaced={Replaced}",
@@ -727,6 +737,10 @@ public sealed partial class CheckoutService(
         starting.ExpiresAt = linkExpires;
         starting.UpdatedAt = Now;
         await orders.UpdateAsync(starting, CancellationToken.None);
+        if (activity is not null)
+        {
+            await activity.LinkCreatedAsync(starting, CancellationToken.None);
+        }
 
         logger.LogInformation("Checkout paying. Workspace={Workspace} Order={Order} TotalMinor={Total} QuotedMinor={Quoted} Hold={Hold}",
             starting.WorkspaceId, starting.Id, total, starting.QuotedTotalMinor, starting.HoldMode);
@@ -897,6 +911,10 @@ public sealed partial class CheckoutService(
         order.UpdatedAt = Now;
         await orders.UpdateAsync(order, CancellationToken.None);
         logger.LogWarning("Checkout failed. Workspace={Workspace} Order={Order} Reason={Reason}", order.WorkspaceId, order.Id, order.FailureReason);
+        if (activity is not null)
+        {
+            await activity.FailedAsync(order, CancellationToken.None);
+        }
     }
 
     /// <summary>Lets an order's stock go. If the catalog is down, the hold still runs out by itself at its time.</summary>

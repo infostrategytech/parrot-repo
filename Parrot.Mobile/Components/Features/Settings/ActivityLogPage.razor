@@ -79,7 +79,7 @@
 
 @code {
     private const int PageSize = 20;
-    private static readonly ActivityArea[] Areas = [ActivityArea.Inbox, ActivityArea.Agents, ActivityArea.Products, ActivityArea.Customers, ActivityArea.Channels, ActivityArea.Tools, ActivityArea.Team, ActivityArea.Security, ActivityArea.Business];
+    private static readonly ActivityArea[] Areas = [ActivityArea.Inbox, ActivityArea.Tasks, ActivityArea.Orders, ActivityArea.Bookings, ActivityArea.Agents, ActivityArea.Products, ActivityArea.Customers, ActivityArea.Channels, ActivityArea.Tools, ActivityArea.Team, ActivityArea.Security, ActivityArea.Business];
 
     private readonly CancellationTokenSource _life = new();
     private readonly List<ActivityEvent> _items = [];

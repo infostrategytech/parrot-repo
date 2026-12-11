@@ -74,10 +74,68 @@ public static class AuditActions
     public const string CatalogItemPublished = "catalog.item_published";
     public const string CatalogItemDeleted = "catalog.item_deleted";
 
+    /// <summary>Only the availability changed, from the list's quick switch. Changes: Availability, before and after.</summary>
+    public const string CatalogItemAvailability = "catalog.item_availability";
+
+    /// <summary>The WhatsApp catalogue was brought in. Subject: the number; detail: how many added, updated, removed.</summary>
+    public const string CatalogImported = "catalog.imported";
+
+    // Tasks: from each task's own history, so a change is logged as it was saved. The subject is the task
+    // ("Blue bag for Ada (T-12)"); orders, quotes, bookings, refunds and complaints are tasks of their type.
+    public const string TaskCreated = "tasks.created";
+    /// <summary>An agent raised it from a conversation (the actor is the agent).</summary>
+    public const string TaskRaised = "tasks.raised";
+    public const string TaskEdited = "tasks.edited";
+    /// <summary>Detail: the status it moved to, in its type's words. Changes: Status.</summary>
+    public const string TaskStatusChanged = "tasks.status_changed";
+    /// <summary>Closed as done (Delivered, Completed, Accepted, Resolved…). Detail: that status.</summary>
+    public const string TaskCompleted = "tasks.completed";
+    /// <summary>Closed without going ahead (Cancelled, Declined…). Detail: that status.</summary>
+    public const string TaskCancelled = "tasks.cancelled";
+    /// <summary>Detail: who it was given to.</summary>
+    public const string TaskAssigned = "tasks.assigned";
+    /// <summary>Detail: who had it.</summary>
+    public const string TaskUnassigned = "tasks.unassigned";
+    /// <summary>Detail: urgent or not urgent.</summary>
+    public const string TaskPriorityChanged = "tasks.priority_changed";
+    /// <summary>Changes: Due, before and after.</summary>
+    public const string TaskDueChanged = "tasks.due_changed";
+    /// <summary>Pay on delivery set, collected, or taken off. Detail: which.</summary>
+    public const string TaskPaymentChanged = "tasks.payment_changed";
+    /// <summary>Detail: the note, kept to one short line.</summary>
+    public const string TaskNoteAdded = "tasks.note_added";
+
+    // Orders, checkout and payments: an agent's cart and what became of it. The subject is the customer and the
+    // order's reference; detail the amount or what happened.
+    /// <summary>An agent sent the customer a checkout (the actor is the agent, when it said which it is).</summary>
+    public const string OrderCreated = "orders.created";
+    /// <summary>A newer cart for the same conversation replaced it.</summary>
+    public const string OrderCancelled = "orders.cancelled";
+    /// <summary>The checkout's time ran out before the customer pressed Pay.</summary>
+    public const string OrderCheckoutExpired = "orders.checkout_expired";
+    /// <summary>The customer pressed Pay and got a payment link.</summary>
+    public const string PaymentLinkCreated = "orders.link_created";
+    /// <summary>The payment link ran out unpaid.</summary>
+    public const string PaymentLinkExpired = "orders.link_expired";
+    /// <summary>The payment link couldn't be made. Detail: why.</summary>
+    public const string PaymentFailed = "orders.payment_failed";
+    /// <summary>Accelerate confirmed the money arrived, for the order's amount. Detail: how it was confirmed.</summary>
+    public const string PaymentVerified = "orders.paid";
+    /// <summary>Money arrived but the order needs a look (the wrong amount, or out of stock by then). Detail: why.</summary>
+    public const string PaymentNeedsAttention = "orders.payment_needs_attention";
+
+    // Bookings: appointments put in the business's Google Calendar from a conversation. Subject: the appointment;
+    // detail: when.
+    public const string BookingCreated = "bookings.created";
+    /// <summary>Changes: Time, before and after.</summary>
+    public const string BookingRescheduled = "bookings.rescheduled";
+    public const string BookingCancelled = "bookings.cancelled";
+
     /// <summary>The areas, as the first part of a type, for the Area filter.</summary>
     public static readonly IReadOnlySet<string> Areas = new HashSet<string>(StringComparer.Ordinal)
     {
-        "agents", "catalog", "inbox", "tools", "channels", "customers", "security", "business", "team", "billing",
+        "agents", "catalog", "inbox", "tasks", "orders", "bookings", "tools", "channels", "customers", "security", "business",
+        "team", "billing",
     };
 }
 

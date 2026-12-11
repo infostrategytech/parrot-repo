@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Parrot.Application.Agents;
+using Parrot.Application.Audit;
 using Parrot.Application.Models;
 using Parrot.Application.Teams;
 using Parrot.Application.Workspaces;
@@ -23,7 +24,8 @@ public sealed class TaskService(
     IWorkspaceConnectionDirectory connections,
     UserManager<ApplicationUser> users,
     TimeProvider clock,
-    ITaskAgentDirectory? agents = null)
+    ITaskAgentDirectory? agents = null,
+    IAuditTrail? audit = null)
 {
     /// <summary>How many closed tasks the list carries: the latest, for the Closed view.</summary>
     public const int ClosedShown = 200;
@@ -114,8 +116,10 @@ public sealed class TaskService(
             (task.AssigneeId, task.AssigneeName) = (assignee.Id, assignee.Name);
         }
 
-        task.History.Add(Event(WorkTaskActions.Added, me));
+        WorkTaskEvent added = Event(WorkTaskActions.Added, me);
+        task.History.Add(added);
         await tasks.AddAsync(task, ct);
+        await LogAsync(task, added, before: null, byAgent: false, ct);
         return ToResponse(task);
     }
 
@@ -159,19 +163,21 @@ public sealed class TaskService(
             ? start
             : WorkTaskStages.Default(task.Kind, WorkTaskState.Open));
 
-        task.History.Add(new WorkTaskEvent
+        WorkTaskEvent raised = new()
         {
             Action = WorkTaskActions.Raised,
             Who = agentName,
             WhoId = agentId,
             At = Now,
             Value = task.CustomerName,
-        });
+        };
+        task.History.Add(raised);
         // A booking the agent put in the business's calendar starts Confirmed, and says so (designer, 2 December 2026).
         if (task.Kind == WorkTaskKind.Booking && task.Stage == WorkTaskStages.Confirmed)
             task.History.Add(new WorkTaskEvent { Action = WorkTaskActions.Booked, Who = agentName, WhoId = agentId, At = Now, Value = WorkTaskStages.Confirmed });
 
         await tasks.AddAsync(task, ct);
+        await LogAsync(task, raised, before: null, byAgent: true, ct);
         return ToResponse(task);
     }
 
@@ -206,14 +212,18 @@ public sealed class TaskService(
         string who = sender?.Trim() ?? "";
         (string? id, string name) = await AgentAsync(workspaceId, agentId, agentName, connectionId, ct);
 
+        WorkTaskEvent? made = null;
         WorkTask? task = await tasks.ChangeAsync(workspaceId, number, found =>
         {
             if (found.ConnectionId != connectionId || found.CustomerSender != who) throw new NotFoundException("Task not found.");
             WorkTaskEvent entry = new() { Action = WorkTaskActions.Note, Who = name, WhoId = id, At = Now, Note = note };
             found.LastActivityAt = entry.At;
+            made = entry;
             return entry;
         }, ct);
-        return task is null ? throw new NotFoundException("Task not found.") : ToResponse(task);
+        if (task is null) throw new NotFoundException("Task not found.");
+        await LogAsync(task, made, before: null, byAgent: true, ct);
+        return ToResponse(task);
     }
 
     public async Task<TaskResponse> EditAsync(string workspaceId, string userId, IReadOnlySet<Guid>? reach, int number, SaveTaskRequest request, CancellationToken ct)
@@ -366,14 +376,39 @@ public sealed class TaskService(
     // out of reach is not found, as one that does not exist.
     private async Task<TaskResponse> ChangeAsync(string workspaceId, IReadOnlySet<Guid>? reach, int number, Func<WorkTask, WorkTaskEvent?> change, CancellationToken ct)
     {
+        TaskActivity.Snapshot? before = null;
+        WorkTaskEvent? made = null;
         WorkTask? task = await tasks.ChangeAsync(workspaceId, number, found =>
         {
             if (!Reaches(found, reach)) throw new NotFoundException("Task not found.");
+            before = TaskActivity.Snap(found);
             WorkTaskEvent? entry = change(found);
             if (entry is not null) found.LastActivityAt = entry.At;
+            made = entry;
             return entry;
         }, ct);
-        return task is null ? throw new NotFoundException("Task not found.") : ToResponse(task);
+        if (task is null) throw new NotFoundException("Task not found.");
+        await LogAsync(task, made, before, byAgent: false, ct);
+        return ToResponse(task);
+    }
+
+    // The history entry just saved, in the business's activity log: as the person who made it, or the agent.
+    private async Task LogAsync(WorkTask task, WorkTaskEvent? entry, TaskActivity.Snapshot? before, bool byAgent, CancellationToken ct)
+    {
+        if (audit is null || entry is null || TaskActivity.Describe(entry, before, task) is not { } logged)
+        {
+            return;
+        }
+
+        string subject = TaskActivity.Subject(task);
+        if (byAgent)
+        {
+            await audit.RecordByAgentAsync(task.WorkspaceId, entry.WhoId, entry.Who, logged.Action, subject, logged.Detail, logged.Changes, ct);
+        }
+        else
+        {
+            await audit.RecordInWorkspaceAsync(task.WorkspaceId, entry.WhoId, logged.Action, subject, logged.Detail, logged.Changes, ct);
+        }
     }
 
     /// <summary>Every type and its statuses, in menu order, for the screens and the agent.</summary>
