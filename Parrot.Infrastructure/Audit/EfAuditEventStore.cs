@@ -27,6 +27,15 @@ public sealed class EfAuditEventStore(ApplicationDbContext db) : IAuditEventStor
         }
     }
 
+    public Task<AuditEvent?> FindAsync(Guid id, CancellationToken ct = default) =>
+        db.AuditEvents.FirstOrDefaultAsync(e => e.Id == id, ct);
+
+    public async Task UpdateAsync(AuditEvent e, CancellationToken ct = default)
+    {
+        db.AuditEvents.Update(e);
+        await db.SaveChangesAsync(ct);
+    }
+
     public Task<bool> ExistsAsync(Guid id, CancellationToken ct = default) =>
         db.AuditEvents.AsNoTracking().AnyAsync(e => e.Id == id, ct);
 

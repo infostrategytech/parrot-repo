@@ -210,6 +210,72 @@ public sealed class AuditTrail(
         }
     }
 
+    /// <summary>Most items an import's entry lists; past that it still counts them.</summary>
+    public const int MaxImportListed = 500;
+
+    /// <summary>
+    /// One item of an import (a price list, a spreadsheet, posts) arriving: the import's one entry is made with the
+    /// first, and each after is added to it, so the log shows "Imported 12 items" rather than twelve lines. An item
+    /// delivered twice is counted once.
+    /// </summary>
+    /// <param name="import">The import's entry as the first item would make it: its id is the import's.</param>
+    public async Task RecordImportedItemAsync(AuditImport import, string name, bool added, CancellationToken ct = default)
+    {
+        try
+        {
+            AuditChange item = new(added ? "Added" : "Updated", null, name);
+            if (await store.FindAsync(import.Id, ct) is not { } entry)
+            {
+                await RecordImportedAsync(import with { Changes = [item], Detail = ImportWords(added ? 1 : 0, added ? 0 : 1) }, ct);
+                return;
+            }
+
+            List<AuditChange> items = entry.ChangesJson is { Length: > 0 } json ? JsonSerializer.Deserialize<List<AuditChange>>(json, Json) ?? [] : [];
+            (int addedCount, int updatedCount) = ImportCounts(entry.Detail);
+            if (items.Contains(item) || (items.Any(i => i.To == name) && !added))
+            {
+                return;
+            }
+
+            if (items.Count < MaxImportListed)
+            {
+                items.Add(item);
+            }
+
+            entry.ChangesJson = JsonSerializer.Serialize(items, Json);
+            entry.Detail = ImportWords(addedCount + (added ? 1 : 0), updatedCount + (added ? 0 : 1));
+            await store.UpdateAsync(entry, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Failed(ex, import.Action, import.ActorUserId);
+        }
+    }
+
+    /// <summary>"12 added, 2 updated", leaving out a count of none.</summary>
+    public static string ImportWords(int added, int updated) => (added, updated) switch
+    {
+        (> 0, > 0) => $"{added} added, {updated} updated",
+        (_, > 0) => $"{updated} updated",
+        _ => $"{added} added",
+    };
+
+    private static (int Added, int Updated) ImportCounts(string? detail)
+    {
+        int added = 0, updated = 0;
+        foreach (string part in (detail ?? "").Split(", "))
+        {
+            string[] words = part.Split(' ');
+            if (words.Length == 2 && int.TryParse(words[0], out int n))
+            {
+                if (words[1] == "added") added = n;
+                else if (words[1] == "updated") updated = n;
+            }
+        }
+
+        return (added, updated);
+    }
+
     /// <summary>The business's log, for its owner only (403 otherwise).</summary>
     public async Task<AuditPageResponse> ListAsync(WorkspaceAccess access, AuditQuery query, CancellationToken ct = default)
     {

@@ -95,7 +95,7 @@ public sealed class ApiMobileCatalog(MobileApiSession api, HttpClient catalog) :
     public async Task<CatalogEntry> CreateAsync(CatalogEntry entry, CancellationToken cancellationToken = default)
     {
         SaveItem request = await ToRequestAsync(entry, cancellationToken);
-        CatalogEntry saved = ToEntry(await SendAsync<Item>(HttpMethod.Post, "api/catalog/items", request, cancellationToken));
+        CatalogEntry saved = ToEntry(await SendAsync<Item>(HttpMethod.Post, "api/catalog/items", request, cancellationToken, entry.Import));
         Keep(saved);
         return saved;
     }
@@ -103,7 +103,7 @@ public sealed class ApiMobileCatalog(MobileApiSession api, HttpClient catalog) :
     public async Task SaveAsync(CatalogEntry entry, CancellationToken cancellationToken = default)
     {
         SaveItem request = await ToRequestAsync(entry, cancellationToken);
-        Keep(ToEntry(await SendAsync<Item>(HttpMethod.Put, $"api/catalog/items/{Uri.EscapeDataString(entry.Id)}", request, cancellationToken)));
+        Keep(ToEntry(await SendAsync<Item>(HttpMethod.Put, $"api/catalog/items/{Uri.EscapeDataString(entry.Id)}", request, cancellationToken, entry.Import)));
     }
 
     public async Task SetAvailableAsync(string id, bool available, CancellationToken cancellationToken = default)
@@ -391,14 +391,14 @@ public sealed class ApiMobileCatalog(MobileApiSession api, HttpClient catalog) :
 
     // ---- calls --------------------------------------------------------------
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct, CatalogImportTag? import = null)
     {
-        using HttpResponseMessage response = await SendRawAsync(method, path, body, ct);
+        using HttpResponseMessage response = await SendRawAsync(method, path, body, ct, import);
         return await response.Content.ReadFromJsonAsync<T>(Json, ct)
             ?? throw new HttpRequestException("The catalog returned an empty response.");
     }
 
-    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string path, object? body, CancellationToken ct, CatalogImportTag? import = null)
     {
         if (!Available) throw new NotSupportedException("Products aren't connected on this device yet.");
         Account();
@@ -408,6 +408,7 @@ public sealed class ApiMobileCatalog(MobileApiSession api, HttpClient catalog) :
         string token = api.Current?.Token is { Length: > 0 } current ? current : throw new InvalidOperationException("Sign in to continue.");
         using HttpRequestMessage request = new(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        import?.Stamp(request);
         request.Content = body switch
         {
             null => null,

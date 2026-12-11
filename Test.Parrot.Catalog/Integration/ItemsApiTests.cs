@@ -579,6 +579,25 @@ public class ItemsApiTests
             (change.GetProperty("field").GetString(), change.GetProperty("from").GetString(), change.GetProperty("to").GetString()));
     }
 
+    // Saved as part of an import: the event carries the import, so the log shows the lot as one entry.
+    [PostgresFact]
+    public async Task An_item_saved_in_an_import_says_which_import_and_where_from()
+    {
+        Guid workspace = Guid.NewGuid();
+        Guid import = Guid.NewGuid();
+        using HttpClient owner = _fx.Client(workspace, Owner);
+        owner.DefaultRequestHeaders.Add("X-Yara-Import", import.ToString());
+        owner.DefaultRequestHeaders.Add("X-Yara-Import-Source", "prices.xlsx");
+
+        ItemResponse item = await Add(owner, "Quilted bag", """{"mode":"in_stock","quantity":5}""", "draft");
+
+        string json = await _fx.Database.ScalarAsync<string>(_fx.Database.Relay, workspace,
+            "SELECT json_agg(payload)::text FROM catalog.outbox WHERE aggregate_id = @id AND event_type = 'ItemActivity'",
+            new Npgsql.NpgsqlParameter("id", item.Id));
+        JsonElement added = Assert.Single(JsonDocument.Parse(json).RootElement.EnumerateArray());
+        Assert.Equal((import.ToString(), "prices.xlsx"), (added.GetProperty("import_id").GetString(), added.GetProperty("import_source").GetString()));
+    }
+
     [Fact]
     public void Item_facts_read_as_the_screens_show_them()
     {

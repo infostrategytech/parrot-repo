@@ -25,6 +25,24 @@ public static class CatalogActivity
 {
     public const string ItemActivityType = "ItemActivity";
 
+    /// <summary>
+    /// One item saved as part of an import (it carries import_id): its import, where the items came from, the item's
+    /// name and whether it was added or updated. Null for a save of its own, or an action that isn't one of those.
+    /// </summary>
+    public static (AuditImport Entry, string Name, bool Added)? ToImportedItem(CatalogEventMessage message)
+    {
+        if (ToImport(message) is not { } item
+            || !Guid.TryParse(Text(message.Payload, "import_id"), out Guid importId) || importId == Guid.Empty
+            || item.Action is not (AuditActions.CatalogItemAdded or AuditActions.CatalogItemEdited or AuditActions.CatalogItemPublished))
+        {
+            return null;
+        }
+
+        return (item with { Id = importId, Action = AuditActions.CatalogItemsImported, Subject = Text(message.Payload, "import_source") ?? "an import", Changes = [] },
+            item.Subject ?? "an item",
+            item.Action == AuditActions.CatalogItemAdded);
+    }
+
     /// <summary>The log entry for <paramref name="message"/>, or null when it isn't a person's action on an item.</summary>
     public static AuditImport? ToImport(CatalogEventMessage message)
     {

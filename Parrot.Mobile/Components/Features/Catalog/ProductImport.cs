@@ -16,6 +16,8 @@ public sealed class ProductImport
     public Kind From { get; private set; }
     public List<ReviewDraft> Drafts { get; } = [];
     public ReviewSource? Source { get; private set; }
+    /// <summary>One id for everything brought in this time, so the activity log shows them as one import.</summary>
+    public CatalogImportTag? Tag { get; private set; }
     /// <summary>Posts already brought in: left out the next time posts are chosen.</summary>
     public HashSet<string> Brought { get; } = [];
     /// <summary>Posts the person has seen or put off: not offered again as new.</summary>
@@ -31,6 +33,7 @@ public sealed class ProductImport
         Drafts.Clear();
         Drafts.AddRange(drafts);
         Source = source;
+        Tag = CatalogImportTag.For(source);
     }
 
     public ReviewDraft? Find(string key) => Drafts.FirstOrDefault(draft => draft.Key == key);

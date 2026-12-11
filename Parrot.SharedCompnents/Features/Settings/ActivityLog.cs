@@ -248,6 +248,7 @@ public static class ActivityWords
             "catalog.item_published" => $"Published {s}",
             "catalog.item_deleted" => $"Deleted {s}",
             "catalog.item_availability" => $"Changed whether {s} is available",
+            "catalog.items_imported" => d.Length > 0 ? $"Imported items from {s}: {d}" : $"Imported items from {s}",
             "catalog.imported" => d.Length > 0 ? $"Brought in the {s}: {d}" : $"Brought in the {s}",
             "tasks.created" => d.Length > 0 ? $"Added a task ({d}): {s}" : $"Added a task: {s}",
             "tasks.raised" => d.Length > 0 ? $"Raised a task from a chat ({d}): {s}" : $"Raised a task from a chat: {s}",

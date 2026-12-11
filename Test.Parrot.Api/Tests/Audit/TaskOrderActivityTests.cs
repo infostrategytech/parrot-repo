@@ -13,6 +13,7 @@ using Parrot.Application.Teams;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Enums;
 using Parrot.Web.Features.Settings;
+using Test.Parrot.Api.Tests.Services.Auth;
 using Test.Parrot.Api.Tests.Services.Payments;
 using Test.Parrot.Api.Tests.Services.Tasks;
 using Test.Parrot.Api.Tests.Services.Teams;
@@ -224,6 +225,45 @@ public class TaskOrderActivityTests
         Assert.Equal("Nothing changed", WhatsAppCatalogueSyncService.ImportWords(0, 0, 0, 0));
     }
 
+    [Fact]
+    public async Task Items_brought_in_together_are_one_entry_that_counts_them_once_each()
+    {
+        MemoryAuditStore store = new();
+        Mock<UserManager<ApplicationUser>> users = new(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
+        users.Setup(u => u.FindByIdAsync("ada")).ReturnsAsync(new ApplicationUser { Id = "ada", FirstName = "Ada", LastName = "Obi" });
+        Mock<ITeamRepository> grants = new();
+        grants.Setup(t => t.ListGrantsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync([]);
+        AuditTrail trail = new(store, users.Object, grants.Object, new FakeWorkspaceRepository(), new FakeClient(), TimeProvider.System,
+            Mock.Of<global::Parrot.Application.Logging.IAppLogger<AuditTrail>>());
+        Guid import = Guid.NewGuid();
+        Guid workspace = Guid.NewGuid();
+
+        CatalogEventMessage Saved(string action, string name, Guid? importId = null) => new(Guid.NewGuid(), Owner, workspace, "ada", "ItemActivity", DateTime.UtcNow,
+            JsonSerializer.SerializeToElement(new { action, name, import_id = importId ?? import, import_source = "prices.xlsx", client = "mobile" }));
+
+        foreach (CatalogEventMessage message in new[]
+        {
+            Saved("added", "Quilted bag"), Saved("added", "Tote"), Saved("added", "Tote"), // the second Tote: delivered twice
+            Saved("published", "Clutch"),
+        })
+        {
+            (AuditImport entry, string name, bool added) = CatalogActivity.ToImportedItem(message)!.Value;
+            await trail.RecordImportedItemAsync(entry, name, added);
+        }
+
+        AuditEvent logged = Assert.Single(store.Events);
+        Assert.Equal((import, AuditActions.CatalogItemsImported, "prices.xlsx", "2 added, 1 updated", "Ada Obi", "mobile"),
+            (logged.Id, logged.Action, logged.Subject, logged.Detail, logged.ActorName, logged.Client));
+        Assert.Equal(
+            [new AuditChange("Added", null, "Quilted bag"), new AuditChange("Added", null, "Tote"), new AuditChange("Updated", null, "Clutch")],
+            AuditTrail.ToResponse(logged).Changes);
+
+        // A save of its own, or a delete, stays an entry of its own.
+        JsonElement own = JsonSerializer.SerializeToElement(new { action = "added", name = "Belt" });
+        Assert.Null(CatalogActivity.ToImportedItem(new CatalogEventMessage(Guid.NewGuid(), Owner, workspace, "ada", "ItemActivity", DateTime.UtcNow, own)));
+        Assert.Null(CatalogActivity.ToImportedItem(Saved("deleted", "Tote")));
+    }
+
     // ---------------------------------------------------------------- Sentences
 
     [Fact]
@@ -243,6 +283,7 @@ public class TaskOrderActivityTests
         Assert.Equal("Booked Braids for Wed 2 Dec 2026, 10:00–11:00 (Africa/Lagos)", Say("bookings.created", "Braids", "Wed 2 Dec 2026, 10:00–11:00 (Africa/Lagos)"));
         Assert.Equal("Changed whether Quilted bag is available", Say("catalog.item_availability", "Quilted bag"));
         Assert.Equal("Brought in the WhatsApp catalogue: 3 added", Say("catalog.imported", "WhatsApp catalogue", "3 added"));
+        Assert.Equal("Imported items from prices.xlsx: 12 added, 2 updated", Say("catalog.items_imported", "prices.xlsx", "12 added, 2 updated"));
 
         Assert.Equal((ActivityArea.Tasks, ActivityArea.Orders, ActivityArea.Bookings),
             (ActivityWords.AreaOf("tasks.created"), ActivityWords.AreaOf("orders.paid"), ActivityWords.AreaOf("bookings.cancelled")));

@@ -80,6 +80,12 @@ public static class AuditActions
     /// <summary>The WhatsApp catalogue was brought in. Subject: the number; detail: how many added, updated, removed.</summary>
     public const string CatalogImported = "catalog.imported";
 
+    /// <summary>
+    /// Items brought in together from a price list, a spreadsheet or posts: one entry for the lot. Subject: where they
+    /// came from; detail: how many added and updated; changes: each item, as Added or Updated.
+    /// </summary>
+    public const string CatalogItemsImported = "catalog.items_imported";
+
     // Tasks: from each task's own history, so a change is logged as it was saved. The subject is the task
     // ("Blue bag for Ada (T-12)"); orders, quotes, bookings, refunds and complaints are tasks of their type.
     public const string TaskCreated = "tasks.created";

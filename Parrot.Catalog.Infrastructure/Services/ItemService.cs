@@ -102,6 +102,8 @@ public sealed class ItemService : AdminServiceBase, IItemService
             changes = (changes ?? []).Select(c => new { field = c.Field, from = c.From, to = c.To }),
             client = Tenant.Client,
             device = Tenant.Device,
+            import_id = Tenant.Import?.Id,
+            import_source = Tenant.Import?.Source,
         });
 
     // An item's photos live under the workspace's own prefix, which the media table also requires.

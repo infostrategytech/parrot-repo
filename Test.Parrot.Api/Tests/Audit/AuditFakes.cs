@@ -28,6 +28,14 @@ internal sealed class MemoryAuditStore : IAuditEventStore
 
     public Task<bool> ExistsAsync(Guid id, CancellationToken ct = default) => Task.FromResult(Events.Any(e => e.Id == id));
 
+    public Task<AuditEvent?> FindAsync(Guid id, CancellationToken ct = default) => Task.FromResult(Events.FirstOrDefault(e => e.Id == id));
+
+    public Task UpdateAsync(AuditEvent e, CancellationToken ct = default)
+    {
+        if (Fail) throw new InvalidOperationException("The database is down.");
+        return Task.CompletedTask;
+    }
+
     public Task<(IReadOnlyList<AuditEvent> Items, int Total, IReadOnlyList<AuditEvent> Actors)> ListAsync(
         string ownerId, AuditQuery query, DateTime now, CancellationToken ct = default)
     {

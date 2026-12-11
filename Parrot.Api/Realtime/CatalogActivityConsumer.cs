@@ -24,6 +24,14 @@ public sealed class CatalogActivityConsumer(
 
     private async Task HandleAsync(CatalogEventMessage message, CancellationToken ct)
     {
+        // Items brought in together are one entry for the lot; anything else is an entry of its own.
+        if (CatalogActivity.ToImportedItem(message) is { } item)
+        {
+            using IServiceScope grouped = scopes.CreateScope();
+            await grouped.ServiceProvider.GetRequiredService<AuditTrail>().RecordImportedItemAsync(item.Entry, item.Name, item.Added, ct);
+            return;
+        }
+
         if (CatalogActivity.ToImport(message) is not { } import)
         {
             return;

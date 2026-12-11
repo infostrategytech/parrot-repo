@@ -128,9 +128,40 @@ public sealed class ItemAnswer
 }
 
 /// <summary>One thing the business sells, as the owner thinks of it.</summary>
+/// <summary>
+/// Items brought in together (a price list, a spreadsheet, posts): one id for the lot and where they came from, so
+/// the activity log shows one "Imported 12 items from a spreadsheet" rather than twelve "Added" lines. Sent with each
+/// item's save as <see cref="Header"/> and <see cref="SourceHeader"/>; never kept on the item.
+/// </summary>
+public sealed record CatalogImportTag(Guid Id, string Source)
+{
+    public const string Header = "X-Yara-Import";
+    public const string SourceHeader = "X-Yara-Import-Source";
+
+    /// <summary>A new import, named for where its items came from, as the review screen says it.</summary>
+    public static CatalogImportTag For(ConceptE.ReviewSource? source) => new(Guid.NewGuid(), source?.List switch
+    {
+        ConceptE.ImportSource.Photo => "a photo of a price list",
+        ConceptE.ImportSource.Sheet => source.FileName is { Length: > 0 } file ? file : "a spreadsheet",
+        ConceptE.ImportSource.Paste => "pasted text",
+        _ => "posts",
+    });
+
+    /// <summary>Puts the tag on a request to the catalog.</summary>
+    public void Stamp(System.Net.Http.HttpRequestMessage request)
+    {
+        request.Headers.TryAddWithoutValidation(Header, Id.ToString("D"));
+        // Headers are ASCII: anything else in a file's name is dropped rather than refused.
+        request.Headers.TryAddWithoutValidation(SourceHeader, new string([.. Source.Where(c => c is >= ' ' and <= '~').Take(80)]));
+    }
+}
+
 public sealed class CatalogEntry
 {
     public string Id { get; set; } = "";
+
+    /// <summary>Set while it's being brought in with others (see <see cref="CatalogImportTag"/>); null otherwise.</summary>
+    public CatalogImportTag? Import { get; set; }
     public CatalogKind Kind { get; set; } = CatalogKind.Product;
     public CatalogStatus Status { get; set; } = CatalogStatus.Draft;
     public CatalogEditorDraft? EditorDraft { get; set; }
@@ -278,6 +309,7 @@ public sealed class CatalogEntry
         Related = [.. Related], Negotiable = Negotiable, LowestPrice = LowestPrice, NeverClaim = [.. NeverClaim], HumanHandoffNote = HumanHandoffNote,
         DeliveryNote = DeliveryNote, ReturnsNote = ReturnsNote, Unanswered = [.. Unanswered], UpdatedAt = UpdatedAt,
         Ai = Ai, AiPhotos = [.. AiPhotos], AiTextReason = AiTextReason, AiReportedAt = AiReportedAt,
+        Import = Import,
     };
 }
 
