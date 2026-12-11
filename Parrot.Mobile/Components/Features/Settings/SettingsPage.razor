@@ -4,6 +4,7 @@
 @inject IJSRuntime JS
 @inject MobileHostState Host
 @inject IMobileBusinessProfile BusinessProfile
+@inject Parrot.Web.Features.Settings.IActivityLog ActivityLog
 
 <PageTitle>@MobileBrand.PageTitle(IsAppearance ? "Appearance" : "Settings")</PageTitle>
 
@@ -36,6 +37,10 @@
             <Typography TextStyle="TextStyle.Small12Medium" As="h2" Prose Class="mobile-settings__subtle" id="mobile-settings-business">Business</Typography>
             <MobileMenuRow Label="Business profile" Description="@(BusinessProfile.DetailsAvailable ? "Name, logo, hours and contact details" : "Workspace name and logo")" Href="@MobileRoutes.BusinessProfile" Glyph="IconName.RiStore2Fill" />
             <MobileMenuRow Label="Plans &amp; billing" Description="Your plan, usage and invoices" Href="@MobileRoutes.Billing" Glyph="IconName.RiBankCardFill" />
+            @if (ActivityLog.Available)
+            {
+                <MobileMenuRow Label="Activity log" Description="Who changed what, and when" Href="@MobileRoutes.ActivityLog" Glyph="IconName.RiFileList3Fill" />
+            }
         </section>
     }
 </div>

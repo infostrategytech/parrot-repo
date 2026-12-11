@@ -383,6 +383,8 @@ else
     private bool _listOpen;
     // What's being reviewed, and where it came from.
     private List<ReviewDraft> _review = [];
+    // One id for everything on this review, so the activity log shows the items as one import.
+    private CatalogImportTag? _importTag;
     private ReviewSource _reviewSource = new(null, []);
     private List<CatalogEntry>? _pendingDelete;
 
@@ -975,6 +977,7 @@ else
         _justAdded.Clear();
         _justUpdated.Clear();
         _reviewSource = ReviewSource.Posts(drafts.Select(draft => draft.Post!).Where(post => post is not null));
+        _importTag = CatalogImportTag.For(_reviewSource);
         _mode = Mode.Review;
     }
 
@@ -983,6 +986,7 @@ else
         _listOpen = false;
         _review = [.. read.Drafts];
         _reviewSource = read.Source;
+        _importTag = CatalogImportTag.For(read.Source);
         _justAdded.Clear();
         _justUpdated.Clear();
         _mode = Mode.Review;
@@ -1024,6 +1028,7 @@ else
     {
         _mode = Mode.List;
         _review = [];
+        _importTag = null;
         _composing = null;
         _linked = null;
     }
@@ -1073,6 +1078,7 @@ else
         if (CatalogReadiness.Issue(entry) is { } issue) return issue;
         entry.Status = CatalogStatus.Live;
         entry.EditorDraft = null;
+        entry.Import = _importTag;
         var isNew = string.IsNullOrEmpty(entry.Id) || _items.All(item => item.Id != entry.Id);
         try
         {

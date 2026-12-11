@@ -26,18 +26,18 @@ public class RequestContextMiddleware
         requestContext.HttpMethod = context.Request.Method;
         requestContext.RequestPath = context.Request.Path.Value;
         requestContext.UserAgent = context.Request.Headers.UserAgent.ToString();
+        requestContext.Client = RequestClients.Of(context);
 
         context.Response.Headers.TryAdd(CorrelationIdHeader, correlationId);
 
         Stopwatch stopwatch = Stopwatch.StartNew();
 
-        // Only the correlation id goes on every line of the request; the trace id
-        // and request path are already added by ASP.NET Core. A message-template
-        // scope, not a dictionary, so the console prints its value rather than
-        // its type name.
-        using (_logger.BeginScope("CorrelationId:{CorrelationId}", correlationId))
+        // The correlation id and the app it came from (web or mobile) go on every line of the request; the trace id
+        // and request path are already added by ASP.NET Core. A message-template scope, not a dictionary, so the
+        // console prints its values rather than its type name.
+        using (_logger.BeginScope("CorrelationId:{CorrelationId} Client:{Client}", correlationId, requestContext.Client))
         {
-            _logger.LogInformation("HTTP {HttpMethod} {RequestPath} started", requestContext.HttpMethod, requestContext.RequestPath);
+            _logger.LogInformation("HTTP {HttpMethod} {RequestPath} started from {Client}", requestContext.HttpMethod, requestContext.RequestPath, requestContext.Client);
 
             await _next(context);
 

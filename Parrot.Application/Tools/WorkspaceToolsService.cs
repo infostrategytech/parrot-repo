@@ -16,7 +16,8 @@ public sealed class WorkspaceToolsService(
     IAgentOrchestratorClient orchestrator,
     IOptions<GoogleCalendarSettings> googleCalendar,
     IOptions<CalendlySettings> calendly,
-    IAppLogger<WorkspaceToolsService> logger)
+    IAppLogger<WorkspaceToolsService> logger,
+    Parrot.Application.Audit.IAuditTrail? audit = null)
 {
     // The same words for a missing row and another workspace's, so ids can't be probed.
     public const string ConnectionNotFound = "Tool connection not found.";
@@ -93,6 +94,11 @@ public sealed class WorkspaceToolsService(
             connectionId,
             connection.ToolId,
             userId);
+        if (audit is not null)
+        {
+            await audit.RecordInWorkspaceAsync(workspaceId, userId, Parrot.Application.Audit.AuditActions.ToolDisconnected,
+                ToolCatalog.DisplayName(connection.ToolId, connection.AccountName), ct: ct);
+        }
     }
 
     /// <summary>Saves the AllowDoubleBooking toggle on an already-connected Google Calendar. Returns the updated connection.</summary>

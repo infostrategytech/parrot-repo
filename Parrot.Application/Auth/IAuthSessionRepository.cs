@@ -37,6 +37,9 @@ public interface IAuthClientContext
     string? DeviceName { get; }
 
     string? IpAddress { get; }
+
+    /// <summary>The signed-in person making the request, if any (for the activity log).</summary>
+    string? UserId => null;
 }
 
 /// <summary>Outside a request (tests, background work): nothing known about the client.</summary>

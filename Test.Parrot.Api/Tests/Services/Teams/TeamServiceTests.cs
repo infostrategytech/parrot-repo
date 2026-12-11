@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Moq;
+using Parrot.Application.Audit;
 using Parrot.Application.DTOs.Teams;
 using Parrot.Application.Email;
 using Parrot.Application.Logging;
@@ -21,6 +22,7 @@ public class TeamServiceTests
     private readonly FakeWorkspaceRepository _workspaces = new();
     private readonly FakeTeamRepository _team = new();
     private readonly RecordingUnitOfWork UnitOfWork = new();
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
     private readonly Mock<UserManager<ApplicationUser>> _users;
     private readonly Mock<IEmailService> _email = new();
     private readonly WorkspaceAccessService _access;
@@ -63,7 +65,7 @@ public class TeamServiceTests
             BaseUrl = "https://app.example.com",
         };
         return new TeamService(_team, _workspaces, _access, _users.Object, _email.Object, Options.Create(settings), env.Object, TeamFixture.InviteTokens(),
-            TimeProvider.System, Mock.Of<IAppLogger<TeamService>>(), UnitOfWork);
+            TimeProvider.System, Mock.Of<IAppLogger<TeamService>>(), UnitOfWork, _audit);
     }
 
     private async Task<WorkspaceAccess> OwnerAccess() => (await _access.GetAsync(Owner, "ws-1"))!;
@@ -139,6 +141,99 @@ public class TeamServiceTests
 
         await Assert.ThrowsAsync<ForbiddenException>(() => Sut().InviteAsync(member, "ada", Invite("bob@example.com", Grant("ws-1"))));
         await Assert.ThrowsAsync<ForbiddenException>(() => Sut().GetTeamAsync(member));
+    }
+
+    // ---------------------------------------------------------------- Activity log
+
+    [Fact]
+    public async Task TheActivityLog_RecordsTheInvite_TheJoin_TheAccessChange_AndTheRemoval_InTheOwnersBusiness()
+    {
+        Account("ada", "Ada@Example.com", "Ada");
+        await Sut().InviteAsync(await OwnerAccess(), Owner, Invite("ada@example.com", Grant("ws-2", WorkspaceRoles.Analyst, [WorkspaceChannels.Instagram])));
+        await Sut().AcceptInviteAsync("ada", TokenFromEmail());
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant(null, WorkspaceRoles.ConversationManager)] });
+        await Sut().RemoveMemberAsync(await OwnerAccess(), "ada");
+
+        var invited = _audit.Single(AuditActions.TeamInvited);
+        Assert.Equal((Owner, Owner, "Ada Obi (ada@example.com)", "Analyst"), (invited.OwnerId, invited.Actor, invited.Subject, invited.Detail));
+        Assert.Equal("Analyst in Catering, Instagram only", Assert.Single(invited.Changes!).To);
+
+        // Joining is the person invited's own doing, logged in the owner's business.
+        var joined = _audit.Single(AuditActions.TeamJoined);
+        Assert.Equal((Owner, "ada", "Analyst"), (joined.OwnerId, joined.Actor, joined.Detail));
+
+        // A new role and a new reach: two events, the role on its own.
+        var role = _audit.Single(AuditActions.TeamRoleChanged);
+        Assert.Equal(("Ada", new AuditChange("Role", "Analyst", "Conversation Manager")), (role.Subject, Assert.Single(role.Changes!)));
+
+        var changed = _audit.Single(AuditActions.TeamAccessChanged);
+        Assert.Equal("Ada", changed.Subject);
+        Assert.Equal(new AuditChange("Access", "Analyst in Catering, Instagram only", "Conversation Manager in all workspaces, all channels"),
+            Assert.Single(changed.Changes!));
+
+        var removed = _audit.Single(AuditActions.TeamRemoved);
+        Assert.Equal(("Ada", "Conversation Manager in all workspaces, all channels", null as string), (removed.Subject, removed.Changes![0].From, removed.Changes[0].To));
+    }
+
+    [Fact]
+    public async Task TheActivityLog_RecordsResendingAndWithdrawingAnInvite_AndNothingForARefusedOne()
+    {
+        WorkspaceAccess owner = await OwnerAccess();
+        await Sut().InviteAsync(owner, Owner, Invite("ada@example.com", Grant("ws-1")));
+        await Assert.ThrowsAsync<ConflictException>(() => Sut().InviteAsync(owner, Owner, Invite("ada@example.com", Grant("ws-1"))));
+        await Sut().ResendInviteAsync(await OwnerAccess(), Owner, _team.Invites[0].Id);
+        await Sut().RevokeInviteAsync(await OwnerAccess(), _team.Invites[0].Id);
+
+        Assert.Equal(
+            [AuditActions.TeamInvited, AuditActions.TeamInviteResent, AuditActions.TeamInviteWithdrawn],
+            _audit.Entries.Select(e => e.Action));
+        Assert.All(_audit.Entries, e => Assert.Equal("Ada Obi (ada@example.com)", e.Subject));
+    }
+
+    [Fact]
+    public async Task TheActivityLog_RecordsARolesLife_WithWhatChangedInIt()
+    {
+        var created = await Sut().CreateRoleAsync(await OwnerAccess(), new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView] });
+        await Sut().UpdateRoleAsync(await OwnerAccess(), created.Id, new SaveRoleRequest { Name = "Sales", Permissions = [WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsReply] });
+        await Sut().DeleteRoleAsync(await OwnerAccess(), created.Id);
+
+        Assert.Equal("Closers", _audit.Single(AuditActions.TeamRoleCreated).Subject);
+        var edited = _audit.Single(AuditActions.TeamRoleEdited);
+        Assert.Equal("Sales", edited.Subject);
+        Assert.Equal([new AuditChange("Name", "Closers", "Sales")], edited.Changes);
+
+        // A permission given is its own event, saying who it reaches.
+        var granted = _audit.Single(AuditActions.TeamPermissionsGranted);
+        Assert.Equal(("Sales", "0 people have this role"), (granted.Subject, granted.Detail));
+        Assert.Equal(new AuditChange("Permissions", null, "Send manual replies"), Assert.Single(granted.Changes!));
+        Assert.DoesNotContain(_audit.Entries, e => e.Action == AuditActions.TeamPermissionsRevoked);
+        Assert.Equal("Sales", _audit.Single(AuditActions.TeamRoleDeleted).Subject);
+    }
+
+    [Fact]
+    public async Task TheActivityLog_RecordsPermissionsTakenAway_AndNothingForASaveThatChangesNothing()
+    {
+        var created = await Sut().CreateRoleAsync(await OwnerAccess(), new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsReply] });
+        await Sut().UpdateRoleAsync(await OwnerAccess(), created.Id, new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsReply] });
+        await Sut().UpdateRoleAsync(await OwnerAccess(), created.Id, new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView] });
+
+        Assert.Equal([AuditActions.TeamRoleCreated, AuditActions.TeamPermissionsRevoked], _audit.Entries.Select(e => e.Action));
+        Assert.Equal(new AuditChange("Permissions", "Send manual replies", null), Assert.Single(_audit.Single(AuditActions.TeamPermissionsRevoked).Changes!));
+    }
+
+    [Fact]
+    public async Task TheActivityLog_ChangingOnlyWhereAMemberReaches_IsAnAccessChange_NotARoleChange()
+    {
+        Account("ada", "Ada@Example.com", "Ada");
+        await Sut().InviteAsync(await OwnerAccess(), Owner, Invite("ada@example.com", Grant("ws-2", WorkspaceRoles.Analyst)));
+        await Sut().AcceptInviteAsync("ada", TokenFromEmail());
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant("ws-1", WorkspaceRoles.Analyst)] });
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant("ws-1", WorkspaceRoles.ConversationManager)] });
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant("ws-1", WorkspaceRoles.ConversationManager)] });
+
+        Assert.Equal(new AuditChange("Access", "Analyst in Catering, all channels", "Analyst in Bakery, all channels"),
+            Assert.Single(_audit.Single(AuditActions.TeamAccessChanged).Changes!));
+        Assert.Equal(new AuditChange("Role", "Analyst", "Conversation Manager"), Assert.Single(_audit.Single(AuditActions.TeamRoleChanged).Changes!));
     }
 
     [Fact]

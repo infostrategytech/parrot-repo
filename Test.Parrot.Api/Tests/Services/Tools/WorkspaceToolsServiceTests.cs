@@ -56,6 +56,8 @@ public sealed class WorkspaceToolsServiceTests
     public async Task DisconnectAsync_WithTheRevisionRead_RemovesTheConnectionAndItsToken()
     {
         await Service().DisconnectAsync(Mine, "owner", _calendar.Id, _calendar.Revision, default);
+        Assert.Equal((Mine, "owner", "Google Calendar (calendar@example.test)"),
+            (_audit.Single(global::Parrot.Application.Audit.AuditActions.ToolDisconnected).WorkspaceId, _audit.Entries[0].Actor, _audit.Entries[0].Subject));
 
         Assert.Equal([_theirCalendar], _repository.Connections);
     }
@@ -95,6 +97,8 @@ public sealed class WorkspaceToolsServiceTests
         Revision = 2,
     };
 
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
+
     private WorkspaceToolsService Service() =>
-        new(_repository, new FakeAgentOrchestratorClient(), Options.Create(_settings), Options.Create(new CalendlySettings()), new NullAppLogger<WorkspaceToolsService>());
+        new(_repository, new FakeAgentOrchestratorClient(), Options.Create(_settings), Options.Create(new CalendlySettings()), new NullAppLogger<WorkspaceToolsService>(), _audit);
 }

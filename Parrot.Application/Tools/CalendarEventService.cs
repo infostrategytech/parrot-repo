@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Parrot.Application.Audit;
 using Parrot.Application.Contracts.CalendarEvents;
 using Parrot.Application.Conversations;
 using Parrot.Application.Logging;
@@ -22,7 +23,8 @@ public sealed class CalendarEventService(
     IGoogleAccessTokens tokens,
     IGoogleCalendarClient calendar,
     TimeProvider clock,
-    IAppLogger<CalendarEventService> logger)
+    IAppLogger<CalendarEventService> logger,
+    IAuditTrail? audit = null)
 {
     public const int MaxTitle = 200;
     public const int MaxNotes = 4000;
@@ -191,6 +193,11 @@ public sealed class CalendarEventService(
         logger.LogInformation("Calendar event added. WorkspaceId={WorkspaceId} EventId={EventId} ChannelConnectionId={ChannelConnectionId} UserId={UserId}",
             workspaceId, saved.Id, channelConnectionId, userId);
         await AddNoteAsync(workspaceId, channelConnectionId, customer, saved, wanted, userId, authorName, ct);
+        if (audit is not null)
+        {
+            await audit.RecordInWorkspaceAsync(workspaceId, userId, AuditActions.BookingCreated, saved.Title,
+                string.Create(CultureInfo.InvariantCulture, $"{wanted.Start:ddd d MMM yyyy, HH:mm}–{wanted.End:HH:mm} ({saved.TimeZone})"), ct: ct);
+        }
         return ToResponse(saved);
     }
 
@@ -314,6 +321,10 @@ public sealed class CalendarEventService(
         ToolMetrics.CalendarEvent("cancelled");
         logger.LogInformation("Calendar event cancelled. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
         await AddCancelNoteAsync(workspaceId, ev, userId, authorName, ct);
+        if (audit is not null)
+        {
+            await audit.RecordInWorkspaceAsync(workspaceId, userId, AuditActions.BookingCancelled, ev.Title, $"{FormatEventWhen(ev)} ({ev.TimeZone})", ct: ct);
+        }
     }
 
     public async Task<CalendarEventResponse> RescheduleAsync(
@@ -390,6 +401,8 @@ public sealed class CalendarEventService(
             }
         }
 
+        // When it was, for the log: read before anything saves the new time.
+        string was = $"{FormatEventWhen(ev)} ({ev.TimeZone})";
         try
         {
             await UpdateWithRetryAsync(workspaceId, connection, ev.Id.ToString("N"), newTime.Start, newTime.End, newTime.Zone.Id, ct);
@@ -425,6 +438,12 @@ public sealed class CalendarEventService(
         ToolMetrics.CalendarEvent("rescheduled");
         logger.LogInformation("Calendar event rescheduled. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
         await AddRescheduleNoteAsync(workspaceId, ev, newTime, userId, authorName, ct);
+        if (audit is not null)
+        {
+            string now = string.Create(CultureInfo.InvariantCulture, $"{newTime.Start:ddd d MMM yyyy, HH:mm}–{newTime.End:HH:mm} ({ev.TimeZone})");
+            await audit.RecordInWorkspaceAsync(workspaceId, userId, AuditActions.BookingRescheduled, ev.Title, now,
+                [new AuditChange("Time", was, now)], ct);
+        }
         return ToResponse(ev);
     }
 

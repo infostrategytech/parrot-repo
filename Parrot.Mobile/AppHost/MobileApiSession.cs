@@ -269,7 +269,8 @@ public sealed class MobileApiSession
     public string? Absolute(string? url) =>
         url is null || Uri.IsWellFormedUriString(url, UriKind.Absolute) ? url : new Uri(Http.BaseAddress ?? MobileBackend.Address, url).ToString();
 
-    private static string DeviceName()
+    /// <summary>The phone's name as the API shows it in the person's devices and the activity log ("Samsung SM-A515F").</summary>
+    internal static string DeviceName()
     {
         try
         {

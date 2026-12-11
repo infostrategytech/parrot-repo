@@ -707,6 +707,14 @@ builder.Services.AddSingleton<Parrot.Api.Realtime.RedisAccessCacheBroadcast>();
 builder.Services.AddSingleton<Parrot.Application.Teams.IAccessCacheBroadcast>(sp => sp.GetRequiredService<Parrot.Api.Realtime.RedisAccessCacheBroadcast>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Parrot.Api.Realtime.RedisAccessCacheBroadcast>());
 builder.Services.AddScoped<Parrot.Application.Teams.ITeamService, Parrot.Application.Teams.TeamService>();
+// The activity log: what people change in a business, who and where from (see AuditTrail).
+builder.Services.AddScoped<Parrot.Application.Audit.IAuditEventStore, Parrot.Infrastructure.Audit.EfAuditEventStore>();
+builder.Services.AddScoped<Parrot.Application.Audit.AuditTrail>();
+builder.Services.AddScoped<Parrot.Application.Audit.IAuditTrail>(sp => sp.GetRequiredService<Parrot.Application.Audit.AuditTrail>());
+builder.Services.AddScoped<Parrot.Application.Audit.InviteExpiries>();
+builder.Services.AddHostedService<Parrot.Api.Realtime.InviteExpiryLogService>();
+builder.Services.AddScoped<Parrot.Application.Conversations.InboxActivity>();
+builder.Services.AddScoped<Parrot.Application.Payments.OrderActivity>();
 builder.Services.AddSingleton<Parrot.Application.Teams.InviteTokens>();
 builder.Services.AddScoped<Parrot.Application.Teams.IInviteSignUpService, Parrot.Application.Teams.InviteSignUpService>();
 
@@ -833,6 +841,8 @@ builder.Services.AddSingleton<Parrot.Api.Realtime.RealtimeAudience>();
 builder.Services.AddSingleton<Parrot.Api.Realtime.IRealtimeAudience>(sp => sp.GetRequiredService<Parrot.Api.Realtime.RealtimeAudience>());
 builder.Services.AddSingleton<Parrot.Api.Realtime.AgentEventsRouter>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.AgentEventsConsumer>();
+// Products & Services changes, from the catalog service's events, into the activity log.
+builder.Services.AddHostedService<Parrot.Api.Realtime.CatalogActivityConsumer>();
 
 // Controllers & OpenAPI
 // The media endpoint is served cross-origin (the web app and API are on different domains).

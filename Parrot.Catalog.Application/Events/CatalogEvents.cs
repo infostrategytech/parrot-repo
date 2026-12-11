@@ -20,6 +20,14 @@ public static class CatalogEventTypes
     /// <summary>The item was deleted or retired and should leave any index.</summary>
     public const string ItemRemoved = "ItemRemoved";
 
+    /// <summary>
+    /// A person added, edited, published or deleted an item on the Products &amp; Services screens: one per action
+    /// (however many rows it wrote), named, for the business's activity log. On catalog.events; Parrot's
+    /// MessageProcessor turns it into a log entry. Payload: action (added, edited, published, deleted), name,
+    /// changes [{field, from, to}], client (web, mobile, unknown) and device.
+    /// </summary>
+    public const string ItemActivity = "ItemActivity";
+
     /// <summary>Whole-item events go to their own topic, so indexers don't read every row change.</summary>
     public static bool IsItemEvent(string type) => type is ItemChanged or ItemRemoved;
 

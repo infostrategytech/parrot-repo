@@ -184,11 +184,37 @@ public class WhatsAppConnectionServiceTests
         _repository.Verify(r => r.AddAsync(It.IsAny<WhatsAppConnection>()), Times.Never);
     }
 
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
+
     private WhatsAppConnectionService CreateService(string baseUrl = "https://api.example.com/") =>
         new(_repository.Object, _protector,
             Mock.Of<IConnectionSourceSyncService>(),
             Mock.Of<IAppLogger<WhatsAppConnectionService>>(),
-            Options.Create(new WhatsAppSettings { WebhookBaseUrl = baseUrl }));
+            Options.Create(new WhatsAppSettings { WebhookBaseUrl = baseUrl }),
+            _audit);
+
+    [Fact]
+    public async Task TheActivityLog_RecordsAConnection_ItsReturn_AndItsDisconnect_ButNotADisconnectThatChangesNothing()
+    {
+        _repository.Setup(r => r.AddAsync(It.IsAny<WhatsAppConnection>())).Returns(Task.CompletedTask);
+        await CreateService().CreateAsync("owner", new() { Name = " Support ", DisplayPhoneNumber = "+234 801 234 5678" });
+
+        WhatsAppConnection connection = Connection();
+        _repository.Setup(r => r.GetByOwnerAndIdAsync("owner", connection.Id)).ReturnsAsync(connection);
+        await CreateService().DisableAsync("owner", connection.Id);
+        connection.DisabledAt = DateTime.UtcNow;
+        await CreateService().DisableAsync("owner", connection.Id);
+
+        // Connecting again brings the disabled one back: that is a connection too.
+        _repository.Setup(r => r.GetByOwnerAsync("owner")).ReturnsAsync([connection]);
+        await CreateService().CreateAsync("owner", new() { Name = "Support" });
+
+        Assert.Equal(
+            [(global::Parrot.Application.Audit.AuditActions.ChannelConnected, "WhatsApp (Support, +234 801 234 5678)"),
+             (global::Parrot.Application.Audit.AuditActions.ChannelDisconnected, "WhatsApp (Support)"),
+             (global::Parrot.Application.Audit.AuditActions.ChannelConnected, "WhatsApp (Support)")],
+            _audit.Entries.Select(e => (e.Action, e.Subject)));
+    }
 
     [Fact]
     public async Task Create_GeneratesIndependentCredentialsAndStoresOnlyEncryptedToken()

@@ -349,7 +349,7 @@ public partial class ProductImportPage
             foreach (var draft in drafts)
             {
                 var entry = draft.Item.Copy();
-                entry.Status = CatalogStatus.Live; entry.EditorDraft = null;
+                entry.Status = CatalogStatus.Live; entry.EditorDraft = null; entry.Import = Import.Tag;
                 if (draft.Update && draft.Match is not null) { await Store.SaveAsync(entry, _life.Token); updated++; }
                 else { entry.Id = string.Empty; await Store.CreateAsync(entry, _life.Token); added++; }
                 Import.Drafts.Remove(draft);

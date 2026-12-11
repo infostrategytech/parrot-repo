@@ -27,7 +27,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     IWhatsAppConnectionRepository connections, IFacebookConnectionRepository facebook,
     ITikTokConnectionRepository tikTokConnections, IInstagramConnectionRepository instagram,
     IHumanTakeoverStore humanTakeover, IAgentOrchestratorClient orchestrator, IMemoryCache cache,
-    IAiOperationsService operations, IAppLogger<ConversationsController> logger) : ControllerBase
+    IAiOperationsService operations, IAppLogger<ConversationsController> logger, InboxActivity? inbox = null) : ControllerBase
 {
     // The AI service's agents for the workspace, shared for 30 s: they rarely change, and every inbox read needs them.
     private async Task<T> CachedAsync<T>(string key, Func<Task<T>> read) where T : class
@@ -182,6 +182,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     {
         await EnsureConnectionOwnedAsync(connectionId, cancellationToken);
         await flags.SetPinnedAsync(Reader, connectionId, sender, request.Pinned, cancellationToken);
+        if (inbox is not null) await inbox.PinnedAsync(Owner, connectionId, sender, request.Pinned, cancellationToken);
         return Ok(new SetPinnedRequest(request.Pinned));
     }
 
@@ -204,7 +205,9 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         if (text.Length > IConversationNoteStore.MaxLength)
             throw new ValidationException($"A note can be at most {IConversationNoteStore.MaxLength} characters.");
         string author = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email") ?? "Team member";
-        return Ok(await notes.AddAsync(Owner, connectionId, sender, text, Reader, author, cancellationToken));
+        ConversationNote note = await notes.AddAsync(Owner, connectionId, sender, text, Reader, author, cancellationToken);
+        if (inbox is not null) await inbox.NoteAddedAsync(Owner, connectionId, sender, text, cancellationToken);
+        return Ok(note);
     }
 
     [HttpDelete("{connectionId:guid}/notes/{noteId}")]
@@ -213,6 +216,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     {
         await EnsureConnectionOwnedAsync(connectionId, cancellationToken);
         if (!await notes.DeleteAsync(Owner, connectionId, sender, noteId, cancellationToken)) throw new NotFoundException("Note not found.");
+        if (inbox is not null) await inbox.NoteDeletedAsync(Owner, connectionId, sender, cancellationToken);
         return NoContent();
     }
 
@@ -252,6 +256,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     {
         HttpContext.RequireReach(connectionId);
         await operations.CloseQuestionAsync(Owner, HttpContext.SessionToken(), Reach, connectionId, sender, questionId, Reader, cancellationToken);
+        if (inbox is not null) await inbox.QuestionDismissedAsync(Owner, connectionId, sender, cancellationToken);
         return NoContent();
     }
 
@@ -266,7 +271,9 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         // Saving it changes what the agents know for every customer: for the people who may change that on the Knowledge page.
         if (request.SaveForNextTime && !KnowledgeEditors.Any(HttpContext.WorkspaceAccess().Can))
             throw new ForbiddenException("Your role in this workspace does not allow saving answers for next time. Untick Save for next time, or ask the owner for access.");
-        return Ok(await operations.AnswerQuestionAsync(Owner, HttpContext.SessionToken(), Reach, connectionId, sender, questionId, request, cancellationToken));
+        QuestionAnswerResponse answered = await operations.AnswerQuestionAsync(Owner, HttpContext.SessionToken(), Reach, connectionId, sender, questionId, request, cancellationToken);
+        if (inbox is not null) await inbox.QuestionAnsweredAsync(Owner, connectionId, sender, request.Answer, request.SaveForNextTime, cancellationToken);
+        return Ok(answered);
     }
 
     // Every file this customer has sent, newest first, for the customer details panel.
@@ -330,6 +337,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         await EnsureConnectionOwnedAsync(connectionId, cancellationToken);
         DateTime? controlUntil = request.Minutes is { } m ? DateTime.UtcNow.AddMinutes(m) : null;
         await humanTakeover.SetAsync(Owner, connectionId, sender, controlUntil, cancellationToken);
+        if (inbox is not null) await inbox.TakenOverAsync(Owner, connectionId, sender, request.Minutes, cancellationToken);
         try
         {
             string eventText = controlUntil is { } until
@@ -352,7 +360,10 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         CancellationToken cancellationToken)
     {
         await EnsureConnectionOwnedAsync(connectionId, cancellationToken);
+        // Logged only when someone had taken over: handing back a conversation the AI already has changes nothing.
+        bool wasTakenOver = inbox is not null && await humanTakeover.IsActiveAsync(Owner, connectionId, sender, cancellationToken);
         await humanTakeover.ClearAsync(Owner, connectionId, sender, cancellationToken);
+        if (wasTakenOver) await inbox!.AiResumedAsync(Owner, connectionId, sender, cancellationToken);
         try
         {
             await store.WriteSystemEventAsync(Owner, connectionId, sender, "The AI agent resumed the conversation.", cancellationToken);

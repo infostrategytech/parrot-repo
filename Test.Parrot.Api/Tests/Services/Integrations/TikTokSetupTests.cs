@@ -155,6 +155,38 @@ public class TikTokSetupTests
     }
 
     [Fact]
+    public async Task TheActivityLog_NamesWhoStartedTheConsent_ThoughTikToksCallbackIsAnonymous_AndLogsTheDisconnect()
+    {
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        TikTokConnectionService starting = NewService(audit, new Test.Parrot.Api.Tests.Audit.FakeClient(userId: "tolu"));
+        await starting.SaveAppAsync(Owner, App("7123456789", "secret"));
+        string state = await StateAsync(starting);
+
+        // The callback: nobody signed in.
+        await NewService(audit, new Test.Parrot.Api.Tests.Audit.FakeClient(userId: null)).CompleteAuthorizationAsync(state, "auth-code");
+        await NewService(audit).DisableAsync(Owner);
+
+        Assert.Equal(
+            [("workspace", Owner, "tolu", global::Parrot.Application.Audit.AuditActions.ChannelConnected, "TikTok (Parrot Test)"),
+             ("signed-in", Owner, null, global::Parrot.Application.Audit.AuditActions.ChannelDisconnected, "TikTok (Parrot Test)")],
+            audit.Entries.Select(e => (e.Kind, e.WorkspaceId, e.Actor, e.Action, e.Subject)));
+    }
+
+    [Fact]
+    public async Task AConsentStartedBeforeTheActivityLog_StillCompletes()
+    {
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        TikTokConnectionService service = NewService(audit);
+        await service.SaveAppAsync(Owner, App("7123456789", "secret"));
+        string old = _protector.ProtectState($"{_repository.Connection!.Id:N}{Owner}", TimeSpan.FromMinutes(15));
+
+        await service.CompleteAuthorizationAsync(old, "auth-code");
+
+        Assert.Equal("business-open-id", _repository.Connection!.TikTokOpenId);
+        Assert.Equal((Owner, null as string), (audit.Single(global::Parrot.Application.Audit.AuditActions.ChannelConnected).WorkspaceId, audit.Entries[0].Actor));
+    }
+
+    [Fact]
     public async Task CompletingTheConsent_SavesTheAccountAndEncryptedTokensWithTheirExpiry()
     {
         TikTokConnectionService service = NewService();
@@ -322,8 +354,8 @@ public class TikTokSetupTests
         Assert.DoesNotContain("secret", url);
     }
 
-    private TikTokConnectionService NewService() =>
-        new(_repository, _protector, _tikTok, Options.Create(new TikTokSettings { WebhookBaseUrl = "https://api.example.com/" }));
+    private TikTokConnectionService NewService(global::Parrot.Application.Audit.IAuditTrail? audit = null, global::Parrot.Application.Auth.IAuthClientContext? client = null) =>
+        new(_repository, _protector, _tikTok, Options.Create(new TikTokSettings { WebhookBaseUrl = "https://api.example.com/" }), audit, client);
 
     private static TikTokAppRequest App(string appId, string appSecret) => new() { AppId = appId, AppSecret = appSecret };
 

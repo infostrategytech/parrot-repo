@@ -1,3 +1,4 @@
+using Parrot.Application.Audit;
 using Parrot.Application.BusinessSources;
 using Parrot.Application.Contracts.WhatsAppCatalogue;
 using Parrot.Application.DTOs.Integrations;
@@ -13,7 +14,8 @@ public class WhatsAppCatalogueSyncService(
     IMetaCatalogueClient catalogueClient,
     IWhatsAppTokenProtector tokenProtector,
     IConnectionSourceSyncService sourceSyncService,
-    IAppLogger<WhatsAppCatalogueSyncService> logger) : IWhatsAppCatalogueSyncService
+    IAppLogger<WhatsAppCatalogueSyncService> logger,
+    IAuditTrail? audit = null) : IWhatsAppCatalogueSyncService
 {
     private const int MaxPageSize = 100;
 
@@ -100,7 +102,26 @@ public class WhatsAppCatalogueSyncService(
             "whatsapp.catalogue.sync.completed ConnectionId={ConnectionId} CatalogueId={CatalogueId} Added={Added} Updated={Updated} Deleted={Deleted} Failed={Failed}",
             connectionId, catalogueId, syncResult.Created, syncResult.Updated, retired, syncResult.Failed + failed);
 
+        if (audit is not null)
+        {
+            // As whoever pressed Sync: the WhatsApp catalogue brought into Products & Services.
+            await audit.RecordWorkspaceChangeAsync(workspaceId, AuditActions.CatalogImported,
+                $"WhatsApp catalogue{(string.IsNullOrWhiteSpace(connection.DisplayPhoneNumber) ? "" : $" ({connection.DisplayPhoneNumber})")}",
+                ImportWords(syncResult.Created, syncResult.Updated, retired, syncResult.Failed + failed), ct: ct);
+        }
+
         return new CatalogueSyncResult(syncResult.Created, syncResult.Updated, retired, syncResult.Failed + failed, catalogueId);
+    }
+
+    /// <summary>"3 added, 1 updated, 2 removed", leaving out what didn't happen; "Nothing changed" when none did.</summary>
+    public static string ImportWords(int added, int updated, int removed, int failed)
+    {
+        List<string> parts = [];
+        if (added > 0) parts.Add($"{added} added");
+        if (updated > 0) parts.Add($"{updated} updated");
+        if (removed > 0) parts.Add($"{removed} removed");
+        if (failed > 0) parts.Add($"{failed} couldn't be brought in");
+        return parts.Count == 0 ? "Nothing changed" : string.Join(", ", parts);
     }
 
     public async Task<CatalogueItemsResponse> GetProductsAsync(

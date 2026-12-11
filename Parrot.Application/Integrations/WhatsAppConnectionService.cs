@@ -16,14 +16,17 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
     private readonly IConnectionSourceSyncService _sourceSyncService;
     private readonly IAppLogger<WhatsAppConnectionService> _logger;
     private readonly string _baseUrl;
+    private readonly Parrot.Application.Audit.IAuditTrail? _audit;
 
     public WhatsAppConnectionService(
         IWhatsAppConnectionRepository repository,
         IWhatsAppTokenProtector protector,
         IConnectionSourceSyncService sourceSyncService,
         IAppLogger<WhatsAppConnectionService> logger,
-        IOptions<WhatsAppSettings> settings)
+        IOptions<WhatsAppSettings> settings,
+        Parrot.Application.Audit.IAuditTrail? audit = null)
     {
+        _audit = audit;
         _repository = repository;
         _protector = protector;
         _sourceSyncService = sourceSyncService;
@@ -71,7 +74,19 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
             if (existing is null) throw;
             return await ResumeAsync(existing);
         }
+
+        await AuditAsync(workspaceId, Parrot.Application.Audit.AuditActions.ChannelConnected, connection);
         return ToSetup(connection, verifyToken);
+    }
+
+    private Task AuditAsync(string workspaceId, string action, WhatsAppConnection connection) =>
+        _audit?.RecordWorkspaceChangeAsync(workspaceId, action, Describe(connection)) ?? Task.CompletedTask;
+
+    // "WhatsApp (Shop line, +234 801 234 5678)"
+    private static string Describe(WhatsAppConnection connection)
+    {
+        string[] parts = new[] { connection.Name, connection.DisplayPhoneNumber }.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray()!;
+        return parts.Length == 0 ? "WhatsApp" : $"WhatsApp ({string.Join(", ", parts)})";
     }
 
     private async Task<WhatsAppConnection?> FindExistingAsync(string workspaceId) =>
@@ -85,6 +100,7 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
         {
             await _repository.EnableAsync(connection.Id, connection.WorkspaceId);
             connection.DisabledAt = null;
+            await AuditAsync(connection.WorkspaceId, Parrot.Application.Audit.AuditActions.ChannelConnected, connection);
         }
         return ToSetup(connection, _protector.Unprotect(connection.VerifyTokenEncrypted));
     }
@@ -111,8 +127,10 @@ public class WhatsAppConnectionService : IWhatsAppConnectionService
 
     public async Task DisableAsync(string workspaceId, Guid id)
     {
-        await GetOwnedAsync(workspaceId, id);
+        WhatsAppConnection connection = await GetOwnedAsync(workspaceId, id);
         await _repository.DisableAsync(id, workspaceId, DateTime.UtcNow);
+        if (!connection.DisabledAt.HasValue)
+            await AuditAsync(workspaceId, Parrot.Application.Audit.AuditActions.ChannelDisconnected, connection);
 
         // Best-effort: deactivate sources so the AI snapshot no longer lists this connection.
         try { await _sourceSyncService.DeactivateConnectionSourcesAsync(workspaceId, id); }

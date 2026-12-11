@@ -99,6 +99,13 @@ public sealed class TeamRepository(ApplicationDbContext db) : ITeamRepository
             .OrderByDescending(i => i.CreatedAt)
             .ToListAsync();
 
+    public async Task<IReadOnlyList<TeamInvite>> ListInvitesExpiredBetweenAsync(DateTime from, DateTime to) =>
+        await db.TeamInvites.AsNoTracking()
+            .Where(i => i.AcceptedAt == null && i.RevokedAt == null && i.ExpiresAt >= from && i.ExpiresAt < to)
+            .OrderBy(i => i.ExpiresAt)
+            .Take(500)
+            .ToListAsync();
+
     public async Task AddInviteAsync(TeamInvite invite)
     {
         db.TeamInvites.Add(invite);

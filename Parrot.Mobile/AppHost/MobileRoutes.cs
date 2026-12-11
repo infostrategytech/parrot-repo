@@ -90,6 +90,8 @@ public static class MobileRoutes
     public const string NotificationSettings = Settings + "/notifications";
     public const string BusinessProfile = Settings + "/business";
     public const string Billing = Settings + "/billing";
+    /// <summary>Who changed what in the business, and from where (owner only).</summary>
+    public const string ActivityLog = Settings + "/activity";
     public const string Notifications = "/dashboard/notifications";
     // Mobile-only grouped destination, not an overflow added to the web rail.
     public const string More = "/dashboard/more";

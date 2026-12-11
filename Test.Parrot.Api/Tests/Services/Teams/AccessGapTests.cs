@@ -91,8 +91,8 @@ public class AccessGapTests
             .GetMethod(nameof(AgentController.GetAgents))!.GetCustomAttributes(typeof(RequireAnyPermissionAttribute), false).Single();
 
         AuthorizationFilterContext catalogManager = Filter(await SessionAsync("cat"));
-        Assert.Throws<ForbiddenException>(() => readers.OnAuthorization(catalogManager));
-        readers.OnAuthorization(Filter(await SessionAsync("ana")));
+        await Assert.ThrowsAsync<ForbiddenException>(() => readers.OnAuthorizationAsync(catalogManager));
+        await readers.OnAuthorizationAsync(Filter(await SessionAsync("ana")));
     }
 
     private static AuthorizationFilterContext Filter(HttpContext http) =>

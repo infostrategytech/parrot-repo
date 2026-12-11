@@ -86,7 +86,8 @@ public sealed class MonitoringMiddleware
             elapsedMs > descriptor.SlowMs,
             Outcomes.For(status, aborted),
             DateTimeOffset.UtcNow,
-            context.Response.Headers[CorrelationIdHeader].FirstOrDefault());
+            context.Response.Headers[CorrelationIdHeader].FirstOrDefault(),
+            Parrot.Api.Middleware.RequestClients.Of(context));
 
         _metrics.Record(sample);
         _store.Record(sample);
@@ -94,14 +95,14 @@ public sealed class MonitoringMiddleware
         if (sample.StatusCode >= 500)
         {
             _logger.LogError(
-                "Request failed {Operation} {HttpMethod} -> {StatusCode} in {ElapsedMs:0.0}ms. CorrelationId: {CorrelationId}",
-                sample.Operation, sample.Method, sample.StatusCode, sample.ElapsedMs, sample.CorrelationId);
+                "Request failed {Operation} {HttpMethod} -> {StatusCode} in {ElapsedMs:0.0}ms from {Client}. CorrelationId: {CorrelationId}",
+                sample.Operation, sample.Method, sample.StatusCode, sample.ElapsedMs, sample.Client, sample.CorrelationId);
         }
         else if (sample.IsSlow)
         {
             _logger.LogWarning(
-                "Slow request {Operation} {HttpMethod} -> {StatusCode} in {ElapsedMs:0.0}ms (threshold {SlowMs}ms). CorrelationId: {CorrelationId}",
-                sample.Operation, sample.Method, sample.StatusCode, sample.ElapsedMs, descriptor.SlowMs, sample.CorrelationId);
+                "Slow request {Operation} {HttpMethod} -> {StatusCode} in {ElapsedMs:0.0}ms (threshold {SlowMs}ms) from {Client}. CorrelationId: {CorrelationId}",
+                sample.Operation, sample.Method, sample.StatusCode, sample.ElapsedMs, descriptor.SlowMs, sample.Client, sample.CorrelationId);
         }
     }
 

@@ -24,11 +24,14 @@ public class InstagramSetupTests
     private readonly MemoryRepository _repository = new();
     private readonly FakeInstagram _instagram = new();
 
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
+
     private InstagramConnectionService Service() =>
         new(_repository, new Protector(), _instagram,
             Mock.Of<IConnectionSourceSyncService>(),
             Mock.Of<IAppLogger<InstagramConnectionService>>(),
-            Options.Create(new InstagramSettings { WebhookBaseUrl = "https://api.example.com/" }));
+            Options.Create(new InstagramSettings { WebhookBaseUrl = "https://api.example.com/" }),
+            _audit);
 
     private async Task<InstagramSetupResponse> VerifiedAsync()
     {
@@ -36,6 +39,19 @@ public class InstagramSetupTests
         InstagramSetupResponse setup = await service.GetSetupAsync("owner");
         Assert.True(await service.VerifyWebhookAsync(_repository.Connection!.WebhookIdentifier, "subscribe", setup.VerifyToken));
         return setup;
+    }
+
+    [Fact]
+    public async Task TheActivityLog_RecordsTheAccountConnected_AndDisconnected_ByItsUsername()
+    {
+        await VerifiedAsync();
+
+        await Service().SaveAccountAsync("owner", new InstagramAccountRequest { AccessToken = "IGAAtoken" });
+        await Service().DisableAsync("owner");
+
+        Assert.Equal(
+            [(global::Parrot.Application.Audit.AuditActions.ChannelConnected, "Instagram (@omaskitchen)"), (global::Parrot.Application.Audit.AuditActions.ChannelDisconnected, "Instagram (@omaskitchen)")],
+            _audit.Entries.Select(e => (e.Action, e.Subject)));
     }
 
     [Fact]

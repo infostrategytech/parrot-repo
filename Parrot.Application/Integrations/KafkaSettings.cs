@@ -71,6 +71,12 @@ public class KafkaSettings
     /// <summary>Where Parrot publishes payment events (payment.confirmed) for Omni-AI, keyed by conversation.</summary>
     public string PaymentEventsTopic { get; set; } = "payment.events";
 
+    /// <summary>The catalog service's row and activity events; the API reads its ItemActivity ones into the activity log.</summary>
+    public string CatalogEventsTopic { get; set; } = "catalog.events";
+
+    /// <summary>The API's own group on <see cref="CatalogEventsTopic"/>, so it reads every event whatever else reads the topic.</summary>
+    public string CatalogActivityConsumerGroupId { get; set; } = "parrot-catalog-activity";
+
     /// <summary>Where Parrot publishes BusinessSourcesUpdated events, keyed by workspace id.</summary>
     public string BusinessKnowledgeSources { get; set; } = "business.knowledge.sources";
 

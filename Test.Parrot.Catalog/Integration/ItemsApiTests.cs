@@ -523,6 +523,93 @@ public class ItemsApiTests
         Assert.Equal("account-7", await ColumnAsync("owner_id", workspace, live.Id, "ItemChanged"));
     }
 
+    // The activity log: one ItemActivity per person's action, named, with what an edit changed and which app it came
+    // from; a save that changes nothing isn't one.
+    [PostgresFact]
+    public async Task Each_action_on_an_item_is_one_named_activity_event_for_the_log()
+    {
+        Guid workspace = Guid.NewGuid();
+        using HttpClient owner = _fx.Client(workspace, Owner);
+        owner.DefaultRequestHeaders.Add("X-Yara-Client", "mobile");
+        owner.DefaultRequestHeaders.Add("X-Yara-Device", "Pixel 8");
+
+        ItemResponse item = await Add(owner, "Quilted bag", """{"mode":"in_stock","quantity":5}""", "draft");
+        const string same = """{"name":"Quilted bag","kind":"product","pricing":{"mode":"single","amount":1000},"availability":{"mode":"in_stock","quantity":5},"status":"draft"}""";
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsync($"/api/catalog/items/{item.Id}", CatalogApiFixture.Raw(same))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsync($"/api/catalog/items/{item.Id}", CatalogApiFixture.Raw(
+            """{"name":"Quilted tote","kind":"product","pricing":{"mode":"single","amount":4500},"availability":{"mode":"in_stock","quantity":5},"status":"draft"}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsync($"/api/catalog/items/{item.Id}", CatalogApiFixture.Raw(
+            """{"name":"Quilted tote","kind":"product","pricing":{"mode":"single","amount":4500},"availability":{"mode":"in_stock","quantity":5},"status":"published"}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/catalog/items/{item.Id}")).StatusCode);
+
+        string json = await _fx.Database.ScalarAsync<string>(_fx.Database.Relay, workspace,
+            "SELECT json_agg(payload ORDER BY created_at, id)::text FROM catalog.outbox WHERE aggregate_id = @id AND event_type = 'ItemActivity'",
+            new Npgsql.NpgsqlParameter("id", item.Id));
+        JsonElement[] events = [.. JsonDocument.Parse(json).RootElement.EnumerateArray()];
+
+        Assert.Equal(["added", "edited", "published", "deleted"], events.Select(e => e.GetProperty("action").GetString()));
+        Assert.Equal(["Quilted bag", "Quilted bag", "Quilted tote", "Quilted tote"], events.Select(e => e.GetProperty("name").GetString()));
+        Assert.All(events, e => Assert.Equal(("mobile", "Pixel 8"), (e.GetProperty("client").GetString(), e.GetProperty("device").GetString())));
+        Assert.Equal(
+            ["Name: Quilted bag → Quilted tote", "Price: NGN 1,000 → NGN 4,500"],
+            events[1].GetProperty("changes").EnumerateArray().Select(c => $"{c.GetProperty("field").GetString()}: {c.GetProperty("from").GetString()} → {c.GetProperty("to").GetString()}"));
+        Assert.Equal(["Status: Draft → Live"],
+            events[2].GetProperty("changes").EnumerateArray().Select(c => $"{c.GetProperty("field").GetString()}: {c.GetProperty("from").GetString()} → {c.GetProperty("to").GetString()}"));
+        Assert.Equal("user-" + workspace.ToString("N"), await ColumnAsync("user_id", workspace, item.Id, "ItemActivity"));
+    }
+
+    // The list's quick switch: one activity event saying what the availability was and is; the same again, none.
+    [PostgresFact]
+    public async Task The_quick_availability_switch_is_one_activity_event_with_before_and_after()
+    {
+        Guid workspace = Guid.NewGuid();
+        using HttpClient owner = _fx.Client(workspace, Owner);
+        ItemResponse item = await Add(owner, "Quilted bag", """{"mode":"in_stock","quantity":5}""", "draft");
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.PatchAsync($"/api/catalog/items/{item.Id}/availability", CatalogApiFixture.Raw("""{"mode":"in_stock","available":false}"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PatchAsync($"/api/catalog/items/{item.Id}/availability", CatalogApiFixture.Raw("""{"mode":"in_stock","available":false}"""))).StatusCode);
+
+        string json = await _fx.Database.ScalarAsync<string>(_fx.Database.Relay, workspace,
+            "SELECT json_agg(payload ORDER BY created_at, id)::text FROM catalog.outbox WHERE aggregate_id = @id AND event_type = 'ItemActivity' AND payload->>'action' = 'availability'",
+            new Npgsql.NpgsqlParameter("id", item.Id));
+        JsonElement switched = Assert.Single(JsonDocument.Parse(json).RootElement.EnumerateArray());
+        Assert.Equal("Quilted bag", switched.GetProperty("name").GetString());
+        JsonElement change = Assert.Single(switched.GetProperty("changes").EnumerateArray());
+        Assert.Equal(("Availability", "In stock (5)", "Not on offer"),
+            (change.GetProperty("field").GetString(), change.GetProperty("from").GetString(), change.GetProperty("to").GetString()));
+    }
+
+    // Saved as part of an import: the event carries the import, so the log shows the lot as one entry.
+    [PostgresFact]
+    public async Task An_item_saved_in_an_import_says_which_import_and_where_from()
+    {
+        Guid workspace = Guid.NewGuid();
+        Guid import = Guid.NewGuid();
+        using HttpClient owner = _fx.Client(workspace, Owner);
+        owner.DefaultRequestHeaders.Add("X-Yara-Import", import.ToString());
+        owner.DefaultRequestHeaders.Add("X-Yara-Import-Source", "prices.xlsx");
+
+        ItemResponse item = await Add(owner, "Quilted bag", """{"mode":"in_stock","quantity":5}""", "draft");
+
+        string json = await _fx.Database.ScalarAsync<string>(_fx.Database.Relay, workspace,
+            "SELECT json_agg(payload)::text FROM catalog.outbox WHERE aggregate_id = @id AND event_type = 'ItemActivity'",
+            new Npgsql.NpgsqlParameter("id", item.Id));
+        JsonElement added = Assert.Single(JsonDocument.Parse(json).RootElement.EnumerateArray());
+        Assert.Equal((import.ToString(), "prices.xlsx"), (added.GetProperty("import_id").GetString(), added.GetProperty("import_source").GetString()));
+    }
+
+    [Fact]
+    public void Item_facts_read_as_the_screens_show_them()
+    {
+        Assert.Equal("NGN 20,000 per person", global::Parrot.Catalog.Infrastructure.Services.ItemActivity.Price(
+            new ItemPricing(PricingMode.Single, "NGN", 20000m, "person", null, null, [])));
+        Assert.Equal("On request", global::Parrot.Catalog.Infrastructure.Services.ItemActivity.Price(
+            new ItemPricing(PricingMode.OnRequest, "NGN", null, null, null, null, [])));
+        Assert.Equal("In stock (3)", global::Parrot.Catalog.Infrastructure.Services.ItemActivity.Availability(new ItemAvailability(AvailabilityMode.InStock, true, 3, null)));
+        Assert.Equal("Not on offer", global::Parrot.Catalog.Infrastructure.Services.ItemActivity.Availability(new ItemAvailability(AvailabilityMode.InStock, false, 3, null)));
+        Assert.Equal("Made to order (5 days)", global::Parrot.Catalog.Infrastructure.Services.ItemActivity.Availability(new ItemAvailability(AvailabilityMode.MadeToOrder, true, null, 5)));
+    }
+
     private async Task<long> CountAsync(Guid workspace, Guid productId, string? type)
         => await _fx.Database.ScalarAsync<long>(_fx.Database.Relay, workspace,
             "SELECT count(*) FROM catalog.outbox WHERE (aggregate_id = @id OR payload->>'product_id' = @text) AND (@type::text IS NULL OR event_type = @type)",

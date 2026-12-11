@@ -19,4 +19,16 @@ public static class ToolCatalog
     ];
 
     public static ToolDefinition? Find(string toolId) => All.FirstOrDefault(tool => tool.Id == toolId);
+
+    /// <summary>The tool as people call it, with the account it's connected to: "Google Calendar (ada@shop.ng)".</summary>
+    public static string DisplayName(string toolId, string? account)
+    {
+        string name = toolId switch
+        {
+            GoogleCalendar => "Google Calendar",
+            Calendly => "Calendly",
+            _ => toolId,
+        };
+        return string.IsNullOrWhiteSpace(account) ? name : $"{name} ({account})";
+    }
 }

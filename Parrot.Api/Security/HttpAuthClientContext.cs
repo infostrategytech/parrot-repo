@@ -22,4 +22,6 @@ public sealed class HttpAuthClientContext(IHttpContextAccessor accessor) : IAuth
         : null;
 
     public string? IpAddress => Context?.Connection.RemoteIpAddress?.ToString();
+
+    public string? UserId => Context?.User.UserId();
 }

@@ -18,7 +18,8 @@ public sealed class InstagramConnectionService(
     IInstagramAccountApi instagram,
     IConnectionSourceSyncService sourceSyncService,
     IAppLogger<InstagramConnectionService> logger,
-    IOptions<InstagramSettings> options) : IInstagramConnectionService
+    IOptions<InstagramSettings> options,
+    Parrot.Application.Audit.IAuditTrail? audit = null) : IInstagramConnectionService
 {
     public async Task<InstagramSetupResponse> GetSetupAsync(string workspaceId, CancellationToken cancellationToken = default)
     {
@@ -107,6 +108,8 @@ public sealed class InstagramConnectionService(
         // A token from the App Dashboard lasts 60 days; the renewer keeps it going from here.
         await repository.SaveAccountAsync(connection.Id, workspaceId, account.AccountId, account.Username,
             protector.Protect(token), DateTime.UtcNow + InstagramTokenRenewer.Lifetime, cancellationToken);
+        if (audit is not null)
+            await audit.RecordWorkspaceChangeAsync(workspaceId, Parrot.Application.Audit.AuditActions.ChannelConnected, $"Instagram (@{account.Username})", ct: cancellationToken);
 
         // Best-effort: publish the Instagram profile source so the AI knows this workspace is on Instagram.
         try
@@ -139,6 +142,9 @@ public sealed class InstagramConnectionService(
         InstagramConnection connection = await repository.GetByOwnerAsync(workspaceId, cancellationToken)
             ?? throw new NotFoundException("There is no Instagram connection to disconnect.");
         await repository.DisableAsync(connection.Id, workspaceId, DateTime.UtcNow, cancellationToken);
+        if (audit is not null)
+            await audit.RecordWorkspaceChangeAsync(workspaceId, Parrot.Application.Audit.AuditActions.ChannelDisconnected,
+                connection.Username is { Length: > 0 } user ? $"Instagram (@{user})" : "Instagram", ct: cancellationToken);
 
         // Best-effort: deactivate sources so the AI snapshot no longer lists this connection.
         try { await sourceSyncService.DeactivateConnectionSourcesAsync(workspaceId, connection.Id, cancellationToken); }

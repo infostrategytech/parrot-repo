@@ -1,0 +1,11 @@
+.activity-page { display: grid; min-width: 0; gap: var(--spacing-xl); padding: var(--spacing-xl); overflow-wrap: anywhere; }
+.activity-page header { display: grid; gap: var(--spacing-sm); }
+.activity-page ::deep .activity-page__muted { color: var(--colors-text-secondary); }
+/* The areas scroll sideways on a narrow phone rather than wrapping into a block. */
+.activity-page__areas { display: flex; gap: var(--spacing-sm); overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--spacing-xl)); padding-inline: var(--spacing-xl); }
+.activity-page__areas::-webkit-scrollbar { display: none; }
+.activity-page__list { display: grid; gap: var(--spacing-md); margin: 0; padding: 0; list-style: none; }
+.activity-page__event { display: flex; align-items: flex-start; gap: var(--spacing-md); padding: var(--spacing-lg); background: var(--colors-surface-card); border-radius: var(--radius-radius-xl); }
+.activity-page__glyph { display: inline-flex; flex: none; color: var(--colors-icon-secondary); }
+.activity-page__words { display: grid; min-width: 0; gap: var(--spacing-xs); color: var(--colors-text-primary); }
+.activity-page__changes { display: grid; gap: var(--spacing-xs); margin: var(--spacing-xs) 0 0; padding: 0; list-style: none; color: var(--colors-text-secondary); }

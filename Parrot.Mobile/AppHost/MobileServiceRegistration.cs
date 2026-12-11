@@ -17,6 +17,8 @@ public static class MobileServiceRegistration
         services.AddScoped<IMobileProfile, UnavailableMobileProfile>();
         services.AddScoped<IMobileProfileEmail, UnavailableMobileProfileEmail>();
         services.AddScoped<IMobileSessions, UnavailableMobileSessions>();
+        // Settings › Activity log: live registration reads the API's (owner only).
+        services.AddScoped<Parrot.Web.Features.Settings.IActivityLog, Parrot.Web.Features.Settings.UnavailableActivityLog>();
         services.AddScoped(_ => new MobileAuthSession(requireSignIn: true));
         services.AddScoped<MobileEnrollmentDraft>();
         services.AddScoped<MobileSignInDraft>();

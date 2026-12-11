@@ -228,7 +228,7 @@ if (Uri.TryCreate(builder.Configuration["CatalogApi:BaseUrl"], UriKind.Absolute,
         new HttpClient(new ActivityHandler(sp.GetRequiredService<ActivityState>())
         {
             InnerHandler = new SessionExpiryHandler(sp.GetRequiredService<AuthState>()) { InnerHandler = SharedConnections.To(sp, SharedConnections.Catalog) },
-        }) { BaseAddress = catalogUri },
+        }) { BaseAddress = catalogUri, DefaultRequestHeaders = { { "X-Yara-Client", "web" }, { "X-Yara-Device", "Web browser" } } },
         sp.GetRequiredService<AuthState>(),
         sp.GetRequiredService<ILogger<Parrot.Web.Features.Dashboard.Catalog.ApiCatalogStore>>()));
 else
@@ -281,7 +281,8 @@ builder.Services.AddHttpClient<Parrot.Web.Features.Auth.TwoFactor.ITwoFactorSign
 builder.Services.AddScoped<Parrot.Web.Features.Notifications.NotificationPopups>();
 builder.Services.AddSingleton<Parrot.Web.Features.Notifications.INotificationFeed, Parrot.Web.Features.Notifications.UnavailableNotificationFeed>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.INotificationSettingsStore, Parrot.Web.Features.Settings.UnavailableNotificationSettings>();
-builder.Services.AddSingleton<Parrot.Web.Features.Settings.IActivityLog, Parrot.Web.Features.Settings.UnavailableActivityLog>();
+// Settings › Activity log, from the API (owner only).
+builder.Services.AddScoped<Parrot.Web.Features.Settings.IActivityLog, Parrot.Web.Features.Settings.ApiActivityLog>();
 // Settings › Security: email two-factor and the signed-in devices, on the signed-in person's session.
 builder.Services.AddScoped<Parrot.Web.Features.Settings.IAccountSecurity, Parrot.Web.Features.Settings.ApiAccountSecurity>();
 builder.Services.AddSingleton<Parrot.Web.Features.Profile.IEmailChange, Parrot.Web.Features.Profile.UnavailableEmailChange>();

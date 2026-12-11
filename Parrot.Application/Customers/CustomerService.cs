@@ -1,10 +1,11 @@
+using Parrot.Application.Audit;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Enums;
 using Parrot.Domain.Exceptions;
 
 namespace Parrot.Application.Customers;
 
-public sealed class CustomerService(ICustomerRepository repository)
+public sealed class CustomerService(ICustomerRepository repository, IAuditTrail? audit = null)
 {
     /// <summary>
     /// Records or refreshes a customer from an inbound message. Safe to call on
@@ -85,6 +86,7 @@ public sealed class CustomerService(ICustomerRepository repository)
             CreatedAt = DateTime.UtcNow,
         };
         await repository.CreateAsync(customer, ct);
+        await AuditAsync(ownerUserId, AuditActions.CustomerAdded, customer.Name, ct);
         return ToDetail(customer);
     }
 
@@ -159,14 +161,35 @@ public sealed class CustomerService(ICustomerRepository repository)
     {
         if (primaryId == linkedId) throw new ValidationException("A customer cannot be linked to itself.");
         (Customer Primary, List<CustomerLink> Links) result = await repository.LinkAsync(ownerUserId, primaryId, linkedId, ct);
+        if (result.Links.FirstOrDefault(l => l.LinkedCustomerId == linkedId)?.LinkedCustomer is { } linked)
+        {
+            await AuditAsync(ownerUserId, AuditActions.CustomersMerged, $"{linked.Name} into {result.Primary.Name}", ct);
+        }
+
         return ToLinkedProfile(result.Primary, result.Links);
     }
 
     public async Task<LinkedCustomerProfileResponse> UnlinkAsync(string ownerUserId, Guid primaryId, Guid linkId, CancellationToken ct)
     {
+        // Who is being separated, named before the link goes.
+        string? separated = null;
+        if (audit is not null && await repository.GetLinksAsync(ownerUserId, primaryId, ct) is { } before)
+        {
+            separated = before.Links.FirstOrDefault(l => l.Id == linkId)?.LinkedCustomer?.Name;
+        }
+
         (Customer Primary, List<CustomerLink> Links) result = await repository.UnlinkAsync(ownerUserId, primaryId, linkId, ct);
+        if (separated is not null)
+        {
+            await AuditAsync(ownerUserId, AuditActions.CustomersSeparated, $"{separated} from {result.Primary.Name}", ct);
+        }
+
         return ToLinkedProfile(result.Primary, result.Links);
     }
+
+    // By whoever is signed in, in the workspace the customers belong to (what callers pass as ownerUserId).
+    private Task AuditAsync(string workspaceId, string action, string subject, CancellationToken ct) =>
+        audit?.RecordWorkspaceChangeAsync(workspaceId, action, subject, ct: ct) ?? Task.CompletedTask;
 
     private static LinkedCustomerProfileResponse ToLinkedProfile(Customer primary, List<CustomerLink> links)
     {

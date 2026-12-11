@@ -39,6 +39,7 @@ public sealed class RequestMetrics : IDisposable
             { "status_code", sample.StatusCode },
             { "status_class", sample.StatusClass },
             { "outcome", sample.Outcome },
+            { "client", sample.Client },
         };
 
         _duration.Record(sample.ElapsedMs, tags);
@@ -58,7 +59,8 @@ public readonly record struct RequestSample(
     bool IsSlow,
     string Outcome,
     DateTimeOffset At,
-    string? CorrelationId)
+    string? CorrelationId,
+    string Client = "unknown")
 {
     public string StatusClass => StatusCode switch
     {

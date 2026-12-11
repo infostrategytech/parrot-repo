@@ -17,7 +17,7 @@ namespace Test.Parrot.Api.Tests.Services.Auth;
 internal static class TwoFactorFixture
 {
     public static TwoFactorService Service(UserManager<ApplicationUser> users, IEmailService email, IWebHostEnvironment env,
-        IDataProtectionProvider? protection = null, TimeProvider? clock = null) =>
+        IDataProtectionProvider? protection = null, TimeProvider? clock = null, global::Parrot.Application.Audit.IAuditTrail? audit = null) =>
         new(users, protection ?? new EphemeralDataProtectionProvider(), email,
             Options.Create(new EmailSettings
             {
@@ -32,7 +32,8 @@ internal static class TwoFactorFixture
             Options.Create(new AuthSettings { CheckBreachedPasswords = false }),
             env,
             clock ?? TimeProvider.System,
-            Mock.Of<IAppLogger<TwoFactorService>>());
+            Mock.Of<IAppLogger<TwoFactorService>>(),
+            audit);
 }
 
 /// <summary>A clock the test moves on by hand. It starts at the real time, so the data protector's own check agrees.</summary>
@@ -57,6 +58,7 @@ public class TwoFactorServiceTests
     private readonly TwoFactorService _sut;
     private readonly ManualClock _clock = new();
     private readonly EphemeralDataProtectionProvider _protection = new();
+    private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
     private readonly ApplicationUser _user = new() { Id = "user-1", Email = "ada@shop.ng", UserName = "ada@shop.ng", TwoFactorEnabled = true };
     private readonly List<string> _purposesSent = [];
     private bool _lockedOut;
@@ -83,7 +85,7 @@ public class TwoFactorServiceTests
 
         Mock<IWebHostEnvironment> env = new();
         env.SetupGet(e => e.EnvironmentName).Returns("Production");
-        _sut = TwoFactorFixture.Service(_users.Object, _email.Object, env.Object, _protection, _clock);
+        _sut = TwoFactorFixture.Service(_users.Object, _email.Object, env.Object, _protection, _clock, _audit);
     }
 
     [Fact]
@@ -334,6 +336,24 @@ public class TwoFactorServiceTests
 
         Assert.All([other, unknown, locked], problem => Assert.Equal(HttpStatusCode.BadRequest, problem.StatusCode));
         Assert.False(_user.TwoFactorEnabled);
+    }
+
+    [Fact]
+    public async Task Turning_it_on_and_off_is_logged_for_the_person_and_a_failed_attempt_is_not()
+    {
+        _user.TwoFactorEnabled = false;
+        TwoFactorSetupResponse setup = await _sut.BeginSetupAsync(_user.Id, Password);
+        await Assert.ThrowsAsync<TwoFactorException>(() => _sut.ConfirmSetupAsync(_user.Id, setup.Id, "000000"));
+        Assert.Empty(_audit.Entries);
+
+        await _sut.ConfirmSetupAsync(_user.Id, setup.Id, Code);
+        await Assert.ThrowsAsync<ValidationException>(() => _sut.DisableAsync(_user.Id, "guess"));
+        await _sut.DisableAsync(_user.Id, Password);
+
+        Assert.Equal(
+            [global::Parrot.Application.Audit.AuditActions.TwoFactorOn, global::Parrot.Application.Audit.AuditActions.TwoFactorOff],
+            _audit.Entries.Select(e => e.Action));
+        Assert.All(_audit.Entries, e => Assert.Equal(("person", _user.Id), (e.Kind, e.Actor)));
     }
 
     [Fact]

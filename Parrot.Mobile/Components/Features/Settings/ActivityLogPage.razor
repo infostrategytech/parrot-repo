@@ -1,0 +1,128 @@
+@attribute [Route(MobileRoutes.ActivityLog)]
+@layout MainLayout
+@implements IDisposable
+@using Parrot.Web.Features.Settings
+@inject IActivityLog Log
+@inject MobileAuthSession Auth
+@inject NavigationManager Nav
+
+@* Settings › Activity log on the phone: the web's log (Settings › Activity log), newest first, in the same words, for
+   the owner. Each change says who made it, when, and whether it was made on the web or in the app. *@
+<PageTitle>@MobileBrand.PageTitle("Activity log")</PageTitle>
+<section class="activity-page" aria-busy="@(_loading ? "true" : "false")">
+    <header>
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Activity log</Typography>
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="activity-page__muted">Who changed what in your business, and when.</Typography>
+    </header>
+    @if (!Log.Available)
+    {
+        <InlineError Tone="InlineErrorTone.Info" Message="Only the business owner can see the activity log." />
+    }
+    else
+    {
+        <div class="activity-page__areas" role="group" aria-label="Area">
+            <ChoiceChip Selected="@(_area is null)" OnClick="@(() => PickAsync(null))">All</ChoiceChip>
+            @foreach (var area in Areas)
+            {
+                var current = area;
+                <ChoiceChip Selected="@(_area == current)" OnClick="@(() => PickAsync(current))">@ActivityWords.AreaName(current)</ChoiceChip>
+            }
+        </div>
+        @if (_items.Count == 0 && _loading)
+        {
+            <LoadingState Title="Getting the activity log" />
+        }
+        else if (_items.Count == 0 && _error is not null)
+        {
+            <InlineError Message="@_error">
+                <Action><Button Variant="ButtonVariant.Secondary" @onclick="() => LoadAsync(reset: true)">Try again</Button></Action>
+            </InlineError>
+        }
+        else if (_items.Count == 0)
+        {
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="activity-page__muted">
+                @(_area is null ? "Nothing has changed yet. Changes to your agents, products, customers, channels, team and business show up here." : "Nothing in this area yet.")
+            </Typography>
+        }
+        else
+        {
+            <ol class="activity-page__list">
+                @foreach (var e in _items)
+                {
+                    <li class="activity-page__event" @key="e.Id">
+                        <span class="activity-page__glyph"><Icon Name="@ActivityWords.AreaIcon(ActivityWords.AreaOf(e.Action))" Size="IconSize.Md" /></span>
+                        <div class="activity-page__words">
+                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="p" Prose>@ActivityWords.Sentence(e)</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="activity-page__muted">@Who(e)</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="activity-page__muted">@Where(e)</Typography>
+                            @if (e.Changes is { Count: > 0 } changes)
+                            {
+                                <ul class="activity-page__changes" aria-label="What changed">
+                                    @foreach (var change in changes)
+                                    {
+                                        <li><Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@change.Field: @(change.From ?? "None") → @(change.To ?? "None")</Typography></li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    </li>
+                }
+            </ol>
+            @if (_error is not null) { <InlineError Message="@_error" /> }
+            @if (_items.Count < _total)
+            {
+                <Button Variant="ButtonVariant.Secondary" FullWidth Busy="_loading" disabled="@_loading" @onclick="() => LoadAsync(reset: false)">Show more</Button>
+            }
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 20;
+    private static readonly ActivityArea[] Areas = [ActivityArea.Inbox, ActivityArea.Tasks, ActivityArea.Orders, ActivityArea.Bookings, ActivityArea.Agents, ActivityArea.Products, ActivityArea.Customers, ActivityArea.Channels, ActivityArea.Tools, ActivityArea.Team, ActivityArea.Security, ActivityArea.Business];
+
+    private readonly CancellationTokenSource _life = new();
+    private readonly List<ActivityEvent> _items = [];
+    private int _total;
+    private ActivityArea? _area;
+    private bool _loading;
+    private string? _error;
+
+    protected override Task OnInitializedAsync() => LoadAsync(reset: true);
+
+    private Task PickAsync(ActivityArea? area)
+    {
+        if (_area == area) return Task.CompletedTask;
+        _area = area;
+        return LoadAsync(reset: true);
+    }
+
+    private async Task LoadAsync(bool reset)
+    {
+        if (!Log.Available || (_loading && !reset)) return;
+        _loading = true; _error = null;
+        if (reset) { _items.Clear(); _total = 0; }
+        try
+        {
+            var page = await Log.ListAsync(new ActivityQuery(Area: _area, Offset: _items.Count, Limit: PageSize), _life.Token);
+            _items.AddRange(page.Items.Where(e => _items.All(kept => kept.Id != e.Id)));
+            _total = page.Total;
+        }
+        catch (OperationCanceledException) when (_life.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { Auth.End(); Nav.NavigateTo(MobileRoutes.SignIn, replace: true); }
+        catch (HttpRequestException) { _error = "The activity log couldn’t be loaded. Check your connection and try again."; }
+        finally { _loading = false; }
+    }
+
+    private string Who(ActivityEvent e)
+    {
+        return string.IsNullOrWhiteSpace(e.Actor.Detail) ? e.Actor.Name : $"{e.Actor.Name} · {e.Actor.Detail}";
+    }
+
+    // "9 Dec 2026, 2:14pm · Mobile app · Pixel 8", in this phone's time zone.
+    private static string Where(ActivityEvent e) => string.Join(" · ",
+        new[] { ActivityTime.Exact(e.OccurredAt, TimeZoneInfo.Local), ActivityWords.ClientName(e.Client), e.Device }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

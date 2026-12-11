@@ -24,7 +24,8 @@ public sealed class ToolSetupService(
     IOptions<GoogleCalendarSettings> googleSettings,
     IOptions<CalendlySettings> calendlySettings,
     TimeProvider clock,
-    IAppLogger<ToolSetupService> logger)
+    IAppLogger<ToolSetupService> logger,
+    Parrot.Application.Audit.IAuditTrail? audit = null)
 {
     public const string EventsScope = "https://www.googleapis.com/auth/calendar.events";
     public const string NotAvailable = "Connecting this tool isn't available yet.";
@@ -125,7 +126,14 @@ public sealed class ToolSetupService(
 
         logger.LogInformation("Tool connected. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} ToolId={ToolId} UserId={UserId}",
             workspaceId, setupId, connection.ToolId, userId);
-        return WorkspaceToolsService.ToResponse(await FindAsync(workspaceId, setupId, ct));
+        ToolConnection connected = await FindAsync(workspaceId, setupId, ct);
+        if (audit is not null)
+        {
+            await audit.RecordInWorkspaceAsync(workspaceId, userId, Parrot.Application.Audit.AuditActions.ToolConnected,
+                ToolCatalog.DisplayName(connected.ToolId, connected.AccountName), ct: ct);
+        }
+
+        return WorkspaceToolsService.ToResponse(connected);
     }
 
     // ── Google Calendar ──────────────────────────────────────────────────────
