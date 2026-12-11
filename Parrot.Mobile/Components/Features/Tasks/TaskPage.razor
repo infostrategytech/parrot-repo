@@ -437,9 +437,13 @@
         }
         else if (question.AskedBy.Id == _viewer && question.Waits(_viewer))
         {
-            <Button Size="ButtonSize.Small" Busy="@(_closing == question.Id)" @onclick="@(() => UseAnswerAsync(question))">
-                <IconLeft><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Use in reply</ChildContent>
-            </Button>
+            @* A task with no conversation has no reply for the answer to go into. *@
+            @if (question.Conversation.ConnectionId != Guid.Empty)
+            {
+                <Button Size="ButtonSize.Small" Busy="@(_closing == question.Id)" @onclick="@(() => UseAnswerAsync(question))">
+                    <IconLeft><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Use in reply</ChildContent>
+                </Button>
+            }
             @* Outlined beside the filled Use in reply, so the pair reads as main and second (designer, 22 November 2026). *@
             <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_closing is not null)" @onclick="@(() => FinishQuestionAsync(question))">Done</Button>
         }

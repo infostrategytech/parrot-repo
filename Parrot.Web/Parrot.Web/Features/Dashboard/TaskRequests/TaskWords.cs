@@ -224,6 +224,9 @@ public static partial class TaskWords
             ? $"Made it valid until {until.ToString("d MMM", CultureInfo.InvariantCulture)}"
             : entry.Value == "cleared" ? "Took the end date off" : "Changed how long it's valid",
         WorkTaskActions.Booked => "Added it to Google Calendar and confirmed it",
+        // Who asked whom, never the words: those are only for the two of them.
+        WorkTaskActions.Asked => entry.Value is { Length: > 0 } asked ? $"Asked {asked} a question" : "Asked a teammate a question",
+        WorkTaskActions.Answered => entry.Value is { Length: > 0 } asker ? $"Answered {asker}'s question" : "Answered a teammate's question",
         _ => "Changed it",
     };
 

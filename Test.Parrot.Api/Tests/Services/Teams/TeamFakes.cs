@@ -147,6 +147,9 @@ public sealed class PassThroughAudience : IRealtimeAudience
 {
     public Task<IReadOnlyList<string>> FilterAsync(string workspaceId, IReadOnlyList<string> connections, Func<WorkspaceAccess, bool> allowed) =>
         Task.FromResult(connections);
+
+    public Task<IReadOnlyList<string>> FilterPeopleAsync(string workspaceId, IReadOnlyList<string> connections, Func<string, WorkspaceAccess, bool> allowed) =>
+        Task.FromResult(connections);
 }
 
 public static class TeamFixture

@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.SignalR.Client;
 using Parrot.Application.Agents;
+using Parrot.Application.Contracts.TaskQuestions;
 using Parrot.Application.Messaging;
 using Parrot.Web.Features.Auth.State;
 
@@ -41,6 +42,9 @@ public sealed class RealtimeClient(AuthState auth, IConfiguration configuration,
 
     /// <summary>An agent of this user's reported something: a turn, an approval it needs, an escalation.</summary>
     public event Func<AgentActivityEvent, Task>? AgentActivityReceived;
+
+    /// <summary>A question about a task, asked or answered by or of this person, changed: the screens read it again.</summary>
+    public event Func<TaskQuestionChangedEvent, Task>? TaskQuestionChanged;
 
     public HubConnectionState State => _connection?.State ?? HubConnectionState.Disconnected;
 
@@ -91,6 +95,11 @@ public sealed class RealtimeClient(AuthState auth, IConfiguration configuration,
         connection.On<AgentActivityEvent>("agentActivity", async activity =>
         {
             if (AgentActivityReceived is { } handler) await handler(activity);
+        });
+
+        connection.On<TaskQuestionChangedEvent>("taskQuestionChanged", async change =>
+        {
+            if (TaskQuestionChanged is { } handler) await handler(change);
         });
 
         connection.Reconnected += async _ =>

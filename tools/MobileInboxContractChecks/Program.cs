@@ -123,6 +123,7 @@ await Blocked(() => inbox.DownloadAsync(workspace, key with { Sender = "someone 
     "Cached media crossed a conversation boundary.");
 Console.WriteLine("Passed: permissions, workspace/media isolation, questions, approval, channel limits, reply-window checks, private note deletion and customer details.");
 await LinkedTaskChecks.RunAsync();
+await TaskQuestionChecks.RunAsync();
 await RealtimeChecks.RunAsync();
 await ChannelConnectionChecks.RunAsync();
 await MobileAiActivityChecks.RunAsync();

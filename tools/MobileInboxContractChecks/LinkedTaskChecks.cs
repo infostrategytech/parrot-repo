@@ -226,6 +226,7 @@ internal static class LinkedTaskChecks
                 {
                     "/api/tasks" => FailList ? new(HttpStatusCode.ServiceUnavailable) : Reply(new[] { TaskJson(), TaskJson(13, "somebody-else"), TaskJson(14, state: "Done") }),
                     "/api/tasks/setup" => UpdatedContract ? Reply(new { chatPayments = true }) : new(HttpStatusCode.NotFound),
+                    "/api/tasks/questions" => Reply(Array.Empty<object>()),
                     "/api/tasks/team" => Reply(new { people = new[] { new { id = "owner", name = "Owner" }, new { id = "teammate", name = "Teammate" } } }),
                     "/api/conversations" => Reply(new[] { new { connectionId = Connection, sender = "customer@example.test", name = "Customer", channel = "whatsapp" } }),
                     "/api/customers/resolve" => Reply(new { profile = new { customer = new { email = "customer@test.invalid" } } }),

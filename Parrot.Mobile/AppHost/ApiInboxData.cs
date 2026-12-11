@@ -14,7 +14,8 @@ namespace Parrot.Mobile.AppHost;
 /// photos and files, read and marked-unread, pinning, taking over from the agent and handing back, and new messages
 /// while a conversation is open (web's messaging hub, with HTTP reconciliation and fallback).
 /// The token decides the workspace; the workspace passed in is the one the session is in.
-/// Agent questions and approvals come from the web's waiting list. Voice sending and full task handoff remain separate.
+/// Agent questions and approvals come from the web's waiting list; teammates' questions about tasks from api/tasks.
+/// Full task handoff remains separate.
 /// Each agent wears its own look, found as the web finds it (AgentLookup): the business's agents by id, then by name.
 /// </summary>
 public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoard? taskBoard = null, IMobileInboxRealtime? realtime = null, IAgentStore? agentStore = null) : IInboxData, IInboxConversationActions, IInboxAgentActions, IInboxLiveData, IInboxMediaData, IInboxTaskWork
@@ -363,14 +364,88 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
         return new InboxFileContent(file.Name, file.ContentType, bytes);
     }
 
-    // ---- Event lines (the chat's task work: tasks and teammate questions aren't connected yet) ----
+    // ---- The chat's task work: teammates' questions and event lines ----
 
-    public bool Available => false;
-    public event Action<string>? Changed;
-    // The chat's event lines: what the API writes (took over, resumed, answered) and what was done to its tasks.
-    public Task<InboxWorkSnapshot> ReadWorkAsync(string workspace, CancellationToken token) =>
-        Task.FromResult(new InboxWorkSnapshot([], [], [.. _events.Where(item => item.Key.Workspace == workspace).Select(item => item.Value),
-            .. taskBoard?.ChatLines(workspace) ?? []]));
+    // Questions are for whoever works conversations, as the API's are. The snapshot carries no tasks: a chat's tasks
+    // come with the customer's details, and ordinary tasks stay out of Needs you; a question waiting on you is in it.
+    public bool Available => taskBoard is { CanCreate: true };
+    private Action<string>? _changed;
+    // Pushed by a teammate (asked, answered, closed) or caught up on reconnect: every screen reading the work reads again.
+    public event Action<string>? Changed
+    {
+        add { _changed += value; if (realtime is not null) realtime.TasksChanged += value; }
+        remove { _changed -= value; if (realtime is not null) realtime.TasksChanged -= value; }
+    }
+
+    // The chat's event lines (what the API writes: took over, resumed, answered; and what was done to its tasks) and
+    // the open questions you asked or were asked.
+    public async Task<InboxWorkSnapshot> ReadWorkAsync(string workspace, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        List<InboxTaskQuestion> questions = Available ? await QuestionsAsync(token) : [];
+        RequireWorkspace(workspace);
+        return new InboxWorkSnapshot([], questions, [.. _events.Where(item => item.Key.Workspace == workspace).Select(item => item.Value),
+            .. taskBoard?.ChatLines(workspace) ?? []]);
+    }
+
+    private async Task<List<InboxTaskQuestion>> QuestionsAsync(CancellationToken token)
+    {
+        try
+        {
+            List<TaskQuestionDto> questions = await api.RequestAsync<List<TaskQuestionDto>>(HttpMethod.Get, "api/tasks/questions", null, token);
+            return [.. questions.Select(Question)];
+        }
+        // A role changed since sign-in: there are no questions to work.
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Forbidden) { return []; }
+    }
+
+    public async Task<IReadOnlyList<InboxTaskColleague>> PeopleAsync(string workspace, string taskId, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        List<TaskTeammateDto> people = await QuestionRequestAsync<List<TaskTeammateDto>>(HttpMethod.Get, $"{TaskPath(taskId)}/teammates", null, token);
+        RequireWorkspace(workspace);
+        return [.. people.Select(person => new InboxTaskColleague(new InboxTaskPerson(person.Id, person.Name), person.Role, person.CanReply))];
+    }
+
+    public async Task<InboxTaskQuestion> QuestionAsync(string workspace, InboxQuestionCommand command, CancellationToken token)
+    {
+        RequireWorkspace(workspace);
+        if (command.Validate() is { } invalid) throw new InvalidOperationException(invalid);
+        string task = TaskPath(command.TaskId);
+        (string path, object body) = command.Action switch
+        {
+            InboxQuestionAction.Ask => ($"{task}/questions", (object)new { command.RequestId, command.PersonId, Text = command.Text?.Trim() }),
+            InboxQuestionAction.Answer => ($"{task}/questions/{QuestionId(command)}/answer", new { command.RequestId, command.Revision, Text = command.Text?.Trim() }),
+            InboxQuestionAction.Close => ($"{task}/questions/{QuestionId(command)}/close", new { command.RequestId, command.Revision }),
+            _ => throw new InvalidOperationException("This action isn't available."),
+        };
+        TaskQuestionDto saved = await QuestionRequestAsync<TaskQuestionDto>(HttpMethod.Post, path, body, token);
+        RequireWorkspace(workspace);
+        _changed?.Invoke(workspace);
+        return Question(saved);
+    }
+
+    // What the API refuses (a second question to the same person, a stale screen, a teammate who can't open the chat)
+    // comes back in its own words, which the screens show as they are; anything else is "try again".
+    private async Task<T> QuestionRequestAsync<T>(HttpMethod method, string path, object? body, CancellationToken token)
+    {
+        try { return await api.RequestAsync<T>(method, path, body, token); }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+        { throw new InvalidOperationException(error.Message, error); }
+    }
+
+    // A task with no conversation has no chat for the answer to go to: its questions carry no conversation.
+    private static InboxTaskQuestion Question(TaskQuestionDto question) => new(
+        question.Id.ToString(), $"T-{question.TaskNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+        question.ConnectionId is { } connection && connection != Guid.Empty && !string.IsNullOrWhiteSpace(question.Sender)
+            ? new InboxConversationKey(connection, question.Sender) : default,
+        question.Text, question.AskedBy, question.AskedOf, question.Revision, Utc(question.UpdatedAt), question.Answer, question.Closed);
+    private static string QuestionId(InboxQuestionCommand command) =>
+        Guid.TryParse(command.QuestionId, out Guid id) ? id.ToString() : throw new InvalidOperationException("Refresh before trying again.");
+    private static string TaskPath(string taskId) =>
+        taskId.StartsWith("T-", StringComparison.Ordinal) && int.TryParse(taskId.AsSpan(2), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int number) && number > 0
+            ? $"api/tasks/{number.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : throw new InvalidOperationException("Open the task again.");
 
     // The tasks, read alongside the list (once a minute at most), so a chat opens with its task lines already there.
     private async Task WarmTasksAsync(string workspace)
@@ -379,10 +454,9 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
         var before = board.ChatLines(workspace).Count;
         try { await board.RecentAsync(workspace, CancellationToken.None); }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException) { return; }
-        if (board.ChatLines(workspace).Count != before) Changed?.Invoke(workspace);
+        if (board.ChatLines(workspace).Count != before) _changed?.Invoke(workspace);
     }
-    public Task<IReadOnlyList<InboxTaskColleague>> PeopleAsync(string workspace, string taskId, CancellationToken token) => Task.FromResult<IReadOnlyList<InboxTaskColleague>>([]);
-    public Task<InboxTaskQuestion> QuestionAsync(string workspace, InboxQuestionCommand command, CancellationToken token) => throw new NotSupportedException("Teammate questions aren't connected yet.");
+    // Passing on goes through the task board (note, then assignee); a single handoff call is a later piece of work.
     public Task<InboxLinkedTask> PassAsync(string workspace, InboxPassTask command, CancellationToken token) => throw new NotSupportedException("Passing tasks on isn't connected yet.");
 
     // ---- Reading the API's shapes ----
@@ -398,7 +472,7 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
             _readThrough[(workspace, key)] = (newest.Id, newest.ReceivedAt);
         foreach (var line in page.Messages.Where(m => m.Kind == "system"))
             added |= _events.TryAdd((workspace, line.Id), new InboxChatEvent(line.Id, key, line.Text, Utc(line.ReceivedAt)));
-        if (added) Changed?.Invoke(workspace);
+        if (added) _changed?.Invoke(workspace);
         // Private notes, the agent's questions to the team and event lines aren't messages to the customer: they have their own places.
         var asked = HasPermission("conversations.take-over") ? page.Messages
             .Where(m => m.Kind == "ai_question" && m.Status == "open" && !string.IsNullOrWhiteSpace(m.Id) && !string.IsNullOrWhiteSpace(m.Text))
@@ -627,4 +701,8 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
     private sealed record QuoteDto(string? Id, bool Outgoing, string? Text, string? Type);
     private sealed record MediaDto(string Kind, string? ContentType, string? FileName, long? SizeBytes, string? Url) { public string Status { get; init; } = "ready"; }
     private sealed record AttachmentDto(string Name, string? Type, string? Url);
+    // The API's TaskQuestionResponse and TaskTeammateResponse, the fields the phone reads.
+    private sealed record TaskQuestionDto(Guid Id, int TaskNumber, Guid? ConnectionId, string? Sender, string Text,
+        InboxTaskPerson AskedBy, InboxTaskPerson AskedOf, int Revision, DateTime UpdatedAt, string? Answer, bool Closed);
+    private sealed record TaskTeammateDto(string Id, string Name, string Role, bool CanReply);
 }

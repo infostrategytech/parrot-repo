@@ -188,6 +188,12 @@ public static class WorkTaskActions
 
     /// <summary>An agent put a booking in the business's calendar and raised it Confirmed. Value: Confirmed.</summary>
     public const string Booked = "booked";
+
+    /// <summary>A teammate was asked a question about it. Value: their name; TargetId: their user id. Never the question.</summary>
+    public const string Asked = "asked";
+
+    /// <summary>A teammate answered a question about it. Value: the asker's name; TargetId: their user id. Never the answer.</summary>
+    public const string Answered = "answered";
 }
 
 /// <summary>

@@ -50,6 +50,14 @@ public sealed class EfWorkTaskRepository(IDbContextFactory<ApplicationDbContext>
             .ToListAsync(ct);
     }
 
+    public async Task<WorkTask?> FindAsync(string workspaceId, int number, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.WorkTasks.AsNoTracking()
+            .Include(t => t.History)
+            .FirstOrDefaultAsync(t => t.WorkspaceId == workspaceId && t.Number == number, ct);
+    }
+
     public async Task AddAsync(WorkTask task, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

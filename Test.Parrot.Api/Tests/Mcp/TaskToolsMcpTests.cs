@@ -55,7 +55,7 @@ public sealed class TaskToolsMcpTests : IAsyncLifetime
         _connection = _connections.Add(Workspace, MessagingPlatform.WhatsApp);
         Mock<UserManager<ApplicationUser>> users = new(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
         users.Setup(u => u.FindByIdAsync("owner")).ReturnsAsync(new ApplicationUser { Id = "owner", FirstName = "Ada", Email = "ada@example.com" });
-        _service = new TaskService(_tasks, _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections), _connections, users.Object, TimeProvider.System);
+        _service = new TaskService(_tasks, new FakeTaskQuestionRepository(_tasks), _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections), _connections, users.Object, TimeProvider.System);
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");

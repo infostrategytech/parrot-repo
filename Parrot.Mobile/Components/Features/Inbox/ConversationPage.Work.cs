@@ -58,8 +58,8 @@ public partial class ConversationPage
         {
             var snapshot = await TaskWork.ReadWorkAsync(_workspace, _read.Token);
             if (_disposed || generation != _generation || read != _workRead) return;
+            // A chat's tasks come with the customer's details, not with the work.
             _work = snapshot; _workError = null;
-            if (_customer is not null && TaskWork.Available) _customer = _customer with { Tasks = snapshot.For(_key).Where(item => item.Task.Status is not ("Done" or "Cancelled")).Select(item => item.Task).ToArray() };
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)

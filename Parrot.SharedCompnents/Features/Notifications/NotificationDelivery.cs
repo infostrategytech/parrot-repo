@@ -37,11 +37,25 @@ public static class NotificationDelivery
     }
 }
 
-/// <summary>Asks the open page's pop-up host to show a test (Settings › Notifications › Send a test).</summary>
+/// <summary>
+/// Asks the open page's pop-up host to show something: a test (Settings › Notifications › Send a test), or something
+/// that needs you and arrived live rather than through the bell.
+/// </summary>
 public sealed class NotificationPopups
 {
     public event Action<bool, bool>? TestRequested;
 
+    public event Action<NotificationAlert>? AlertRequested;
+
     /// <summary>A test pop-up, a test browser notification, or both, as the person's choices allow.</summary>
     public void Test(bool popup, bool browser) => TestRequested?.Invoke(popup, browser);
+
+    /// <summary>Something that needs you, as your pop-up, browser and quiet-hours choices allow.</summary>
+    public void Alert(NotificationAlert alert) => AlertRequested?.Invoke(alert);
 }
+
+/// <summary>
+/// Something that needs you, arrived live. <paramref name="Title"/> may be read on a lock screen, so it names a
+/// teammate or a task, never a customer. <paramref name="Href"/> is where Open goes, inside yára.
+/// </summary>
+public sealed record NotificationAlert(string Id, string Title, string Meta, string Href);

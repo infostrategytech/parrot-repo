@@ -28,11 +28,11 @@ public partial class ConversationPage
         _panel = _panelFrom = ThreadSheet.None; _creatingTask = true;
         return Task.CompletedTask;
     }
-    // Demo keeps the work card; in the live app, open the actual saved task so the person can assign or update it.
-    private async Task TaskCreatedAsync(TaskBoardItem saved)
+    // Open the saved task so the person can assign or update it.
+    private Task TaskCreatedAsync(TaskBoardItem saved)
     {
         _creatingTask = false;
-        if (!TaskWork.Available) { OpenCustomerTask(saved.Task); return; }
-        await ReadWorkAsync();
+        OpenCustomerTask(saved.Task);
+        return Task.CompletedTask;
     }
 }

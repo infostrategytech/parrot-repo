@@ -39,7 +39,7 @@ public sealed class TaskServiceTests
         User(Owner, "Ngozi", "Eze");
         _users.Setup(u => u.FindByIdAsync(It.IsAny<string>())).ReturnsAsync((string id) => _people.GetValueOrDefault(id));
 
-        _service = new TaskService(_tasks, _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections),
+        _service = new TaskService(_tasks, new FakeTaskQuestionRepository(_tasks), _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections),
             _connections, _users.Object, TimeProvider.System);
     }
 
@@ -564,7 +564,7 @@ public sealed class TaskServiceTests
     }
 
     private TaskService WithAgents(FakeTaskAgentDirectory directory) =>
-        new(_tasks, _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections), _connections, _users.Object, TimeProvider.System, directory);
+        new(_tasks, new FakeTaskQuestionRepository(_tasks), _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections), _connections, _users.Object, TimeProvider.System, directory);
 
     [Fact]
     public async Task Raise_WithOnlyTheAgentsId_IsNamedFromTheAiService()
@@ -646,6 +646,9 @@ public sealed class FakeWorkTaskRepository : IWorkTaskRepository
             .OrderByDescending(t => t.LastActivityAt)
             .Take(limit)
             .ToList());
+
+    public Task<WorkTask?> FindAsync(string workspaceId, int number, CancellationToken ct) =>
+        Task.FromResult(Rows.FirstOrDefault(t => t.WorkspaceId == workspaceId && t.Number == number));
 
     public Task AddAsync(WorkTask task, CancellationToken ct)
     {
