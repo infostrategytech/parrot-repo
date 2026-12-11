@@ -9,8 +9,7 @@ public interface ITaskQuestionRepository
     /// </summary>
     /// <param name="partyId">Only those this person asked or was asked; null for every question.</param>
     /// <param name="reach">Only those on tasks from these connections, or from no conversation; null for every connection.</param>
-    /// <param name="taskNumber">Only this task's; null for every task.</param>
-    Task<List<TaskQuestionEntry>> ListAsync(string workspaceId, string? partyId, IReadOnlySet<Guid>? reach, int? taskNumber,
+    Task<List<TaskQuestionEntry>> ListAsync(string workspaceId, string? partyId, IReadOnlySet<Guid>? reach,
         bool openOnly, int limit, CancellationToken ct);
 
     /// <summary>The question an ask with this request id made; null when none did.</summary>

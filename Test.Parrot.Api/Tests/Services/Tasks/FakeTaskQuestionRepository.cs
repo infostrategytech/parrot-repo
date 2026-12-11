@@ -9,14 +9,14 @@ public sealed class FakeTaskQuestionRepository(FakeWorkTaskRepository tasks) : I
 {
     public List<WorkTaskQuestion> Rows { get; } = [];
 
-    public Task<List<TaskQuestionEntry>> ListAsync(string workspaceId, string? partyId, IReadOnlySet<Guid>? reach, int? taskNumber,
+    public Task<List<TaskQuestionEntry>> ListAsync(string workspaceId, string? partyId, IReadOnlySet<Guid>? reach,
         bool openOnly, int limit, CancellationToken ct) =>
         Task.FromResult(Rows
             .Where(q => q.WorkspaceId == workspaceId)
             .Where(q => partyId is null || q.AskedById == partyId || q.AskedOfId == partyId)
             .Where(q => !openOnly || !q.IsClosed)
             .Select(q => (Question: q, Task: tasks.Rows.Single(t => t.Id == q.TaskId)))
-            .Where(row => row.Task.WorkspaceId == workspaceId && (taskNumber is null || row.Task.Number == taskNumber))
+            .Where(row => row.Task.WorkspaceId == workspaceId)
             .Where(row => reach is null || row.Task.ConnectionId is null || reach.Contains(row.Task.ConnectionId.Value))
             .OrderByDescending(row => row.Question.AskedAt)
             .Take(limit)

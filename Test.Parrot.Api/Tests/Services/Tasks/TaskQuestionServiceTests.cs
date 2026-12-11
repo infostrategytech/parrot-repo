@@ -302,7 +302,7 @@ public sealed class TaskQuestionServiceTests
         TaskQuestionResponse asked = await Ask("ada", "eve", task.Number);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => Answer(Owner, asked));
-        Assert.Single(await _service.ForTaskAsync(Ws, Owner, await AccessOf(Owner), task.Number, default));
+        Assert.Single(await _service.ListAsync(Ws, Owner, await AccessOf(Owner), default));
     }
 
     [Fact]
@@ -367,17 +367,6 @@ public sealed class TaskQuestionServiceTests
     }
 
     [Fact]
-    public async Task ForTask_ATeammateNotPartOfTheQuestion_SeesNoneOfIt()
-    {
-        TaskResponse task = await WhatsAppTask();
-        await Ask("ada", "eve", task.Number);
-        User("fay", "Fay");
-        _team.Grant(Owner, "fay", Ws, WorkspaceRoles.ConversationManager);
-
-        Assert.Empty(await _service.ForTaskAsync(Ws, "fay", await AccessOf("fay"), task.Number, default));
-    }
-
-    [Fact]
     public async Task ClosingTheTask_ClosesItsOpenQuestions()
     {
         TaskResponse task = await WhatsAppTask();
@@ -385,10 +374,11 @@ public sealed class TaskQuestionServiceTests
 
         await _taskService.SetStateAsync(Ws, Owner, null, task.Number, "Cancelled", default);
 
-        TaskQuestionResponse closed = Assert.Single(await _service.ForTaskAsync(Ws, Owner, await AccessOf(Owner), task.Number, default));
-        Assert.True(closed.Closed);
+        WorkTaskQuestion closed = _questions.Rows.Single();
+        Assert.True(closed.IsClosed);
         Assert.Equal(asked.Revision + 1, closed.Revision);
-        await Assert.ThrowsAsync<ConflictException>(() => Answer("ada", closed));
+        Assert.Empty(await _service.ListAsync(Ws, Owner, await AccessOf(Owner), default));
+        await Assert.ThrowsAsync<ConflictException>(() => Answer("ada", asked with { Revision = closed.Revision }));
     }
 
     [Fact]

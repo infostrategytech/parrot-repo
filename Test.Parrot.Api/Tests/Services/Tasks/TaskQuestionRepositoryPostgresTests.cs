@@ -84,7 +84,7 @@ public sealed class TaskQuestionRepositoryPostgresTests : IAsyncLifetime
 
         TaskQuestionEntry? asked = await repository.AskAsync("ws-1", 1, From("owner", "ada"), default);
 
-        TaskQuestionEntry listed = Assert.Single(await repository.ListAsync("ws-1", "ada", null, null, openOnly: true, 10, default));
+        TaskQuestionEntry listed = Assert.Single(await repository.ListAsync("ws-1", "ada", null, openOnly: true, 10, default));
         Assert.Equal((asked!.Question.Id, 1, (Guid?)_whatsApp, "234801"), (listed.Question.Id, listed.TaskNumber, listed.ConnectionId, listed.Sender));
         WorkTask? task = await new EfWorkTaskRepository(new Contexts(_options!)).FindAsync("ws-1", 1, default);
         Assert.Contains(task!.History, e => e.Action == WorkTaskActions.Asked && e.TargetId == "ada");
@@ -98,7 +98,7 @@ public sealed class TaskQuestionRepositoryPostgresTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<ConflictException>(() => repository.AskAsync("ws-1", 1, From("owner", "ada"), default));
 
-        Assert.Single(await repository.ListAsync("ws-1", null, null, null, openOnly: false, 10, default));
+        Assert.Single(await repository.ListAsync("ws-1", null, null, openOnly: false, 10, default));
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
@@ -119,10 +119,10 @@ public sealed class TaskQuestionRepositoryPostgresTests : IAsyncLifetime
         await repository.AskAsync("ws-1", 1, From("owner", "ada"), default);
         await repository.AskAsync("ws-2", 1, From("owner", "ada"), default);
 
-        Assert.Single(await repository.ListAsync("ws-1", "ada", null, null, openOnly: true, 10, default));
-        Assert.Empty(await repository.ListAsync("ws-1", "ada", new HashSet<Guid> { Guid.NewGuid() }, null, openOnly: true, 10, default));
-        Assert.Single(await repository.ListAsync("ws-2", "ada", new HashSet<Guid> { Guid.NewGuid() }, null, openOnly: true, 10, default));
-        Assert.Empty(await repository.ListAsync("ws-1", "eve", null, null, openOnly: true, 10, default));
+        Assert.Single(await repository.ListAsync("ws-1", "ada", null, openOnly: true, 10, default));
+        Assert.Empty(await repository.ListAsync("ws-1", "ada", new HashSet<Guid> { Guid.NewGuid() }, openOnly: true, 10, default));
+        Assert.Single(await repository.ListAsync("ws-2", "ada", new HashSet<Guid> { Guid.NewGuid() }, openOnly: true, 10, default));
+        Assert.Empty(await repository.ListAsync("ws-1", "eve", null, openOnly: true, 10, default));
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
@@ -158,7 +158,7 @@ public sealed class TaskQuestionRepositoryPostgresTests : IAsyncLifetime
         Task<TaskQuestionEntry?>[] changes = [Task.Run(() => Change("first")), Task.Run(() => Change("second"))];
         await Assert.ThrowsAsync<ConflictException>(async () => await Task.WhenAll(changes));
 
-        TaskQuestionEntry saved = Assert.Single(await repository.ListAsync("ws-1", null, null, null, openOnly: true, 10, default));
+        TaskQuestionEntry saved = Assert.Single(await repository.ListAsync("ws-1", null, null, openOnly: true, 10, default));
         Assert.Equal(2, saved.Question.Revision);
     }
 
@@ -172,9 +172,9 @@ public sealed class TaskQuestionRepositoryPostgresTests : IAsyncLifetime
 
         await repository.CloseOpenForTaskAsync(mine!.Question.TaskId, at, default);
 
-        TaskQuestionEntry closed = Assert.Single(await repository.ListAsync("ws-1", null, null, null, openOnly: false, 10, default));
+        TaskQuestionEntry closed = Assert.Single(await repository.ListAsync("ws-1", null, null, openOnly: false, 10, default));
         Assert.Equal(2, closed.Question.Revision);
         Assert.NotNull(closed.Question.ClosedAt);
-        Assert.Single(await repository.ListAsync("ws-2", null, null, null, openOnly: true, 10, default));
+        Assert.Single(await repository.ListAsync("ws-2", null, null, openOnly: true, 10, default));
     }
 }

@@ -36,16 +36,7 @@ public sealed class TaskQuestionService(
     public async Task<List<TaskQuestionResponse>> ListAsync(string workspaceId, string userId, WorkspaceAccess access, CancellationToken ct)
     {
         List<TaskQuestionEntry> found = await questions.ListAsync(workspaceId, access.IsOwner ? null : userId,
-            access.AllowedConnections, taskNumber: null, openOnly: true, Listed, ct);
-        return [.. found.Select(ToResponse)];
-    }
-
-    /// <summary>A task's questions, open and closed, that the person may read.</summary>
-    public async Task<List<TaskQuestionResponse>> ForTaskAsync(string workspaceId, string userId, WorkspaceAccess access, int number, CancellationToken ct)
-    {
-        await ReachableTaskAsync(workspaceId, access, number, ct);
-        List<TaskQuestionEntry> found = await questions.ListAsync(workspaceId, access.IsOwner ? null : userId,
-            access.AllowedConnections, number, openOnly: false, Listed, ct);
+            access.AllowedConnections, openOnly: true, Listed, ct);
         return [.. found.Select(ToResponse)];
     }
 

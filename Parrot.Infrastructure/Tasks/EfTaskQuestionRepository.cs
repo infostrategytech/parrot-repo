@@ -9,7 +9,7 @@ namespace Parrot.Infrastructure.Tasks;
 
 public sealed class EfTaskQuestionRepository(IDbContextFactory<ApplicationDbContext> factory) : ITaskQuestionRepository
 {
-    public async Task<List<TaskQuestionEntry>> ListAsync(string workspaceId, string? partyId, IReadOnlySet<Guid>? reach, int? taskNumber,
+    public async Task<List<TaskQuestionEntry>> ListAsync(string workspaceId, string? partyId, IReadOnlySet<Guid>? reach,
         bool openOnly, int limit, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
@@ -19,7 +19,6 @@ public sealed class EfTaskQuestionRepository(IDbContextFactory<ApplicationDbCont
         if (openOnly) asked = asked.Where(q => q.ClosedAt == null);
 
         IQueryable<WorkTask> scoped = db.WorkTasks.AsNoTracking().Where(t => t.WorkspaceId == workspaceId);
-        if (taskNumber is { } number) scoped = scoped.Where(t => t.Number == number);
         if (reach is not null)
         {
             List<Guid> reachable = [.. reach];
