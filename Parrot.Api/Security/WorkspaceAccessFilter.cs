@@ -47,6 +47,7 @@ public sealed class WorkspaceAccessFilter(IWorkspaceAccessService access) : IAsy
         WorkspaceAccess? found = await access.GetAsync(userId, workspaceId);
         if (found is null)
         {
+            await BlockedAccess.RecordAsync(context.HttpContext, "This business");
             throw new ForbiddenException("You no longer have access to this workspace. Switch to another one or sign in again.");
         }
 
@@ -60,15 +61,16 @@ public sealed class AllowWithoutWorkspaceAttribute : Attribute;
 
 /// <summary>Refuses the request unless the person may do this in the session's workspace. The owner may do everything.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
-public sealed class RequirePermissionAttribute(string permission) : Attribute, IAuthorizationFilter
+public sealed class RequirePermissionAttribute(string permission) : Attribute, IAsyncAuthorizationFilter
 {
     public string Permission { get; } = permission;
 
-    public void OnAuthorization(AuthorizationFilterContext context)
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         WorkspaceAccess access = context.HttpContext.WorkspaceAccess();
         if (!access.Can(Permission))
         {
+            await BlockedAccess.RecordAsync(context.HttpContext, BlockedAccess.Describe(Permission));
             throw new ForbiddenException("Your role in this workspace does not allow this. Ask the owner for access.");
         }
     }
@@ -76,15 +78,16 @@ public sealed class RequirePermissionAttribute(string permission) : Attribute, I
 
 /// <summary>Refuses the request unless the person may do at least one of these. The owner may do everything.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
-public sealed class RequireAnyPermissionAttribute(params string[] permissions) : Attribute, IAuthorizationFilter
+public sealed class RequireAnyPermissionAttribute(params string[] permissions) : Attribute, IAsyncAuthorizationFilter
 {
     public IReadOnlyList<string> Permissions { get; } = permissions;
 
-    public void OnAuthorization(AuthorizationFilterContext context)
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         WorkspaceAccess access = context.HttpContext.WorkspaceAccess();
         if (!Permissions.Any(access.Can))
         {
+            await BlockedAccess.RecordAsync(context.HttpContext, string.Join(" or ", Permissions.Select(BlockedAccess.Describe)));
             throw new ForbiddenException("Your role in this workspace does not allow this. Ask the owner for access.");
         }
     }
@@ -98,9 +101,9 @@ public sealed class RequireAnyPermissionAttribute(params string[] permissions) :
 /// channels are connected.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public sealed class RequireChannelAttribute(string channel) : Attribute, IAuthorizationFilter
+public sealed class RequireChannelAttribute(string channel) : Attribute, IAsyncAuthorizationFilter
 {
-    public void OnAuthorization(AuthorizationFilterContext context)
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         if (!context.ActionDescriptor.EndpointMetadata.OfType<RequirePermissionAttribute>().Any())
         {
@@ -110,6 +113,7 @@ public sealed class RequireChannelAttribute(string channel) : Attribute, IAuthor
         WorkspaceAccess access = context.HttpContext.WorkspaceAccess();
         if (access.Channels.Count > 0 && !access.Channels.Contains(channel))
         {
+            await BlockedAccess.RecordAsync(context.HttpContext, $"The {WorkspaceChannels.All.FirstOrDefault(c => c.Key == channel)?.Label ?? channel} channel");
             throw new ForbiddenException("Your access in this workspace does not include this channel.");
         }
     }

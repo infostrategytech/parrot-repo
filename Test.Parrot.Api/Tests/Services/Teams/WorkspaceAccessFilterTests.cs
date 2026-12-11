@@ -54,8 +54,8 @@ public class WorkspaceAccessFilterTests
         AuthorizationFilterContext request = Request("ada", "ws-1");
         await Filter().OnAuthorizationAsync(request);
 
-        new RequirePermissionAttribute(WorkspacePermissions.AnalyticsDashboard).OnAuthorization(request);
-        Assert.Throws<ForbiddenException>(() => new RequirePermissionAttribute(WorkspacePermissions.ConversationsReply).OnAuthorization(request));
+        await new RequirePermissionAttribute(WorkspacePermissions.AnalyticsDashboard).OnAuthorizationAsync(request);
+        await Assert.ThrowsAsync<ForbiddenException>(() => new RequirePermissionAttribute(WorkspacePermissions.ConversationsReply).OnAuthorizationAsync(request));
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class WorkspaceAccessFilterTests
         AuthorizationFilterContext request = Request("ada", "ws-1", connect);
         await Filter().OnAuthorizationAsync(request);
 
-        new RequireChannelAttribute(WorkspaceChannels.WhatsApp).OnAuthorization(request);
-        Assert.Throws<ForbiddenException>(() => new RequireChannelAttribute(WorkspaceChannels.Instagram).OnAuthorization(request));
+        await new RequireChannelAttribute(WorkspaceChannels.WhatsApp).OnAuthorizationAsync(request);
+        await Assert.ThrowsAsync<ForbiddenException>(() => new RequireChannelAttribute(WorkspaceChannels.Instagram).OnAuthorizationAsync(request));
     }
 }

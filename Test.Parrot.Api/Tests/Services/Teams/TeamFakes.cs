@@ -103,6 +103,10 @@ public sealed class FakeTeamRepository : ITeamRepository
     public Task<IReadOnlyList<TeamInvite>> ListPendingInvitesAsync(string ownerId, DateTime now) =>
         Task.FromResult<IReadOnlyList<TeamInvite>>(Invites.Where(i => i.OwnerId == ownerId && i.IsPending(now)).ToList());
 
+    public Task<IReadOnlyList<TeamInvite>> ListInvitesExpiredBetweenAsync(DateTime from, DateTime to) =>
+        Task.FromResult<IReadOnlyList<TeamInvite>>(Invites
+            .Where(i => i.AcceptedAt is null && i.RevokedAt is null && i.ExpiresAt >= from && i.ExpiresAt < to).ToList());
+
     public Task AddInviteAsync(TeamInvite invite)
     {
         Invites.Add(invite);

@@ -315,6 +315,7 @@ public sealed class AuditTrail(
         "agents" => "/dashboard/ai-operations",
         "catalog" => "/dashboard/products",
         "customers" => "/dashboard/customers",
+        "inbox" => "/dashboard/inbox",
         _ => null,
     };
 

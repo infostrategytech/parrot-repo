@@ -8,8 +8,10 @@ using Moq;
 using Parrot.Api.Controllers;
 using Parrot.Api.Media;
 using Parrot.Application.Agents;
+using Parrot.Application.Audit;
 using Parrot.Application.Contracts.Conversations;
 using Parrot.Application.Conversations;
+using Parrot.Application.Customers;
 using Parrot.Application.Integrations;
 using Parrot.Application.Logging;
 using Parrot.Application.Teams;
@@ -51,6 +53,10 @@ public sealed class ConversationsControllerTests
     // Live agents switched on for each number; several can share one.
     private readonly Dictionary<Guid, IReadOnlyList<ConversationAgentRef>> _connectionAgents = [];
 
+    // Takeovers, and the activity log the inbox writes to: set by the tests that look at them.
+    private readonly Mock<IHumanTakeoverStore> _takeovers = new();
+    private InboxActivity? _inbox;
+
     private ConversationsController Controller(WorkspaceAccess access)
     {
         Mock<IConversationReadStore> reads = new();
@@ -59,7 +65,7 @@ public sealed class ConversationsControllerTests
         Mock<IConversationFlagStore> flags = new();
         flags.Setup(f => f.ListAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<(Guid Connection, string Sender), ConversationFlags>());
-        Mock<IHumanTakeoverStore> takeovers = new();
+        Mock<IHumanTakeoverStore> takeovers = _takeovers;
         takeovers.Setup(t => t.GetActiveAsync(Owner, It.IsAny<IReadOnlyList<(Guid Connection, string Sender)>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<(Guid, string), DateTime?>());
         Mock<IAgentOrchestratorClient> orchestrator = new();
@@ -75,7 +81,7 @@ public sealed class ConversationsControllerTests
         ConversationsController controller = new(_store.Object, reads.Object, flags.Object, null!, null!,
             new MediaLinks(new EphemeralDataProtectionProvider()), null!, connections.Object, null!, null!, null!,
             takeovers.Object, orchestrator.Object, new MemoryCache(new MemoryCacheOptions()),
-            _operations.Object, Mock.Of<IAppLogger<ConversationsController>>());
+            _operations.Object, Mock.Of<IAppLogger<ConversationsController>>(), _inbox);
         DefaultHttpContext http = new()
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(WorkspaceClaims.WorkspaceId, Owner), new Claim(ClaimTypes.NameIdentifier, "user-1")], "test")),
@@ -84,6 +90,41 @@ public sealed class ConversationsControllerTests
         http.Items[typeof(WorkspaceAccess)] = access;
         controller.ControllerContext = new ControllerContext { HttpContext = http };
         return controller;
+    }
+
+    // ---------------------------------------------------------------- Activity log
+
+    [Fact]
+    public async Task TheActivityLog_RecordsAnsweringAndClosingAnAgentsQuestion_AboutTheCustomer()
+    {
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        _inbox = new InboxActivity(audit, Mock.Of<ICustomerRepository>());
+        QuestionAnswerRequest request = new("Yes, students get 10% off.", SaveForNextTime: true);
+        _operations.Setup(o => o.AnswerQuestionAsync(Owner, Token, null, WhatsApp, "2348012345678", "wait_1", request, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new QuestionAnswerResponse(AgentReplies: true));
+
+        await Controller(OwnerAccess()).AnswerQuestion(WhatsApp, "wait_1", "2348012345678", request, default);
+        await Controller(OwnerAccess()).MarkQuestionDone(WhatsApp, "wait_2", "2348012345678", default);
+
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail.Entry answered = audit.Single(AuditActions.AgentQuestionAnswered);
+        Assert.Equal((Owner, "2348012345678", "Yes, students get 10% off. (saved for next time)"), (answered.WorkspaceId, answered.Subject, answered.Detail));
+        Assert.Equal("2348012345678", audit.Single(AuditActions.AgentQuestionDismissed).Subject);
+    }
+
+    [Fact]
+    public async Task TheActivityLog_RecordsTakingOver_AndHandingBackOnlyWhenSomeoneHadTakenOver()
+    {
+        Test.Parrot.Api.Tests.Audit.RecordingAuditTrail audit = new();
+        _inbox = new InboxActivity(audit, Mock.Of<ICustomerRepository>());
+        _takeovers.SetupSequence(t => t.IsActiveAsync(Owner, WhatsApp, "2348012345678", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true).ReturnsAsync(false);
+
+        await Controller(OwnerAccess()).SetHumanTakeover(WhatsApp, "2348012345678", new HumanTakeoverRequest(30), default);
+        await Controller(OwnerAccess()).ClearHumanTakeover(WhatsApp, "2348012345678", default);
+        await Controller(OwnerAccess()).ClearHumanTakeover(WhatsApp, "2348012345678", default);
+
+        Assert.Equal([AuditActions.InboxTakenOver, AuditActions.InboxAiResumed], audit.Entries.Select(e => e.Action));
+        Assert.Equal("30 minutes", audit.Entries[0].Detail);
     }
 
     private static WorkspaceAccess OwnerAccess() => WorkspaceAccess.ForOwner(new Workspace { Id = Owner, OwnerId = "user-1" });

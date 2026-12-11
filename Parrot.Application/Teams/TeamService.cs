@@ -216,13 +216,26 @@ public sealed class TeamService : ITeamService
             changes.Add(new AuditChange("Name", wasName, role.Name));
         }
 
-        string wasAllowed = PermissionLabels(wasPermissions), allowed = PermissionLabels(role.Permissions);
-        if (wasAllowed != allowed)
+        if (changes.Count > 0)
         {
-            changes.Add(new AuditChange("Permissions", wasAllowed, allowed));
+            await AuditAsync(ownerId, AuditActions.TeamRoleEdited, role.Name, changes: changes);
         }
 
-        await AuditAsync(ownerId, AuditActions.TeamRoleEdited, role.Name, changes: changes);
+        // Each permission given or taken away is its own event, naming the people it reaches.
+        string holding = holders.Count == 1 ? "1 person has this role" : $"{holders.Count} people have this role";
+        List<string> granted = role.Permissions.Except(wasPermissions).ToList();
+        List<string> revoked = wasPermissions.Except(role.Permissions).ToList();
+        if (granted.Count > 0)
+        {
+            await AuditAsync(ownerId, AuditActions.TeamPermissionsGranted, role.Name, holding,
+                [new AuditChange("Permissions", null, PermissionLabels(granted))]);
+        }
+
+        if (revoked.Count > 0)
+        {
+            await AuditAsync(ownerId, AuditActions.TeamPermissionsRevoked, role.Name, holding,
+                [new AuditChange("Permissions", PermissionLabels(revoked), null)]);
+        }
 
         return ToResponse(role, holders.Count);
     }
@@ -425,9 +438,23 @@ public sealed class TeamService : ITeamService
         }
 
         Dictionary<Guid, OwnerRole> book = await RoleBookAsync(ownerId);
+        // The role is one event and where it reaches (workspaces, channels) another, so each reads on its own.
+        string wasRole = RoleNames(held.Select(g => (g.SystemRole, g.CustomRoleId)), book);
+        string nowRole = RoleNames(grants.Select(g => (g.SystemRole, g.CustomRoleId)), book);
         string was = await AccessTextAsync(ownerId, held.Select(g => (g.WorkspaceId, g.SystemRole, g.CustomRoleId, g.Channels)), book);
         string now = await AccessTextAsync(ownerId, grants.Select(g => (g.WorkspaceId, g.SystemRole, g.CustomRoleId, g.Channels)), book);
-        await AuditAsync(ownerId, AuditActions.TeamAccessChanged, MemberName(user), changes: was == now ? [] : [new AuditChange("Access", was, now)]);
+        if (wasRole != nowRole)
+        {
+            await AuditAsync(ownerId, AuditActions.TeamRoleChanged, MemberName(user), changes: [new AuditChange("Role", wasRole, nowRole)]);
+        }
+
+        string wasReach = await ReachTextAsync(ownerId, held.Select(g => (g.WorkspaceId, g.Channels)));
+        string nowReach = await ReachTextAsync(ownerId, grants.Select(g => (g.WorkspaceId, g.Channels)));
+        if (wasReach != nowReach || (was != now && wasRole == nowRole))
+        {
+            await AuditAsync(ownerId, AuditActions.TeamAccessChanged, MemberName(user), changes: [new AuditChange("Access", was, now)]);
+        }
+
         return ToResponse(user, grants, book);
     }
 
@@ -685,6 +712,20 @@ public sealed class TeamService : ITeamService
                 ? roles.GetValueOrDefault(custom)?.Name ?? "a role"
                 : WorkspaceRoles.FindById(g.SystemRole)?.Name ?? "a role")
             .Distinct());
+
+    // Where the grants reach, without the role: "Lagos store, WhatsApp only; all workspaces, all channels".
+    private async Task<string> ReachTextAsync(string ownerId, IEnumerable<(string? WorkspaceId, List<string> Channels)> grants)
+    {
+        IReadOnlyList<Workspace> workspaces = await _workspaces.ListByOwnerAsync(ownerId);
+        return string.Join("; ", grants
+            .Select(g =>
+            {
+                string where = g.WorkspaceId is null ? AllWorkspaces.ToLowerInvariant() : workspaces.FirstOrDefault(w => w.Id == g.WorkspaceId)?.Name ?? "a workspace";
+                string channels = g.Channels.Count == 0 ? "all channels" : string.Join(", ", g.Channels.Order(StringComparer.Ordinal)) + " only";
+                return $"{where}, {channels}";
+            })
+            .Order(StringComparer.Ordinal));
+    }
 
     // Each grant as one line: "Analyst in Lagos store, WhatsApp only", joined with "; ".
     private async Task<string> AccessTextAsync(string ownerId, IEnumerable<(string? WorkspaceId, string? SystemRole, Guid? CustomRoleId, List<string> Channels)> grants, Dictionary<Guid, OwnerRole> roles)

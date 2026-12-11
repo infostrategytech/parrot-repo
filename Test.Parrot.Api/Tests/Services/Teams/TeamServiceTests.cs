@@ -162,6 +162,10 @@ public class TeamServiceTests
         var joined = _audit.Single(AuditActions.TeamJoined);
         Assert.Equal((Owner, "ada", "Analyst"), (joined.OwnerId, joined.Actor, joined.Detail));
 
+        // A new role and a new reach: two events, the role on its own.
+        var role = _audit.Single(AuditActions.TeamRoleChanged);
+        Assert.Equal(("Ada", new AuditChange("Role", "Analyst", "Conversation Manager")), (role.Subject, Assert.Single(role.Changes!)));
+
         var changed = _audit.Single(AuditActions.TeamAccessChanged);
         Assert.Equal("Ada", changed.Subject);
         Assert.Equal(new AuditChange("Access", "Analyst in Catering, Instagram only", "Conversation Manager in all workspaces, all channels"),
@@ -196,13 +200,40 @@ public class TeamServiceTests
         Assert.Equal("Closers", _audit.Single(AuditActions.TeamRoleCreated).Subject);
         var edited = _audit.Single(AuditActions.TeamRoleEdited);
         Assert.Equal("Sales", edited.Subject);
-        Assert.Equal(
-            [
-                new AuditChange("Name", "Closers", "Sales"),
-                new AuditChange("Permissions", "View conversations", "View conversations, Send manual replies"),
-            ],
-            edited.Changes);
+        Assert.Equal([new AuditChange("Name", "Closers", "Sales")], edited.Changes);
+
+        // A permission given is its own event, saying who it reaches.
+        var granted = _audit.Single(AuditActions.TeamPermissionsGranted);
+        Assert.Equal(("Sales", "0 people have this role"), (granted.Subject, granted.Detail));
+        Assert.Equal(new AuditChange("Permissions", null, "Send manual replies"), Assert.Single(granted.Changes!));
+        Assert.DoesNotContain(_audit.Entries, e => e.Action == AuditActions.TeamPermissionsRevoked);
         Assert.Equal("Sales", _audit.Single(AuditActions.TeamRoleDeleted).Subject);
+    }
+
+    [Fact]
+    public async Task TheActivityLog_RecordsPermissionsTakenAway_AndNothingForASaveThatChangesNothing()
+    {
+        var created = await Sut().CreateRoleAsync(await OwnerAccess(), new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsReply] });
+        await Sut().UpdateRoleAsync(await OwnerAccess(), created.Id, new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView, WorkspacePermissions.ConversationsReply] });
+        await Sut().UpdateRoleAsync(await OwnerAccess(), created.Id, new SaveRoleRequest { Name = "Closers", Permissions = [WorkspacePermissions.ConversationsView] });
+
+        Assert.Equal([AuditActions.TeamRoleCreated, AuditActions.TeamPermissionsRevoked], _audit.Entries.Select(e => e.Action));
+        Assert.Equal(new AuditChange("Permissions", "Send manual replies", null), Assert.Single(_audit.Single(AuditActions.TeamPermissionsRevoked).Changes!));
+    }
+
+    [Fact]
+    public async Task TheActivityLog_ChangingOnlyWhereAMemberReaches_IsAnAccessChange_NotARoleChange()
+    {
+        Account("ada", "Ada@Example.com", "Ada");
+        await Sut().InviteAsync(await OwnerAccess(), Owner, Invite("ada@example.com", Grant("ws-2", WorkspaceRoles.Analyst)));
+        await Sut().AcceptInviteAsync("ada", TokenFromEmail());
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant("ws-1", WorkspaceRoles.Analyst)] });
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant("ws-1", WorkspaceRoles.ConversationManager)] });
+        await Sut().UpdateMemberAsync(await OwnerAccess(), "ada", new UpdateMemberRequest { Grants = [Grant("ws-1", WorkspaceRoles.ConversationManager)] });
+
+        Assert.Equal(new AuditChange("Access", "Analyst in Catering, all channels", "Analyst in Bakery, all channels"),
+            Assert.Single(_audit.Single(AuditActions.TeamAccessChanged).Changes!));
+        Assert.Equal(new AuditChange("Role", "Analyst", "Conversation Manager"), Assert.Single(_audit.Single(AuditActions.TeamRoleChanged).Changes!));
     }
 
     [Fact]

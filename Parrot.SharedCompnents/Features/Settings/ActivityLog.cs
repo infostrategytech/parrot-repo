@@ -7,7 +7,7 @@ namespace Parrot.Web.Features.Settings;
 /// never two places grouped as one). <see cref="Other"/> is for a type the frontend doesn't know yet; it isn't offered
 /// as a filter.
 /// </summary>
-public enum ActivityArea { Agents, Products, Tools, Channels, Customers, Security, Business, Team, Billing, Other }
+public enum ActivityArea { Agents, Products, Tools, Channels, Customers, Security, Business, Team, Billing, Other, Inbox }
 
 /// <summary>Who did it: a person on the team, an AI agent, or yára itself (a connection lost, a link expiring).</summary>
 public enum ActorKind { Person, Agent, System }
@@ -98,13 +98,14 @@ public static class ActivityWords
     /// <summary>The Area filter's choices, in the app's own order: the rail's pages, then Settings' tabs.</summary>
     public static IReadOnlyList<ActivityArea> Areas { get; } =
     [
-        ActivityArea.Agents, ActivityArea.Products, ActivityArea.Tools, ActivityArea.Channels, ActivityArea.Customers,
+        ActivityArea.Inbox, ActivityArea.Agents, ActivityArea.Products, ActivityArea.Tools, ActivityArea.Channels, ActivityArea.Customers,
         ActivityArea.Security, ActivityArea.Business, ActivityArea.Team, ActivityArea.Billing,
     ];
 
     /// <summary>The page's own name, as the rail (NavMap) and Settings (SettingsSections) call it.</summary>
     public static string AreaName(ActivityArea area) => area switch
     {
+        ActivityArea.Inbox => "Inbox",
         ActivityArea.Agents => "Agents",
         ActivityArea.Products => "Products & Services",
         ActivityArea.Tools => "Tools",
@@ -120,6 +121,7 @@ public static class ActivityWords
     /// <summary>The page's own icon, as the rail and Settings draw it.</summary>
     public static IconName AreaIcon(ActivityArea area) => area switch
     {
+        ActivityArea.Inbox => IconName.RiChat3Fill,
         ActivityArea.Agents => IconName.RiRobot3Fill,
         ActivityArea.Products => IconName.RiShoppingBag3Fill,
         ActivityArea.Tools => IconName.RiExchangeBoxFill,
@@ -135,6 +137,7 @@ public static class ActivityWords
     /// <summary>The first part of a type for an area, as the API filters by it.</summary>
     public static string? AreaKey(ActivityArea area) => area switch
     {
+        ActivityArea.Inbox => "inbox",
         ActivityArea.Agents => "agents",
         ActivityArea.Products => "catalog",
         ActivityArea.Tools => "tools",
@@ -158,6 +161,7 @@ public static class ActivityWords
     /// <summary>The area a type belongs to, from its first part ("team" in "team.invited").</summary>
     public static ActivityArea AreaOf(string action) => action.Split('.')[0] switch
     {
+        "inbox" => ActivityArea.Inbox,
         "agents" => ActivityArea.Agents,
         "catalog" => ActivityArea.Products,
         "tools" => ActivityArea.Tools,
@@ -188,15 +192,20 @@ public static class ActivityWords
             "security.email_changed" => "Changed their sign-in email",
             "security.devices_signed_out" => d.Length > 0 ? $"Signed out their other devices ({d})" : "Signed out their other devices",
             "security.device_signed_out" => d.Length > 0 ? $"Signed out {d}" : "Signed out a device",
+            "security.access_blocked" => s.Length > 0 ? $"Was blocked: {s} isn't part of their access" : "Was blocked from something their access doesn't allow",
             "team.invited" => d.Length > 0 ? $"Invited {s} as {d}" : $"Invited {s}",
             "team.invite_resent" => $"Sent {s} their invite again",
             "team.invite_withdrawn" => $"Withdrew {s}'s invite",
+            "team.invite_expired" => $"{s}'s invite expired without being accepted",
             "team.joined" => d.Length > 0 ? $"Joined the team as {d}" : "Joined the team",
+            "team.role_changed" => $"Changed {s}'s role",
             "team.access_changed" => $"Changed {s}'s access",
             "team.removed" => $"Removed {s} from the team",
             "team.role_created" => $"Created the {s} role",
             "team.role_edited" => $"Edited the {s} role",
             "team.role_deleted" => $"Deleted the {s} role",
+            "team.permissions_granted" => d.Length > 0 ? $"Gave the {s} role more permissions ({d})" : $"Gave the {s} role more permissions",
+            "team.permissions_revoked" => d.Length > 0 ? $"Took permissions away from the {s} role ({d})" : $"Took permissions away from the {s} role",
             "business.profile_changed" => "Updated the business profile",
             "business.logo_changed" => "Changed the business logo",
             "billing.plan_changed" => $"Changed the plan to {d}",
@@ -210,6 +219,14 @@ public static class ActivityWords
             "agents.deleted" => $"Deleted the AI agent {s}",
             "agents.approval_allowed" => d.Length > 0 ? $"Approved {s}'s request: {d}" : $"Approved {s}'s request",
             "agents.approval_declined" => d.Length > 0 ? $"Turned down {s}'s request: {d}" : $"Turned down {s}'s request",
+            "agents.question_answered" => d.Length > 0 ? $"Answered an agent's question in {s}'s chat: {d}" : $"Answered an agent's question in {s}'s chat",
+            "agents.question_dismissed" => $"Closed an agent's question in {s}'s chat without answering",
+            "inbox.taken_over" => d.Length > 0 ? $"Took over {s}'s chat from the AI for {d}" : $"Took over {s}'s chat from the AI",
+            "inbox.ai_resumed" => $"Handed {s}'s chat back to the AI",
+            "inbox.note_added" => d.Length > 0 ? $"Added a note to {s}'s chat: {d}" : $"Added a note to {s}'s chat",
+            "inbox.note_deleted" => $"Deleted a note in {s}'s chat",
+            "inbox.pinned" => $"Pinned {s}'s chat",
+            "inbox.unpinned" => $"Unpinned {s}'s chat",
             "catalog.items_added" => $"Added {d} to Products & Services",
             "catalog.item_added" => $"Added {s} to Products & Services",
             "catalog.item_edited" => $"Edited {s}",

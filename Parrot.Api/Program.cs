@@ -709,6 +709,9 @@ builder.Services.AddScoped<Parrot.Application.Teams.ITeamService, Parrot.Applica
 builder.Services.AddScoped<Parrot.Application.Audit.IAuditEventStore, Parrot.Infrastructure.Audit.EfAuditEventStore>();
 builder.Services.AddScoped<Parrot.Application.Audit.AuditTrail>();
 builder.Services.AddScoped<Parrot.Application.Audit.IAuditTrail>(sp => sp.GetRequiredService<Parrot.Application.Audit.AuditTrail>());
+builder.Services.AddScoped<Parrot.Application.Audit.InviteExpiries>();
+builder.Services.AddHostedService<Parrot.Api.Realtime.InviteExpiryLogService>();
+builder.Services.AddScoped<Parrot.Application.Conversations.InboxActivity>();
 builder.Services.AddSingleton<Parrot.Application.Teams.InviteTokens>();
 builder.Services.AddScoped<Parrot.Application.Teams.IInviteSignUpService, Parrot.Application.Teams.InviteSignUpService>();
 

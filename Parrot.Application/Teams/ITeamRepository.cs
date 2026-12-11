@@ -44,6 +44,9 @@ public interface ITeamRepository
     /// <summary>Invitations still waiting for an answer, newest first.</summary>
     Task<IReadOnlyList<TeamInvite>> ListPendingInvitesAsync(string ownerId, DateTime now);
 
+    /// <summary>Invitations that ran out unanswered (not accepted or withdrawn) in [from, to), every team's.</summary>
+    Task<IReadOnlyList<TeamInvite>> ListInvitesExpiredBetweenAsync(DateTime from, DateTime to);
+
     Task AddInviteAsync(TeamInvite invite);
 
     Task UpdateInviteAsync(TeamInvite invite);
