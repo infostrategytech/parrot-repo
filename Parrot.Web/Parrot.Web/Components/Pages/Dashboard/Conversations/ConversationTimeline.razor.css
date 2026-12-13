@@ -48,9 +48,37 @@
 .conversation-timeline__notes-heading ::deep strong { color: var(--colors-text-secondary); }
 .conversation-timeline__notes-heading ::deep small { color: var(--colors-accent-yellow-solid); }
 
-.conversation-timeline__loading { display: flex; flex-direction: column; gap: var(--spacing-2xl); padding: var(--spacing-5xl) var(--spacing-2xl); }
-.conversation-timeline__skeleton { display: flex; gap: var(--spacing-sm); align-items: flex-start; }
+/* The loading chat: on the thread's rail, from the top (designer, 9 December 2026), each ghost as wide
+   as a bubble and with its pointed corner, so the chat that replaces it doesn't move. */
+.conversation-timeline__loading {
+  /* Missing from the token set: a sender's face and a one- and two-line bubble's height. */
+  --ds-ghost-face: 32px;
+  --ds-ghost-line: 40px;
+  --ds-ghost-lines: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--spacing-xl);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--ds-timeline-rail);
+  height: 100%;
+  margin-inline: auto;
+  padding: var(--ds-timeline-top-clear) var(--spacing-2xl) var(--spacing-xl);
+  overflow: hidden;
+  transform: translateX(var(--ds-timeline-optical-shift));
+}
+.conversation-timeline__skeleton { display: flex; gap: calc(var(--spacing-sm) + var(--spacing-xs)); align-items: flex-start; }
 .conversation-timeline__skeleton.is-outbound { flex-direction: row-reverse; }
+/* In the bubbles' own card colour: the chat's canvas is the skeleton's usual grey, so on it they disappeared. */
+.conversation-timeline__skeleton ::deep .skeleton { background: var(--colors-surface-card); animation-name: ghost-pulse; }
+.conversation-timeline__skeleton ::deep .skeleton::after { display: none; }
+@keyframes ghost-pulse {
+  0%, 100% { background-color: var(--colors-surface-card); }
+  50% { background-color: color-mix(in srgb, var(--colors-surface-card), var(--colors-surface-border) 45%); }
+}
+.conversation-timeline__skeleton ::deep .skeleton--block { flex: 0 0 auto; border-radius: var(--radius-radius-2xl); border-top-left-radius: 0; }
+.conversation-timeline__skeleton.is-outbound ::deep .skeleton--block { border-top-left-radius: var(--radius-radius-2xl); border-top-right-radius: 0; }
 .conversation-timeline__state { display: grid; place-items: center; align-content: center; gap: var(--spacing-lg); height: 100%; padding: var(--spacing-2xl); }
 
 .conversation-timeline__composer {
@@ -61,8 +89,10 @@
   z-index: var(--ds-timeline-composer-layer);
   display: grid;
   gap: var(--spacing-sm);
-  padding: var(--spacing-4xl) var(--spacing-2xl) var(--spacing-xl);
-  background: linear-gradient(to bottom, transparent, var(--colors-surface-muted) var(--ds-timeline-gradient-stop));
+  /* The fade is only the gap above the cards (designer, 9 December 2026: it washed over the last message), and the
+     thread stops just above it (reserveUnder). */
+  padding: var(--spacing-lg) var(--spacing-2xl) var(--spacing-xl);
+  background: linear-gradient(to bottom, transparent, var(--colors-surface-muted) var(--spacing-lg));
   pointer-events: none;
   /* The rail is measured against this width (see --ds-timeline-rail). */
   container-type: inline-size;
@@ -86,10 +116,11 @@
   --ds-timeline-fade-end: 84px;
   --ds-timeline-composer-layer: 5;
   --ds-timeline-composer-reserve: 330px;
-  --ds-timeline-gradient-stop: 34%;
   /* Missing from the token set: no readable conversation rail measure or
      optical-balance offset. */
-  --ds-timeline-rail-measure: 760px;
+  --ds-timeline-rail-measure: 1040px;
+  /* A bubble's readable measure within it. */
+  --ds-thread-measure: min(680px, 72%);
   /* A length, not a bare 0: the rail below does sums with it. */
   --ds-timeline-optical-shift: 0px;
   /* The rail as drawn: its measure, but narrower when the column has no room
@@ -102,7 +133,7 @@
 @media (min-width: 1520px) {
   .conversation-timeline {
     /* Missing from the token set: no large-desktop conversation rail measure. */
-    --ds-timeline-rail-measure: 920px;
+    --ds-timeline-rail-measure: 1040px;
     --ds-timeline-optical-shift: calc(var(--spacing-5xl) * -1);
   }
 
@@ -110,17 +141,8 @@
 }
 
 
-/* Up to this width the composer reaches the right-hand corner, where the
-   shell's floating theme toggle sits; the footer keeps clear of it so Send
-   is never underneath. */
-@media (max-width: 1520px) {
-  .conversation-timeline__composer { padding-bottom: calc(var(--spacing-xl) + var(--ds-timeline-toggle-reserve)); }
-}
-
-.conversation-timeline {
-  /* Gap in the token set: the theme toggle's height plus its gap. */
-  --ds-timeline-toggle-reserve: 48px;
-}
+/* The reply box sits 20px off the bottom at every width (designer, 9 December 2026: at 1440px it floated 68px up, kept
+   clear of a theme switch the dashboard no longer shows). */
 
 
 /* ── AI typing indicator ─────────────────────────────────────────────────── */
@@ -242,3 +264,5 @@
 .conversation-timeline__attention { display: grid; gap: var(--spacing-xs); }
 .conversation-timeline__attention.is-empty { display: none; }
 .conversation-timeline__pager { display: flex; gap: var(--spacing-2xs); align-items: center; justify-content: flex-end; color: var(--colors-text-muted); }
+
+/* The chat's background (Mist, Dots, Doodles, Plain) is drawn by the shared chat-backgrounds.css, the same on the phone. */

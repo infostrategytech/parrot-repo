@@ -36,3 +36,11 @@
      should ever cover a toast. */
   --ds-toast-layer: 117;
 }
+
+/* Leaving (designer, 11 December 2026): back up the way it came, quicker than it arrived. */
+.toast-host.is-leaving ::deep .toast { animation: toast-host-leave var(--ds-motion-fast) var(--ds-motion-enter) forwards; }
+@keyframes toast-host-leave { to { opacity: 0; transform: translateY(calc(var(--spacing-sm) * -1)); } }
+@media (prefers-reduced-motion: reduce) {
+  .toast-host.is-leaving ::deep .toast { animation: toast-host-fade-out var(--ds-motion-fast) ease forwards; }
+}
+@keyframes toast-host-fade-out { to { opacity: 0; } }

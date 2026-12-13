@@ -8,7 +8,7 @@
    Existing Dialog consumers are migrated individually after feature review, never automatically. *@
 @if (Open)
 {
-    <div class="content-modal-backdrop" @onmousedown="BackdropAsync">
+    <div class="content-modal-backdrop" @onmousedown="BackdropAsync" @ref="_backdrop">
         <section class="content-modal content-modal--@Size.ToString().ToLowerInvariant() @(Ambient is not null ? "content-modal--has-ambient" : null)"
                  role="dialog" aria-modal="true" aria-labelledby="@_titleId" aria-busy="@(Busy ? "true" : null)"
                  tabindex="-1" @ref="_surface" @onmousedown:stopPropagation="true">
@@ -34,13 +34,13 @@
             </header>
             @if (OnSubmit.HasDelegate)
             {
-                <form id="@_formId" class="content-modal__body" novalidate @ref="_body" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+                <form id="@_formId" class="@BodyClass" novalidate @ref="_body" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
                     @ChildContent
                 </form>
             }
             else
             {
-                <div class="content-modal__body" @ref="_body">@ChildContent</div>
+                <div class="@BodyClass" @ref="_body">@ChildContent</div>
             }
             @if (Footer is not null)
             {
@@ -53,7 +53,7 @@
 @code {
     private readonly string _titleId = "content-modal-title-" + Guid.NewGuid().ToString("N");
     private readonly string _formId = "content-modal-form-" + Guid.NewGuid().ToString("N");
-    private ElementReference _surface, _body;
+    private ElementReference _surface, _body, _backdrop;
     private IAsyncDisposable? _focus, _environment, _gutter, _place;
     private DotNetObjectReference<ContentModal>? _self;
     private bool _wasOpen, _disposed;
@@ -77,12 +77,19 @@
     [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
     [Parameter] public string CloseLabel { get; set; } = "Close";
     [Parameter] public bool Busy { get; set; }
+    /// <summary>
+    /// Plain text in the body reads as a Dialog's does: small, medium and muted. For content moved over from a Dialog
+    /// (designer, 11 December 2026), so its words look as they did; fields and styled text keep their own.
+    /// </summary>
+    [Parameter] public bool QuietText { get; set; }
+    private string BodyClass => QuietText ? $"content-modal__body content-modal__body--quiet {TextStyle.BodySmallMedium.ToClassName(prose: true)}" : "content-modal__body";
     [Parameter] public bool CloseOnEscape { get; set; } = true;
     /// <summary>Off for content/forms by default. Clicking outside should not discard someone's work.</summary>
     [Parameter] public bool CloseOnBackdrop { get; set; }
     [Parameter] public string? InitialFocusId { get; set; }
     [Parameter] public string? FocusKey { get; set; }
 
+    private const int ExitMs = 120;
     private Task RequestCloseAsync() => Busy ? Task.CompletedTask : OnClose.InvokeAsync();
     private Task BackdropAsync() => CloseOnBackdrop ? RequestCloseAsync() : Task.CompletedTask;
     private Task SubmitAsync() => Busy ? Task.CompletedTask : OnSubmit.InvokeAsync();
@@ -125,6 +132,9 @@
             if (!Opening) return;
             // Centred, and eased to a new height when its content changes, never jumping.
             _place = await Interop.SmoothModalHeightAsync(_surface);
+            if (!Opening) return;
+            // Closing then plays its exit (is-leaving in the stylesheet) instead of vanishing.
+            await Interop.LeaveGentlyAsync(_backdrop, ExitMs);
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException) { }
     }

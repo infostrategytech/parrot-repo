@@ -102,7 +102,7 @@
 
 /* ── Needs you: the one thing to act on ──────────────────────────────────── */
 .operations-needs,
-.operations-knowledge {
+.operations-knowledge-link ::deep .operations-knowledge {
   display: flex;
   gap: var(--spacing-lg);
   align-items: center;
@@ -129,9 +129,18 @@
 .operations-needs__text,
 .operations-knowledge__text { display: grid; flex: 1; gap: var(--spacing-xs); min-width: 0; }
 .operations-needs__text ::deep h2,
-.operations-knowledge__text ::deep h2 { margin: 0; color: var(--colors-text-primary); }
+.operations-knowledge__text ::deep span:first-child { color: var(--colors-text-primary); }
 .operations-needs__text ::deep p,
-.operations-knowledge__text ::deep p { margin: 0; color: var(--colors-text-secondary); }
+.operations-knowledge__text ::deep span:last-child { color: var(--colors-text-secondary); }
+
+/* What your AI knows is a way to the Knowledge page: the whole card, with an arrow, lifting as the agent cards do. */
+.operations-knowledge-link ::deep .operations-knowledge {
+  width: 100%;
+  transition: box-shadow var(--ds-motion-fast) var(--ds-motion-ease);
+}
+.operations-knowledge-link ::deep .operations-knowledge:hover { background: var(--colors-surface-card); box-shadow: 0 var(--spacing-sm) var(--spacing-2xl) var(--colors-surface-shadow); }
+.operations-knowledge-link ::deep .operations-knowledge:focus-visible { outline: var(--spacing-2xs) solid var(--colors-interaction-focus); outline-offset: var(--spacing-2xs); }
+.operations-knowledge-link ::deep .operations-knowledge__go { flex: none; color: var(--colors-icon-secondary); }
 
 /* ── Your agents ─────────────────────────────────────────────────────────── */
 .operations-agents { display: grid; gap: var(--spacing-lg); }
@@ -144,15 +153,14 @@
   justify-content: space-between;
 }
 .operations-section-head ::deep h2 { margin: 0; color: var(--colors-text-primary); }
-/* The filters and the search on one line, centred on each other: the search field is full width on its own, which
-   wrapped it under the filters. */
-.operations-tools { display: flex; flex-wrap: wrap; gap: var(--spacing-md); align-items: center; justify-content: flex-end; }
-.operations-tools ::deep .ds-search-field { width: var(--ds-ops-search); }
+/* As Tasks' controls: the views on the left, the search on the right, on one line under the heading. */
+/* The search, then the status dropdown, at the right (as Customers and Products). */
+.operations-tools { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); align-items: center; justify-content: flex-end; }
+.operations-tools ::deep .operations-search { width: var(--ds-ops-search); }
 
-/* Narrower: the tools take their own line under the heading, the search filling what the filters leave. */
+/* Narrower: the search takes the room beside the dropdown. */
 @media (max-width: 1024px) {
-  .operations-tools { flex: 1 1 100%; justify-content: flex-start; }
-  .operations-tools ::deep .ds-search-field { flex: 1 1 auto; width: auto; }
+  .operations-tools ::deep .operations-search { flex: 1; width: auto; }
 }
 
 .agent-grid {
@@ -183,3 +191,23 @@
   .operations-stat { gap: var(--spacing-md); padding: var(--spacing-lg); }
 }
 
+/* ── The page's two views: your agents, and the settings they share (demo) ── */
+/* Drawn as every page's views are; what they show starts 32px under them. */
+.operations-views + * { margin-top: calc(var(--spacing-2xl) - var(--spacing-4xl)); }
+
+/* ── Motion (designer, 10 December 2026, by Emil Kowalski's rules) ───────── */
+/* What the page shows arrives with a quick fade, together, with no movement: the cards replacing the loading
+   skeleton, and the view after a tab is picked. Opacity only, so nothing shifts while it is being read, and it
+   still fades with reduced motion. */
+.operations-header ~ :not(.operations-views) { animation: operations-view-in var(--ds-motion-base) var(--ds-motion-enter); }
+@keyframes operations-view-in { from { opacity: 0; } }
+
+/* What your AI knows lifts on hover as the agent cards do, with a mouse only (a tap would leave it lifted). */
+.operations-knowledge-link ::deep .operations-knowledge { transition: box-shadow var(--ds-motion-fast) ease, transform var(--ds-motion-fast) ease; }
+@media (hover: hover) and (pointer: fine) {
+  .operations-knowledge-link ::deep .operations-knowledge:hover { transform: translateY(calc(var(--ds-hairline) * -2)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .operations-knowledge-link ::deep .operations-knowledge:hover { transform: none; }
+}

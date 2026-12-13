@@ -10,8 +10,13 @@ public static class Initials
     public static string From(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "";
+        // A phone number has no initials: the avatar shows its person mark, as WhatsApp does (designer, 13 December 2026:
+        // "+234…" showed "23").
+        if (CustomerName.IsNumber(name)) return "";
 
-        var local = name.Trim();
+        // Styled letters ("𝐁𝐛 𝐄𝐬𝐬𝐢𝐞𝐧", from an Instagram name) become plain ones first: they aren't letters to the
+        // check below, and gave a blank avatar (designer, 8 December 2026).
+        var local = name.Normalize(System.Text.NormalizationForm.FormKC).Trim();
         var at = local.IndexOf('@');
         if (at > 0) local = local[..at];
 

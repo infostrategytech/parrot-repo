@@ -63,6 +63,13 @@
     /// <summary>The action is in flight: the button waits, keeps its colour and label, and cannot be pressed again.</summary>
     [Parameter] public bool Busy { get; set; }
 
+    /// <summary>
+    /// An action that deletes, removes, disconnects or signs out, on a Secondary or Ghost button: its words in red, the
+    /// same shape (designer, 9 December 2026: "things that should be red, like deleting something, signing out"). The
+    /// final confirmation keeps the solid Destructive variant.
+    /// </summary>
+    [Parameter] public bool Destructive { get; set; }
+
     [Parameter] public string? Class { get; set; }
 
     [Parameter(CaptureUnmatchedValues = true)]
@@ -107,6 +114,7 @@
             var name = $"ds-button ds-button--{Variant.ToString().ToLowerInvariant()} ds-button--{Size.ToString().ToLowerInvariant()}";
             if (Busy) name += " is-busy";
             if (FullWidth) name += " ds-button--full-width";
+            if (Destructive && Variant != ButtonVariant.Destructive) name += " ds-button--destructive-text";
             if (ChildContent is null) name += " ds-button--icon-only";
             return string.IsNullOrWhiteSpace(Class) ? name : $"{name} {Class}";
         }

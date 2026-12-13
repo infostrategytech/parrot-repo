@@ -1,0 +1,15 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
+@implements IDisposable
+
+@* Where a handover goes when no agent's own "who to bring in" covers it, or nobody it names is free (designer, 10
+   December 2026): the owner unless they choose the team. Its section gives it a title. *@
+<div class="voice-fallback" role="radiogroup" aria-label="When no one is set to step in">
+    <ChoiceCard Label="You" Description="Handovers no agent's choice covers come to you." Picked="@(ReplyVoiceDemo.Fallback == HandoverFallback.Owner)" OnSelect="() => ReplyVoiceDemo.SaveFallback(HandoverFallback.Owner)" />
+    <ChoiceCard Label="Anyone on your team" Description="Whoever is free picks them up in the Inbox." Picked="@(ReplyVoiceDemo.Fallback == HandoverFallback.Team)" OnSelect="() => ReplyVoiceDemo.SaveFallback(HandoverFallback.Team)" />
+</div>
+
+@code {
+    protected override void OnInitialized() => ReplyVoiceDemo.Changed += Refresh;
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => ReplyVoiceDemo.Changed -= Refresh;
+}

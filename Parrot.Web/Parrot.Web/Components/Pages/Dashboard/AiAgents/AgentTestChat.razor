@@ -41,11 +41,9 @@
             </header>
 
             <ol class="test-chat__thread" aria-label="Test conversation" aria-live="polite" @ref="_thread">
-                <li class="test-chat__msg is-agent">
-                    <span class="test-chat__face"><AgentFace Look="@Mascot" /></span>
-                    <div class="test-chat__bubble">
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"Hi! I'm {Name} from {Business}. How can I help you today?")</Typography>
-                    </div>
+                @* The Inbox's bubbles (designer, 11 December 2026): the agent on the left, you, as the customer, on the right. *@
+                <li>
+                    <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="Face" Text="@($"Hi! I'm {Name} from {Business}. How can I help you today?")" />
                 </li>
                 @for (var index = 0; index < _chat.Count; index++)
                 {
@@ -53,28 +51,28 @@
                     var at = index;
                     if (line.FromCustomer)
                     {
-                        <li class="test-chat__msg is-customer">
-                            <div class="test-chat__bubble">
-                                @if (line.Note is { } note)
-                                {
-                                    <VoiceNotePlayer Url="@note.Url" Seconds="note.Seconds" Peaks="note.Peaks" Class="test-chat__note" />
-                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="test-chat__transcript">@line.Text</Typography>
-                                }
-                                else
-                                {
-                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@line.Text</Typography>
-                                }
-                            </div>
+                        <li>
+                            @if (line.Note is { } note)
+                            {
+                                <ChatBubble Tone="ChatBubbleTone.Customer" Side="ChatBubbleSide.End" BoxClass="has-media">
+                                    <div class="test-chat__voice">
+                                        <VoiceNotePlayer Url="@note.Url" Seconds="note.Seconds" Peaks="note.Peaks" Class="test-chat__note" />
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="test-chat__transcript">@line.Text</Typography>
+                                    </div>
+                                </ChatBubble>
+                            }
+                            else
+                            {
+                                <ChatBubble Tone="ChatBubbleTone.Customer" Side="ChatBubbleSide.End" Text="@line.Text" />
+                            }
                         </li>
                     }
                     else if (line.Reply is { } reply)
                     {
-                        <li class="test-chat__msg is-agent">
-                            <span class="test-chat__face"><AgentFace Look="@Mascot" /></span>
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="Face" Text="@reply.Reply">
+                            <Below>
                             <div class="test-chat__reply">
-                                <div class="test-chat__bubble">
-                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@reply.Reply</Typography>
-                                </div>
                                 <div class="@($"test-chat__why is-{reply.Basis.ToString().ToLowerInvariant()}")">
                                     <Icon Name="@WhyIcon(reply.Basis)" Size="IconSize.Sm" />
                                     <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@reply.Why</Typography>
@@ -114,14 +112,17 @@
                                     </div>
                                 }
                             </div>
+                            </Below>
+                            </ChatBubble>
                         </li>
                     }
                 }
                 @if (_waiting)
                 {
-                    <li class="test-chat__msg is-agent" aria-label="@($"{Name} is typing")">
-                        <span class="test-chat__face"><AgentFace Look="@Mascot" State="PresenceAvatarState.Thinking" Reactive /></span>
-                        <div class="test-chat__bubble is-typing"><i></i><i></i><i></i></div>
+                    <li>
+                        <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Typing TypingLabel="@($"{Name} is typing")">
+                            <Face><span class="message-bubble__ai-face"><AgentFace Look="@Mascot" State="PresenceAvatarState.Thinking" Reactive /></span></Face>
+                        </ChatBubble>
                     </li>
                 }
             </ol>
@@ -167,6 +168,9 @@
 }
 
 @code {
+    // The agent's face beside its bubbles, as in the Inbox.
+    private RenderFragment Face => @<span class="message-bubble__ai-face"><AgentFace Look="@Mascot" /></span>;
+
     [Parameter] public bool Open { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 

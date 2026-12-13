@@ -13,21 +13,18 @@
    message a stranger. Then the ready rows are added one by one through the customers API, with progress, and
    anything that couldn't be added is listed with Try again. A whole-list import belongs to the API
    (customers-backend-requests). *@
-<Dialog Open="Visible"
-        Title="Import customers"
-        Subtitle="@Subtitle"
-        Size="DialogSize.Wide"
-        Dismissible="@(_stage is Stage.Choose or Stage.Reading)"
-        HideFooter="@(_stage is Stage.Choose or Stage.Reading)"
-        ConfirmLabel="@ConfirmLabel"
-        ConfirmDisabled="@ConfirmDisabled"
-        BusyLabel="Adding"
-        Busy="_adding"
-        CancelLabel="@CancelLabel"
-        OnConfirm="ConfirmAsync"
-        OnCancel="CancelAsync">
-    <GlyphContent><Icon Name="IconName.RiUploadCloud2Fill" Size="IconSize.Md" /></GlyphContent>
-    <Body>
+@* Content with its own steps, so the shared ContentModal (designer, 11 December 2026). Its footer is Back or
+   Cancel and the step's action, as before; the × closes it from any step. *@
+<ContentModal Open="Visible"
+              Title="Import customers"
+              Subtitle="@Subtitle"
+              Size="DialogSize.Wide"
+              Busy="_adding"
+              QuietText
+              CloseOnBackdrop
+              OnClose="CloseAsync"
+              Footer="@(_stage is Stage.Choose or Stage.Reading ? null : ImportFooter)">
+    <ChildContent>
         <div class="import">
             @switch (_stage)
             {
@@ -176,8 +173,8 @@
                     break;
             }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+</ContentModal>
 
 @code {
     [Parameter] public bool Visible { get; set; }
@@ -258,6 +255,13 @@
         Stage.Done => "Import more",
         _ => "Add customers",
     };
+
+    private RenderFragment<string> ImportFooter => formId => @<text>
+        <Button Variant="ButtonVariant.Secondary" @onclick="CancelAsync">@CancelLabel</Button>
+        <Button Busy="_adding" disabled="@ConfirmDisabled" @onclick="ConfirmAsync">@(_adding ? "Adding" : ConfirmLabel)</Button>
+    </text>;
+
+    private Task CloseAsync() => _adding ? Task.CompletedTask : OnClose.InvokeAsync();
 
     private string CancelLabel => _stage switch
     {

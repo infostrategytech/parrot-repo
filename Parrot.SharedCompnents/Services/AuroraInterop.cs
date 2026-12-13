@@ -303,6 +303,16 @@ public sealed class AuroraInterop : IAsyncDisposable
         return new Handle(await module.InvokeAsync<IJSObjectReference>("smoothModalHeight", surface));
     }
 
+    /// <summary>
+    /// Lets a surface leave with its exit animation ("is-leaving" in its stylesheet) instead of vanishing when its
+    /// component removes it. Call once it is on screen; it looks after itself from then on.
+    /// </summary>
+    public async Task LeaveGentlyAsync(ElementReference element, int durationMs)
+    {
+        try { await (await _module.Value).InvokeVoidAsync("leaveGently", element, durationMs); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException) { }
+    }
+
     public async Task<IAsyncDisposable> BalanceModalGutterAsync(ElementReference body)
     {
         var module = await _module.Value;

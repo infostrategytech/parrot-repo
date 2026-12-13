@@ -1,0 +1,31 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
+
+@* The voice, shown on a sample conversation (designer, 10 December 2026): a customer's question and the reply the
+   business would send, drawn as the Inbox draws them, so the owner hears the voice rather than reads about it. It
+   changes as soon as a setting does. *@
+<figure class="@($"voice-preview {Class}")" aria-label="Sample reply in this voice">
+    @if (ShowCaption)
+    {
+        <figcaption><Typography TextStyle="TextStyle.Small12Semibold" As="span">How a reply will sound</Typography></figcaption>
+    }
+    @* The Inbox's own bubbles (designer, 11 December 2026): the customer on the left, the reply on the right. *@
+    <div class="voice-preview__thread">
+        <ChatBubble Tone="ChatBubbleTone.Customer" Text="@ReplyVoiceSamples.Question" />
+        @{ var greeting = ReplyVoiceSamples.Greeting(Voice); }
+        @if (greeting is not null)
+        {
+            <div @key="@("greeting")" class="voice-preview__reply"><ChatBubble Tone="ChatBubbleTone.Agent" Side="ChatBubbleSide.End" Text="@greeting" GroupEnd="false" /></div>
+        }
+        <div @key="ReplyVoiceSamples.Reply(Voice)" class="voice-preview__reply"><ChatBubble Tone="ChatBubbleTone.Agent" Side="ChatBubbleSide.End" Text="@ReplyVoiceSamples.Reply(Voice)" Continued="@(greeting is not null)" /></div>
+    </div>
+    @if (Voice.AvoidPhrases.Count > 0)
+    {
+        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="voice-preview__never">Never says: @string.Join(", ", Voice.AvoidPhrases.Select(phrase => $"“{phrase}”"))</Typography>
+    }
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public ReplyVoice Voice { get; set; } = ReplyVoice.Default;
+    [Parameter] public bool ShowCaption { get; set; } = true;
+    [Parameter] public string? Class { get; set; }
+}

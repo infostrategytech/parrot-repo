@@ -50,3 +50,25 @@
 }
 .ds-voice-note.is-fill .ds-voice-note__bars.is-played ::deep i { background: var(--ds-voice-note-ink); }
 @media (prefers-reduced-motion: reduce) { .ds-voice-note.is-fill .ds-voice-note__bars ::deep i { transition: none; } }
+/* The clock: its length, or the time played so far while it plays or sits paused part-way (voice.js marks data-elapsed). */
+.ds-voice-note__elapsed { display: none; }
+.ds-voice-note[data-elapsed] .ds-voice-note__total { display: none; }
+.ds-voice-note[data-elapsed] .ds-voice-note__elapsed { display: inline; }
+/* Where it has got to: a small dot on the bars, shown once it has started. */
+.ds-voice-note.is-fill .ds-voice-note__wave::after {
+  /* Missing from the token set: the play position's dot. */
+  --ds-voice-note-knob: 10px;
+  position: absolute;
+  top: 50%;
+  left: calc(var(--progress) * (100% - var(--ds-voice-note-knob)));
+  width: var(--ds-voice-note-knob);
+  height: var(--ds-voice-note-knob);
+  content: "";
+  background: var(--ds-voice-note-ink);
+  border-radius: var(--radius-radius-full);
+  opacity: 0;
+  transform: translateY(-50%) scale(0.6);
+  transition: opacity var(--ds-motion-fast) ease, transform var(--ds-motion-fast) var(--ds-motion-enter);
+}
+.ds-voice-note.is-fill[data-elapsed] .ds-voice-note__wave::after { opacity: 1; transform: translateY(-50%) scale(1); }
+@media (prefers-reduced-motion: reduce) { .ds-voice-note.is-fill .ds-voice-note__wave::after { transition: none; } }

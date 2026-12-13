@@ -6,11 +6,15 @@
    delete one. The API has no saved-replies endpoint yet, so the composer
    offers this only when the inbox actions are available (demo mode). *@
 <div class="saved-replies" @onkeydown="OnKeyDown">
+    @* Opened from the composer's + instead, in the new looks: no bookmark of its own. *@
+    @if (!HideTrigger)
+    {
     <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="conversation-composer__tool"
             aria-label="Open saved replies" title="Saved replies"
             aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")" disabled="@Disabled" @onclick="ToggleAsync">
         <IconLeft><Icon Name="IconName.RiBookmarkFill" /></IconLeft>
     </Button>
+    }
 
     @if (_open)
     {
@@ -125,6 +129,18 @@
 @code {
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public EventCallback<string> OnSelect { get; set; }
+    /// <summary>No button of its own: something else opens it (<see cref="OpenAsync"/>).</summary>
+    [Parameter] public bool HideTrigger { get; set; }
+
+    /// <summary>Opens the list, as its own button would.</summary>
+    // Opened from outside, nothing redraws it on its own: it shows at once (loading), then again with the replies.
+    public async Task OpenAsync()
+    {
+        if (_open) return;
+        _open = true;
+        StateHasChanged();
+        if (!_loaded) { await LoadAsync(); StateHasChanged(); }
+    }
 
     private const int SearchFrom = 5;
 

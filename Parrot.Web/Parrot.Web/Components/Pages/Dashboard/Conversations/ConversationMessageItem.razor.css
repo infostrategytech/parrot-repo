@@ -1,62 +1,3 @@
-.message-bubble {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: flex-start;
-  max-width: var(--ds-message-measure);
-}
-
-.message-bubble.is-outbound { flex-direction: row-reverse; }
-
-/* The message's row, the thread's width: the space beside the message is where a double-click replies. */
-.message-row { display: flex; }
-.message-row.is-outbound { justify-content: flex-end; }
-
-.message-bubble__content { display: grid; min-width: 0; }
-.message-bubble ::deep .ds-button.message-customer-trigger {
-  flex: 0 0 auto;
-  width: auto;
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-  border-radius: var(--radius-radius-lg);
-}
-.message-bubble ::deep .ds-button.message-customer-trigger:hover:not(:disabled),
-.message-bubble ::deep .ds-button.message-customer-trigger:active:not(:disabled) { background: transparent; box-shadow: none; }
-.message-bubble ::deep .ds-button.message-customer-trigger .ds-button__icon { width: auto; height: auto; }
-.message-bubble__content > header { display: flex; gap: var(--spacing-sm); align-items: center; margin-bottom: var(--spacing-xs); }
-.message-bubble.is-outbound .message-bubble__content > header { justify-content: flex-end; }
-.message-bubble__content > header ::deep strong { color: var(--colors-text-secondary); }
-.message-bubble__content > header ::deep span { padding: var(--spacing-2xs) var(--spacing-xs); color: var(--colors-brand-primary); background: var(--colors-accent-brand-subtle); border-radius: var(--radius-radius-full); }
-
-::deep .message-bubble__body {
-  padding: var(--spacing-md) var(--spacing-lg);
-  color: var(--colors-text-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--colors-surface-card);
-  border: var(--ds-hairline) solid var(--colors-surface-border);
-  border-radius: var(--radius-radius-sm) var(--radius-radius-lg) var(--radius-radius-lg) var(--radius-radius-lg);
-  box-shadow: 0 var(--spacing-2xs) var(--spacing-md) var(--colors-surface-shadow-diffuse);
-}
-
-.message-bubble.is-outbound ::deep .message-bubble__body {
-  border-radius: var(--radius-radius-lg) var(--radius-radius-sm) var(--radius-radius-lg) var(--radius-radius-lg);
-}
-
-.message-bubble.is-human ::deep .message-bubble__body {
-  color: var(--colors-brand-primary-foreground);
-  background: var(--colors-brand-primary);
-  border-color: var(--colors-brand-primary);
-}
-
-.message-bubble.is-ai ::deep .message-bubble__body {
-  color: var(--colors-text-secondary);
-  background: var(--colors-accent-brand-subtle);
-  border-color: var(--colors-accent-brand-muted);
-}
-
 .message-bubble__content > footer {
   display: flex;
   flex-wrap: wrap;
@@ -67,7 +8,6 @@
   padding-inline: var(--spacing-xs);
   color: var(--colors-text-subtle);
 }
-
 .message-delivery,
 .message-learning { display: inline-flex; gap: var(--spacing-2xs); align-items: center; }
 .message-learning { color: var(--colors-accent-teal-text); }
@@ -76,18 +16,6 @@
 .message-delivery.is-read { color: var(--colors-accent-teal-text); }
 .message-correction { display: inline-flex; gap: var(--spacing-2xs); align-items: center; padding: var(--spacing-2xs) var(--spacing-xs); color: var(--colors-brand-primary); background: transparent; border: 0; border-radius: var(--radius-radius-full); cursor: pointer; }
 .message-correction:hover { background: var(--colors-interaction-hover); }
-
-.message-bubble__ai-avatar {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: var(--spacing-3xl);
-  height: var(--spacing-3xl);
-  color: var(--colors-brand-primary);
-  background: var(--colors-accent-brand-subtle);
-  border-radius: var(--radius-radius-md);
-}
-
 .message-attachment {
   display: flex;
   gap: var(--spacing-xs);
@@ -100,35 +28,9 @@
   border: var(--ds-hairline) solid var(--colors-surface-border);
   border-radius: var(--radius-radius-md);
 }
-
 .message-bubble.is-outbound .message-attachment { margin-left: auto; }
-
-/* The thumbnail is a design-system Button, a child component, so its rules
-   must reach into it (::deep); without that they never apply and the button
-   stretches to the whole bubble. */
-.message-bubble__content ::deep .message-image {
-  display: grid;
-  justify-self: start;
-  width: var(--ds-message-image);
-  max-width: 100%;
-  height: auto;
-  min-height: 0;
-  margin-top: var(--spacing-sm);
-  padding: 0;
-  overflow: hidden;
-  color: var(--colors-text-muted);
-  text-align: left;
-  background: var(--colors-surface-card);
-  border: var(--ds-hairline) solid var(--colors-surface-border);
-  border-radius: var(--radius-radius-lg);
-}
-
-.message-bubble.is-outbound .message-bubble__content ::deep .message-image { justify-self: end; margin-left: auto; }
-.message-bubble__content ::deep .message-image .ds-button__label { display: grid; width: 100%; padding: 0; overflow: visible; line-height: normal; }
-.message-bubble__content ::deep .message-image:hover:not(:disabled) { background: var(--colors-surface-card); border-color: var(--colors-accent-brand-border); }
 .message-image img { display: block; width: 100%; height: var(--ds-message-image-height); object-fit: cover; object-position: top; background: var(--colors-surface-muted); }
 .message-image__caption { display: flex; gap: var(--spacing-xs); align-items: center; padding: var(--spacing-sm) var(--spacing-md); }
-
 /* Pushed media before its file arrives: the image tile or attachment row it
    will become, with a loading shimmer, so nothing jumps when it lands. */
 .message-pending--image {
@@ -142,37 +44,14 @@
   border: var(--ds-hairline) solid var(--colors-surface-border);
   border-radius: var(--radius-radius-lg);
 }
-
 .message-pending--image ::deep .skeleton { border-radius: 0; }
 .message-bubble.is-outbound .message-pending--image { margin-left: auto; }
-
-
-
 .message-files { display: grid; gap: var(--spacing-xs); justify-items: start; margin-top: var(--spacing-xs); }
 .message-bubble.is-outbound .message-files { justify-items: end; }
-
-.message-bubble__content ::deep .message-media {
-  display: grid;
-  width: var(--ds-message-media);
-  max-width: 100%;
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  background: var(--colors-surface-muted);
-  border: var(--ds-hairline) solid var(--colors-surface-border);
-  border-radius: var(--radius-radius-lg);
-}
-.message-bubble__content ::deep .message-media .ds-button__label { display: grid; width: 100%; padding: 0; overflow: visible; line-height: normal; }
-.message-bubble__content ::deep .message-media:hover:not(:disabled) { border-color: var(--colors-accent-brand-border); }
 .message-media img { display: block; width: 100%; max-height: var(--ds-message-media-height); object-fit: cover; }
-/* A sticker is drawn on the thread itself, as the customer's app does, not in a framed card. */
-.message-bubble__content ::deep .message-media.is-sticker { width: var(--ds-message-sticker); background: transparent; border-color: transparent; }
 .message-media.is-sticker img { object-fit: contain; }
-
 .message-video { display: block; width: var(--ds-message-media); max-width: 100%; max-height: var(--ds-message-media-height); background: var(--colors-surface-muted); border-radius: var(--radius-radius-lg); }
 .message-audio { display: block; width: var(--ds-message-media); max-width: 100%; }
-
 .message-file {
   display: flex;
   gap: var(--spacing-sm);
@@ -192,21 +71,18 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 .message-file ::deep small { color: var(--colors-text-muted); }
 .message-file.is-unavailable { color: var(--colors-text-muted); border-style: dashed; }
 .message-file.is-pending { border-style: solid; opacity: 0.8; }
-
 .message-note {
   display: flex;
   gap: var(--spacing-sm);
   align-self: center;
   width: min(var(--ds-note-measure), 92%);
 }
-
 .message-note__card { flex: 1; min-width: 0; padding: var(--spacing-md) var(--spacing-lg); background: var(--colors-feedback-warning-subtle); border: var(--ds-hairline) solid var(--colors-feedback-warning-border); border-radius: var(--radius-radius-lg); }
 .message-note__card > header { display: flex; gap: var(--spacing-sm); align-items: center; color: var(--colors-text-muted); }
 .message-note__card > header ::deep strong { color: var(--colors-text-secondary); }
 .message-note__card > header ::deep time { margin-left: auto; }
 .message-note__private { display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--colors-feedback-warning-text); }
 ::deep .message-note__body { margin-top: var(--spacing-sm); color: var(--colors-text-secondary); white-space: pre-wrap; }
-
 .message-question {
   display: grid;
   gap: var(--spacing-md);
@@ -217,7 +93,6 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
   border: var(--ds-hairline) solid var(--colors-feedback-warning-border);
   border-radius: var(--radius-radius-xl);
 }
-
 .message-question > header { display: flex; gap: var(--spacing-md); align-items: center; }
 .message-question > header > div { display: grid; gap: var(--spacing-2xs); }
 .message-question > header ::deep small { color: var(--colors-text-muted); }
@@ -226,18 +101,15 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 .message-question > footer { display: flex; align-items: center; justify-content: space-between; color: var(--colors-text-subtle); }
 .message-question__action { padding: var(--spacing-xs) var(--spacing-md); color: var(--colors-feedback-warning-foreground); background: var(--colors-feedback-warning); border: 0; border-radius: var(--radius-radius-full); cursor: pointer; }
 .message-question__action:hover { background: var(--colors-feedback-warning-border); }
-
 .message-question__answer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--spacing-sm); align-items: start; padding: var(--spacing-md); color: var(--colors-accent-teal-text); background: var(--colors-surface-card); border-radius: var(--radius-radius-md); }
 .message-question__answer > span { display: grid; gap: var(--spacing-xs); color: var(--colors-text-secondary); }
 .message-question__answer > span ::deep small { color: var(--colors-text-muted); }
 .message-question__answer ::deep strong { white-space: nowrap; }
-
-.message-bubble,
 .message-system,
 .message-note,
 .message-question {
   /* Missing from the token set: no readable chat-message measures. */
-  --ds-message-measure: min(640px, 84%);
+  --ds-message-measure: var(--ds-thread-measure, min(640px, 84%));
   --ds-system-measure: 720px;
   --ds-system-glyph: 24px;
   --ds-note-measure: 640px;
@@ -251,13 +123,11 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
   --ds-message-media-height: 240px;
   --ds-message-sticker: 144px;
 }
-
 /* React's note card: amber, with a PRIVATE pill and the time in amber. */
 .message-note__card { background: var(--colors-accent-amber-subtle); box-shadow: 0 var(--spacing-2xs) var(--spacing-md) color-mix(in srgb, var(--colors-feedback-warning) 6%, transparent); }
 .message-note__card > header { color: var(--colors-feedback-warning-text); }
 .message-note__card > header ::deep time { color: var(--colors-feedback-warning-text); }
 .message-note__private { padding: var(--spacing-2xs) var(--spacing-xs); background: var(--colors-feedback-warning-subtle); border-radius: var(--radius-radius-full); }
-
 /* React's "Correct for next time": a small link-coloured action beside the
    time, tinting on hover, not a full button. */
 .message-bubble__content > footer ::deep .ds-button.message-correction {
@@ -275,7 +145,6 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 }
 /* React separates the delivery state from the time with a middle dot. */
 .message-delivery::before { content: "·"; margin-right: var(--spacing-2xs); color: var(--colors-text-subtle); }
-
 /* A timeline event, drawn as a divider across the thread, the way Slack and
    Intercom mark hand-overs: rules either side so it cannot pass for a
    message, and no fill, so it stays quieter than the bubbles around it. */
@@ -322,22 +191,8 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 }
 .message-system__words ::deep time { margin-left: var(--spacing-xs); color: var(--colors-text-subtle); white-space: nowrap; }
 .message-system__words ::deep time::before { content: "·"; margin-right: var(--spacing-xs); }
-
-/* Narrow screens: bubbles may use more of the row. */
-@media (max-width: 760px) {
-  .message-bubble { --ds-message-measure: 92%; }
-}
-
 .message-note__card > header ::deep .message-note__delete { flex: 0 0 auto; color: var(--colors-feedback-warning-text); }
 .message-note__card > header ::deep .message-note__delete.is-confirming { color: var(--colors-feedback-destructive-text); }
-
-/* Replying, as WhatsApp (designer, 18 October 2026): the message's arrow sits in its bubble's top-right
-   corner, with no fade, and shows while the message itself is pointed at or reached by keyboard; a touch
-   screen always shows it. Double-clicking the space beside the message replies too. */
-.message-bubble__box { position: relative; display: grid; min-width: 0; }
-.message-bubble { --ds-message-ink: var(--colors-text-subtle); }
-.message-bubble.is-human { --ds-message-ink: var(--colors-brand-primary-foreground); }
-.message-bubble.is-ai { --ds-message-ink: var(--colors-text-secondary); }
 .message-actions {
   position: absolute;
   top: var(--spacing-xs);
@@ -351,14 +206,16 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 .message-bubble__box:hover .message-actions,
 .message-bubble__box:focus-within .message-actions,
 .message-actions:has(.is-open) { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .message-actions { opacity: 1; pointer-events: auto; } }
+@media (hover: none) {
+  .message-actions { opacity: 1; pointer-events: auto; }
+}
 .message-actions ::deep .ds-action-menu__trigger {
   width: auto;
   min-width: 0;
   height: auto;
   min-height: 0;
   padding: var(--spacing-2xs);
-  color: var(--ds-message-ink);
+  color: var(--ds-message-ink, var(--colors-text-subtle));
   background: transparent;
   border-color: transparent;
   border-radius: var(--radius-radius-full);
@@ -367,67 +224,62 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 /* The arrow alone: no circle behind it when pointed at, pressed or open (designer, 19 October 2026). */
 .message-actions ::deep .ds-action-menu__trigger:hover:not(:disabled),
 .message-actions ::deep .ds-action-menu__trigger:active:not(:disabled),
-.message-actions ::deep .ds-action-menu__trigger.is-open { color: var(--ds-message-ink); background: transparent; }
+.message-actions ::deep .ds-action-menu__trigger.is-open { color: var(--ds-message-ink, var(--colors-text-subtle)); background: transparent; }
 /* A customer's message sits on the left: its menu opens rightwards, into the thread. */
 .message-bubble.is-inbound .message-actions ::deep .ds-action-menu__menu { right: auto; left: 0; }
-
-/* The message a reply quotes (designer, 20 October 2026: no edge down one side): a quiet card above the
-   reply, as the reply box shows it before sending. A reply arrow in the quoted side's colour, who wrote it,
-   and up to two lines of what they said. Choosing it goes to the original. */
-.message-bubble__content ::deep .ds-button.message-quote {
-  /* Missing from the token set: the reply arrow's round tile. */
-  --ds-message-quote-glyph: 28px;
-  --ds-message-quote-ink: var(--colors-accent-brand-text);
-
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--spacing-sm);
-  align-items: center;
-  justify-items: stretch;
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  margin-bottom: var(--spacing-xs);
-  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-sm) var(--spacing-sm);
-  text-align: start;
-  white-space: normal;
+@media (prefers-reduced-motion: reduce) {
+  .message-actions { transition: none; }
+}
+/* A voice note plays as on the phone (designer, 9 December 2026), at the width of the thread's media, in the bubble's ink. */
+.message-files ::deep .message-voice {
+  width: var(--ds-message-media);
+  max-width: 100%;
+  padding: var(--spacing-xs) var(--spacing-md) var(--spacing-xs) var(--spacing-xs);
   color: var(--colors-text-secondary);
   background: var(--colors-surface-card);
   border: var(--ds-hairline) solid var(--colors-surface-border);
-  border-radius: var(--radius-radius-lg);
+  border-radius: var(--radius-radius-md);
+  --ds-voice-note-ink: var(--colors-brand-primary);
+  --ds-voice-note-rest: color-mix(in srgb, currentColor 35%, transparent);
 }
-.message-bubble__content ::deep .ds-button.message-quote.is-own { --ds-message-quote-ink: var(--colors-accent-teal-text); }
-.message-bubble__content ::deep .message-quote__glyph {
-  display: grid;
-  place-items: center;
-  width: var(--ds-message-quote-glyph);
-  height: var(--ds-message-quote-glyph);
-  color: var(--ds-message-quote-ink);
-  background: var(--colors-surface-muted);
-  border-radius: var(--radius-radius-full);
+/* Try again sits in the status line as a word, not a button shape, as on the phone. */
+footer ::deep .ds-button.message-retry {
+  min-height: 0; height: auto; padding: var(--spacing-none); margin-inline-start: var(--spacing-xs);
+  font: inherit; color: var(--colors-text-primary); text-decoration: underline; text-underline-offset: var(--spacing-2xs); background: transparent;
 }
-.message-bubble__content ::deep .message-quote__text { display: grid; gap: var(--spacing-2xs); min-width: 0; }
-.message-bubble__content ::deep .ds-button.message-quote strong { color: var(--colors-text-primary); }
-.message-bubble__content ::deep .ds-button.message-quote .message-quote__text > span {
-  color: var(--colors-text-muted);
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow-wrap: anywhere;
-}
-.message-bubble__content ::deep .ds-button.message-quote:hover:not(:disabled) { background: var(--colors-surface-card); border-color: var(--colors-accent-brand-border); }
-.message-bubble__content ::deep .ds-button.message-quote:disabled { cursor: default; opacity: 1; }
-
-/* Reached from a quote: marked for a moment so the eye finds it. */
-.message-bubble ::deep .message-bubble__body { transition: box-shadow var(--ds-motion-base) var(--ds-motion-ease); }
-.message-bubble.is-highlighted ::deep .message-bubble__body { box-shadow: 0 0 0 var(--spacing-2xs) var(--colors-accent-brand-border); }
+.conversation-timeline .message-bubble .message-files { order: -1; gap: var(--spacing-xs); justify-items: stretch; margin: 0; padding: var(--spacing-xs); }
+.conversation-timeline .message-bubble .message-video,
+.conversation-timeline .message-bubble .message-pending--image { width: var(--ds-bubble-media, var(--ds-message-media)); margin: 0; border: 0; border-radius: var(--radius-radius-md); }
+.conversation-timeline .message-bubble .message-file { width: var(--ds-bubble-media, var(--ds-message-media)); color: var(--bubble-ink, var(--colors-text-secondary)); background: var(--bubble-inset, var(--colors-surface-muted)); border: 0; }
+.conversation-timeline .message-bubble.is-human .message-file ::deep :is(strong, small) { color: var(--bubble-ink, var(--colors-text-secondary)); }
+.conversation-timeline .message-bubble .message-files ::deep .message-voice { width: var(--ds-bubble-media, var(--ds-message-media)); padding: var(--spacing-xs) var(--spacing-sm) 0 var(--spacing-2xs); color: var(--bubble-ink, var(--colors-text-secondary)); background: transparent; border: 0; --ds-voice-note-ink: var(--bubble-ink, var(--colors-text-secondary)); }
+.conversation-timeline .message-bubble .message-attachment { order: -1; width: var(--ds-bubble-media, var(--ds-message-media)); max-width: none; margin: var(--spacing-xs) var(--spacing-xs) 0; border: 0; border-radius: var(--radius-radius-md); }
+/* ---- The time and tick in the corner; the first of a run has a pointed corner towards its sender. ---- */
+/* Under the bubble only what needs a hand: Not sent · Try again, Correct for next time, Knowledge updated. */
+.conversation-timeline .message-bubble__content > footer ::deep .message-time,
+.conversation-timeline .message-bubble__content > footer .message-delivery:not(.is-failed) { display: none; }
+.conversation-timeline .message-bubble__content > footer:not(:has(.message-retry, .message-learning, .message-improve, .message-delivery.is-failed)) { display: none; }
+/* ---- Motion, only where it explains a change (Emil Kowalski's rules, read 9 December 2026). ---- */
+/* The arrow appears on pointing, so it only fades: it shows tens of times a day, and movement there would tire. */
+/* A pressed arrow answers at once. */
+.message-actions ::deep .ds-action-menu__trigger { transition: transform var(--ds-motion-fast) var(--ds-motion-enter); }
+.message-actions ::deep .ds-action-menu__trigger:active:not(:disabled) { transform: scale(0.9); }
 @media (prefers-reduced-motion: reduce) {
-  .message-actions,
-  .message-bubble ::deep .message-bubble__body { transition: none; }
+  .message-actions ::deep .ds-action-menu__trigger:active:not(:disabled) { transform: none; }
 }
-
-/* The agent's own face on its bubbles, the size of the people's avatars (designer, 15 November 2026). */
-.message-bubble__ai-face { display: grid; flex: 0 0 auto; width: var(--spacing-3xl); height: var(--spacing-3xl); }
-.message-bubble__ai-faces { display: flex; flex: 0 0 auto; align-items: flex-start; }
+/* Improve this reply: under the bubble, on the right, in muted words; clearer when pointed at. */
+.message-bubble__content > footer ::deep .ds-button.message-improve {
+  min-height: 0; height: auto; padding: var(--spacing-none);
+  font: inherit; color: var(--colors-text-muted); background: transparent; text-underline-offset: var(--spacing-2xs);
+}
+.message-bubble__content > footer ::deep .ds-button.message-improve:hover:not(:disabled) { color: var(--colors-text-secondary); text-decoration: underline; background: transparent; }
+/* Links: underlined, in the link colour; on our own teal bubbles, in the bubble's ink. */
+.message-link { color: var(--colors-text-link); text-decoration: underline; text-underline-offset: var(--spacing-2xs); overflow-wrap: anywhere; }
+.message-link:hover { color: var(--colors-text-link-hover); }
+.message-bubble.is-human .message-link,
+.message-bubble.is-human .message-link:hover { color: inherit; }
+.conversation-timeline .message-bubble__tick.is-read { color: var(--bubble-read, var(--colors-accent-blue-solid)); }
+.conversation-timeline .message-bubble__tick.is-failed { color: var(--colors-feedback-destructive-text); }
+.conversation-timeline .message-bubble__box.is-media-only .message-files { padding: 0; }
+.conversation-timeline .message-bubble__box.is-media-only .message-bubble__tick.is-read { color: var(--ds-bubble-read-on-photo, var(--p-color-sky-300)); }
+.conversation-timeline .message-bubble__content .message-media img { height: auto; max-height: calc(var(--ds-bubble-media, var(--ds-message-media)) * 1.25); object-fit: cover; }

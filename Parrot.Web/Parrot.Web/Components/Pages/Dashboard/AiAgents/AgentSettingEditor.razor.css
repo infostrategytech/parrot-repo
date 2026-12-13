@@ -1,0 +1,7 @@
+.setting-editor { display: grid; gap: var(--spacing-xl); }
+.setting-editor__rows { display: grid; gap: var(--spacing-lg); }
+.setting-editor__row { display: flex; flex-wrap: wrap; gap: var(--spacing-lg); align-items: center; justify-content: space-between; }
+.setting-editor__row ::deep strong { color: var(--colors-text-primary); }
+/* The section's title already names the list, and the field keeps its own name for screen readers: the visible label
+   would say it twice. */
+.setting-editor ::deep .setting-editor__tags .tag-input__head { display: none; }

@@ -27,11 +27,12 @@
   width: var(--ds-toggle-track-width);
   height: var(--ds-toggle-track-height);
   padding: var(--spacing-2xs);
-  background: var(--colors-surface-input);
+  /* Off: a grey track, no ring, that reads on a white card, a muted page and a sheet, in light and dark (designer,
+     8 December 2026: the input fill and border were nearly invisible, then "I don't like the border"). Mixed from the
+     muted icon colour and the card, so it follows the theme; the thumb's shadow gives the edge. */
+  background: color-mix(in srgb, var(--colors-icon-muted) 48%, var(--colors-surface-card));
   border-radius: var(--radius-radius-full);
-  /* An inset ring rather than a border, so it does not eat the 2px the thumb
-     needs — Figma strokes sit on top of the layout box, not inside it. */
-  box-shadow: inset 0 0 0 var(--ds-toggle-ring) var(--colors-surface-border);
+  box-shadow: none;
   transition:
     background var(--ds-toggle-motion) ease,
     box-shadow var(--ds-toggle-motion) ease;
@@ -148,3 +149,6 @@
 .toggle--sm .toggle__track { width: var(--ds-toggle-track-width-sm); height: var(--ds-toggle-track-height-sm); }
 .toggle--sm .toggle__thumb { width: var(--ds-toggle-thumb-width-sm); height: var(--ds-toggle-thumb-height-sm); border-radius: var(--radius-radius-md); }
 .toggle--sm.is-on .toggle__thumb { transform: translateX(var(--ds-toggle-thumb-travel-sm)); }
+
+/* Reduced motion (designer, 11 December 2026): the thumb jumps to its side; the track's colour still eases. */
+@media (prefers-reduced-motion: reduce) { .toggle__thumb { transition: none; } }

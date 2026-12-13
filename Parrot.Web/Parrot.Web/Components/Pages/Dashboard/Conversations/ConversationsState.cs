@@ -246,8 +246,8 @@ public class ConversationsState
     /// </summary>
     public void Touch(ConversationItem item, StoredMessage message)
     {
-        // A customer's message opens the reply window again, whatever order pushes arrive in.
-        if (!message.Outgoing)
+        // A customer's message opens the reply window again, whatever order pushes arrive in; an event line doesn't.
+        if (Parrot.Web.Services.InboxPushes.FromCustomer(message))
         {
             DateTime wrote = message.SentAt ?? message.PersistedAt;
             if (item.LastCustomerMessageAt is not { } last || wrote > last) item.LastCustomerMessageAt = wrote;

@@ -11,6 +11,7 @@
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore Tasks
 @inject ToastService Toasts
 @inject AuthState Auth
+@inject Parrot.Web.Features.Profile.ProfileClient Profile
 @inject Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory Knowledge
 @inject Parrot.Web.Features.Dashboard.Workspace.WorkspacePrompt NamePrompt
 
@@ -23,15 +24,18 @@
    The actions the API has no endpoint for yet (taking over, notes, AI drafts,
    teaching the AI) go through IInboxFeatures, and after each the page reads
    the conversation again, so every change arrives the same way. *@
-<div class="conversation-timeline">
+<div class="@($"conversation-timeline bg-{Background}")">
     @if (!Conversation.HistoryLoaded)
     {
-        <div class="conversation-timeline__loading">
-            @for (var index = 0; index < 5; index++)
+        @* Shaped like the chat it stands for (designer, 9 December 2026: it read as one wide block): bubbles as wide as
+           real ones, on the same rail, from the top, with their pointed corner. *@
+        <div class="conversation-timeline__loading" role="status" aria-label="Loading conversation">
+            @for (var index = 0; index < Ghosts.Length; index++)
             {
-                <div class="conversation-timeline__skeleton @(index % 2 == 0 ? null : "is-outbound")">
-                    <Skeleton Shape="SkeletonShape.Circle" Width="32px" Order="@index" />
-                    <Skeleton Shape="SkeletonShape.Block" Width="@($"{52 + index * 5}%")" Height="72px" Order="@index" />
+                var (outbound, share, lines) = Ghosts[index];
+                <div class="conversation-timeline__skeleton @(outbound ? "is-outbound" : null)">
+                    <Skeleton Shape="SkeletonShape.Circle" Width="var(--ds-ghost-face)" Order="@index" />
+                    <Skeleton Shape="SkeletonShape.Block" Width="@($"calc(var(--ds-thread-measure) * {share})")" Height="@(lines == 1 ? "var(--ds-ghost-line)" : "var(--ds-ghost-lines)")" Order="@index" />
                 </div>
             }
         </div>
@@ -52,7 +56,7 @@
         </div>
 
         <section class="conversation-timeline__scroll" aria-live="polite" @ref="_scrollElement">
-            <div class="conversation-timeline__messages @(_view == ThreadView.Messages ? "is-chat" : null)">
+            <div class="conversation-timeline__messages @(_view == ThreadView.Messages ? "is-chat" : null) @(_liveView == _view ? "is-live" : null)">
                 @if (_view == ThreadView.Notes)
                 {
                     <div class="conversation-timeline__notes-heading">
@@ -72,9 +76,12 @@
                     </div>
                 }
 
-                @{ DateOnly? renderedDate = null; }
-                @foreach (var message in VisibleMessages)
+                @{ DateOnly? renderedDate = null; var shown = VisibleMessages.ToList(); var at = 0; }
+                @foreach (var message in shown)
                 {
+                    var continued = at > 0 && SameRun(shown[at - 1], message);
+                    var runEnds = at + 1 >= shown.Count || !SameRun(message, shown[at + 1]);
+                    at++;
                     var messageDate = DateOnly.FromDateTime(message.ReceivedAt.ToLocalTime());
                     if (_view == ThreadView.Messages && messageDate != renderedDate)
                     {
@@ -84,7 +91,7 @@
                         renderedDate = messageDate;
                     }
 
-                    <ConversationMessageItem @key="message.Id" @ref="_items[message.Id]" Message="message"
+                    <ConversationMessageItem @key="KeyOf(message)" @ref="_items[message.Id]" Message="message" Continued="@continued" GroupEnd="@runEnds"
                                              CustomerName="@Conversation.CustomerName" CustomerSeed="@Conversation.Id"
                                              CustomerInitials="@Conversation.CustomerInitials"
                                              AuthorName="@(message.Kind == MessageKind.Ai ? LegacyAiReplyName : AuthorName)" AuthorSeed="@AuthorSeed"
@@ -94,7 +101,8 @@
                                              OnCorrect="OpenCorrection"
                                              OnCustomerDetails="OnCustomerDetails"
                                              OnPreviewImage="OpenMedia" OnPreviewMedia="OpenFile"
-                                             CanReply="@CanQuoteReplies" OnReply="ReplyTo" OnJumpTo="JumpToAsync" />
+                                             CanReply="@CanQuoteReplies" OnReply="ReplyTo" OnJumpTo="JumpToAsync"
+                                             OnRetry="RetryAsync" CanRetry="@(!Conversation.ReplyWindowClosed)" Retrying="@_retrying.Contains(message.Id)" />
                 }
 
                 @if (_view == ThreadView.Notes && NoteCount == 0)
@@ -186,11 +194,11 @@
                 @if (SlotCount > 1)
                 {
                     <div class="conversation-timeline__pager">
-                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Previous" disabled="@(Slot == 0)" @onclick="() => _slot = Slot - 1">
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Previous" disabled="@(Slot == 0)" @onclick="() => Page(-1)">
                             <IconLeft><Icon Name="IconName.RiArrowLeftLine" /></IconLeft>
                         </Button>
                         <Typography TextStyle="TextStyle.Small12Medium" As="span">@($"{Slot + 1} of {SlotCount}")</Typography>
-                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Next" disabled="@(Slot >= SlotCount - 1)" @onclick="() => _slot = Slot + 1">
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Next" disabled="@(Slot >= SlotCount - 1)" @onclick="() => Page(1)">
                             <IconLeft><Icon Name="IconName.RiArrowRightLine" /></IconLeft>
                         </Button>
                     </div>
@@ -198,7 +206,7 @@
                 @if (Slot < TeamQuestionStart && PendingAgentQuestions.ElementAtOrDefault(Slot) is { } question)
                 {
                     var questionAgent = question.Author?.Name ?? Conversation.AiAgent?.Name ?? "An agent";
-                    <div class="conversation-timeline__task conversation-timeline__agent-question" data-agent-question-prompt="@question.Id"
+                    <div @key="question.Id" class="@($"conversation-timeline__task conversation-timeline__agent-question {SlideClass}")" data-agent-question-prompt="@question.Id"
                          role="region" aria-label="@($"{questionAgent} needs your answer")">
                         <span class="conversation-timeline__task-copy">
                             <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="conversation-timeline__task-who">@questionAgent needs your answer</Typography>
@@ -222,7 +230,7 @@
                     Only="@(Slot >= TeamQuestionStart && Slot < TaskStart ? Slot - TeamQuestionStart : -1)" OnCount="count => _questionCount = count" />
                 @if (Slot >= TaskStart && ChatTasks.ElementAtOrDefault(Slot - TaskStart) is { } task)
                 {
-                    <div class="conversation-timeline__task">
+                    <div @key="task.Id" class="@($"conversation-timeline__task {SlideClass}")">
                         <Parrot.Web.Components.Pages.Dashboard.TaskRequests.TaskKindMark Kind="task.Kind" />
                         <span class="conversation-timeline__task-copy">
                             <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="conversation-timeline__task-who">@TaskOwner(task) · @(Parrot.Web.Features.Dashboard.TaskRequests.TaskWords.Label(task.Kind))</Typography>
@@ -257,12 +265,12 @@
             <ConversationComposer @ref="_composer" Conversation="@Conversation"
                                   Mode="@_composerMode" ModeChanged="ChangeComposerMode"
                                   Text="@Conversation.Draft" TextChanged="OnComposerTextChanged"
-                                  Sending="@Conversation.Sending" Retry="@Conversation.DraftRequestId.HasValue"
+                                  Sending="@Conversation.Sending" Retry="@(Conversation.DraftRequestId.HasValue && !Conversation.Sending)"
                                   CanUseFeatures="@Features.Available" CanAddNotes
-                                  CanSavedReplies CanVoice="@(Conversation.Channel is "whatsapp" or "facebook")"
-                                  AttachmentName="@Conversation.PendingFile?.Name" OnAttachmentChanged="OnAttachmentChosen" OnAttachmentRejected="message => Conversation.SendError = message"
+                                  CanSavedReplies CanVoice="@ChannelTakesFiles" CanAttach="@ChannelTakesFiles"
+                                  AttachmentName="@Conversation.PendingFile?.Name" AttachmentPreview="@AttachmentPreview" OnAttachmentChanged="OnAttachmentChosen" OnAttachmentRejected="message => Conversation.SendError = message"
                                   DraftedBy="@_draftedBy" Drafting="@_drafting"
-                                  OnSend="SendAsync" OnDraft="DraftAsync" OnSendVoice="SendVoiceNoteAsync"
+                                  OnSend="SendAsync" OnDraft="DraftAsync" OnSendVoice="voice => SendVoiceNoteAsync(voice)"
                                   ReplyingTo="@(Conversation.ReplyingTo is { } replying ? QuoteLabels.From(replying) : null)"
                                   OnCancelReply="CancelReply" />
         </footer>
@@ -416,11 +424,46 @@
     // Questions stay as state for the attention strip; their completion is a real conversation event,
     // not a second amber card (and never a fabricated event at the original question's timestamp).
     private IEnumerable<ConvMessage> VisibleMessages => Conversation.Messages.Where(message =>
-        _view == ThreadView.Notes ? message.Kind == MessageKind.Note : message.Kind is not (MessageKind.Note or MessageKind.AiQuestion));
+        _view == ThreadView.Notes ? message.Kind == MessageKind.Note : message.Kind is not (MessageKind.Note or MessageKind.AiQuestion)
+        && !(message.Status == "failed" && Conversation.Resent.Contains(message.Id)));
+    // A run: the same sender, the same day, a few minutes apart (as WhatsApp, Messenger and Telegram group them).
+    // The loading chat: who sent each, its width as a share of a bubble's measure, and its lines.
+    private static readonly (bool Outbound, string Share, int Lines)[] Ghosts =
+        [(false, "0.92", 2), (true, "0.56", 1), (false, "0.48", 1), (true, "0.95", 2), (false, "0.66", 1), (true, "0.44", 1), (false, "0.85", 2)];
+
+    // A sent message keeps the place of its "Sending" copy (the same key), so it settles in place instead of arriving twice.
+    private readonly Dictionary<string, string> _keys = [];
+    private string KeyOf(ConvMessage message) => _keys.GetValueOrDefault(message.Id, message.Id);
+    private ThreadView? _liveView;
+
+    private static bool SameRun(ConvMessage before, ConvMessage after) =>
+        before.Kind == after.Kind && before.Kind is MessageKind.Customer or MessageKind.Human or MessageKind.Ai
+        && before.Author?.Id == after.Author?.Id
+        && after.ReceivedAt - before.ReceivedAt < TimeSpan.FromMinutes(5)
+        && before.ReceivedAt.ToLocalTime().Date == after.ReceivedAt.ToLocalTime().Date;
+
+    /// <summary>The chat's background, the person's choice (<see cref="ChatBackgrounds"/>).</summary>
+    [Parameter] public string Background { get; set; } = ChatBackgrounds.Default;
+
     private int NoteCount => Conversation.Messages.Count(message => message.Kind == MessageKind.Note);
+
+    // You, as your replies are named: your profile's name, never the workspace's (designer, 11 December 2026).
+    private Parrot.Web.Services.InboxPersonDto? _me;
+    private bool _meAsked;
+    private async Task LoadMeAsync()
+    {
+        try
+        {
+            var profile = await Profile.GetAsync();
+            var name = $"{profile.FirstName} {profile.LastName}".Trim();
+            if (name.Length > 0) _me = new Parrot.Web.Services.InboxPersonDto(profile.UserId, name);
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException) { }
+    }
 
     protected override void OnParametersSet()
     {
+        if (!_meAsked) { _meAsked = true; _ = LoadMeAsync(); }
         if (_tasksFor != Conversation.Id)
         {
             _tasksFor = Conversation.Id; _chatTasks = []; _slot = 0; _questionCount = 0;
@@ -500,6 +543,9 @@
 
     private async Task AfterRenderAsync()
     {
+        // Once a thread is on the page, what is added to it rises in (app.css, is-live); what was there when it opened,
+        // or when the view changed, doesn't.
+        if (_liveView != _view && Conversation.HistoryLoaded && !string.IsNullOrEmpty(_scrollElement.Id)) { _liveView = _view; StateHasChanged(); }
         // The thread is drawn once its history has loaded; bind when it exists,
         // so an error above the reply box never covers the last message.
         if (_reserve is null && !string.IsNullOrEmpty(_scrollElement.Id) && !string.IsNullOrEmpty(_composerElement.Id))
@@ -604,7 +650,7 @@
         Conversation.DraftRequestId = null;
     }
 
-    private Task SendAsync() => _composerMode == ComposerMode.Note ? AddNoteAsync() : SendReplyAsync();
+    private async Task SendAsync() { if (_composerMode == ComposerMode.Note) await AddNoteAsync(); else await SendReplyAsync(); }
 
     // Replying to a message, as WhatsApp Web: the composer quotes it and takes the cursor.
     private readonly Dictionary<string, ConversationMessageItem> _items = new();
@@ -681,80 +727,193 @@
         if (_items.TryGetValue(messageId, out var item) && VisibleMessages.Any(m => m.Id == messageId)) await item.ShowAsync();
     }
 
-    private async Task SendReplyAsync()
+    // ---- Sending (designer, 9 December 2026: as on the phone) ----
+    // The message shows at once with "Sending" and the box empties, as WhatsApp does; the server's copy takes its place.
+    // If it can't be confirmed, the words, the file and the quote come back into the box with the error.
+
+    /// <summary>The demo takes files and voice notes on every channel (designer, 9 December 2026); the API, WhatsApp and Messenger.</summary>
+    private bool ChannelTakesFiles => Conversation.Channel is "whatsapp" or "facebook";
+
+    private (Parrot.Web.Services.InboxPendingFile? File, string? Url) _preview;
+    /// <summary>The chosen photo, shown in the box before it goes; worked out once per file.</summary>
+    private string? AttachmentPreview
+    {
+        get
+        {
+            var file = Conversation.PendingFile;
+            if (!ReferenceEquals(_preview.File, file)) _preview = (file, file is { ContentType: "image/jpeg" or "image/png" } ? $"data:{file.ContentType};base64,{Convert.ToBase64String(file.Bytes)}" : null);
+            return _preview.Url;
+        }
+    }
+
+    private static InboxMediaDto Showing(string name, string type, byte[] bytes, string kind) =>
+        kind is "image" or "voice"
+            ? new InboxMediaDto(kind, type, kind == "voice" ? "Voice message" : name, bytes.Length, $"data:{type};base64,{Convert.ToBase64String(bytes)}")
+            : new InboxMediaDto(kind, type, name, bytes.Length, null) { Status = "pending" };
+
+    private ConvMessage ShowSending(ConversationItem item, Guid requestId, string text, InboxQuoteDto? quote, InboxMediaDto? media)
+    {
+        var sending = new ConvMessage
+        {
+            Id = $"sending:{requestId}", Text = text, IsOutgoing = true, Status = "pending", ReceivedAt = DateTime.UtcNow,
+            Kind = MessageKind.Human, ReplyTo = quote, Attachments = media is null ? [] : [media], Author = _me,
+        };
+        item.Messages.Add(sending);
+        _scrollPending = true;
+        StateHasChanged();
+        return sending;
+    }
+
+    /// <summary>Sends the box's words and file. True once the server answered for it (sent, or turned down).</summary>
+    private async Task<bool> SendReplyAsync()
     {
         var item = Conversation;
         if (item.Sending || item.ReplyLocked || (item.ReplyWindowClosed && item.DraftRequestId is null)
-            || (string.IsNullOrWhiteSpace(item.Draft) && item.PendingFile is null)) return;
+            || (string.IsNullOrWhiteSpace(item.Draft) && item.PendingFile is null)) return false;
         item.Sending = true;
         item.SendError = null;
         item.DraftRequestId ??= Guid.NewGuid();
+        var requestId = item.DraftRequestId.Value;
+        // Messenger cannot carry text with a file: the file goes alone and the text stays to be sent next.
+        var keepText = item.PendingFile is not null && item.Channel == "facebook";
+        var text = item.Draft;
+        var file = item.PendingFile;
+        var quoting = item.ReplyingTo;
+        var shown = ShowSending(item, requestId, keepText ? "" : text, quoting is null ? null : QuoteLabels.From(quoting),
+            file is null ? null : Showing(file.Name, file.ContentType, file.Bytes, file.ContentType is "image/jpeg" or "image/png" ? "image" : "document"));
+        if (!keepText) { item.Draft = ""; item.ReplyingTo = null; }
+        item.PendingFile = null;
         try
         {
-            // Messenger cannot carry text with a file: the file goes alone and the text stays to be sent next.
-            var keepText = item.PendingFile is not null && item.Channel == "facebook";
-            var replyTo = item.ReplyingTo?.Id;
-            var result = item.PendingFile is { } file
-                ? await Client.SendFileAsync(item.ConnectionId, item.Sender, item.DraftRequestId.Value, keepText ? null : item.Draft, file, CancellationToken.None, replyTo)
+            var result = file is not null
+                ? await Client.SendFileAsync(item.ConnectionId, item.Sender, requestId, keepText ? null : text, file, CancellationToken.None, quoting?.Id)
                 : await Client.SendAsync(item.ConnectionId, item.Sender,
-                    new Parrot.Web.Services.InboxReplyDto(item.DraftRequestId.Value, item.Draft) { ReplyToMessageId = replyTo }, CancellationToken.None);
-            ConversationsState.Merge(item, new[] { result });
+                    new Parrot.Web.Services.InboxReplyDto(requestId, text) { ReplyToMessageId = quoting?.Id }, CancellationToken.None);
+            item.Messages.Remove(shown);
+            _keys[result.Id] = KeyOf(shown);
+            // Yours, named as you (designer, 11 December 2026, as the phone): the API's name for it, else your profile's.
+            ConversationsState.Merge(item, new[] { result.Author is null && _me is not null ? result with { Author = _me } : result });
             ConversationsState.SettleReplyNeed(item, result);
             ConversationsState.SettleAgentQuestions(item, result);
-            item.SendError = result.Status switch
-            {
-                "failed" => "WhatsApp rejected this reply. Check the recipient and server credentials before sending a new message.",
-                "unknown" or "pending" => "Delivery is uncertain or still processing. Check the recipient’s phone before composing the same reply again; it will not be resent automatically.",
-                _ => null,
-            };
-            Feedback.Play(item.SendError is null ? Parrot.Web.Services.FeedbackSound.Send : Parrot.Web.Services.FeedbackSound.Error);
-            if (!keepText) item.Draft = "";
+            // A reply the channel turned down says so on itself (Not sent · Try again), so only an uncertain one is explained here.
+            item.SendError = result.Status is "unknown"
+                ? "Delivery is uncertain. Check the customer's phone before sending the same reply again; it won't be resent automatically."
+                : null;
+            Feedback.Play(result.Status == "failed" || item.SendError is not null ? Parrot.Web.Services.FeedbackSound.Error : Parrot.Web.Services.FeedbackSound.Send);
             item.DraftRequestId = null;
-            item.PendingFile = null;
-            // Messenger's file goes alone and its text after it: the quote stays for the text.
-            if (!keepText) item.ReplyingTo = null;
             _draftedBy = null;
             _scrollPending = true;
             await OnSent.InvokeAsync();
+            return true;
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
+            item.Messages.Remove(shown);
+            // Back into the box, unless something new was typed meanwhile.
+            if (!keepText && string.IsNullOrEmpty(item.Draft)) { item.Draft = text; item.ReplyingTo ??= quoting; }
+            item.PendingFile ??= file;
             Feedback.Play(Parrot.Web.Services.FeedbackSound.Error);
-            item.SendError = ex.Message;
-            if (ex.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict
-                or System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized)
-                item.DraftRequestId = null;
-            // Transport errors retain the same text and request ID for a safe retry.
+            if (ex is HttpRequestException http)
+            {
+                item.SendError = http.Message;
+                if (http.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict
+                    or System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized)
+                    item.DraftRequestId = null;
+                // Transport errors retain the same text and request ID for a safe retry.
+            }
+            else item.SendError = "Could not confirm this send. Check / retry uses the same request and will not send it twice.";
+            return false;
         }
-        catch (Exception ex) when (ex is OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-        { item.SendError = "Could not confirm this send. Check / retry uses the same request and will not send it twice."; }
         finally { item.Sending = false; }
     }
 
-    private async Task SendVoiceNoteAsync(Parrot.SharedComponents.Features.Inbox.InboxPendingAttachment voice)
+    /// <summary>Sends a recorded voice note, shown at once and playable while it goes. True once the server answered.</summary>
+    private async Task<bool> SendVoiceNoteAsync(Parrot.SharedComponents.Features.Inbox.InboxPendingAttachment voice)
     {
         ConversationItem item = Conversation;
+        if (item.Sending) return false;
         item.Sending = true;
         item.SendError = null;
+        var requestId = Guid.NewGuid();
+        var bytes = voice.Content.ToArray();
+        var shown = ShowSending(item, requestId, "", null, Showing(voice.Name, voice.ContentType, bytes, "voice"));
         try
         {
-            InboxMessageDto result = await Client.SendVoiceAsync(item.ConnectionId, item.Sender, Guid.NewGuid(), voice, CancellationToken.None);
-            ConversationsState.Merge(item, new[] { result });
+            InboxMessageDto result = await Client.SendVoiceAsync(item.ConnectionId, item.Sender, requestId, voice, CancellationToken.None);
+            item.Messages.Remove(shown);
+            _keys[result.Id] = KeyOf(shown);
+            // Yours, named as you (designer, 11 December 2026, as the phone): the API's name for it, else your profile's.
+            ConversationsState.Merge(item, new[] { result.Author is null && _me is not null ? result with { Author = _me } : result });
             ConversationsState.SettleReplyNeed(item, result);
             ConversationsState.SettleAgentQuestions(item, result);
-            Feedback.Play(Parrot.Web.Services.FeedbackSound.Send);
+            Feedback.Play(result.Status == "failed" ? Parrot.Web.Services.FeedbackSound.Error : Parrot.Web.Services.FeedbackSound.Send);
             _scrollPending = true;
             await OnSent.InvokeAsync();
+            return true;
         }
         catch (HttpRequestException ex)
         {
+            item.Messages.Remove(shown);
             Feedback.Play(Parrot.Web.Services.FeedbackSound.Error);
             item.SendError = ex.Message;
+            return false;
         }
         catch (Exception ex) when (ex is OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-        { item.SendError = "Could not send the voice message. Please try again."; }
+        {
+            item.Messages.Remove(shown);
+            item.SendError = "Could not send the voice message. Please try again.";
+            return false;
+        }
         finally { item.Sending = false; }
     }
+
+    // ---- Try again (designer, 9 December 2026, as on the phone) ----
+    // A reply the channel turned down is sent again as a fresh copy: its words, photo, file or voice note (from the copy
+    // the server kept) and its quote go through the usual send and its checks. Once the copy has an answer from the
+    // server, the failed one stops showing here. The server keeps both.
+    private readonly HashSet<string> _retrying = [];
+    private static readonly HttpClient Files = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    private async Task RetryAsync(ConvMessage failed)
+    {
+        var item = Conversation;
+        if (item.Sending || !_retrying.Add(failed.Id)) return;
+        try
+        {
+            if (item.ReplyLocked) { Toasts.ShowError("Take over to send this again."); return; }
+            // The box is the send's own; what someone is writing isn't swapped out.
+            if (!string.IsNullOrWhiteSpace(item.Draft) || item.PendingFile is not null) { Toasts.ShowError("Send or clear your message first, then try again."); return; }
+            var media = failed.Attachments.FirstOrDefault(file => file.Available && !file.IsLink);
+            byte[]? bytes = null;
+            if (media is not null)
+            {
+                try { bytes = await BytesAsync(media.Url!); }
+                catch (Exception error) when (error is HttpRequestException or FormatException or TaskCanceledException)
+                { Toasts.ShowError("This message couldn't be loaded to send again."); return; }
+            }
+            else if (string.IsNullOrWhiteSpace(failed.Text)) return;
+            bool answered;
+            if (media is { Kind: "voice" or "audio" } && bytes is not null)
+                answered = await SendVoiceNoteAsync(new Parrot.SharedComponents.Features.Inbox.InboxPendingAttachment(
+                    media.FileName ?? "Voice message.m4a", media.ContentType ?? "audio/mp4", bytes, 1));
+            else
+            {
+                item.Draft = failed.Text;
+                item.ReplyingTo = failed.ReplyTo?.Id is { } quoted ? item.Messages.FirstOrDefault(message => message.Id == quoted) : null;
+                if (media is not null && bytes is not null)
+                    item.PendingFile = new Parrot.Web.Services.InboxPendingFile(media.FileName ?? "File", media.ContentType ?? "application/octet-stream", bytes);
+                item.DraftRequestId = null;
+                answered = await SendReplyAsync();
+            }
+            if (answered) item.Resent.Add(failed.Id);
+        }
+        finally { _retrying.Remove(failed.Id); StateHasChanged(); }
+    }
+
+    // The server's copy of a file: a signed address (fetched without the session), or the demo's data address.
+    private static async Task<byte[]> BytesAsync(string url) =>
+        url.StartsWith("data:", StringComparison.Ordinal) ? Convert.FromBase64String(url[(url.IndexOf(',') + 1)..])
+        : await Files.GetByteArrayAsync(url);
 
     private async Task AddNoteAsync()
     {
@@ -947,7 +1106,7 @@
         ?? (Conversation.AiAgent is { } agent ? AgentsState.GetAgent(agent.Id)?.Name ?? agent.Name : null) ?? "the AI agent";
     // The same, starting a sentence.
     private string CapitalisedAgent => LearningAgent.Length == 0 ? LearningAgent : char.ToUpperInvariant(LearningAgent[0]) + LearningAgent[1..];
-    private string LearningTitle => _learningMode == LearningMode.Correction ? "Correct for next time" : $"Answer {LearningAgent}";
+    private string LearningTitle => _learningMode == LearningMode.Correction ? "Improve this reply" : $"Answer {LearningAgent}";
     private RenderFragment<string> LearningFooter => _ => @<div class="learning-dialog__footer">
         <Button Variant="ButtonVariant.Secondary" disabled="@_savingLearning" @onclick="CloseLearning">Cancel</Button>
         <Button Busy="@_savingLearning" disabled="@string.IsNullOrWhiteSpace(_learningText)" @onclick="SaveLearningAsync">@LearningConfirmLabel</Button>
@@ -1007,11 +1166,25 @@
 
     // Every open task here but the agent's questions: yours and nobody's first.
     private IReadOnlyList<Parrot.Web.Features.Dashboard.TaskRequests.TaskRequest> _chatTasks = [];
-    // Only what makes this chat your move (as Needs you counts it): to do, not waiting on the customer, yours or nobody's.
+    // Only what needs you here, as Needs you counts it (designer, 11 December 2026): the hand-over of this customer, to
+    // you, or to nobody yet when you can take over. The agent keeps answering until someone takes over, so it waits here
+    // for whoever will. Orders, bookings and other tasks stay in the customer's details and in Tasks.
     private IEnumerable<Parrot.Web.Features.Dashboard.TaskRequests.TaskRequest> ChatTasks => _chatTasks
-        .Where(t => t.NeedsAction && t.Kind != Parrot.Web.Features.Dashboard.TaskRequests.TaskKind.Question && (t.Assignee is null || t.Assignee.Id == Tasks.Me.Id))
+        .Where(t => t.NeedsAction && t.Kind != Parrot.Web.Features.Dashboard.TaskRequests.TaskKind.Question
+            && Conversation.Attention?.HandoverTaskId == t.Id && HandoverIsMine(t))
         .OrderByDescending(t => t.Urgent).ThenBy(t => t.DueAt ?? DateTime.MaxValue);
+    private bool HandoverIsMine(Parrot.Web.Features.Dashboard.TaskRequests.TaskRequest task)
+    {
+        var responsible = Conversation.Attention?.ResponsiblePersonId ?? task.Assignee?.Id;
+        return string.IsNullOrWhiteSpace(responsible)
+            ? Auth.CurrentUser?.Can("conversations.take-over") == true
+            : responsible == Tasks.Me.Id;
+    }
     private int _slot, _questionCount;
+    // Paging the cards slides the next one in from the side it is on (app.css); a chat opening shows its card still.
+    private int _slideDir;
+    private string? SlideClass => _slideDir switch { > 0 => "is-next", < 0 => "is-prev", _ => null };
+    private void Page(int by) { _slideDir = by; _slot = Slot + by; }
     private bool IsPendingAgentQuestion(ConvMessage message) => message.Kind == MessageKind.AiQuestion
         && !message.Answered;
     private IEnumerable<ConvMessage> PendingAgentQuestions => Conversation.Messages

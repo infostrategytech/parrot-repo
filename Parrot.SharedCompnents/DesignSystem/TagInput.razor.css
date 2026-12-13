@@ -62,7 +62,14 @@
   background: var(--colors-surface-muted);
   border: var(--ds-hairline) solid var(--colors-surface-border);
   border-radius: var(--radius-radius-full);
+  /* A new pill fades in where it lands; removal stays instant so the list closes up at once. */
+  animation: tag-input-pill-in var(--ds-motion-base) var(--ds-motion-enter);
 }
+@keyframes tag-input-pill-in { from { opacity: 0; transform: scale(0.97); } }
+@media (prefers-reduced-motion: reduce) {
+  .tag-input__pill { animation-name: tag-input-pill-fade; }
+}
+@keyframes tag-input-pill-fade { from { opacity: 0; } }
 
 .tag-input__pill ::deep .tag-input__remove {
   display: grid;
@@ -71,6 +78,7 @@
   height: var(--spacing-2xl);
   color: var(--colors-icon-secondary);
   border-radius: var(--radius-radius-full);
+  transition: color var(--ds-motion-fast) ease;
 }
 .tag-input__pill ::deep .tag-input__remove:hover { color: var(--colors-text-primary); }
 .tag-input__pill ::deep .tag-input__remove:focus-visible {
@@ -90,6 +98,7 @@
   color: var(--colors-text-secondary);
   border: var(--ds-hairline) dashed var(--colors-surface-input);
   border-radius: var(--radius-radius-full);
+  transition: color var(--ds-motion-fast) ease, border-color var(--ds-motion-fast) ease;
 }
 .tag-input__suggestions ::deep .tag-input__suggestion:hover {
   color: var(--colors-text-primary);

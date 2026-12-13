@@ -200,53 +200,43 @@
                                in the conversation, so a bubble that changes keeps its
                                element: your live words become your message, and the
                                agent's thinking dots become its answer, without a pop. *@
-                            @{ Row? previous = null; }
-                            @foreach (var row in Rows)
+                            @{ var rows = Rows.ToList(); }
+                            @for (var at = 0; at < rows.Count; at++)
                             {
+                                var row = rows[at];
                                 // A new turn: the speaker changes. The agent's orb shows at the
                                 // start of each of its turns, not beside every message.
-                                var turn = previous is null || previous.Agent != row.Agent;
-                                previous = row;
+                                var turn = at == 0 || rows[at - 1].Agent != row.Agent;
+                                var ends = at == rows.Count - 1 || rows[at + 1].Agent != row.Agent;
                                 var editing = row.Line is { } open && open == _editingLine;
+                                var thinking = row.BubbleCss == "is-thinking";
                                 <li @key="row.Key" class="@($"teach-ai__line {(row.Agent ? "is-agent" : "is-person")} {(turn ? "is-turn" : null)} {(editing ? "is-editing" : null)} {row.LineCss}")" aria-label="@row.Label">
-                                    @if (row.Agent)
-                                    {
-                                        if (turn)
-                                        {
-                                            <VoiceOrb Still Class="teach-ai__avatar" />
-                                        }
-                                        else
-                                        {
-                                            <span class="teach-ai__avatar-space" aria-hidden="true"></span>
-                                        }
-                                    }
                                     @if (editing)
                                     {
                                         @EditBox
                                     }
                                     else
                                     {
-                                        @if (row.Line is { } sent)
-                                        {
-                                            @* As in ChatGPT and Claude: point at your message to edit it.
-                                               The button sits beside it, so it takes no room of its own. *@
-                                            <div class="teach-ai__sent">
-                                                @if (_conversation.CanEdit(sent) && _phase != Phase.Thinking && !AiVoice)
+                                        @* The Inbox's bubbles (designer, 11 December 2026): the AI on the left with its orb, you on the
+                                           right; your words and its words keep their own ways of arriving inside them. *@
+                                        <ChatBubble Tone="@(row.Agent ? ChatBubbleTone.Agent : ChatBubbleTone.Team)" Side="@(row.Agent ? ChatBubbleSide.Start : ChatBubbleSide.End)"
+                                                    Continued="@(!turn)" GroupEnd="ends" Typing="thinking" TypingLabel="Thinking" Below="row.Footer"
+                                                    Face="@(row.Agent ? Orb : null)">
+                                            @if (!thinking)
+                                            {
+                                                @if (row.Line is { } sent && _conversation.CanEdit(sent) && _phase != Phase.Thinking && !AiVoice)
                                                 {
+                                                    @* As in ChatGPT and Claude: point at your message to edit it.
+                                                       The button sits beside it, so it takes no room of its own. *@
                                                     <div class="teach-ai__message-actions">
                                                         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Edit message" title="Edit" @onclick="() => EditMessage(sent)">
                                                             <IconLeft><Icon Name="IconName.RiPencilFill" /></IconLeft>
                                                         </Button>
                                                     </div>
                                                 }
-                                                <div class="@($"teach-ai__bubble {row.BubbleCss}")" @ref="_lastBubble">@row.Content</div>
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            <div class="@($"teach-ai__bubble {row.BubbleCss}")" @ref="_lastBubble">@row.Content</div>
-                                        }
-                                        @row.Footer
+                                                <div class="@($"teach-ai__words {row.BubbleCss}")" @ref="_lastBubble">@row.Content</div>
+                                            }
+                                        </ChatBubble>
                                     }
                                 </li>
                             }
@@ -425,6 +415,8 @@
     // What the person just said, shown while the agent thinks, so it never vanishes.
     private Pending? _pending;
     private ElementReference _lastBubble;
+    // The AI's orb beside its bubbles, still.
+    private RenderFragment Orb => @<VoiceOrb Still Class="teach-ai__avatar" />;
 
     private sealed record Pending(string Text, TeachAiVoiceNote? Note = null, IReadOnlyList<TeachAiFile>? Files = null);
     private sealed record Row(string Key, bool Agent, string LineCss, string BubbleCss, RenderFragment Content, string? Label = null, RenderFragment? Footer = null, int? Line = null);

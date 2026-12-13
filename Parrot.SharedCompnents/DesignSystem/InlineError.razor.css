@@ -94,3 +94,8 @@
   /* Gap in the token set: no opacity scale for a de-emphasised control. */
   --ds-inline-error-dismiss-rest: 0.7;
 }
+
+/* It fades in where the problem is, so it is noticed without a jolt (designer, 11 December 2026): opacity only, no
+   shake, so it reads the same with reduced motion. */
+.inline-error { animation: inline-error-in var(--ds-motion-base) var(--ds-motion-enter); }
+@keyframes inline-error-in { from { opacity: 0; } }

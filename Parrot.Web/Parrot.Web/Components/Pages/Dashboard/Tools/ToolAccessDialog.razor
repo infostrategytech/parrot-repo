@@ -7,14 +7,12 @@
 @* Who can use a tool: every agent with a tick, saved together (designer, 2 November 2026). Several agents can use
    one tool; each gets everything the provider allowed. A tool that acts (payment links, bookings) keeps one choice,
    ask first or go straight ahead; each agent can change its own on its page. *@
-<Dialog Open="Open" Title="@(_discard ? "Discard changes?" : $"Who can use {Definition.Name}?")"
-        Subtitle="@(_discard ? "Who can use it hasn't changed." : WhatTheyDo)" Size="DialogSize.Wide" Dismissible
-        ConfirmLabel="@(_discard ? "Discard changes" : "Save")" CancelLabel="@(_discard ? "Keep editing" : CancelLabel)"
-        Type="@(_discard ? DialogType.Destructive : DialogType.Default)" Busy="_busy" BusyLabel="Saving…"
-        ConfirmDisabled="@(!_discard && (!Snapshot.CanManage || Connection.Status != ToolConnectionStatus.Connected || !Changed))"
-        OnConfirm="SaveAsync" OnCancel="CloseAsync">
-    <GlyphContent><ToolMark Provider="@Connection.ToolId" Small /></GlyphContent>
-    <Body>
+@* A form, so the shared ContentModal (designer, 11 December 2026); the tool's mark stays above its name. *@
+<ContentModal Open="Open" Title="@(_discard ? "Discard changes?" : $"Who can use {Definition.Name}?")"
+              Subtitle="@(_discard ? "Who can use it hasn't changed." : WhatTheyDo)" Size="DialogSize.Wide"
+              Busy="_busy" QuietText CloseOnBackdrop OnClose="CloseAsync">
+    <Eyebrow><ToolMark Provider="@Connection.ToolId" Small /></Eyebrow>
+    <ChildContent>
         <div class="tool-access" tabindex="-1" role="group" aria-label="@($"Who can use {Definition.Name}")" @ref="_content">
             @if (_discard)
             {
@@ -59,8 +57,14 @@
             }
             @if (_error is not null) { <InlineError Message="@_error" /> }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">@(_discard ? "Keep editing" : CancelLabel)</Button>
+        <Button Variant="@(_discard ? ButtonVariant.Destructive : ButtonVariant.Primary)" Busy="_busy"
+                disabled="@(!_discard && (!Snapshot.CanManage || Connection.Status != ToolConnectionStatus.Connected || !Changed))"
+                @onclick="SaveAsync">@(_busy ? "Saving…" : _discard ? "Discard changes" : "Save")</Button>
+    </Footer>
+</ContentModal>
 
 @code {
     [Parameter] public bool Open { get; set; }

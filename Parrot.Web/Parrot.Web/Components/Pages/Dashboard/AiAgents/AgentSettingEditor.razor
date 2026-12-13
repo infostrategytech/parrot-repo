@@ -1,0 +1,57 @@
+@namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
+@implements IDisposable
+
+@* One of the settings all agents share, on its own (designer, 10 December 2026): only its controls, and the sample
+   reply where it shows what they do. Every change saves as it is made, as an agent's settings do. *@
+<div class="setting-editor">
+    @switch (Setting)
+    {
+        case AgentSetting.Voice:
+            <ReplyVoicePreview Voice="Voice" />
+            <div class="setting-editor__rows">
+                <div class="setting-editor__row">
+                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Tone</Typography>
+                    <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@Voice.Tone" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Tone = v })" />
+                </div>
+                <div class="setting-editor__row">
+                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Reply length</Typography>
+                    <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@Voice.Length" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Length = v })" />
+                </div>
+                <div class="setting-editor__row">
+                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Emoji</Typography>
+                    <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@Voice.Emoji" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Emoji = v })" />
+                </div>
+            </div>
+            break;
+        case AgentSetting.FirstMessage:
+            <TextArea Value="@Voice.Greeting" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Greeting = v ?? string.Empty })" AriaLabel="First message"
+                      Placeholder="Leave it empty and each conversation starts with a greeting in your voice."
+                      Rows="2" MaxLength="300" AutoGrow />
+            <ReplyVoicePreview Voice="Voice" />
+            break;
+        case AgentSetting.Avoid:
+            <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => ReplyVoiceDemo.Save(Voice with { AvoidPhrases = v.ToList() })"
+                      Placeholder="Type a phrase and press Enter" Suggestions="ReplyVoiceSamples.AvoidSuggestions" Class="setting-editor__tags" />
+            break;
+        default:
+            <ReplyVoiceFallback />
+            break;
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AgentSetting Setting { get; set; }
+
+    private static ReplyVoice Voice => ReplyVoiceDemo.Voice;
+
+    private static readonly IReadOnlyList<SegmentedOption<AgentVoicePreset>> Tones =
+        [new(AgentVoicePreset.Warm, "Warm"), new(AgentVoicePreset.Professional, "Professional"), new(AgentVoicePreset.Upbeat, "Upbeat")];
+    private static readonly IReadOnlyList<SegmentedOption<AgentResponseLength>> Lengths =
+        [new(AgentResponseLength.Concise, "Short"), new(AgentResponseLength.Balanced, "Balanced"), new(AgentResponseLength.Detailed, "Detailed")];
+    private static readonly IReadOnlyList<SegmentedOption<AgentEmojiUsage>> Emojis =
+        [new(AgentEmojiUsage.None, "None"), new(AgentEmojiUsage.Light, "A little"), new(AgentEmojiUsage.Expressive, "More")];
+
+    protected override void OnInitialized() => ReplyVoiceDemo.Changed += Refresh;
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => ReplyVoiceDemo.Changed -= Refresh;
+}

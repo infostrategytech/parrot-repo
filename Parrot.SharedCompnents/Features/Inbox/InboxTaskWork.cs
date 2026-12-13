@@ -33,6 +33,22 @@ public sealed record InboxWorkSnapshot(IReadOnlyList<InboxLinkedTask> Tasks, IRe
     public bool Needs(string viewer, InboxConversationKey key) =>
         For(key).Any(item => InboxWorkRules.NeedsAction(item.Task) && (item.Task.AssigneeId is null || item.Task.AssigneeId == viewer))
         || Questions.Any(item => item.Conversation == key && item.Waits(viewer));
+    /// <summary>The hand-over of this customer that waits for the viewer, as the web finds it: the conversation's
+    /// hand-over task, still to do, for the viewer, or for nobody yet when they can take over.</summary>
+    public InboxCustomerTask? Handover(string viewer, InboxQueueItem conversation)
+    {
+        if (conversation.HandoverTaskId is not { } id) return null;
+        var task = For(conversation.Key).Select(item => item.Task).FirstOrDefault(task => task.Id == id);
+        if (task is null || task.Kind == "Question" || !InboxWorkRules.NeedsAction(task)) return null;
+        var responsible = conversation.ResponsiblePersonId ?? task.AssigneeId;
+        return (string.IsNullOrWhiteSpace(responsible) ? conversation.CanTakeOver : responsible == viewer) ? task : null;
+    }
+    /// <summary>Inbox's Needs you (designer, 11 December 2026, as the web): a teammate's question or returned answer
+    /// waiting on the viewer, or the hand-over of this customer to them. Ordinary tasks (orders, bookings, follow-ups,
+    /// urgent or not) never put a chat here; they stay in the customer's details and in Tasks. The agent's questions and
+    /// approvals come from the list row itself.</summary>
+    public bool NeedsYou(string viewer, InboxQueueItem conversation) =>
+        Handover(viewer, conversation) is not null || Questions.Any(item => item.Conversation == conversation.Key && item.Waits(viewer));
 }
 public static class InboxWorkRules
 {

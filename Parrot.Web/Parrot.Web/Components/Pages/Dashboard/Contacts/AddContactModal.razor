@@ -9,16 +9,15 @@
    doesn't yet join someone added here to their conversation when they first write (customers-backend-requests,
    request 1), nor stop a second customer with the same number (request 4): someone who already messages you
    from that number or username is found here first, and opened instead. *@
-<Dialog Open="Visible"
-        Title="Add customer"
-        Subtitle="Someone you want to keep track of or message."
-        ConfirmLabel="Add customer"
-        BusyLabel="Adding"
-        Busy="_saving"
-        OnConfirm="SaveAsync"
-        OnCancel="CloseAsync">
-    <GlyphContent><Icon Name="IconName.RiUserAddFill" Size="IconSize.Md" /></GlyphContent>
-    <Body>
+<ContentModal Open="Visible"
+              Title="Add customer"
+              Subtitle="Someone you want to keep track of or message."
+              Busy="_saving"
+              QuietText
+              CloseOnBackdrop
+              OnClose="CloseAsync"
+              OnSubmit="SaveAsync">
+    <ChildContent>
         <div class="add-customer">
             <Input FloatingLabel="Their name" @bind-Value="_name" maxlength="120"
                    Error="@(_tried && _name.Trim().Length == 0)" HelperText="@(_tried && _name.Trim().Length == 0 ? "Add their name." : null)" />
@@ -61,8 +60,12 @@
                 <InlineError Message="@_error" />
             }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" Busy="_saving">@(_saving ? "Adding" : "Add customer")</Button>
+    </Footer>
+</ContentModal>
 
 @code {
     [Parameter] public bool Visible { get; set; }

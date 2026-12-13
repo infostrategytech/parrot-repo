@@ -8,6 +8,8 @@
   --ds-emoji-height: 340px;
   --ds-emoji-cell: 36px;
   --ds-emoji-hairline: 1px;
+  /* Not in the token set: an instant change (no duration), for the reveal once placed. */
+  --ds-emoji-instant: 0s;
 }
 
 .ds-emoji-picker__dismiss {
@@ -19,9 +21,13 @@
   cursor: default;
 }
 
+/* The top layer: a transparent sheet over the screen (the browser's own popover styles undone). */
+.ds-emoji-picker__layer { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: var(--spacing-none); padding: var(--spacing-none); overflow: visible; color: inherit; background: transparent; border: 0; }
+
+/* Placed by floatMenu from its start edge: above the button in a composer, below it when there's room. */
 .ds-emoji-picker__panel {
-  position: absolute;
-  bottom: calc(100% + var(--spacing-sm));
+  position: fixed;
+  top: 0;
   left: 0;
   z-index: calc(var(--ds-emoji-layer) + 1);
   display: grid;
@@ -60,3 +66,11 @@
 .ds-emoji-picker__emoji:focus-visible { background: var(--colors-interaction-hover); outline: 0; }
 
 ::deep .ds-emoji-picker__empty { padding: var(--spacing-lg) var(--spacing-sm); color: var(--colors-text-muted); text-align: center; }
+
+/* Hidden for the moment it takes to know where it fits (as the action menu), then it grows out of the button: from 95%
+   and clear, ease-out, from the corner nearest the button (Emil Kowalski's popover rule). Shown anyway after a beat. */
+.ds-emoji-picker__panel { visibility: hidden; animation: ds-emoji-show var(--ds-emoji-instant) var(--ds-motion-slow) forwards; }
+.ds-emoji-picker__panel[data-placed] { visibility: visible; animation: ds-float-pop var(--ds-motion-base) var(--ds-motion-enter); }
+.ds-emoji-picker__panel[data-float="above"] { transform-origin: bottom left; }
+@keyframes ds-emoji-show { to { visibility: visible; } }
+@media (prefers-reduced-motion: reduce) { .ds-emoji-picker__panel[data-placed] { animation: ds-float-fade var(--ds-motion-base) ease; } }

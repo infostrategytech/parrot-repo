@@ -169,3 +169,8 @@
    100%, so a margin around the set (the bell's) still fits. */
 .ds-tabs.is-fill { width: auto; }
 .ds-tabs.is-fill ::deep .ds-tab { flex: 1 1 0; justify-content: center; }
+
+/* Choosing a tab: its fill and colour cross over quickly rather than cutting (designer, 9 December 2026; Emil Kowalski:
+   short, for something done often). No movement, so it never slows a quick switch. */
+.ds-tabs ::deep .ds-tab { transition: background-color var(--ds-motion-fast) ease, color var(--ds-motion-fast) ease, box-shadow var(--ds-motion-fast) ease; }
+@media (prefers-reduced-motion: reduce) { .ds-tabs ::deep .ds-tab { transition: none; } }

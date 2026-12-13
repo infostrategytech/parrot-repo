@@ -1,0 +1,21 @@
+/* A sample of the chat, in the Inbox's own colours: the customer on a card, the business's reply in the agents' pale
+   teal, on the chat's muted canvas. */
+.voice-preview {
+  /* Missing from the token set: a preview bubble's widest measure. */
+  --ds-voice-bubble-max: 86%;
+  display: grid;
+  gap: var(--spacing-md);
+  margin: 0;
+  padding: var(--spacing-lg);
+  background: var(--colors-surface-muted);
+  border-radius: var(--radius-radius-xl);
+}
+.voice-preview figcaption { color: var(--colors-text-muted); }
+/* The shared ChatBubble at this preview's measure, its run as close as the Inbox's. */
+.voice-preview__thread { --ds-thread-measure: var(--ds-voice-bubble-max); --ds-chat-gap: var(--spacing-sm); display: flex; flex-direction: column; gap: var(--spacing-sm); }
+.voice-preview__never { margin: 0; color: var(--colors-text-muted); }
+
+/* A changed reply settles in, so the owner sees what the setting did (a quick fade, no movement). */
+.voice-preview__reply { animation: voice-preview-in var(--ds-motion-base) var(--ds-motion-enter); }
+@keyframes voice-preview-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .voice-preview__reply { animation: none; } }

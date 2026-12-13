@@ -28,3 +28,12 @@
   background: var(--colors-surface-card);
   box-shadow: 0 var(--spacing-2xs) var(--spacing-sm) var(--colors-surface-shadow);
 }
+
+/* The choice moves between options as a quick fade of colour and lift rather than a snap (designer, 10 December
+   2026: Emil Kowalski's rule for state changes, ease for colour, under 150ms). */
+.ds-segmented__option {
+  transition:
+    color var(--ds-motion-fast) ease,
+    background-color var(--ds-motion-fast) ease,
+    box-shadow var(--ds-motion-fast) ease;
+}

@@ -1,0 +1,50 @@
+/* Quiet grey icons, so the settings read as settings, not as things to act on (designer, 10 December 2026). */
+/* As the Settings page: white cards on the muted page, a title and a line about it, then lines with a hairline
+   between them, each with its one control on the right. */
+.settings-list {
+  /* Missing from the token set: a setting's icon tile. */
+  --ds-setting-icon: 36px;
+  display: grid;
+  gap: var(--spacing-2xl);
+}
+
+.settings-list__group {
+  display: grid;
+  gap: var(--spacing-xl);
+  padding: var(--spacing-2xl);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-2xl);
+}
+.settings-list__head { display: grid; gap: var(--spacing-xs); }
+.settings-list__head ::deep h2 { margin: 0; color: var(--colors-text-primary); }
+.settings-list__head ::deep p { margin: 0; color: var(--colors-text-muted); }
+
+.settings-list__lines { display: grid; }
+.settings-list__line {
+  display: flex;
+  gap: var(--spacing-lg);
+  align-items: center;
+  padding: var(--spacing-lg) var(--spacing-none);
+  border-top: var(--ds-hairline) solid var(--colors-surface-border);
+}
+.settings-list__line:first-child { padding-top: var(--spacing-none); border-top: none; }
+.settings-list__line:last-child { padding-bottom: var(--spacing-none); }
+
+.settings-list__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--ds-setting-icon);
+  height: var(--ds-setting-icon);
+  color: var(--colors-icon-secondary);
+  background: var(--colors-surface-muted);
+  border-radius: var(--radius-radius-lg);
+}
+.settings-list__words { display: grid; flex: 1; gap: var(--spacing-2xs); min-width: 0; }
+.settings-list__words ::deep span:first-child { color: var(--colors-text-primary); }
+.settings-list__words ::deep span:last-child { overflow: hidden; color: var(--colors-text-muted); text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .settings-list__group { padding: var(--spacing-xl); }
+}

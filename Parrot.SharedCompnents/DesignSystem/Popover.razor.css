@@ -64,3 +64,8 @@
 }
 .ds-popover__panel > header ::deep strong { color: var(--colors-text-primary); }
 .ds-popover__panel > header ::deep small { color: var(--colors-text-muted); }
+
+/* Grows out of its trigger once placed (app.css, ds-float-pop). */
+.ds-popover__panel { visibility: hidden; animation: ds-float-show var(--ds-float-instant) var(--ds-motion-slow) forwards; }
+.ds-popover__panel[data-placed] { visibility: visible; animation: ds-float-pop var(--ds-motion-base) var(--ds-motion-enter); }
+@media (prefers-reduced-motion: reduce) { .ds-popover__panel[data-placed] { animation: ds-float-fade var(--ds-motion-base) ease; } }

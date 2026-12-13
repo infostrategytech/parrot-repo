@@ -389,3 +389,15 @@ a:hover { color: var(--colors-text-link-hover); }
 :root[data-theme="aurora-dark"] .ds-popover__panel .ds-notification-list__mark.is-violet { background: var(--colors-accent-violet-subtle); }
 :root[data-theme="aurora-dark"] .ds-popover__panel .ds-notification-list__item:hover { background: var(--colors-interaction-pressed); }
 :root[data-theme="aurora-dark"] .ds-notification-popup__mark.is-neutral { background: var(--colors-accent-neutral-subtle); }
+
+/* ---- Floating menus and popovers (placed by floatMenu: menus, popovers, filters, selects, the emoji picker) ----
+   They grow out of their trigger: from 95% and clear, ease-out, in 180ms, as Emil Kowalski sets popovers (designer,
+   9 December 2026); floatMenu sets the origin at the trigger. Each stays hidden until it is placed, so it never flashes
+   in a corner, and shows anyway after a beat. With reduced motion, a fade only. */
+:root {
+  /* Missing from the token set: an instant duration, for a change that should not be seen. */
+  --ds-float-instant: 0s;
+}
+@keyframes ds-float-show { to { visibility: visible; } }
+@keyframes ds-float-pop { from { opacity: 0; transform: scale(0.95); } }
+@keyframes ds-float-fade { from { opacity: 0; } }

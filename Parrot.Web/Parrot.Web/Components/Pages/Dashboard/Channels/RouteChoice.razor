@@ -2,39 +2,22 @@
 @using Parrot.Web.Features.Dashboard.Channels.Models
 @using Parrot.Web.Features.Dashboard.Channels.Services
 @inject IChannelCapabilities Capabilities
-@inject AuroraInterop Interop
-@implements IAsyncDisposable
 
 @* Choosing a route is the only modal step in this module.
 
    Selecting a card advances immediately — there is no Continue button — so an
-   SME does not have to make a choice and then confirm making it. *@
+   SME does not have to make a choice and then confirm making it. The window is
+   the shared ContentModal (designer, 11 December 2026): it brings the focus,
+   Escape and close; the channel's mark sits above its question. *@
 
-<div class="route-choice-backdrop" @onmousedown="OnClose">
-    @* As the design-system Dialog: focus moves in and stays in, Escape
-       closes, and focus goes back where it was. *@
-    <section class="route-choice"
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="@_titleId"
-             tabindex="-1"
-             @ref="_card"
-             @onmousedown:stopPropagation="true">
-
-        <header class="route-choice__header">
-            <span class="route-choice__mark channel-@Channel.Id.ToString().ToLowerInvariant()">
-                <ChannelIcon Channel="@Channel.Id.ToString()" Size="IconSize.Lg" OnBrand />
-            </span>
-            <div class="route-choice__intro">
-                <Typography TextStyle="TextStyle.HeadingH2Bold" As="h2" id="@_titleId">@Copy.Title</Typography>
-                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="route-choice__lede">@Copy.Intro</Typography>
-            </div>
-            @* The design-system close, as on Dialog: a small Ghost Button on a muted circle. *@
-            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="route-choice__close" aria-label="Close" @onclick="OnClose">
-                <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
-            </Button>
-        </header>
-
+<div class="route-choice-host">
+<ContentModal Open="true" Title="@Copy.Title" Subtitle="@Copy.Intro" Size="DialogSize.Large" QuietText CloseOnBackdrop OnClose="OnClose">
+    <Eyebrow>
+        <span class="route-choice__mark channel-@Channel.Id.ToString().ToLowerInvariant()">
+            <ChannelIcon Channel="@Channel.Id.ToString()" Size="IconSize.Lg" OnBrand />
+        </span>
+    </Eyebrow>
+    <ChildContent>
         <div class="route-choice__cards" aria-label="@($"How are you connecting {Channel.Name}")">
             @foreach (var route in Routes)
             {
@@ -94,12 +77,11 @@
             </footer>
         }
         *@
-    </section>
+    </ChildContent>
+</ContentModal>
 </div>
 
 @code {
-    private readonly string _titleId = "route-choice-" + Guid.NewGuid().ToString("N");
-
     [Parameter, EditorRequired] public BusinessChannel Channel { get; set; } = default!;
 
     [Parameter] public EventCallback<ChannelPath> OnChoose { get; set; }
@@ -113,28 +95,6 @@
     private bool CanUseWindow => Capabilities.CanUseWindow(Channel.Id);
 
     private PathChoiceCopy Copy => ChannelRoutes.Choice(Channel.Id);
-
-    private ElementReference _card;
-    private IAsyncDisposable? _trap;
-    private DotNetObjectReference<RouteChoice>? _self;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-        await _card.FocusAsync();
-        // Escape is caught in the browser, as Dialog does, so keystrokes stay there.
-        _self = DotNetObjectReference.Create(this);
-        _trap = await Interop.TrapFocusAsync(_card, _self, nameof(OnEscapeAsync));
-    }
-
-    [JSInvokable]
-    public Task OnEscapeAsync() => OnClose.InvokeAsync();
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_trap is not null) await _trap.DisposeAsync();
-        _self?.Dispose();
-    }
 
 
     /// <summary>

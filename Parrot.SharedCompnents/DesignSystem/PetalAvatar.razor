@@ -5,7 +5,12 @@
 
 <span class="petal-avatar petal-avatar--@Size.ToString().ToLowerInvariant() @Petal.ClassFor(Seed) @InitialsStyle.ToClassName() @(SubtleInDarkMode ? "petal-avatar--subtle-dark" : null)"
       aria-hidden="true">
-    @if (string.IsNullOrWhiteSpace(ImageUrl))
+    @if (string.IsNullOrWhiteSpace(ImageUrl) && string.IsNullOrWhiteSpace(Initials))
+    {
+        @* No letters to show: a person, never an empty circle. *@
+        <Icon Name="IconName.RiUser3Fill" Size="@(Size == AvatarSize.Sm ? IconSize.Sm : IconSize.Md)" />
+    }
+    else if (string.IsNullOrWhiteSpace(ImageUrl))
     {
         @Initials
     }

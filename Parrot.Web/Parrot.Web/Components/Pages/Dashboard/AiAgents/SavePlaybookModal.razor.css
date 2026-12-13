@@ -1,9 +1,8 @@
-/* The two fields inside the save dialog. The dialog itself is Aurora's. */
+/* The two fields inside the save modal. The modal itself is the shared ContentModal. */
 
 .save-playbook__fields {
   display: grid;
   gap: var(--spacing-lg);
-  margin-top: var(--spacing-lg);
 }
 
 .save-playbook__description { display: grid; gap: var(--spacing-sm); }

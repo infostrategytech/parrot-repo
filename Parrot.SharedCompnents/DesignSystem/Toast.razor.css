@@ -99,3 +99,7 @@
     transform: translateY(calc(var(--spacing-sm) * -1));
   }
 }
+
+/* Reduced motion: it still fades in, without dropping (designer, 11 December 2026). */
+@keyframes toast-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation-name: toast-fade-in; } }

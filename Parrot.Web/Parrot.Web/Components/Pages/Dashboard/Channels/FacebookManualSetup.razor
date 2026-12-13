@@ -136,7 +136,6 @@ else
                                              Message="This verify token is not your Page access token. Meta uses it once, to confirm the callback." />
                                 <Button Busy="_busy" @onclick="CheckVerificationAsync">
                                     <ChildContent>@(_setup.WebhookVerified ? "Continue to your Page" : "I've verified it")</ChildContent>
-                                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                                 </Button>
                             </div>
                         }
@@ -213,7 +212,6 @@ else
 
                                 <Button Busy="_busy" disabled="@(!PageReady)" @onclick="SavePageAsync">
                                     <ChildContent>Save and continue</ChildContent>
-                                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                                 </Button>
                             </div>
                         }

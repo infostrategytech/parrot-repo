@@ -210,3 +210,26 @@
 .ds-button--small .ds-button__busy,
 .ds-button--medium .ds-button__busy,
 .ds-button--large .ds-button__busy { width: var(--ds-button-busy); height: var(--ds-button-busy); }
+
+/* A Secondary or Ghost button whose action deletes, removes, disconnects or signs out: its words and icon in red, the
+   same shape; a red tint on press. */
+.ds-button--destructive-text { color: var(--colors-text-destructive); }
+.ds-button--destructive-text:active:not(:disabled) { background: var(--colors-feedback-destructive-subtle); }
+@media (hover: hover) {
+  .ds-button--destructive-text:hover:not(:disabled) { color: var(--colors-text-destructive); background: var(--colors-feedback-destructive-subtle); }
+}
+
+/* A press is felt (designer, 11 December 2026, by Emil Kowalski's rules): the button gives a little under the pointer,
+   label and icon with it, and springs back on release. "scale" rather than "transform", so it never fights a button
+   that is placed with a transform. The phone app presses its controls its own way (its shared --ds-mobile-press-scale),
+   often on these same buttons, so it sets --ds-button-press to 1 rather than press them twice. Off with reduced
+   motion: the pressed colour still shows the press. */
+.ds-button {
+  transition:
+    background-color var(--ds-button-transition) ease,
+    box-shadow var(--ds-button-transition) ease,
+    color var(--ds-button-transition) ease,
+    scale var(--ds-button-transition) var(--ds-motion-enter);
+}
+.ds-button:active:not(:disabled) { scale: var(--ds-button-press, 0.97); }
+@media (prefers-reduced-motion: reduce) { .ds-button:active:not(:disabled) { scale: none; } }

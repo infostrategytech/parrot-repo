@@ -1,0 +1,116 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* One message in a chat, the Inbox's bubble (designer, 9 December 2026: one surface per message, the time in its
+   corner, Telegram's point at the top of a run's first bubble), shared by every chat on the web (designer,
+   11 December 2026): the Inbox, Test as a customer, an agent's job conversation, Teach your AI, the voice preview.
+   Each chat keeps its own sides; the bubble is the same everywhere.
+
+   Who speaks sets its colours (a customer white, an agent light teal, the business solid teal); Side sets where it
+   sits and where its point is. A run (Continued, GroupEnd) shows the face and name once and draws its bubbles close.
+   The words go in Words; anything else in the bubble (a quote, a photo, files, a menu) in ChildContent, ordered by
+   the bubble's own rules; the time and ticks in Corner; what sits below the bubble in Below. *@
+
+<div class="@RowClass" @ondblclick="RowDoubleClickAsync">
+<article class="@ArticleClass" @ref="Element" @ondblclick:stopPropagation>
+    <span class="message-bubble__who">@Face</span>
+    <div class="message-bubble__content">
+        @if (!string.IsNullOrEmpty(Author))
+        {
+            <header><Typography TextStyle="TextStyle.Small12Semibold" As="strong">@Author</Typography></header>
+        }
+        <div class="@BoxClassName">
+            @if (Typing)
+            {
+                <span class="message-bubble__typing" role="status" aria-label="@TypingLabel"><i></i><i></i><i></i></span>
+            }
+            else if (WordsOrText is { } words)
+            {
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="message-bubble__body">@words</Typography>
+            }
+            @ChildContent
+            @if (Corner is not null)
+            {
+                <span class="message-bubble__meta" aria-hidden="true">@Corner</span>
+            }
+        </div>
+        @Below
+    </div>
+</article>
+</div>
+
+@code {
+    /// <summary>Who is speaking: a customer (white), an agent (light teal) or the business (solid teal).</summary>
+    [Parameter] public ChatBubbleTone Tone { get; set; } = ChatBubbleTone.Customer;
+
+    /// <summary>Where it sits: Start (left), End (right). Its point and its face are on that side.</summary>
+    [Parameter] public ChatBubbleSide Side { get; set; } = ChatBubbleSide.Start;
+
+    /// <summary>Follows a message from the same speaker: no face, name or point again, and closer to it.</summary>
+    [Parameter] public bool Continued { get; set; }
+
+    /// <summary>The last of its speaker's run: its far corner rounds off.</summary>
+    [Parameter] public bool GroupEnd { get; set; } = true;
+
+    /// <summary>The speaker's face, at the top beside the bubble (for an agent's face, wrap it in message-bubble__ai-face).</summary>
+    [Parameter] public RenderFragment? Face { get; set; }
+
+    /// <summary>The speaker's name above the first bubble of a run.</summary>
+    [Parameter] public string? Author { get; set; }
+
+    /// <summary>The message's words, in the bubble's text style.</summary>
+    [Parameter] public RenderFragment? Words { get; set; }
+
+    /// <summary>The words as plain text, when that's all there is.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>The speaker is writing: three dots in the bubble instead of words.</summary>
+    [Parameter] public bool Typing { get; set; }
+
+    [Parameter] public string TypingLabel { get; set; } = "Typing";
+
+    /// <summary>Anything else in the bubble: a quote, a photo, files, a menu.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The time and ticks, in the bubble's corner.</summary>
+    [Parameter] public RenderFragment? Corner { get; set; }
+
+    /// <summary>What sits below the bubble (a note, an action).</summary>
+    [Parameter] public RenderFragment? Below { get; set; }
+
+    /// <summary>Marked for a moment, so the eye finds it (reached from a quote).</summary>
+    [Parameter] public bool Highlighted { get; set; }
+
+    /// <summary>More classes on the bubble's surface (has-media, is-media-only).</summary>
+    [Parameter] public string? BoxClass { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>A double-click on the empty space beside the message (its row, not the bubble).</summary>
+    [Parameter] public EventCallback OnRowDoubleClick { get; set; }
+
+    /// <summary>The message's own element, to scroll to it.</summary>
+    public ElementReference Element { get; private set; }
+
+    private RenderFragment? WordsOrText => Words ?? (string.IsNullOrEmpty(Text) ? null : (RenderFragment)(builder => builder.AddContent(0, Text)));
+
+    private string SideClass => Side == ChatBubbleSide.End ? "is-outbound" : "is-inbound";
+
+    private string ToneClass => Tone switch
+    {
+        ChatBubbleTone.Agent => "is-ai",
+        ChatBubbleTone.Team => "is-human",
+        _ => "is-customer",
+    };
+
+    private string RowClass => $"message-row {SideClass}{(Continued ? " is-continued" : null)}";
+
+    private string ArticleClass => $"message-bubble {SideClass} {ToneClass}{(Continued ? " is-continued" : null)}{(GroupEnd ? " is-group-end" : null)}{(Highlighted ? " is-highlighted" : null)}{(Class is null ? null : " " + Class)}";
+
+    private string BoxClassName => "message-bubble__box"
+        + (!Typing && WordsOrText is not null ? " has-text" : null)
+        + (Corner is not null ? " has-meta" : null)
+        + (Typing ? " is-typing" : null)
+        + (BoxClass is null ? null : " " + BoxClass);
+
+    private Task RowDoubleClickAsync() => OnRowDoubleClick.HasDelegate ? OnRowDoubleClick.InvokeAsync() : Task.CompletedTask;
+}

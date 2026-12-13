@@ -1,9 +1,9 @@
-/* "Tell us about your business": a wider dialog than a confirmation, the
+/* "Tell us about your business": a wider modal than a confirmation, the
    box first and roomy, the optional links after it. */
-.business-intro-host ::deep .dialog-backdrop {
-  /* Missing from the token set: no dialog widths. Room for a few lines of a
+.business-intro-host ::deep .content-modal-backdrop {
+  /* Missing from the token set: no modal widths. Room for a few lines of a
      business's own words. */
-  --ds-dialog-width: 600px;
+  --ds-content-modal-width: 600px;
 }
 
 .business-intro { display: grid; gap: var(--spacing-2xl); }
