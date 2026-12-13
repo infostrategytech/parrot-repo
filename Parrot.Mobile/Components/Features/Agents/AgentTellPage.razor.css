@@ -18,23 +18,22 @@
 .agent-tell__who-copy { display: grid; gap: var(--spacing-2xs); }
 .agent-tell__who-copy ::deep span { animation: agent-tell-swap 220ms var(--ds-agent-out) both; }
 
-.agent-tell__thread { display: flex; flex-direction: column; gap: var(--spacing-md); margin: 0; padding: 0; list-style: none; }
-.agent-tell__msg { display: flex; gap: var(--spacing-sm); align-items: flex-end; max-width: var(--ds-mobile-bubble-max); animation: agent-tell-in 260ms var(--ds-agent-out) both; }
-.agent-tell__msg.is-owner { align-self: flex-end; }
-.agent-tell__msg.is-agent { align-self: flex-start; }
-.agent-tell__face { flex: none; display: inline-flex; }
-.agent-tell__bubble { padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); overflow-wrap: anywhere; }
-.agent-tell__msg.is-agent .agent-tell__bubble { border-end-start-radius: var(--radius-radius-xs); background: var(--colors-surface-card); color: var(--colors-text-primary); }
-.agent-tell__msg.is-owner .agent-tell__bubble { border-end-end-radius: var(--radius-radius-xs); background: var(--colors-brand-primary); color: var(--colors-brand-primary-foreground); }
+/* The phone Inbox's bubbles, shared (MobileChatBubble, designer, 11 December 2026): you on the right, the agent on the
+   left beside its face. Each message rises in. */
+.agent-tell__thread { --ds-mobile-thread-gap: var(--spacing-md); display: flex; flex-direction: column; gap: var(--spacing-md); margin: 0; padding: 0; list-style: none; }
+.agent-tell__line { display: flex; flex-direction: column; animation: agent-tell-in 260ms var(--ds-agent-out) both; }
+/* Files in the bubble, above the words. */
+.agent-tell__files.is-sent { justify-content: flex-end; }
 /* A new topic, the way a chat marks a new day. */
 .agent-tell__divider { align-self: center; padding: var(--spacing-2xs) var(--spacing-md); border-radius: var(--radius-radius-full); color: var(--colors-text-secondary); background: var(--colors-surface-card); animation: agent-tell-in 260ms var(--ds-agent-out) both; }
 .agent-tell__end { display: block; height: 0; }
 
 /* A topic approved, kept in the chat (the web's): ticked, what was given under its name; in line with its words. */
 .agent-tell__approved {
-    --ds-agent-tell-face: 24px;
+    /* Gap in the token set: the bubble's point (the shared bubble's 7px), so the card lines up with the agent's bubbles. */
+    --ds-agent-tell-tail: 7px;
     align-self: flex-start; display: flex; gap: var(--spacing-sm); max-width: var(--ds-mobile-bubble-max);
-    margin-inline-start: calc(var(--ds-agent-tell-face) + var(--spacing-sm)); padding: var(--spacing-md) var(--spacing-lg);
+    margin-inline-start: calc(var(--spacing-3xl) + var(--spacing-sm) + var(--ds-agent-tell-tail)); padding: var(--spacing-md) var(--spacing-lg);
     border-radius: var(--radius-radius-xl); background: var(--colors-accent-brand-subtle); color: var(--colors-text-secondary);
     animation: agent-tell-in 260ms var(--ds-agent-out) both;
 }
@@ -92,10 +91,12 @@
 .agent-tell.is-start { min-height: 100%; align-content: center; }
 .agent-tell__start { display: grid; justify-items: center; gap: var(--spacing-lg); padding-block: var(--spacing-3xl); text-align: center; animation: agent-tell-in 320ms var(--ds-agent-out) both; }
 .agent-tell__start-copy { display: grid; gap: var(--spacing-xs); max-width: 30ch; }
+/* Balanced lines, so no word is left alone on the last one ("…where we left / off."). */
+.agent-tell__start-copy ::deep h1, .agent-tell__start-copy ::deep p { text-wrap: balance; }
 /* The two ways in, centred under what to do (designer, 30 November 2026). */
 .agent-tell__ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-sm); padding-block-start: var(--spacing-sm); }
 /* The line being said aloud: its bubble lifts a touch. */
-.agent-tell__msg.is-saying .agent-tell__bubble { box-shadow: inset 0 0 0 calc(var(--ds-hairline) * 2) var(--colors-accent-brand-border); }
+.agent-tell__thread ::deep .mobile-message__bubble.is-saying { box-shadow: inset 0 0 0 calc(var(--ds-hairline) * 2) var(--colors-accent-brand-border); }
 
 /* ── Talking ── the agent is the voice: keyboard, its face, end; the chat carries on above. */
 .agent-tell__dock-voice {
@@ -109,15 +110,58 @@
 .agent-tell__dock-end { display: flex; justify-content: flex-end; gap: var(--spacing-sm); }
 /* Muted: the mic button stays pressed, in the brand's tint, so it's clear why it isn't listening. */
 .agent-tell__dock-voice ::deep .agent-tell__round.is-muted { color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+/* Ending the call is the strongest control (as Claude's and ChatGPT's): solid, inverted in either theme. */
+.agent-tell__dock-voice ::deep .agent-tell__round.is-end { color: var(--colors-surface-card); background: var(--colors-text-primary); box-shadow: none; }
 /* Talking from the box: the agent's face, round, beside the mic. */
 .agent-tell__footer ::deep .agent-tell__talk .ds-button__icon { width: auto; height: auto; }
+/* Their voice: a soft brand mist rising from the bottom of the screen while they talk (as Claude's and Gemini's), taller
+   and brighter as they speak up, gone when they stop. Behind the page's words and the voice bar, never over them;
+   it follows the theme. --level is the voice's loudness, written by the voice module. */
+.agent-tell { isolation: isolate; }
+.agent-tell__mist {
+    /* Gaps in the token set: how high the mist can rise, and how it rests with no voice. */
+    --ds-mist-height: 46vh;
+    --ds-mist-rest: 0.35;
+    --ds-mist-lift: min(1, calc(var(--level, 0) * 1.8));
+    position: fixed; inset: auto 0 0 0; height: var(--ds-mist-height); z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse 130% 100% at 50% 100%,
+        color-mix(in srgb, var(--colors-brand-primary) 55%, transparent),
+        color-mix(in srgb, var(--colors-brand-primary) 22%, transparent) 50%,
+        transparent 78%);
+    transform-origin: bottom; transform: scaleY(.3); opacity: 0;
+    transition: opacity 320ms ease, transform 320ms var(--ds-agent-out);
+}
+.agent-tell__mist[data-state="listening"] {
+    opacity: calc(var(--ds-mist-rest) + var(--ds-mist-lift) * (1 - var(--ds-mist-rest)));
+    transform: scaleY(calc(.45 + var(--ds-mist-lift) * .75));
+    transition: opacity 90ms linear, transform 90ms linear;
+}
+
+/* In a call the face in the voice bar is the agent's voice (as ChatGPT's orb): no loop of its own, it grows with how loud
+   the agent is, a soft brand light behind it. While they talk it rests; the mist is theirs. */
+.agent-tell__voice-face.is-call ::deep .presence-avatar__character { animation: none; }
+.agent-tell__voice-face.is-call ::deep .agent-tell__face-button { transform: scale(calc(1 + min(1, var(--level, 0) * 1.8) * 0.22)); transition: transform 90ms linear; }
+.agent-tell__voice-face.is-call ::deep .agent-tell__face-button::before {
+    content: ""; position: absolute; inset: calc(var(--spacing-lg) * -1); border-radius: var(--radius-radius-full); z-index: -1;
+    opacity: calc(0.15 + min(1, var(--level, 0) * 1.8) * 0.85); transform: scale(calc(0.8 + min(1, var(--level, 0) * 1.8) * 0.5));
+    transition: opacity 90ms linear, transform 90ms linear;
+}
+.agent-tell__voice-face.is-call[data-state="speaking"] ::deep .agent-tell__face-button::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--colors-brand-primary) 35%, transparent), transparent); }
+.agent-tell__voice-face.is-call:not([data-state="speaking"]) ::deep .agent-tell__face-button { transform: none; }
+.agent-tell__voice-face.is-call:not([data-state="speaking"]) ::deep .agent-tell__face-button::before { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+    .agent-tell__mist { transition: opacity 320ms ease; transform: none; }
+    .agent-tell__voice-face.is-call ::deep .agent-tell__face-button { transform: none; }
+}
 .agent-tell__voice-face { display: grid; justify-items: center; gap: var(--spacing-xs); animation: agent-tell-rise 360ms var(--ds-agent-out) both; }
 .agent-tell__voice-face ::deep span { animation: agent-tell-swap 200ms var(--ds-agent-out) both; }
 /* The face: a round target; listening, it breathes with their voice; pressed, it gives. */
 .agent-tell__voice-face ::deep .agent-tell__face-button {
     position: relative; display: grid; place-items: center; padding: var(--ds-agent-tell-ring-gap); border-radius: var(--radius-radius-full);
     -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-    transform: scale(var(--ds-breath, 1)); transition: transform 140ms ease-out;
+    /* With their voice (--ds-breath, the phone's own listening) or with the call's, either side (--level, the voice
+       module's): it grows with how loud the voice is. */
+    transform: scale(var(--ds-breath, calc(1 + var(--level, 0) * 0.1))); transition: transform 140ms ease-out;
 }
 .agent-tell__voice-face ::deep .agent-tell__face-button:hover { background: transparent; }
 .agent-tell__voice-face ::deep .agent-tell__face-button:active { transform: scale(.94); transition-duration: 120ms; }
@@ -129,8 +173,7 @@
 @keyframes agent-tell-rise { from { opacity: 0; transform: translateY(12px) scale(.9); } }
 
 /* What they're saying, as they say it: quieter until it's handed over. */
-.agent-tell__msg.is-pending { opacity: .55; animation: none; }
-.agent-tell__msg.is-pending .agent-tell__bubble { border-end-end-radius: var(--radius-radius-2xl); }
+.agent-tell__line.is-pending { opacity: .55; animation: none; }
 /* The line being said: each word lights in turn. */
 ::deep .agent-tell__said span { color: var(--colors-text-muted); animation: agent-tell-word 200ms ease-out var(--ds-word-at, 0ms) forwards; }
 @keyframes agent-tell-word { to { color: var(--colors-text-primary); } }
@@ -150,7 +193,7 @@
 @keyframes agent-tell-swap { from { opacity: 0; filter: blur(2px); } }
 
 @media (prefers-reduced-motion: reduce) {
-    .agent-tell__msg, .agent-tell__divider, .agent-tell__start, .agent-tell__written, .agent-tell__voice-face,
+    .agent-tell__line, .agent-tell__divider, .agent-tell__start, .agent-tell__written, .agent-tell__voice-face,
     .agent-tell__approved, .agent-tell__told, .agent-tell__told-list li,
     .agent-tell__written ::deep .agent-tell__sentence, .agent-tell__who-copy ::deep span { animation: none; }
     .agent-tell__dots i { animation: none; opacity: .6; }

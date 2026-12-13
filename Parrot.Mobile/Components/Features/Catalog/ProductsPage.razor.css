@@ -89,7 +89,7 @@
 /* The icon set has no up arrow: the down chevron, turned (as the web's manager). */
 .mobile-products__category-move ::deep .mobile-products__up svg { transform: rotate(180deg); }
 .mobile-products__category-foot { display: flex; align-items: center; justify-content: space-between; }
-.mobile-products__category-foot ::deep .mobile-products__category-delete { color: var(--colors-text-destructive); }
+
 .mobile-products__sheet ::deep .mobile-products__add-category { justify-self: start; }
 .mobile-products__sheet-actions { display: flex; gap: var(--spacing-sm); }
 .mobile-products__sheet-actions ::deep .ds-button { flex: 1; }

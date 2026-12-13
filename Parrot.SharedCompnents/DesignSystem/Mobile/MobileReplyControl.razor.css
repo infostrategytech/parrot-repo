@@ -17,5 +17,16 @@
 .mobile-reply-control__avatar ::deep .mobile-agent-group { --ds-mobile-agent-group-behind: var(--colors-surface-card); }
 .mobile-reply-control__copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mobile-reply-control ::deep .mobile-reply-control__detail { color: var(--colors-text-muted); }
-.mobile-reply-control ::deep .ds-button { min-height: var(--spacing-4xl); height: auto; white-space: normal; }
+/* The durations and the confirm keep the full touch height. The card keeps the height its button used to give it, and
+   its own button (Take over, Cancel, Return to your agents) is a true Medium inside it (designer, 9 December 2026:
+   "the card should remain the size we had, only the button changes"). */
+.mobile-reply-control__durations ::deep .ds-button { min-height: var(--spacing-4xl); height: auto; white-space: normal; }
+.mobile-reply-control__row { min-height: var(--spacing-4xl); }
+.mobile-reply-control__row ::deep .ds-button { white-space: nowrap; flex: none; }
+/* The phone draws every button but Small at the 48px touch height (MobileFrame), so Medium looked as big as before.
+   Here it's drawn at Medium's own 42px, its touch area still reaching 48px, unseen, as the Small buttons' does. */
+.mobile-reply-control__row ::deep .ds-button--medium { position: relative; min-height: var(--ds-button-height-md, calc(var(--spacing-3xl) + var(--spacing-sm) + var(--spacing-2xs))); padding-block: var(--spacing-xs); }
+.mobile-reply-control__row ::deep .ds-button--medium::before {
+  content: ""; position: absolute; inset: calc((var(--ds-button-height-md, calc(var(--spacing-3xl) + var(--spacing-sm) + var(--spacing-2xs))) - var(--ds-mobile-touch-target, var(--spacing-4xl))) / 2) 0;
+}
 @media (prefers-reduced-motion: reduce) { .mobile-reply-control__expansion { transition: opacity var(--ds-mobile-control-fade) ease; } }

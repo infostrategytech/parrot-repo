@@ -36,7 +36,7 @@ public partial class ConversationPage
         get
         {
             var from = _before is null ? DateTimeOffset.MinValue : _messages.Select(message => message.ReceivedAt).DefaultIfEmpty(DateTimeOffset.MinValue).Min();
-            return _messages.Select(message => new ThreadItem(message.ReceivedAt, Message: message))
+            return _messages.Where(message => !WasResent(message)).Select(message => new ThreadItem(message.ReceivedAt, Message: message))
                 .Concat(_notes.Select(note => new ThreadItem(note.CreatedAt, Note: note)))
                 .Concat(_work.EventsFor(_key).Where(item => item.At >= from).Select(item => new ThreadItem(item.At, Event: item)))
                 .OrderBy(item => item.At);

@@ -90,6 +90,12 @@ public sealed class ApiMobileShellData(MobileApiSession api, MobileAuthSession a
         if (!ReferenceEquals(api.Current, previous)) throw new OperationCanceledException("The signed-in account changed.");
         await api.KeepAsync(session);
         auth.Start(session.ToSignInResult());
+        // The new workspace's name is already known from the list: the top bar says it at once. The Inbox badge is the
+        // old workspace's, so it waits for a fresh read (the layout asks for one) rather than show a wrong number.
+        var known = _last?.Snapshot;
+        _last = null;
+        if (known?.Workspaces.FirstOrDefault(item => item.Id == id) is { } opened)
+            return known with { WorkspaceId = id, WorkspaceName = opened.Name, InboxCount = null };
         return await ReadAsync(cancellationToken);
     }
 

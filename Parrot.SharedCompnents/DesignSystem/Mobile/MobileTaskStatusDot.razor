@@ -1,0 +1,11 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A task status's colour as a dot, the task page's (designer, 13 December 2026: shared, so the Tasks list's status menu
+   uses the same one). The tone is the stage, the same for every type: blue to start, brand while it's underway,
+   amber while it waits, green when done, grey when it isn't going ahead. *@
+<span class="mobile-task-dot is-@Tone.ToString().ToLowerInvariant() @(Large ? "is-large" : null)" aria-hidden="true"></span>
+
+@code {
+    [Parameter] public StatusTone Tone { get; set; } = StatusTone.Neutral;
+    [Parameter] public bool Large { get; set; }
+}

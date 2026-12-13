@@ -1,0 +1,127 @@
+@attribute [Route(MobileRoutes.AgentsSetting)]
+@layout MainLayout
+@implements IDisposable
+@inject MobileAgents Agents
+@inject IMobileHaptics Haptics
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+
+@* One of the settings every agent shares (designer, 13 December 2026: the web's Settings tab on the Agents page, from
+   10 December), a page of its own one level under Agents, as an agent's settings are on the phone. Only its controls,
+   and the sample reply where it shows what they do. Every change saves as it is made; Back only leaves. The same values
+   as the web's: a change on one shows on the other. Demo only, as on the web: the AI service has nowhere to keep a
+   workspace voice yet (agents-backend-requests), so the real app keeps each agent's own "How it talks". *@
+<PageTitle>@MobileBrand.PageTitle(_setting is { } titled ? SharedSettings.Title(titled) : "Agent settings")</PageTitle>
+
+<section class="shared-setting" aria-label="@(_setting is { } named ? SharedSettings.Title(named) : "Agent settings")">
+    @if (!Shown || _setting is not { } setting)
+    {
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="Setting not found" Description="Go back to see the settings your agents share." />
+    }
+    else
+    {
+        <header class="shared-setting__header">
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@SharedSettings.Title(setting)</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="shared-setting__muted">@SharedSettings.Note(setting)</Typography>
+        </header>
+        @switch (setting)
+        {
+            case AgentSetting.Voice:
+                @Preview
+                <MobileGroup Divided>
+                    <div class="mobile-group__row">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Tone</Typography>
+                        <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@Voice.Tone" ValueChanged="v => Save(Voice with { Tone = v })" />
+                    </div>
+                    <div class="mobile-group__row">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Reply length</Typography>
+                        <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@Voice.Length" ValueChanged="v => Save(Voice with { Length = v })" />
+                    </div>
+                    <div class="mobile-group__row">
+                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Emoji</Typography>
+                        <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@Voice.Emoji" ValueChanged="v => Save(Voice with { Emoji = v })" />
+                    </div>
+                </MobileGroup>
+                break;
+            case AgentSetting.FirstMessage:
+                <MobileGroup Padded>
+                    <TextArea Value="@Voice.Greeting" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Greeting = v ?? string.Empty })" AriaLabel="First message"
+                              Placeholder="Leave it empty and each conversation starts with a greeting in your voice."
+                              Rows="2" MaxLength="300" AutoGrow StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" autocapitalize="sentences" />
+                </MobileGroup>
+                @Preview
+                break;
+            case AgentSetting.Avoid:
+                <MobileGroup Padded>
+                    <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => ReplyVoiceDemo.Save(Voice with { AvoidPhrases = v.ToList() })"
+                              Placeholder="Type a phrase and press Enter" HelperText="Press Enter or type a comma to add one."
+                              Suggestions="ReplyVoiceSamples.AvoidSuggestions" />
+                </MobileGroup>
+                break;
+            default:
+                <ReplyVoiceFallback />
+                break;
+        }
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "setting")] public string? Key { get; set; }
+
+    /// <summary>The page for one shared setting, from the Agents page's Settings view or an agent's Personality.</summary>
+    public static string Link(AgentSetting setting) => MobileRoutes.SharedSetting(setting switch
+    {
+        AgentSetting.Voice => "voice",
+        AgentSetting.FirstMessage => "first-message",
+        AgentSetting.Avoid => "avoid",
+        _ => "fallback",
+    });
+
+    private AgentSetting? _setting;
+    // As the web's: only where the shared settings are kept (the demo), and once there are agents to share them.
+    private bool Shown => Agents.Available && !Agents.IsLive;
+    private static ReplyVoice Voice => ReplyVoiceDemo.Voice;
+
+    // The web's choices, in the web's order and words.
+    private static readonly IReadOnlyList<SegmentedOption<AgentVoicePreset>> Tones =
+        [new(AgentVoicePreset.Warm, "Warm"), new(AgentVoicePreset.Professional, "Professional"), new(AgentVoicePreset.Upbeat, "Upbeat")];
+    private static readonly IReadOnlyList<SegmentedOption<AgentResponseLength>> Lengths =
+        [new(AgentResponseLength.Concise, "Short"), new(AgentResponseLength.Balanced, "Balanced"), new(AgentResponseLength.Detailed, "Detailed")];
+    private static readonly IReadOnlyList<SegmentedOption<AgentEmojiUsage>> Emojis =
+        [new(AgentEmojiUsage.None, "None"), new(AgentEmojiUsage.Light, "A little"), new(AgentEmojiUsage.Expressive, "More")];
+
+    protected override void OnInitialized() => ReplyVoiceDemo.Changed += Refresh;
+    protected override void OnParametersSet() => _setting = SharedSettings.FromQuery(Key);
+
+    /// <summary>A choice: felt, then saved.</summary>
+    private void Save(ReplyVoice voice)
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        ReplyVoiceDemo.Save(voice);
+    }
+
+    // The voice on a sample conversation, in the phone's own bubbles (as the web's ReplyVoicePreview): the customer's
+    // question on the left, the reply on the right. The reply changes as soon as a setting does.
+    private RenderFragment Preview => __builder =>
+    {
+        var greeting = ReplyVoiceSamples.Greeting(Voice);
+        var reply = ReplyVoiceSamples.Reply(Voice);
+        <figure class="shared-setting__preview" aria-label="Sample reply in this voice">
+            <figcaption><Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="shared-setting__muted">How a reply will sound</Typography></figcaption>
+            <div class="shared-setting__thread">
+                <MobileChatBubble Tone="ChatBubbleTone.Customer" Text="@ReplyVoiceSamples.Question" />
+                @if (greeting is not null)
+                {
+                    <MobileChatBubble @key="@("greeting")" Tone="ChatBubbleTone.Agent" Side="ChatBubbleSide.End" Text="@greeting" GroupEnd="false" Class="shared-setting__reply" />
+                }
+                <MobileChatBubble @key="reply" Tone="ChatBubbleTone.Agent" Side="ChatBubbleSide.End" Text="@reply" Continued="@(greeting is not null)" Class="shared-setting__reply" />
+            </div>
+            @if (Voice.AvoidPhrases.Count > 0)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="shared-setting__muted">Never says: @string.Join(", ", Voice.AvoidPhrases.Select(phrase => $"“{phrase}”"))</Typography>
+            }
+        </figure>
+    };
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => ReplyVoiceDemo.Changed -= Refresh;
+}

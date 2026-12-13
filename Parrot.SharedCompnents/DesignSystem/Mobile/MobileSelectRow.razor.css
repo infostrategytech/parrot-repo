@@ -1,0 +1,33 @@
+.mobile-select-row {
+  /* Gaps in the token set: the phone's touch minimum, and a menu as narrow as its few short choices (ChatGPT's is
+     about 40% of the screen). */
+  --ds-mobile-touch-target: 48px;
+  --ds-select-row-menu: 224px;
+  /* No zero-duration motion token: the pressed shade appears at once and only fades on release, as menu rows do. */
+  --ds-mobile-press-in: 0ms;
+  min-width: 0;
+}
+.mobile-select-row ::deep .ds-popover { --ds-popover-panel: var(--ds-select-row-menu); display: flex; width: 100%; }
+.mobile-select-row ::deep .mobile-select-row__control {
+  display: flex;
+  width: 100%;
+  min-height: var(--ds-mobile-touch-target);
+  padding: var(--spacing-none) var(--spacing-md);
+  border-radius: var(--radius-radius-lg);
+  text-align: left;
+  color: var(--colors-text-primary);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ds-mobile-motion-fast, var(--ds-motion-fast)) ease;
+}
+.mobile-select-row ::deep .mobile-select-row__control > .ds-button__label { width: 100%; padding: var(--spacing-none); }
+.mobile-select-row__inner { display: flex; align-items: stretch; gap: var(--spacing-md); width: 100%; min-width: 0; min-height: var(--ds-mobile-touch-target); }
+.mobile-select-row ::deep .mobile-select-row__label { align-self: center; }
+.mobile-select-row__end { display: inline-flex; align-items: center; gap: var(--spacing-xs); margin-left: auto; min-width: 0; }
+.mobile-select-row ::deep .mobile-select-row__value { color: var(--colors-text-secondary); overflow-wrap: anywhere; text-align: right; }
+.mobile-select-row ::deep .mobile-select-row__chevron { flex: none; color: var(--colors-icon-muted); transition: transform var(--ds-motion-base) var(--ds-motion-enter); }
+.mobile-select-row.is-open ::deep .mobile-select-row__chevron { transform: rotate(180deg); }
+/* Rows light up when pressed, as phone lists do (motion review, 13 November 2026). */
+.mobile-select-row ::deep .mobile-select-row__control:active { background: var(--colors-interaction-pressed); transition-duration: var(--ds-mobile-press-in); }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-select-row ::deep .mobile-select-row__control, .mobile-select-row ::deep .mobile-select-row__chevron { transition: none; }
+}

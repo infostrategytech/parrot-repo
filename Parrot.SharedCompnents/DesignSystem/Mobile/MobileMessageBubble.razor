@@ -1,22 +1,19 @@
 @namespace Parrot.SharedComponents.DesignSystem.Mobile
 
-<article id="@($"mobile-message-{Message.Id}")" tabindex="-1" class="mobile-message @(Message.Outgoing ? "mobile-message--own" : null) @(IsAgent ? "mobile-message--agent" : null) @(Message.Attachments?.Any(file => file.IsImage) == true ? "mobile-message--image" : null)" data-message-id="@Message.Id" data-can-reply="@CanReply.ToString().ToLowerInvariant()">
+@* The bubble is the shared MobileChatBubble (designer, 11 December 2026): the same in every chat on the phone. *@
+<MobileChatBubble Tone="Tone" Side="@(Message.Outgoing ? ChatBubbleSide.End : ChatBubbleSide.Start)" Continued="Continued" GroupEnd="GroupEnd"
+                  Class="@(Message.Attachments?.Any(file => file.IsImage) == true ? "mobile-message--image" : null)" BubbleClass="@BubbleExtra"
+                  Header="@Heading" Face="@FaceOrNone"
+                  id="@($"mobile-message-{Message.Id}")" tabindex="-1" data-message-id="@Message.Id" data-can-reply="@CanReply.ToString().ToLowerInvariant()">
+    <Above>
     <span class="mobile-message__reply-cue" aria-hidden="true"><Icon Name="IconName.RiReplyFill" Size="IconSize.Sm" /></span>
-    @* The person who replied, when the API names them; nothing rather than "Business" (designer, 7 December 2026). *@
-    @if (Message.Outgoing && VisibleAuthor && !IsAgent && InboxMessageAuthors.Named(Message))
-    { <MobileMessageAuthor Identity="Message.Identity" Name="@InboxMessageAuthors.Name(Message)" /> }
-    @* A quote is its own card above the reply, not inside the reply's bubble, with the agent's name over both (the web's
-       Inbox, designer, 7 December 2026). *@
-    <div class="mobile-message__body">
-    @if (Message.ReplyTo is { } quote)
-    {
-        @if (IsAgent && VisibleAuthor && Named)
-        { <header class="mobile-message__agent-heading mobile-message__agent-heading--above"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" Name="@InboxMessageAuthors.Name(Message)" HideAvatar /></header> }
-        <MobileMessageQuote Quote="quote" CustomerName="@CustomerName" OnJump="OnJump" />
-    }
-    <div class="mobile-message__bubble">
-        @if (IsAgent && VisibleAuthor && Named && Message.ReplyTo is null)
-        { <header class="mobile-message__agent-heading"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" Name="@InboxMessageAuthors.Name(Message)" HideAvatar /></header> }
+    </Above>
+    <ChildContent>
+    @* One bubble per message, as the web's thread (designer, 9 December 2026): the agent's name, the quote, the photo,
+       file or voice note and the words in one surface, with the time and ticks in its corner. The first of a run has
+       Telegram's point at its top corner, towards its sender. *@
+        @if (Message.ReplyTo is { } quote)
+        { <MobileMessageQuote Quote="quote" CustomerName="@CustomerName" OnJump="OnJump" /> }
         @foreach (var file in Message.Attachments ?? [])
         {
             @if (file.IsVoice && file.CanPlay)
@@ -33,27 +30,44 @@
             }
             else { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@(file.State == "pending" ? "Attachment is getting ready…" : "This attachment isn’t available.")</Typography> }
         }
-        @if (!string.IsNullOrWhiteSpace(Message.Text)) { <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-message__text">@Message.Text</Typography> }
-    </div>
-    </div>
-    @if (IsAgent && VisibleAuthor && (Several || Message.ReplyAgents.Count > 0) && OnAgents.HasDelegate)
+        @if (HasText)
+        {
+            @* Web addresses can be tapped; they open in the browser (ChatLinks, as the web). *@
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-message__text">@foreach (var (part, href) in ChatLinks.Split(Message.Text))
+            {
+                if (href is null) { @part }
+                else { <a class="mobile-message__link" href="@href" target="_blank" rel="noopener noreferrer">@part</a> }
+            }</Typography>
+        }
+        <span class="sr-only">@(Message.Outgoing ? Several ? InboxAgentNames.All(Message.AgentsInvolved) : InboxMessageAuthors.Name(Message) : CustomerName), @Time@(Message.Outgoing ? $", {Status}" : null)</span>
+    </ChildContent>
+    <Corner>
+        @* The time, and for a reply its ticks, in the bubble's corner (as WhatsApp and Telegram); read out in words. *@
+        <Typography TextStyle="TextStyle.Small12Regular" As="span">@Time</Typography>
+        @if (Message.Outgoing) { <span class="@($"mobile-message__tick is-{Message.Status}")"><Icon Name="@Tick" Size="IconSize.Sm" /></span> }
+    </Corner>
+    <Below>
+    @* Under the bubble only what needs a hand or was changed: Not sent (red, so it isn't missed; designer, 9 December
+       2026) with Try again, and Knowledge updated. *@
+    @if (Failed || Message.KnowledgeUpdated)
     {
-        @* A tap on the faces lists the agents whose answers made the reply, with what each was asked and answered (the
-           web's "Agents involved", as a sheet on the phone; one agent or several, designer, 6 December 2026). *@
-        <Button Variant="ButtonVariant.Ghost" Class="mobile-message__agent-avatar mobile-message__agents" aria-label="@($"Agents involved in this reply: {InboxAgentNames.All(Message.AgentsInvolved)}")"
-                aria-haspopup="dialog" @onclick="@(() => OnAgents.InvokeAsync(Message))"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></Button>
+        <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-message__meta">
+            @if (Failed)
+            {
+                <span class="mobile-message__failed">Not sent</span>
+                @* Turned down by the channel: send a fresh copy (designer, 9 December 2026, as WhatsApp's tap to retry). *@
+                @if (ShowRetry && OnRetry.HasDelegate)
+                {
+                    <span aria-hidden="true"> · </span><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-message__retry" disabled="@(!CanRetry)" aria-label="Try sending this message again" @onclick="@(() => OnRetry.InvokeAsync(Message))">Try again</Button>
+                }
+            }
+            @* Corrected for next time (as the web): what was sent stays; the agent uses the correction from now on. *@
+            @if (Message.KnowledgeUpdated) { <span class="mobile-message__learned">@(Failed ? " · " : null)Knowledge updated</span> }
+        </Typography>
     }
-    else if (IsAgent && VisibleAuthor && Named)
-    { <span class="mobile-message__agent-avatar" aria-hidden="true"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></span> }
-    <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-message__meta">
-        <span class="sr-only">@(Message.Outgoing ? Several ? InboxAgentNames.All(Message.AgentsInvolved) : InboxMessageAuthors.Name(Message) : CustomerName), </span>
-        <time datetime="@Message.ReceivedAt.ToString("O")">@Message.ReceivedAt.ToLocalTime().ToString("h:mm tt")</time>
-        @if (Message.Outgoing) { <span> · @Status</span> }
-        @* Corrected for next time (as the web): what was sent stays; the agent uses the correction from now on. *@
-        @if (Message.KnowledgeUpdated) { <span class="mobile-message__learned"> · Knowledge updated</span> }
-    </Typography>
     @if (CanReply) { <Button Variant="ButtonVariant.Ghost" Class="mobile-message__accessible-reply sr-only" aria-label="@($"Reply to {(Message.Outgoing ? InboxMessageAuthors.Name(Message) : CustomerName)} message")" @onclick="@(() => OnReply.InvokeAsync(Message.Id))">Reply</Button> }
-</article>
+    </Below>
+</MobileChatBubble>
 
 @code {
     [Parameter, EditorRequired] public InboxChatMessage Message { get; set; } = default!;
@@ -66,10 +80,53 @@
     [Parameter] public bool CanReply { get; set; }
     /// <summary>The reply's agents were tapped (several, or any with what they were asked): show who they are and what they said.</summary>
     [Parameter] public EventCallback<InboxChatMessage> OnAgents { get; set; }
+    /// <summary>A reply the channel turned down: send it again. CanRetry is false while that is under way.</summary>
+    [Parameter] public EventCallback<InboxChatMessage> OnRetry { get; set; }
+    /// <summary>Whether this chat can take a reply now; when it can't (the reply window has closed), there's no Try again.</summary>
+    [Parameter] public bool ShowRetry { get; set; } = true;
+    [Parameter] public bool CanRetry { get; set; } = true;
+    /// <summary>Follows a message from the same sender a moment before (<see cref="InboxMessageAuthors.Continues"/>): no point, closer to it.</summary>
+    [Parameter] public bool Continued { get; set; }
+    /// <summary>The last of its sender's run: its corner towards the sender stays round.</summary>
+    [Parameter] public bool GroupEnd { get; set; } = true;
     private readonly HashSet<string> _failed = [];
+    private ChatBubbleTone Tone => IsAgent ? ChatBubbleTone.Agent : Message.Outgoing ? ChatBubbleTone.Team : ChatBubbleTone.Customer;
+    private RenderFragment AgentHeading => @<MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" Name="@InboxMessageAuthors.Name(Message)" HideAvatar />;
+    // Who sent a reply, at the top inside its bubble: the agent's name, or the person's (yours included, as the web's
+    // thread: designer, 13 December 2026). Nothing rather than "Business" when the API doesn't name them.
+    private RenderFragment? Heading => IsAgent && VisibleAuthor && Named ? AgentHeading
+        : IsTeam && ShowAuthor && Named ? TeamHeading : null;
+    private RenderFragment TeamHeading => @<MobileMessageAuthor Identity="Message.Identity" Name="@InboxMessageAuthors.Name(Message)" HideAvatar />;
+    // Every reply has its sender's face beside it, at the top (designer, 13 December 2026, as the web's): the agent's (a
+    // button that lists the agents, the web's "Agents involved", when there's more to see; 6 December 2026), or the
+    // person's. So all replies share one edge. Later bubbles of a run keep the face's room, with no face in it.
+    private RenderFragment? FaceOrNone => !Message.Outgoing ? null
+        : !ShowAuthor ? FaceRoom
+        : IsAgent && (Several || Message.ReplyAgents.Count > 0) && OnAgents.HasDelegate && VisibleAuthor ? AgentsButton
+        : IsAgent ? AgentAvatar : TeamAvatar;
+    private RenderFragment FaceRoom => @<span class="mobile-message__agent-avatar is-room" aria-hidden="true"></span>;
+    private RenderFragment TeamAvatar => @<span class="mobile-message__agent-avatar" aria-hidden="true"><span class="mobile-message__team-face"><PetalAvatar Seed="@(Message.Identity?.Id ?? "team")" Initials="@(Named ? Initials.From(InboxMessageAuthors.Name(Message)) : "")" Size="AvatarSize.Sm" SubtleInDarkMode /></span></span>;
+    private RenderFragment AgentsButton => @<Button Variant="ButtonVariant.Ghost" Class="mobile-message__agent-avatar mobile-message__agents" aria-label="@($"Agents involved in this reply: {InboxAgentNames.All(Message.AgentsInvolved)}")" aria-haspopup="dialog" @onclick="@(() => OnAgents.InvokeAsync(Message))"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></Button>;
+    private RenderFragment AgentAvatar => @<span class="mobile-message__agent-avatar" aria-hidden="true"><MobileMessageAuthor Identity="Message.Identity" Agents="Message.AgentsInvolved" AvatarOnly /></span>;
     private bool IsAgent => Message.Outgoing && Message.Identity?.Kind == InboxAuthorKind.Agent;
+    private bool IsTeam => Message.Outgoing && !IsAgent;
     private bool Several => IsAgent && Message.AgentsInvolved.Count > 1;
     private bool Named => InboxMessageAuthors.Named(Message);
     private bool VisibleAuthor => ShowAuthor && !InboxMessageAuthors.IsCurrentUser(Message, CurrentUserId);
+    private bool Failed => Message.Outgoing && Message.Status == "failed";
+    private bool HasText => !string.IsNullOrWhiteSpace(Message.Text);
+    private bool HasPicture => Message.Attachments?.Any(file => file.CanPreview && !_failed.Contains(file.Id)) == true;
+    // No words: the time sits on its own line at the foot; over a photo alone, on a dark pill.
+    private string BubbleExtra => (HasText ? "has-text" : "")
+        + (HasPicture && !HasText && Message.ReplyTo is null && Heading is null ? " is-media-only" : null);
+    private string Time => Message.ReceivedAt.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
     private string Status => Message.Status switch { "read" => "Read", "delivered" => "Delivered", "accepted" or "sent" => "Sent", "pending" => "Sending", "failed" => "Not sent", _ => "Status unknown" };
+    // As the web: a clock while sending, one tick once sent, two once delivered, two in blue once read, a warning when it wasn't sent.
+    private IconName Tick => Message.Status switch
+    {
+        "failed" => IconName.RiErrorWarningFill,
+        "read" or "delivered" => IconName.RiCheckDoubleFill,
+        "accepted" or "sent" => IconName.RiCheckFill,
+        _ => IconName.RiTimeFill
+    };
 }

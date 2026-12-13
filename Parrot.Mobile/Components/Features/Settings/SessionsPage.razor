@@ -9,7 +9,7 @@
 <section class="sessions-page" aria-busy="@(_loading ? "true" : "false")">
     <header>
         <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Where you're signed in</Typography>
-        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="sessions-page__muted">Sign out any device you don't recognise.</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="sessions-page__muted">Sign out any device you don't recognise.</Typography>
     </header>
     @if (!Sessions.Available)
     {
@@ -27,30 +27,31 @@
     }
     else
     {
+        @* As Grey's devices and sessions (designer, 9 December 2026): one quiet card per device, this phone first with
+           nothing to press; each other one names itself, says when it was last used and how it signed in, and has a
+           small red Sign out (words, not Grey's bin: designer, 9 December 2026), not a big button. Sign out all the others is a quiet red line at the end. *@
         <div class="sessions-page__list">
             @foreach (var session in _sessions.OrderByDescending(s => s.Current).ThenByDescending(s => s.LastActiveAt))
             {
-                <article class="sessions-page__device" @key="session.Id">
-                    <div class="sessions-page__identity">
-                        <Icon Name="@(session.Mobile ? IconName.RiSmartphoneFill : IconName.RiComputerFill)" Size="IconSize.Md" />
-                        <div class="sessions-page__words">
-                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose>@Label(session)</Typography>
-                            @if (session.Current) { <StatusBadge Tone="StatusTone.Brand">This device</StatusBadge> }
-                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="sessions-page__muted">@When(session)</Typography>
-                            @if (!string.IsNullOrWhiteSpace(session.ApproximateLocation))
-                            { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="sessions-page__muted">Near @session.ApproximateLocation</Typography> }
-                        </div>
+                <article class="@($"sessions-page__device{(session.Current ? " is-current" : null)}")" @key="session.Id">
+                    <span class="sessions-page__mark" aria-hidden="true"><Icon Name="@(session.Mobile ? IconName.RiSmartphoneFill : IconName.RiComputerFill)" Size="IconSize.Md" /></span>
+                    <div class="sessions-page__words">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose>@(session.Current ? $"{Name(session)} (this device)" : Name(session))</Typography>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="sessions-page__muted">@When(session)</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="sessions-page__subtle">@How(session)</Typography>
+                        @if (!string.IsNullOrWhiteSpace(session.ApproximateLocation))
+                        { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="sessions-page__subtle">Near @session.ApproximateLocation</Typography> }
                     </div>
                     @if (!session.Current)
                     {
-                        <Button Variant="ButtonVariant.Secondary" Class="sessions-page__signout" aria-label="@($"Sign out {Label(session)}")" @onclick="() => Ask(session)">Sign out</Button>
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Destructive Class="sessions-page__signout" aria-label="@($"Sign out {Label(session)}")" @onclick="() => Ask(session)">Sign out</Button>
                     }
                 </article>
             }
         </div>
         @if (_sessions.Any(s => !s.Current))
         {
-            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => Ask(null)">Sign out all other sessions</Button>
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Destructive Class="sessions-page__all" @onclick="() => Ask(null)">Sign out all other devices</Button>
         }
         else
         {
@@ -61,8 +62,8 @@
 </section>
 <NavigationLock OnBeforeInternalNavigation="OnBeforeNavigation" />
 <SectionContent SectionName="mobile-overlay">
-    <Dialog Open="_confirm" Title="@(_target is null ? "Sign out all other sessions?" : "Sign out this device?")"
-            ConfirmLabel="Sign out" BusyLabel="Signing out…" Busy="_busy" Dismissible OnConfirm="RevokeAsync" OnCancel="Close">
+    <Dialog Open="_confirm" Title="@(_target is null ? "Sign out all other devices?" : "Sign out this device?")"
+            Type="DialogType.Destructive" ConfirmLabel="Sign out" BusyLabel="Signing out…" Busy="_busy" Dismissible OnConfirm="RevokeAsync" OnCancel="Close">
         <Body>
             <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@(_target is null ? "Your other devices will need to sign in again. You’ll stay signed in here." : $"{Label(_target)} will need to sign in again. You’ll stay signed in here.")</Typography>
             @if (_actionError is not null) { <InlineError Message="@_actionError" /> }
@@ -123,9 +124,13 @@
         if (!_busy) { Close(); StateHasChanged(); }
     }
     private void SignInAgain() { Auth.End(); Nav.NavigateTo(MobileRoutes.SignIn, replace: true); }
-    private static string Label(MobileAccountSession s) => $"{s.Browser} on {s.Device}";
+    private static string Label(MobileAccountSession s) => string.IsNullOrWhiteSpace(s.Device) ? s.Browser : $"{s.Browser} on {s.Device}";
+    // The app names the phone ("Google Pixel 7"); a browser is named with its computer ("Chrome on Windows").
+    private static string Name(MobileAccountSession s) => s.Browser == "yára app" && !string.IsNullOrWhiteSpace(s.Device) ? s.Device : Label(s);
+    private static string How(MobileAccountSession s) => s.Browser == "yára app" ? "Signed in with the yára app" : s.Mobile ? "Signed in on a phone's browser" : "Signed in on the web";
     private static string When(MobileAccountSession s)
     {
+        if (s.Current) return "Active now";
         var elapsed = DateTimeOffset.UtcNow - s.LastActiveAt;
         var time = elapsed.TotalMinutes < 1 ? "just now" : elapsed.TotalHours < 1 ? $"{(int)elapsed.TotalMinutes} min ago"
             : s.LastActiveAt.ToLocalTime().ToString("d MMM, h:mm tt", System.Globalization.CultureInfo.CurrentCulture);

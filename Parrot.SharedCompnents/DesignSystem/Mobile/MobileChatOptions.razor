@@ -1,0 +1,50 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* The chat's options, from the ⋯ in its header (designer, 9 December 2026, as the web's More actions): for now the
+   chat's background. Choosing "Chat background" turns the menu into the four choices, each with a small picture of
+   itself, the current one ticked; the chat behind it changes as soon as one is picked. *@
+<div class="mobile-chat-options"><Popover Title="@(_picking ? "Chat background" : "Chat options")" Subtitle="@(_picking ? "For every chat, on this phone." : null)" ShowHeading="_picking"
+         Role="menu" Open="Open" OpenChanged="@(_ => CloseAsync())" AnchorId="@AnchorId" AlignEnd FocusMenu>
+    <Anchor><span aria-hidden="true"></span></Anchor>
+    <ChildContent>
+        @if (_picking)
+        {
+            @foreach (var (value, label) in Backgrounds)
+            {
+                <PopoverOption Label="@label" Active="@(Background == value)" OnSelect="@(() => OnBackground.InvokeAsync(value))">
+                    <Leading><span class="@($"chat-background-swatch is-{value}")"></span></Leading>
+                </PopoverOption>
+            }
+        }
+        else
+        {
+            <ActionMenuItem Label="Chat background" Glyph="IconName.RiImageFill" OnClick="@(() => _picking = true)" />
+        }
+    </ChildContent>
+</Popover></div>
+
+@code {
+    /// <summary>The backgrounds offered, as on the web (ChatBackgrounds there; chat-backgrounds.css draws them).</summary>
+    public static IReadOnlyList<(string Value, string Label)> Backgrounds { get; } = [("mist", "Mist"), ("dots", "Dots"), ("doodles", "Doodles"), ("plain", "Plain")];
+
+    [Parameter] public bool Open { get; set; }
+    /// <summary>The ⋯ button the menu opens from.</summary>
+    [Parameter] public string? AnchorId { get; set; }
+    /// <summary>The background in use.</summary>
+    [Parameter] public string Background { get; set; } = "mist";
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>A background was picked: show it and keep it.</summary>
+    [Parameter] public EventCallback<string> OnBackground { get; set; }
+
+    private bool _picking;
+    private bool _wasOpen;
+
+    protected override void OnParametersSet()
+    {
+        // Each opening starts at the menu.
+        if (Open && !_wasOpen) _picking = false;
+        _wasOpen = Open;
+    }
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+}

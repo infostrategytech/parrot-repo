@@ -48,9 +48,9 @@
     @if (NeedsRefresh || Control.Owner == InboxReplyOwner.Unknown)
     { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="Busy" @onclick="OnRefresh">Refresh</Button> }
     else if (Control.CanTakeOver)
-    { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@Busy" id="@_toggleId" aria-expanded="@(TakeOverExpanded ? "true" : "false")" aria-controls="@_choicesId" @onclick="OnTakeOver">@(TakeOverExpanded ? "Cancel" : "Take over")</Button> }
+    { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Medium" disabled="@Busy" id="@_toggleId" aria-expanded="@(TakeOverExpanded ? "true" : "false")" aria-controls="@_choicesId" @onclick="OnTakeOver">@(TakeOverExpanded ? "Cancel" : "Take over")</Button> }
     else if (Control.Owner == InboxReplyOwner.You && Control.CanReturn)
-    { <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@Busy" id="@_returnToggleId" aria-expanded="@(ReturnExpanded ? "true" : "false")" aria-controls="@_returnId" @onclick="OnReturn">@(ReturnExpanded ? "Cancel" : ReturnLabel)</Button> }
+    { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Medium" disabled="@Busy" id="@_returnToggleId" aria-expanded="@(ReturnExpanded ? "true" : "false")" aria-controls="@_returnId" @onclick="OnReturn">@(ReturnExpanded ? "Cancel" : ReturnLabel)</Button> }
     </div>
 </div>
 

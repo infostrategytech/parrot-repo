@@ -167,7 +167,7 @@
         <Button Variant="ButtonVariant.Ghost" disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="OpenPrices">
             <IconLeft><Icon Name="IconName.RiPriceTag3Fill" Size="IconSize.Md" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.Small12Medium">Prices</Typography></ChildContent>
         </Button>
-        <Button Variant="ButtonVariant.Ghost" disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="@(() => AskDelete(null))">
+        <Button Variant="ButtonVariant.Ghost" Destructive disabled="@(Chosen.Count == 0 || _bulkBusy)" @onclick="@(() => AskDelete(null))">
             <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Md" /></IconLeft><ChildContent><Typography TextStyle="TextStyle.Small12Medium">Delete</Typography></ChildContent>
         </Button>
     </MobileActionBar>
@@ -358,7 +358,7 @@
                         }
                         else
                         {
-                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-products__category-delete" aria-label="@($"Delete {row.Name}")" @onclick="() => StartDelete(row)">Delete</Button>
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Destructive Class="mobile-products__category-delete" aria-label="@($"Delete {row.Name}")" @onclick="() => StartDelete(row)">Delete</Button>
                         }
                     </div>
                     @if (row.Deleting)

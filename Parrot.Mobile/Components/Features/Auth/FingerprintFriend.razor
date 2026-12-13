@@ -1,0 +1,82 @@
+@namespace Parrot.Mobile.Components.Features.Auth
+
+@* Fingerprint log-in's picture (designer, 9 December 2026: a hand, then "instead of the whole hand, we should have the
+   thumb with the prints on the thumb"; no eyes): a soft, bright thumb in the yára characters' style rising from the
+   foot of the picture, its pad towards you with the fingerprint on it, the ridges cut in (a dark edge below, a light
+   one above) so they have depth, and the joint's creases lower down. The ridges trace themselves in, then a soft
+   light scans down the pad, slowly, while it waits. While the phone's own prompt is open it scans quicker and the
+   ridges breathe; when the finger matches, the ridges light up, a tick appears and the thumb gives a small nod; when
+   it doesn't, a small shake. With less motion asked for, it's simply there. Decorative: the words say what it shows. *@
+<div class="@($"fingerprint-friend is-{Phase.ToString().ToLowerInvariant()}")" aria-hidden="true">
+    <span class="fingerprint-friend__glow"></span>
+    <svg class="fingerprint-friend__art" viewBox="0 0 200 200" fill="none">
+        <defs>
+            <linearGradient id="@($"{_id}-skin")" gradientUnits="userSpaceOnUse" x1="52" y1="18" x2="150" y2="200">
+                <stop offset="0" class="fingerprint-friend__skin-light" />
+                <stop offset="1" class="fingerprint-friend__skin-dark" />
+            </linearGradient>
+            <linearGradient id="@($"{_id}-beam")" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" class="fingerprint-friend__beam-edge" />
+                <stop offset=".5" class="fingerprint-friend__beam-core" />
+                <stop offset="1" class="fingerprint-friend__beam-edge" />
+            </linearGradient>
+            <clipPath id="@($"{_id}-hand")">@Thumb</clipPath>
+        </defs>
+        @* Leaning a little, as a thumb held up does. *@
+        <g class="fingerprint-friend__hand" transform="rotate(-7 100 120)">
+            <g fill="@($"url(#{_id}-skin)")">@Thumb</g>
+            @* The pad's soft roundness, where the print sits, and the joint's two creases. *@
+            <ellipse class="fingerprint-friend__hollow" cx="100" cy="76" rx="40" ry="46" />
+            <path class="fingerprint-friend__crease" d="M76 150 q24 9 48 0" />
+            <path class="fingerprint-friend__crease" d="M81 162 q19 7 38 0" />
+            <g class="fingerprint-friend__print">
+                @for (var i = 0; i < Ridges.Count; i++)
+                {
+                    <path class="is-shade" d="@Ridges[i]" pathLength="1" transform="translate(.9 1.3)" style="@($"--i: {i}")" />
+                    <path class="is-lit" d="@Ridges[i]" pathLength="1" transform="translate(-.6 -.9)" style="@($"--i: {i}")" />
+                    <path class="is-ridge" d="@Ridges[i]" pathLength="1" style="@($"--i: {i}")" />
+                }
+            </g>
+            <g clip-path="@($"url(#{_id}-hand)")">
+                <rect class="fingerprint-friend__beam" x="0" y="0" width="200" height="44" fill="@($"url(#{_id}-beam)")" />
+            </g>
+        </g>
+    </svg>
+    <span class="fingerprint-friend__tick"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span>
+</div>
+
+@code {
+    /// <summary>Waiting, the phone's prompt open, matched, or not matched.</summary>
+    [Parameter] public FingerprintPhase Phase { get; set; }
+
+    // Each picture's own ids for its gradients and outline, so two on a page never share them.
+    private readonly string _id = $"fp{Guid.NewGuid():N}"[..10];
+
+    // The thumb: wide and round at the tip, a little narrower towards the hand, running off the foot of the picture.
+    // The same shape clips the scanning light.
+    private static RenderFragment Thumb => __builder =>
+    {
+        <path d="M100 18 C130 18 150 42 150 78 L148 150 C147 176 140 200 136 220 L64 220 C60 200 53 176 52 150 L50 78 C50 42 70 18 100 18 Z" />
+    };
+
+    // The print: arcs round the palm's centre, a little taller than wide as a fingertip's are, each breaking in a
+    // slightly different place, as real ridges do. Worked out once.
+    private static readonly IReadOnlyList<string> Ridges = Whorl();
+
+    private static IReadOnlyList<string> Whorl()
+    {
+        static string Arc(double r, double from, double sweep)
+        {
+            const double cx = 100, cy = 78, tall = 1.18;
+            double Rad(double degrees) => degrees * Math.PI / 180;
+            var (a, b) = (Rad(from), Rad(from + sweep));
+            string P(double t) => FormattableString.Invariant($"{cx + r * Math.Cos(t):0.#} {cy + r * tall * Math.Sin(t):0.#}");
+            return FormattableString.Invariant($"M{P(a)} A{r:0.#} {r * tall:0.#} 0 {(sweep > 180 ? 1 : 0)} 1 {P(b)}");
+        }
+        return
+        [
+            Arc(6, 200, 260), Arc(11, 150, 250), Arc(16, 120, 220), Arc(16, 355, 90), Arc(21, 165, 255),
+            Arc(26, 135, 170), Arc(26, 315, 115), Arc(31, 175, 240),
+        ];
+    }
+}

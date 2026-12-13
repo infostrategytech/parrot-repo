@@ -178,6 +178,36 @@ public sealed class MobileAgents(IAgentStore store, IAiOperationsFeed activity, 
     // saved job description, as on the web (designer, 6 December 2026). Read once per agent as screens ask, again
     // after a conversation; not known yet, the saved job description decides.
     private readonly Dictionary<string, MobileOrientationProgress?> _orientation = new(StringComparer.Ordinal);
+
+    // What the AI service last said about each agent's job conversation, kept on the phone between launches, so after a
+    // cold start the screens show the right step at once (Continue, Turn on, "Shall we carry on?") and refresh it
+    // quietly, instead of showing Start first (designer, 8 December 2026). Only how far it got; no words of it.
+    private sealed record Kept(int Percent, int ReviewedCount, bool CanActivate);
+    private const string KeptKey = "yara.agent-orientation";
+    private static Dictionary<string, Kept>? _kept;
+    private static Dictionary<string, Kept> KeptAll
+    {
+        get
+        {
+            if (_kept is not null) return _kept;
+            try { _kept = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Kept>>(Preferences.Default.Get(KeptKey, "{}")) ?? []; }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or NotSupportedException) { _kept = []; }
+            return _kept;
+        }
+    }
+    private static void Keep(string agentId, MobileOrientationProgress progress)
+    {
+        KeptAll[agentId] = new Kept(progress.Percent, progress.ReviewedCount, progress.CanActivate);
+        try { Preferences.Default.Set(KeptKey, System.Text.Json.JsonSerializer.Serialize(KeptAll)); }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException) { }
+    }
+    // Known now, or as last known on this phone (read again meanwhile).
+    private MobileOrientationProgress? Known(string agentId)
+    {
+        if (_orientation.TryGetValue(agentId, out var progress)) return progress;
+        _ = ReadOrientationAsync(agentId);
+        return KeptAll.TryGetValue(agentId, out var kept) ? new MobileOrientationProgress(kept.Percent, kept.CanActivate, 0, kept.ReviewedCount, CanActivate: kept.CanActivate) : null;
+    }
     private readonly HashSet<string> _orientationLoading = new(StringComparer.Ordinal);
     private IMobileOrientation? Orientation => orientation is { Available: true } live && IsLive ? live : null;
 
@@ -188,13 +218,12 @@ public sealed class MobileAgents(IAgentStore store, IAiOperationsFeed activity, 
     public bool Told(AiAgent agent)
     {
         if (Orientation is null) return AgentStates.Told(agent);
-        if (!_orientation.TryGetValue(agent.Id, out var progress)) { _ = ReadOrientationAsync(agent.Id); return AgentStates.Told(agent); }
-        return progress?.CanActivate ?? AgentStates.Told(agent);
+        return Known(agent.Id)?.CanActivate ?? AgentStates.Told(agent);
     }
 
     /// <summary>Something's been said to it already (its conversation picks up where it left off).</summary>
     public bool Started(AiAgent agent) =>
-        Orientation is not null ? _orientation.GetValueOrDefault(agent.Id) is { } progress && (progress.Percent > 0 || progress.ReviewedCount > 0)
+        Orientation is not null ? Known(agent.Id) is { } progress && (progress.Percent > 0 || progress.ReviewedCount > 0)
         : Drafts.ProgressOf(agent.Id) is not null;
 
     /// <summary>Why it can't be turned on yet, in the owner's words, or null when it can (AgentStates.WhyNotOn, with <see cref="Told"/>).</summary>
@@ -203,18 +232,27 @@ public sealed class MobileAgents(IAgentStore store, IAiOperationsFeed activity, 
         : agent.ChannelCount == 0 ? $"Choose where {agent.Name} answers first."
         : null;
 
-    /// <summary>Reads again what the AI service knows about it (after its conversation).</summary>
-    public void ForgetOrientation(string agentId) => _orientation.Remove(agentId);
+    /// <summary>
+    /// Reads again what the AI service knows about it (after its conversation), keeping what was known meanwhile: its
+    /// page said Start and then jumped to Continue while the old answer was thrown away (designer, 8 December 2026).
+    /// </summary>
+    public void RefreshOrientation(string agentId) => _ = ReadOrientationAsync(agentId);
 
     private async Task ReadOrientationAsync(string agentId)
     {
         if (Orientation is not { } live || !_orientationLoading.Add(agentId)) return;
         object? scope = _scope;
-        try { _orientation[agentId] = await live.ProgressAsync(agentId, CancellationToken.None); }
+        try
+        {
+            var progress = await live.ProgressAsync(agentId, CancellationToken.None);
+            _orientation[agentId] = progress;
+            Keep(agentId, progress);
+        }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or IOException)
         {
-            // Not read: nothing is held back here (the service still refuses if it isn't ready, and says why).
-            _orientation[agentId] = null;
+            // Not read: what was known stays; with nothing known, nothing is held back here (the service still refuses
+            // if it isn't ready, and says why).
+            if (!_orientation.ContainsKey(agentId)) _orientation[agentId] = null;
         }
         finally { _orientationLoading.Remove(agentId); }
         if (Current(scope)) Changed?.Invoke();

@@ -21,9 +21,29 @@
 
 <section class="agents" aria-label="Agents">
     <header class="agents__intro">
-        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Agents</Typography>
+        <div class="agents__title">
+            <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Agents</Typography>
+            @if (Agents.CanCreate)
+            {
+                <Button Size="ButtonSize.Small" Class="agents__create" @onclick="() => CreateAgent()">
+                    <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft>
+                    <ChildContent>Create agent</ChildContent>
+                </Button>
+            }
+        </div>
         <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agents__muted">Your agents and what they need from you.</Typography>
     </header>
+
+    @* The page's two views, as the web's (designer, 13 December 2026, from the web's 10 December): its agents, and the
+       settings every agent shares. Drawn as the phone's list views are (Products, Inbox), with the count of agents. Demo
+       only, as on the web: the AI service has nowhere to keep a workspace voice yet. *@
+    @if (ShowSettings)
+    {
+        <MobileScopeTabs Label="Agents page">
+            <Tab Selected="@(!SettingsOpen)" Count="@Agents.All.Count.ToString()" OnClick="() => ShowView(settings: false)"><Typography TextStyle="TextStyle.BodySmallMedium">Your agents</Typography></Tab>
+            <Tab Selected="SettingsOpen" OnClick="() => ShowView(settings: true)"><Typography TextStyle="TextStyle.BodySmallMedium">Settings</Typography></Tab>
+        </MobileScopeTabs>
+    }
 
     @* The real app as the demo once its agents' day has loaded (designer, 6 December 2026); before that, or for someone
        who isn't the owner, the workspace figures say what they can. *@
@@ -41,11 +61,28 @@
         @* Real mode until the phone is connected to the agents API: said plainly, nothing made up. *@
         <EmptyState Glyph="IconName.RiRobot3Fill" Title="Agents are on the way" Description="Your agents, what they handle and how they're doing will show here. For now, manage them on the web." />
     }
+    else if (SettingsOpen)
+    {
+        @SettingsView()
+    }
     else
     {
         @AgentList()
     }
 </section>
+
+@* Narrowing a long list by status (as the web's dropdown beside its search, 11 December 2026): a choice closes it. *@
+<SectionContent SectionName="mobile-overlay">
+<MobileSheet Open="_filterOpen" Title="Status" OnClose="@(() => _filterOpen = false)">
+    <MobileChoiceGroup Label="Status">
+        @foreach (var (filter, label, count) in Filters)
+        {
+            var current = filter;
+            <ChoiceChip Selected="@(_filter == current)" OnClick="@(() => PickFilter(current))">@($"{label} ({count})")</ChoiceChip>
+        }
+    </MobileChoiceGroup>
+</MobileSheet>
+</SectionContent>
 
 @code {
     private RenderFragment AgentList() => @<text>
@@ -61,9 +98,9 @@
     }
     else if (Agents.All.Count == 0)
     {
-        <EmptyState Glyph="IconName.RiRobot3Fill" Title="No agents yet" Description="Create an agent to answer your customers and handle routine requests for you.">
-            <Action>@if (Agents.CanCreate) { <Button Size="ButtonSize.Small" @onclick="() => CreateAgent()">Create agent</Button> }</Action>
-        </EmptyState>
+        @* Create agent is in the header, always there: not said twice (designer, 9 December 2026). *@
+        <EmptyState Glyph="IconName.RiRobot3Fill" Title="No agents yet" Description="@(Agents.CanCreate ? "Create an agent to answer your customers and handle routine requests for you." : "Agents will show here once one is created.")" />
+        @KnowledgeRow
     }
     else
     {
@@ -99,8 +136,18 @@
                 <After><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="() => Agents.LoadAsync(again: true)">Try again</Button></After>
             </MobileGroup>
         }
+        @* Sorting through them only helps once there are many (the web's rule, more than six). *@
+        @if (Agents.All.Count > ManyAgents)
+        {
+            <MobileListFind Search="@_search" SearchChanged="@((string? text) => _search = text ?? string.Empty)" Placeholder="Search agents" SearchLabel="Search agents"
+                            FilterLabel="Filter by status" FilterCount="@(_filter == AgentFilter.All ? 0 : 1)" OnFilter="() => _filterOpen = true" />
+        }
+        @if (Shown.Count == 0)
+        {
+            <EmptyState Glyph="IconName.RiSearch2Fill" Size="EmptyStateSize.Panel" Title="No agents found" Description="Try a different search or show all agents." />
+        }
         <ul class="agents-cards">
-            @foreach (var agent in Agents.All)
+            @foreach (var agent in Shown)
             {
                 var current = agent;
                 var state = AgentStates.Of(current);
@@ -170,8 +217,69 @@
                 </li>
             }
         </ul>
+        @KnowledgeRow
     }
     </text>;
+
+    // ── The settings every agent shares, in two short groups (the web's AgentSettingsList): each row its value in a
+    //    line, and its own page. ──
+    private RenderFragment SettingsView() => @<text>
+        <MobileGroup Title="Replies" Note="Every reply follows these, whichever agents helped.">
+            @foreach (var setting in SharedSettings.Replies) { @SettingRow(setting) }
+        </MobileGroup>
+        <MobileGroup Title="Handovers">
+            @foreach (var setting in SharedSettings.Handovers) { @SettingRow(setting) }
+        </MobileGroup>
+    </text>;
+    private RenderFragment SettingRow(AgentSetting setting) =>
+        @<MobileMenuRow Label="@SharedSettings.Title(setting)" Description="@SharedSettings.Summary(setting)" Glyph="@SharedSettings.Icon(setting)" Href="@AgentsSettingPage.Link(setting)" />;
+
+    // What every agent answers from (as the web's card): to Knowledge, not a list of what's left by topic.
+    private RenderFragment KnowledgeRow => @<MobileGroup>
+        <MobileMenuRow Label="Business knowledge" Description="Help your agents understand your business, so they answer the way you would." Glyph="IconName.RiBookOpenFill" Href="@MobileRoutes.Knowledge" />
+    </MobileGroup>;
+
+    // The view stays as it was left while the app is open, so Back from a setting lands on Settings.
+    private static bool _settingsView;
+    private bool ShowSettings => Agents.Available && !Agents.IsLive && Agents.Loaded && !Agents.Failed && Agents.All.Count > 0;
+    private bool SettingsOpen => ShowSettings && _settingsView;
+    private void ShowView(bool settings)
+    {
+        if (_settingsView == settings) return;
+        Haptics.Play(MobileHaptic.Tick);
+        _settingsView = settings;
+    }
+
+    // ── Search and status, the web's words ──
+    private enum AgentFilter { All, On, Off, Draft }
+    private const int ManyAgents = 6;
+    private string _search = string.Empty;
+    private AgentFilter _filter;
+    private bool _filterOpen;
+    private IReadOnlyList<(AgentFilter Filter, string Label, int Count)> Filters =>
+    [
+        (AgentFilter.All, "All agents", Agents.All.Count),
+        (AgentFilter.On, "Turned on", Agents.All.Count(agent => AgentStates.Of(agent) == AgentState.Live)),
+        (AgentFilter.Off, "Turned off", Agents.All.Count(agent => AgentStates.Of(agent) == AgentState.Off)),
+        (AgentFilter.Draft, "Drafts", Agents.All.Count(agent => AgentStates.Of(agent) == AgentState.Draft)),
+    ];
+    private IReadOnlyList<AiAgent> Shown => Agents.All.Count <= ManyAgents ? Agents.All : Agents.All
+        .Where(agent => _filter switch
+        {
+            AgentFilter.On => AgentStates.Of(agent) == AgentState.Live,
+            AgentFilter.Off => AgentStates.Of(agent) == AgentState.Off,
+            AgentFilter.Draft => AgentStates.Of(agent) == AgentState.Draft,
+            _ => true,
+        })
+        .Where(agent => _search.Trim() is not { Length: > 0 } words || agent.Name.Contains(words, StringComparison.OrdinalIgnoreCase)
+            || AgentStates.JobName(agent).Contains(words, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    private void PickFilter(AgentFilter filter)
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _filter = filter;
+        _filterOpen = false;
+    }
     private string? _changed;
     private IJSObjectReference? _motion;
     private bool _landed;
@@ -186,6 +294,7 @@
     protected override async Task OnInitializedAsync()
     {
         Agents.Changed += Redraw;
+        ReplyVoiceDemo.Changed += Redraw;
         Host.ScreenActionRequested += CreateAgent;
         await Agents.LoadAsync(again: Agents.IsLive);
     }
@@ -269,6 +378,7 @@
     public async ValueTask DisposeAsync()
     {
         Agents.Changed -= Redraw;
+        ReplyVoiceDemo.Changed -= Redraw;
         Host.ScreenActionRequested -= CreateAgent;
         try { if (_motion is not null) await _motion.DisposeAsync(); }
         catch (Exception) { }

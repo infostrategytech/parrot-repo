@@ -27,14 +27,24 @@ public static class MobileNavigationMap
         MobileRoutes.Products => new("Add product"),
         MobileRoutes.Tasks => new("New task"),
         MobileRoutes.Customers => new("Add customers"),
-        MobileRoutes.Agents => new("Create agent"),
+        // Agents: in its header instead; its rows end in buttons and switches, which the round + covered (designer,
+        // 8 December 2026).
         _ => null,
     };
     public static readonly IReadOnlyList<MobileNavigationGroup> More = [
         // Two groups, not four headings over one row each (designer review, 27 November 2026).
-        Group("Your business", MobileRoutes.Customers, MobileRoutes.Channels, MobileRoutes.Insights),
+        // Wallet beside Customers: money is the business's (designer, 9 December 2026).
+        Group("Your business", MobileRoutes.Customers, MobileRoutes.Wallet, MobileRoutes.Channels, MobileRoutes.Insights),
         Group("Your AI", MobileRoutes.Agents, MobileRoutes.Knowledge)
     ];
+    /// <summary>
+    /// Where the Overview's mist shows at the top (designer, 9 December 2026): the five tabs and the main sections under
+    /// More, the places you browse. Plain wherever you're doing one thing: a conversation, one item's page, an agent's
+    /// settings and its conversations, checks and tests, imports, connecting a channel, Settings and Notifications.
+    /// </summary>
+    public static bool ShowsMist(string path) => path is MobileRoutes.Overview or MobileRoutes.Inbox or MobileRoutes.Tasks
+        or MobileRoutes.Products or MobileRoutes.More or MobileRoutes.Customers or MobileRoutes.Wallet or MobileRoutes.Channels
+        or MobileRoutes.Insights or MobileRoutes.Agents or MobileRoutes.Knowledge;
     public static string PathOnly(string relative) => "/" + relative.Split('?', '#')[0].Trim('/');
     public static bool IsSettingsDetail(string path) => path is MobileRoutes.Profile or MobileRoutes.ProfileEmail or MobileRoutes.Appearance or MobileRoutes.Security or MobileRoutes.ChangePassword or MobileRoutes.TwoFactor or MobileRoutes.Sessions or MobileRoutes.NotificationSettings or MobileRoutes.BusinessProfile or MobileRoutes.Billing;
     public static bool IsAuxiliary(string path) => path is MobileRoutes.Settings or MobileRoutes.Notifications || IsSettingsDetail(path);
@@ -46,7 +56,7 @@ public static class MobileNavigationMap
     /// <summary>A page one level under a list, with its own actions in place of the tab bar.</summary>
     public static bool IsDetail(string path) => IsTask(path) || IsProduct(path) || IsCustomer(path) || IsKnowledgeTool(path) || IsChannelSetup(path) || IsSettingsDetail(path) || IsAgent(path);
     /// <summary>An agent's own page: a Back button to Agents, and its actions where the tab bar was.</summary>
-    public static bool IsAgent(string path) => path is MobileRoutes.AgentDetail or MobileRoutes.AgentCreate || IsAgentSetting(path);
+    public static bool IsAgent(string path) => path is MobileRoutes.AgentDetail or MobileRoutes.AgentCreate or MobileRoutes.AgentsSetting || IsAgentSetting(path);
     /// <summary>One of an agent's settings pages: Back returns to that agent.</summary>
     public static bool IsAgentSetting(string path) => path is MobileRoutes.AgentJob or MobileRoutes.AgentKnowledge or MobileRoutes.AgentPersonality or MobileRoutes.AgentHandover or MobileRoutes.AgentTell or MobileRoutes.AgentTest;
     /// <summary>A customer's own page: a Back button, and Open conversation where the tab bar was.</summary>
@@ -61,7 +71,7 @@ public static class MobileNavigationMap
     /// </summary>
     // Pages opened from the top bar (Notifications, Settings) are a level down with Back, as Instagram's activity and
     // WhatsApp's settings are: no tab bar, so no tab claims to be the one you're on (notifications audit, 25 November 2026).
-    public static bool HidesTabs(string path) => path is MobileRoutes.Customers or MobileRoutes.Channels or MobileRoutes.Agents or MobileRoutes.Notifications or MobileRoutes.Settings;
+    public static bool HidesTabs(string path) => path is MobileRoutes.Customers or MobileRoutes.Wallet or MobileRoutes.Channels or MobileRoutes.Agents or MobileRoutes.Notifications or MobileRoutes.Settings;
     /// <summary>The list a detail page belongs to, and its name for Back.</summary>
     public static (string Path, string Name) ListOf(string path) => IsProduct(path) ? (MobileRoutes.Products, "Products")
         : IsCustomer(path) ? (MobileRoutes.Customers, "Customers") : IsKnowledgeTool(path) ? (MobileRoutes.Knowledge, "Knowledge")

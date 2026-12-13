@@ -30,6 +30,10 @@
 .agent-jobs ::deep .is-bookings:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-orange-text); background: var(--colors-accent-orange-subtle); }
 .agent-jobs ::deep .is-followups:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-cyan-text); background: var(--colors-accent-cyan-subtle); }
 .agent-jobs ::deep .is-custom:not(.is-chosen) .agent-jobs__icon { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+/* A job another agent has: its name under the job, the icon quiet, so the free ones stand out. */
+.agent-jobs ::deep .agent-jobs__name { display: grid; gap: var(--spacing-2xs); }
+.agent-jobs ::deep .agent-jobs__owner { color: var(--colors-text-secondary); }
+.agent-jobs ::deep .is-taken:not(.is-chosen) .agent-jobs__icon { color: var(--colors-icon-muted); background: var(--colors-surface-muted); }
 .agent-jobs ::deep .is-chosen .agent-jobs__icon { color: var(--colors-accent-brand-on-solid); background: var(--colors-brand-primary); }
 
 @media (prefers-reduced-motion: reduce) {

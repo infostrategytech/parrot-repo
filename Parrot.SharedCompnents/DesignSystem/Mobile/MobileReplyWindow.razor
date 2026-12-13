@@ -21,15 +21,20 @@
                 <ChildContent>@LinkLabel</ChildContent>
                 <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
             </Button>
+            @if (LinkHint is not null)
+            { <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-reply-window__detail mobile-reply-window__hint">@LinkHint</Typography> }
         }
     </div>
 }
 else if (InboxReplyWindow.IsClosing(EndsAt, _now))
 {
-    @* Not announced every minute; the end time stays available. *@
+    @* Kept above the reply box on the phone (designer, 13 December 2026), not in the header as on the web.
+       Not announced every minute; the end time stays available. *@
     <div class="mobile-reply-window__closing" data-reply-window="closing">
         <Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" />
-        <Typography TextStyle="TextStyle.Small12Medium" As="time" datetime="@EndsAt.ToString("O")" aria-live="off">@InboxReplyWindow.Describe(EndsAt, _now)</Typography>
+        @* Named for the channel (designer, 9 December 2026: "Reply within 1 hr" read like a deadline the AI set): it's
+           how long WhatsApp (or the other app) still lets the business reply. *@
+        <Typography TextStyle="TextStyle.Small12Medium" As="time" Class="mobile-reply-window__time" datetime="@EndsAt.ToString("O")" aria-live="off">@($"{Platform}’s reply window closes in {InboxReplyWindow.Countdown(EndsAt, _now)}")</Typography>
     </div>
 }
 
@@ -41,6 +46,8 @@ else if (InboxReplyWindow.IsClosing(EndsAt, _now))
     /// <summary>"Open chat in WhatsApp"; none when there's no safe link to the customer's own app.</summary>
     [Parameter] public string? LinkLabel { get; set; }
     [Parameter] public EventCallback OnOpen { get; set; }
+    /// <summary>What to do there when the link doesn't open the chat itself ("Tap Message there").</summary>
+    [Parameter] public string? LinkHint { get; set; }
     /// <summary>The window has just closed while open: the page swaps the reply box for this card.</summary>
     [Parameter] public EventCallback OnClosed { get; set; }
     private CancellationTokenSource? _clock;
@@ -63,9 +70,11 @@ else if (InboxReplyWindow.IsClosing(EndsAt, _now))
         {
             while (!_disposed && EndsAt > DateTimeOffset.UtcNow)
             {
-                // Minutes are the smallest unit shown; wake at the next minute or at the close, whichever is first.
+                // Once the line shows it counts by the second, waking on each whole second; before that, at most a
+                // minute at a time until the line is due.
                 var left = EndsAt - DateTimeOffset.UtcNow;
-                await Task.Delay(left < TimeSpan.FromMinutes(1) ? left : TimeSpan.FromSeconds(30), token);
+                var toSecond = TimeSpan.FromMilliseconds(left.TotalMilliseconds % 1000 is var part && part >= 1 ? part : 1000);
+                await Task.Delay(left > InboxReplyWindow.Warning ? TimeSpan.FromTicks(Math.Min((left - InboxReplyWindow.Warning).Ticks + 1, TimeSpan.TicksPerMinute)) : toSecond, token);
                 await InvokeAsync(() => { if (!_disposed && !token.IsCancellationRequested) { _now = DateTimeOffset.UtcNow; StateHasChanged(); } });
             }
             if (!_disposed && !token.IsCancellationRequested) await InvokeAsync(async () => { _now = DateTimeOffset.UtcNow; StateHasChanged(); await OnClosed.InvokeAsync(); });

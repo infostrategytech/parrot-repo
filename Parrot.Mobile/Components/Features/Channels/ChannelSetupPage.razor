@@ -155,7 +155,6 @@ else
                           Label="@footerRoute.Acknowledgement" Class="channel-setup__agree" />
                 <Button FullWidth disabled="@(!_accepted)" @onclick="OpenWindow">
                     <ChildContent>@footerRoute.Cta</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </div>
             break;
@@ -163,7 +162,6 @@ else
             <MobileActionBar Label="The test message">
                 <Button Busy="_checking" @onclick="CheckAsync">
                     <ChildContent>@(ShowMissed ? "Check again" : "I’ve sent it")</ChildContent>
-                    <IconRight><Icon Name="@(ShowMissed ? IconName.RiRefreshLine : IconName.RiArrowRightLine)" /></IconRight>
                 </Button>
             </MobileActionBar>
             break;

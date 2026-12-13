@@ -1,0 +1,688 @@
+@inherits OverviewHome
+@implements IAsyncDisposable
+@using Parrot.Mobile.Components.Features.Agents
+@using Parrot.Mobile.Components.Features.Knowledge
+@using Parrot.SharedComponents.Features.Inbox
+@using Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.Channels.Models
+@using Parrot.Web.Features.Dashboard.Knowledge
+@inject IJSRuntime JS
+@inject IInboxAgentActions AgentActions
+@inject IKnowledgeMemory Knowledge
+
+@* Focus (designer, 8 December 2026: "the one that converts"): the reason to open yára is "my agent needs something I
+   can do quickly", so that leads. A compact top with the greeting; then one featured card, the most urgent thing, in
+   its own words: the agent's actual question (read for that card only), or what the customer said, and the one button
+   that does it. More waiting shows as the edges of cards underneath; Next (or a swipe left) slides the card away and
+   the one underneath rises into its place, "2 of 6" beside it; nothing is dismissed. Back from handling one, it
+   shrinks away over the next (designer, 8 December 2026: calm, truthful to the stack, not a dating-app fling). Business
+   details to check are a plain row, never behind a swipe. Today's figures are tiles, all in view, above: what you act
+   on sits at the bottom, in thumb reach. When nothing
+   needs you, the day's summary leads, with a quiet way to teach the AI. The same data as the to-do-first Overview. *@
+<section class="@RootClass" aria-labelledby="ov-focus-title" @ref="_root">
+    <header class="ov-focus__top">
+        <div class="ov-focus__words">
+            <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose Id="ov-focus-title">@Greeting</Typography>
+            @if (_loaded) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="ov-focus__line">@(Brief ? BriefLine : FocusLine)</Typography> }
+        </div>
+    </header>
+
+    <div class="ov-focus__lower">
+        @if (_error is not null)
+        {
+            <InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_loading" @onclick="ReadAsync">Try again</Button></Action></InlineError>
+        }
+        else if (!_loaded)
+        {
+            <div class="ov-focus__loading" role="status" aria-label="Getting your overview">
+                <Skeleton Shape="SkeletonShape.Block" Height="232px" Order="0" />
+                <Skeleton Shape="SkeletonShape.Line" Width="96px" Order="1" />
+                <Skeleton Shape="SkeletonShape.Block" Height="104px" Order="2" />
+            </div>
+        }
+        else if (SettingUp && Brief)
+        {
+            @ConnectionNotice
+            @if (ConnectionIssue is null || _channels.Any(c => c.Status == ChannelStatus.Connected))
+            {
+                @SetUpBrief
+            }
+            else
+            {
+                @KnowledgeActions(true)
+            }
+        }
+        else if (SettingUp)
+        {
+            <MobileGroup Title="Get your AI answering" Padded>
+                @if (Steps.FirstOrDefault(step => step.Now) is { } now)
+                {
+                    <div class="ov-focus__step">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong" Prose>@now.Title</Typography>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="ov-focus__muted">@now.Detail</Typography>
+                        <Button Size="ButtonSize.Small" @onclick="DoStep">@now.Action</Button>
+                    </div>
+                }
+            </MobileGroup>
+        }
+        else
+        {
+            var order = Ordered(Queue);
+            // All caught up: the day's summary leads (in B, only when nothing else waits either).
+            var calm = order.Count == 0 && (!Brief || (_toCheck == 0 && !_reviewFailed && ConnectionIssue is null));
+            @if (Brief) { @ConnectionNotice }
+            else if (Broken is { } broken)
+            {
+                <MobileMenuRow Label="@($"{broken.Name} needs attention")" Glyph="IconName.RiErrorWarningFill" Description="@($"Your AI can't reply on {broken.Name} until it's fixed.")" Href="@MobileRoutes.Channels" />
+            }
+
+            @if (calm && !Brief)
+            {
+                @* All caught up: the day's summary leads. *@
+                @CalmCard
+            }
+            @* B as recommended (designer, 13 December 2026, to see before deciding): A's figures first, the agents' day
+               among them, so the money is never under the tabs; then what needs you; knowledge last. *@
+            <section class="ov-today" aria-labelledby="ov-today-title">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="ov-today-title">Today</Typography>
+                <div class="ov-tiles">
+                    @if (!calm && AgentsReading)
+                    {
+                        @* The agents' day is on its way: its place is kept, so nothing below moves when it comes. *@
+                        <div class="ov-tile is-wide is-reading" role="status" aria-label="Getting your agents' day">
+                            <Skeleton Shape="SkeletonShape.Line" Width="60%" Order="0" />
+                            <Skeleton Shape="SkeletonShape.Line" Width="36%" Order="1" />
+                        </div>
+                    }
+                    else if (!calm && ShowsAi)
+                    {
+                        var ai = AiToday;
+                        <RowButton Class="ov-tile is-wide" OnClick="OpenAi" aria-label="@($"{AiName} today. {AiHeadline(ai)}. {AiLine(ai)}.")">
+                            <span class="ov-tile__faces" aria-hidden="true">
+                                @foreach (var live in LiveAgents.Take(3)) { <AgentLiveFace Agent="live" Size="xs" Reactive="false" Travels="false" /> }
+                            </span>
+                            <span class="ov-tile__copy">
+                                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong" Prose>@AiHeadline(ai)</Typography>
+                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ov-tile__label">@AiLine(ai)</Typography>
+                            </span>
+                        </RowButton>
+                    }
+                    @if (_money is { } money)
+                    {
+                        <RowButton Class="ov-tile" OnClick="OpenMoney" aria-label="@($"{Naira(money.Received)} received today. Open your wallet.")">
+                            <span class="ov-tile__mark is-money" aria-hidden="true"><Icon Name="MoneyIcon" Size="IconSize.Sm" /></span>
+                            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="strong" Class="ov-tile__figure">@Naira(money.Received)</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ov-tile__label">@(money.Waiting > 0 ? $"Received · {Naira(money.Waiting)} waiting" : "Received")</Typography>
+                        </RowButton>
+                    }
+                    else
+                    {
+                        <RowButton Class="ov-tile" OnClick="SetUpPaymentsAsync" aria-label="Get paid in the chat. Set it up on the web.">
+                            <span class="ov-tile__mark is-money" aria-hidden="true"><Icon Name="MoneyIcon" Size="IconSize.Sm" /></span>
+                            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="strong" Class="ov-tile__figure">Get paid</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ov-tile__label">In the chat</Typography>
+                        </RowButton>
+                    }
+                    <RowButton Class="ov-tile" OnClick="@(() => Nav.NavigateTo(MobileRoutes.Tasks))" aria-label="@($"{TaskFigure} {TaskLabel}. Open Tasks.")">
+                        <span class="ov-tile__mark is-tasks" aria-hidden="true"><Icon Name="IconName.RiCalendarCheckFill" Size="IconSize.Sm" /></span>
+                        <Typography TextStyle="TextStyle.HeadingH3Semibold" As="strong" Class="ov-tile__figure">@TaskFigure</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ov-tile__label">@TaskLabel</Typography>
+                    </RowButton>
+                </div>
+            </section>
+            @if (Brief && order.Count > 0)
+            {
+                <div class="brief-heading">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">Needs you</Typography>
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenNeedsYou">See all</Button>
+                </div>
+            }
+
+
+            @* In thumb reach (designer, 8 December 2026: "reachable even with one hand"): what you act on sits at the
+               bottom, just above the tabs; what you read is above it. *@
+            <div class="ov-focus__reach">
+                @if (!Brief && _toCheck > 0)
+                {
+                    <MobileMenuRow Class="ov-focus__row is-check" Label="@($"Review {(_toCheck == 1 ? "1 business detail" : $"{_toCheck} business details")}")" Glyph="IconName.RiBookAiFill"
+                                   Description="Your AI found these. Check them before it uses them." OnClick="ReviewKnowledge" />
+                }
+
+                @if (Brief && calm)
+                {
+                    @* B: All caught up takes the card's place, so nothing above moves when the last one is handled; the
+                       handled card shrinks away over it as it rises (designer, 13 December 2026). *@
+                    <div class="brief-slot">
+                        @CalmCard
+                        @if (_done is { } gone)
+                        {
+                            <article class="@($"ov-hero__card is-done brief-gone {NeedTone(gone.Need.Kind)}")" aria-hidden="true" inert>
+                                @CardBody(gone)
+                                <div class="ov-hero__actions"><Button FullWidth>@ActionWords(gone.Need)</Button></div>
+                            </article>
+                        }
+                    </div>
+                }
+                else if (order.Count > 0 || _done is not null)
+                {
+                    <div class="@($"ov-hero more-{Math.Max(0, Math.Min(order.Count - 1, 2))}")" data-count="@order.Count">
+                        @if (order.Count > 0)
+                        {
+                            var front = order[0];
+                            <article @key="Identity(front)" class="@($"ov-hero__card {NeedTone(front.Kind)} {(Brief && _cardMotion ? "is-next" : null)}")" data-deck-front aria-labelledby="ov-hero-title">
+                                @CardBody(View(front, live: true))
+                                <div class="ov-hero__actions">
+                                    <Button FullWidth @onclick="() => OpenFront(front)">@ActionWords(front)</Button>
+                                    @if (!Brief && order.Count > 1)
+                                    {
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ov-hero__count" aria-hidden="true">@($"{Position(order.Count)} of {order.Count}")</Typography>
+                                        <Button Variant="ButtonVariant.Secondary" Class="ov-hero__next" aria-label="@($"Next. {Position(order.Count)} of {order.Count}.")" @onclick="NextAsync">
+                                            <IconLeft><Icon Name="IconName.RiArrowRightLine" Size="IconSize.Md" /></IconLeft>
+                                        </Button>
+                                    }
+                                </div>
+                            </article>
+                        }
+                        @if (_done is { } done)
+                        {
+                            @* The one just handled, shrinking away over the next one as it rises. *@
+                            <article class="@($"ov-hero__card is-done {NeedTone(done.Need.Kind)} {(order.Count == 0 ? "is-alone" : null)}")" aria-hidden="true" inert>
+                                @CardBody(done)
+                                <div class="ov-hero__actions"><Button FullWidth>@ActionWords(done.Need)</Button></div>
+                            </article>
+                        }
+                    </div>
+                }
+                @if (!Brief && order.Count == 0 && Knowledge.Available && Knowledge.CanEdit)
+                {
+                    <MobileMenuRow Class="ov-focus__row" Label="Teach your AI" Glyph="IconName.RiSparkling2Fill" Description="Something new about your business, a price or a rule" OnClick="Teach" />
+                }
+            </div>
+            @if (Brief)
+            {
+                @* Adding knowledge waits for a quiet moment: while something needs you, only a review shows. *@
+                @KnowledgeActions(order.Count == 0)
+            }
+        }
+    </div>
+</section>
+
+
+@code {
+    [Parameter] public bool Brief { get; set; }
+    private bool _reviewFailed;
+    private IconName MoneyIcon => Brief ? IconName.RiWallet3Fill : IconName.RiBankCardFill;
+
+    // Motion in B (designer, 13 December 2026, Emil Kowalski's rules): the Overview is opened many times a day, so it
+    // enters once, when its content first appears in this app session (per stage in the preview); coming back, it is
+    // simply there. A card moves only when you move it on: Next, a swipe, or one you handled shrinking away.
+    private sealed class Entrances { public readonly HashSet<string> Seen = []; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MobileHostState, Entrances> Entered = new();
+    private bool _entering, _cardMotion;
+    private string RootClass => !Brief ? "ov-focus" : _entering ? "ov-focus ov-brief is-entering" : "ov-focus ov-brief";
+
+    private RenderFragment CalmCard => @<article class="@(Brief && _done is not null ? "ov-calm is-next" : "ov-calm")" aria-labelledby="ov-calm-title">
+        <div class="ov-calm__agents"><AgentGreeting /></div>
+        <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Id="ov-calm-title">All caught up</Typography>
+        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="ov-focus__muted">@(Brief ? DayLine : CalmLine)</Typography>
+    </article>;
+    private IReadOnlyList<Need> Queue => StageOverride == OverviewStage.CaughtUp ? [] : !Brief ? Needs :
+        Needs.Where(n => n.Kind != NeedKind.LateTask)
+             .OrderBy(n => n.Since < DateTimeOffset.UtcNow.AddDays(-1)).ThenBy(n => n.Since).ToArray();
+    private string DraftName => AllAgents.FirstOrDefault(a => a.IsDraft)?.Name ?? "your agent";
+    private BusinessChannel[] Affected
+    {
+        get
+        {
+            IEnumerable<BusinessChannel> channels = _channels;
+            if (StageOverride is not null)
+            {
+                if (Host.OverviewScenario != "reconnect") return [];
+                channels = channels.Select(MobileOverviewPreview.PreviewConnection);
+            }
+            return channels.Where(c => c.Status is ChannelStatus.Disconnected or ChannelStatus.NeedsAttention).ToArray();
+        }
+    }
+    private string? ConnectionIssue => Affected switch
+    {
+        [] => null,
+        [var one] when one.Status == ChannelStatus.Disconnected => $"{one.Name} is disconnected",
+        [var one] => $"Check your {one.Name} connection",
+        var all => $"{all.Length} channels need attention"
+    };
+    // Red (designer, 13 December 2026): a broken channel stops customers reaching the business, so the words say so.
+    private string ConnectionDetail => Affected switch
+    {
+        [var one] when one.Status == ChannelStatus.Disconnected => $"Customers can't reach you on {one.Name} until you reconnect.",
+        [var one] => $"Replies on {one.Name} may stop until it's fixed.",
+        _ => "Customers can't reach you on them until you reconnect."
+    };
+
+    private RenderFragment ConnectionNotice => @<text>
+        @if (ConnectionIssue is { } issue)
+        {
+            <div class="brief-alert">
+                <MobileMenuRow Label="@issue" Glyph="IconName.RiErrorWarningFill" Href="@MobileRoutes.Channels"
+                    Description="@ConnectionDetail" />
+            </div>
+        }
+    </text>;
+
+    private string BriefLine
+    {
+        get
+        {
+            if (SettingUp && ConnectionIssue is null) return Stage switch
+            {
+                OverviewStage.New => "Let’s bring your customer chats together.",
+                OverviewStage.Connected => "Your inbox is ready. You’re in charge of replies.",
+                _ => "Your agent is off until you turn it on."
+            };
+            return DateTime.Now.ToString("dddd, d MMMM", System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private string DayLine => !ShowsAi ? "See how your agents are doing." : AiToday.Conversations == 0
+        ? "No new conversations today."
+        : $"{AiToday.AnsweredAlone} of {AiToday.Conversations} chats answered without help today.";
+
+    private RenderFragment AddKnowledge => @<MobileMenuRow Class="brief-knowledge" Label="Add business knowledge"
+        Glyph="IconName.RiBookOpenFill" Description="Share prices, hours or policies with all your agents." OnClick="Teach" />;
+
+    private RenderFragment KnowledgeActions(bool teach) => @<section class="brief-section">
+        @if (Knowledge.Available && ((teach && Knowledge.CanEdit) || _toCheck > 0 || _reviewFailed))
+        {
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2">Shared knowledge</Typography>
+            <div class="brief-group">
+                @if (_reviewFailed)
+                {
+                    <MobileMenuRow Label="Couldn't load updates" Description="Tap to try again" Glyph="IconName.RiErrorWarningFill" OnClick="ReadToCheckAsync" />
+                }
+                @if (_toCheck > 0)
+                {
+                    <MobileMenuRow Class="brief-review" Label="@(_toCheck == 1 ? "Review 1 update" : $"Review {_toCheck} updates")"
+                        Description="Approve details before your agents use them." Glyph="IconName.RiBookAiFill" OnClick="ReviewKnowledge" />
+                }
+                @if (teach && Knowledge.CanEdit)
+                {
+                    @AddKnowledge
+                }
+            </div>
+        }
+    </section>;
+
+    private RenderFragment SetUpBrief => @<div class="brief-setup">
+        @{
+            var first = Stage == OverviewStage.New;
+            var draft = Stage == OverviewStage.AgentReady;
+        }
+        <article class="brief-start">
+            <div class="brief-art" aria-hidden="true">
+                @if (first)
+                {
+                    @foreach (var channel in new[] { "instagram", "whatsapp", "facebook" })
+                    {
+                        <span><ChannelIcon Channel="@channel" Size="IconSize.Lg" /></span>
+                    }
+                }
+                else if (draft && AllAgents.FirstOrDefault(a => a.IsDraft) is { } agent)
+                {
+                    <AgentLiveFace Agent="agent" Size="l" Reactive="false" Travels="false" />
+                }
+                else { <AgentGreeting /> }
+            </div>
+            <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Prose>
+                @(first ? "One inbox for every conversation" : draft ? $"Try a chat with {DraftName}" : "Meet your first AI teammate")
+            </Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="ov-focus__muted" Prose>
+                @(first ? "Connect a channel to start replying to customers here. You can add more later."
+                    : draft ? "Ask a question like a customer would. Check the answer before you go live."
+                    : "Give your agent a job, like answering questions about prices or delivery. You decide when it starts replying.")
+            </Typography>
+            <Button FullWidth @onclick="DoStep">@(first ? "Connect a channel" : draft ? $"Get {DraftName} ready" : "Create an agent")</Button>
+        </article>
+        @if (first)
+        {
+            <section class="brief-section" aria-labelledby="brief-upcoming">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="brief-upcoming">After you connect</Typography>
+                <ol class="brief-group brief-future">
+                    <li>
+                        <span class="brief-marker" aria-hidden="true"><Icon Name="IconName.RiRobot3Fill" Size="IconSize.Md" /></span>
+                        <span class="brief-copy">
+                            <Typography TextStyle="TextStyle.BodySmallSemibold">Create your first agent</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" Class="ov-focus__muted" Prose>Give it a job, like customer support.</Typography>
+                        </span>
+                    </li>
+                    <li>
+                        <span class="brief-marker" aria-hidden="true"><Icon Name="IconName.RiMessage2Fill" Size="IconSize.Md" /></span>
+                        <span class="brief-copy">
+                            <Typography TextStyle="TextStyle.BodySmallSemibold">Try a private chat</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" Class="ov-focus__muted" Prose>Check its replies before you go live.</Typography>
+                        </span>
+                    </li>
+                </ol>
+            </section>
+        }
+        else
+        {
+            <div class="brief-group">
+                <MobileMenuRow Label="Open Inbox" Description="Reply to customers yourself." Glyph="IconName.RiInbox2Fill" Href="@MobileRoutes.Inbox" />
+            </div>
+        }
+        @if (Knowledge.Available && Knowledge.CanEdit)
+        {
+            <div class="brief-group">
+                @AddKnowledge
+            </div>
+        }
+    </div>;
+
+    // Next sends the featured card to the back: the order turns by one.
+    private int _turn;
+    private int _toCheck;
+    // Keep the question and its destination together, scoped to this page and workspace.
+    private readonly Dictionary<string, string?> _asks = [];
+    private readonly Dictionary<string, string> _destinations = [];
+    private readonly HashSet<string> _asking = [];
+    private ElementReference _root;
+    private IJSObjectReference? _module, _deckBinding;
+    private DotNetObjectReference<OverviewFocus>? _self;
+    private bool _deckBound;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _entering = Brief && Entered.GetOrCreateValue(Host).Seen.Add(Host.OverviewScenario ?? "live");
+        await Task.WhenAll(base.OnInitializedAsync(), ReadToCheckAsync());
+        SeeWhatWasHandled();
+    }
+
+    // ── The card's body, and what was handled ─────────────────────────────────────────────────────────────
+
+    /// <summary>A card as drawn: the need, the agent asking, and its words (null while the agent's question is read).</summary>
+    private sealed record CardView(Need Need, AiAgent? Agent, string Meta, string? Words, bool Live);
+
+    private CardView View(Need need, bool live)
+    {
+        var asks = need.Kind is NeedKind.Question or NeedKind.Approval;
+        return new(need, AgentFor(need), Meta(need), asks && !_asks.ContainsKey(KeyOf(need)) ? null : Words(need), live);
+    }
+
+    private RenderFragment CardBody(CardView view) => @<div class="ov-hero__body">
+        <div class="ov-hero__head">
+            @if (view.Need.Kind is NeedKind.Question or NeedKind.Approval && view.Need.AgentIdentity is { } face)
+            {
+                @* The face the conversation carries, so it's there from the first moment and never swaps. *@
+                <span class="ov-hero__face"><MobileMessageAuthor Identity="face" AvatarOnly State="PresenceAvatarState.Waiting" /></span>
+            }
+            else if (view.Agent is not null && view.Need.Kind is NeedKind.Question or NeedKind.Approval)
+            {
+                <span class="ov-hero__face"><AgentLiveFace Agent="view.Agent" Size="s" State="PresenceAvatarState.Waiting" Reactive="false" Travels="false" /></span>
+            }
+            else
+            {
+                <span class="ov-hero__mark" aria-hidden="true"><Icon Name="NeedIcon(view.Need.Kind)" Size="IconSize.Md" /></span>
+            }
+            <div class="ov-hero__titles">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Prose Id="@(view.Live ? "ov-hero-title" : null)">@(Brief ? CardTitle(view.Need) : view.Need.Title)</Typography>
+                <span class="ov-hero__meta">
+                    @if (view.Need.Channel is { } channel) { <ChannelIcon Channel="@channel" Size="IconSize.Sm" /> }
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span">@view.Meta</Typography>
+                </span>
+            </div>
+            @if (Brief && view.Live && Queue.Count is var total && total > 1)
+            {
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="brief-next"
+                        aria-label="@($"Next conversation. {Position(total)} of {total}.")" @onclick="NextAsync">
+                    <ChildContent>@Position(total) of @total</ChildContent>
+                    <IconRight><Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" /></IconRight>
+                </Button>
+            }
+        </div>
+        @if (view.Need.Kind == NeedKind.LateTask)
+        {
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="ov-hero__plain">@view.Need.Detail</Typography>
+        }
+        else if (Brief && view.Words is not null)
+        {
+            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="brief-question">@view.Words</Typography>
+        }
+        else
+        {
+            @* The words as the chat shows them, in the phone Inbox's bubble (designer, 11 December 2026). *@
+            <MobileChatBubble Tone="@(view.Need.Kind is NeedKind.Question or NeedKind.Approval ? ChatBubbleTone.Agent : ChatBubbleTone.Customer)" Class="ov-hero__chat">
+                @if (view.Words is null)
+                {
+                    <span class="ov-hero__reading" role="status" aria-label="Getting the question">
+                        <Skeleton Shape="SkeletonShape.Line" Width="92%" Order="0" />
+                        <Skeleton Shape="SkeletonShape.Line" Width="64%" Order="1" />
+                    </span>
+                }
+                else
+                {
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="ov-hero__words mobile-message__text">@view.Words</Typography>
+                }
+            </MobileChatBubble>
+        }
+    </div>;
+
+    // The card opened last, kept while you're in the chat or the task. Back on the Overview, if it no longer needs you,
+    // it shrinks away over the next one: the pile visibly gets smaller.
+    private sealed class DeckHistory
+    {
+        public (string Workspace, string Identity, CardView View)? Opened;
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MobileHostState, DeckHistory> Histories = new();
+    private DeckHistory History => Histories.GetOrCreateValue(Host);
+    private CardView? _done;
+
+    private Task OpenFront(Need need)
+    {
+        History.Opened = (_workspace, Identity(need), View(need, live: false));
+        if (Brief && _destinations.TryGetValue(KeyOf(need), out var route))
+        {
+            Nav.NavigateTo(MobileOverviewPreview.From(route));
+            return Task.CompletedTask;
+        }
+        return need.Open();
+    }
+
+    private void SeeWhatWasHandled()
+    {
+        if (History.Opened is not { } opened) return;
+        History.Opened = null;
+        if (!_loaded || opened.Workspace != _workspace || Needs.Any(need => Identity(need) == opened.Identity)) return;
+        _done = opened.View;
+        _cardMotion = true;
+        _ = ForgetDoneAsync();
+    }
+
+    private async Task ForgetDoneAsync()
+    {
+        try { await Task.Delay(420, _life.Token); } catch (OperationCanceledException) { return; }
+        _done = null;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Who or what a card is about, steady while its messages change: the chat, or the task.</summary>
+    private static string Identity(Need need) => need.Chat is { } chat ? $"chat:{chat.ConnectionId}:{chat.Sender}" : $"{need.Kind}:{need.Title}:{need.Since.UtcTicks}";
+
+    private int Position(int count) => count == 0 ? 0 : _turn % count + 1;
+
+    private async Task ReadToCheckAsync()
+    {
+        try
+        {
+            if (StageOverride == OverviewStage.CaughtUp || !Knowledge.Available || !Knowledge.CanReview) return;
+            _toCheck = KnowledgeSections.ToCheck(await Knowledge.ListAsync(_life.Token));
+            _reviewFailed = false;
+        }
+        catch (Exception error) when (error is InvalidOperationException or HttpRequestException or NotSupportedException or OperationCanceledException) { _toCheck = 0; _reviewFailed = true; }
+    }
+
+    private bool ShowsAi => LiveAgents.Count > 0 && Agents.Activity.Available;
+
+    private string FocusLine
+    {
+        get
+        {
+            var needs = Queue.Count;
+            if (Broken is not null) return "Something needs fixing before your AI can reply everywhere.";
+            if (needs > 0) return $"{Things(needs)} {(needs == 1 ? "needs" : "need")} you";
+            return DateTime.Now.ToString("dddd, d MMMM", System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private string CalmLine
+    {
+        get
+        {
+            if (!ShowsAi) return "New things for you show here.";
+            var ai = AiToday;
+            return ai.Conversations > 0 ? $"{AiName} answered {ai.AnsweredAlone} of {ai.Conversations} chats today. New things for you show here."
+                : $"{AiName} {(LiveAgents.Count == 1 ? "is" : "are")} ready for customers. New things for you show here.";
+        }
+    }
+
+    private string TaskFigure => DueToday.Count > 0 ? (LeftToday == 0 ? "Done" : LeftToday.ToString()) : OpenTasks.ToString();
+    private string TaskLabel => DueToday.Count > 0 ? (LeftToday == 0 ? "Today's tasks" : LeftToday == 1 ? "Task left today" : "Tasks left today")
+        : OpenTasks == 1 ? "Open task" : "Open tasks";
+
+    private static string AiHeadline(AgentToday ai) =>
+        ai.Conversations > 0 ? $"{ai.AnsweredAlone} of {ai.Conversations} chats answered" : "Waiting for customers";
+    private static string AiLine(AgentToday ai) =>
+        ai.Conversations == 0 ? "No conversations yet today" : ai.PassedToTeam == 0 ? "None passed to you" : ai.PassedToTeam == 1 ? "1 passed to you" : $"{ai.PassedToTeam} passed to you";
+
+    private AiAgent? AgentFor(Need need) =>
+        need.AgentName is { } name ? AllAgents.FirstOrDefault(agent => agent.Name == name) ?? (LiveAgents.Count == 1 ? LiveAgents[0] : null) : null;
+
+    private static string CardTitle(Need need) => need.Kind switch
+    {
+        NeedKind.Question when need.AgentName is { Length: > 0 } name => $"{name} asks",
+        NeedKind.Approval when need.AgentName is { Length: > 0 } name => $"{name} needs approval",
+        NeedKind.Handover when need.Customer is { } customer => customer,
+        _ => need.Title
+    };
+
+    private string Meta(Need need)
+    {
+        var waited = Waited(need.Since);
+        var wait = waited == "just now" ? "Just now" : $"Waiting {waited}";
+        return need.Kind switch
+        {
+            NeedKind.Question or NeedKind.Approval when Brief && need.Customer is { } name => $"{name} · {waited}",
+            NeedKind.Handover when Brief => $"Needs a reply · {waited}",
+            NeedKind.Question or NeedKind.Approval when need.Customer is { } customer => $"About {customer} · {wait}",
+            NeedKind.Handover => $"Passed to you · {wait}",
+            NeedKind.LateTask => "Late",
+            _ => wait,
+        };
+    }
+
+    private string Words(Need need) => need.Kind switch
+    {
+        NeedKind.Question or NeedKind.Approval when _asks.TryGetValue(KeyOf(need), out var asked) && !string.IsNullOrWhiteSpace(asked) => asked!.Trim(),
+        // Without the agent's words, the customer's: the detail is "About Ada: “…”".
+        NeedKind.Question or NeedKind.Approval => need.Detail[(need.Detail.IndexOf(": ", StringComparison.Ordinal) is var at and >= 0 ? at + 2 : 0)..],
+        _ => need.Detail,
+    };
+
+    // A business's name stays whole: "Reply to Kemi's Kitchen", never "Reply to Kemi's".
+    private static string FirstName(string? name) => name?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() is { } first
+        ? (first.EndsWith("'s", StringComparison.Ordinal) || first.EndsWith("’s", StringComparison.Ordinal) ? name.Trim() : first) : "";
+
+    private static string ActionWords(Need need) => need.Kind switch
+    {
+        NeedKind.Question when need.AgentName is { Length: > 0 } agent => $"Answer {FirstName(agent)}",
+        NeedKind.Approval => "Review",
+        NeedKind.Handover or NeedKind.Unanswered when need.Customer is { Length: > 0 } customer => $"Reply to {FirstName(customer)}",
+        _ => need.Action,
+    };
+
+    private List<Need> Ordered(IReadOnlyList<Need> needs)
+    {
+        if (needs.Count == 0) return [];
+        var start = _turn % needs.Count;
+        return [.. needs.Skip(start), .. needs.Take(start)];
+    }
+
+    private static string KeyOf(Need need) => $"{need.Chat?.ConnectionId}:{need.Chat?.Sender}:{need.Kind}:{need.Title}:{need.Since.UtcTicks}";
+
+    // The featured card's question, and the next one's, so Next shows words at once.
+    private void ReadAsks()
+    {
+        var order = Ordered(Queue);
+        foreach (var need in order.Take(2))
+        {
+            var key = KeyOf(need);
+            if (need.Kind is not (NeedKind.Question or NeedKind.Approval) || need.Chat is not { } chat || _asks.ContainsKey(key) || !_asking.Add(key)) continue;
+            _ = ReadAskAsync(key, chat, need.Kind);
+        }
+    }
+
+    private async Task ReadAskAsync(string key, InboxConversationKey chat, NeedKind kind)
+    {
+        string? words = null;
+        try
+        {
+            var control = await AgentActions.ReadAsync(_workspace, chat, _life.Token);
+            words = kind == NeedKind.Question ? control?.Question?.Text : control?.Approval?.Description;
+            if (Brief)
+            {
+                var id = kind == NeedKind.Question
+                    ? (control is { CanAnswer: true } ? control.Question?.Id : null)
+                    : (control is { CanDecide: true } ? control.Approval?.Id : null);
+                if (!string.IsNullOrEmpty(id))
+                    _destinations[key] = $"{MobileRoutes.Thread(chat.ConnectionId, chat.Sender)}&{(kind == NeedKind.Question ? "answer" : "approval")}={Uri.EscapeDataString(id)}";
+            }
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (error is InvalidOperationException or HttpRequestException or NotSupportedException) { }
+        _asks[key] = words;
+        if (!_disposed) await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task NextAsync()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _cardMotion = true;
+        try { if (_deckBinding is not null) await _deckBinding.InvokeVoidAsync("next"); }
+        catch (Exception error) when (error is JSException or JSDisconnectedException) { }
+        _turn++;
+    }
+
+    [JSInvokable] public Task NextFromSwipe() => InvokeAsync(() => { Haptics.Play(MobileHaptic.Tick); _cardMotion = true; _turn++; StateHasChanged(); });
+
+    private void ReviewKnowledge() => Nav.NavigateTo(Brief ? MobileOverviewPreview.From(MobileRoutes.KnowledgeCheck) : MobileRoutes.KnowledgeCheck);
+    private void Teach() => Nav.NavigateTo(Brief ? MobileOverviewPreview.From(MobileRoutes.Knowledge) : MobileRoutes.Knowledge);
+
+    // The featured card follows a drag to the left (overview.js bindStack): let go past a short way, or flick, and the
+    // next one comes. The listener sits on the page itself, so the card (and the area around it) can come and go.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_loaded || SettingUp) return;
+        ReadAsks();
+        // Bound once: the flag is set before the first await, so renders that land meanwhile don't bind it again.
+        if (_deckBound || _error is not null) return;
+        _deckBound = true;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./overview.js");
+            _self ??= DotNetObjectReference.Create(this);
+            _deckBinding = await _module.InvokeAsync<IJSObjectReference>("bindStack", _root, _self);
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or OperationCanceledException) { _deckBound = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_deckBinding is not null) { await _deckBinding.InvokeVoidAsync("dispose"); await _deckBinding.DisposeAsync(); }
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException) { }
+        _self?.Dispose();
+        Dispose();
+    }
+}

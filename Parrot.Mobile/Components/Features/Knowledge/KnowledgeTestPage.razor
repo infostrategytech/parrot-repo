@@ -25,28 +25,27 @@
     else
     {
         <ol class="knowledge-test__thread" aria-label="Test conversation" aria-live="polite">
-            <li class="knowledge-test__message is-ai">
-                <span class="knowledge-test__avatar" aria-hidden="true"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
-                <div class="knowledge-test__reply">
-                    <div class="knowledge-test__bubble">
-                        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>Ask me something a customer might ask. I only answer from what you've approved.</Typography>
-                    </div>
-                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge-test__muted">Nothing here is sent to a real customer.</Typography>
-                </div>
+            @* The phone Inbox's bubbles (designer, 11 December 2026): the AI on the left, you, as the customer, on the right. *@
+            <li>
+                <MobileChatBubble Tone="ChatBubbleTone.Agent" Text="Ask me something a customer might ask. I only answer from what you've approved." Face="AiMark">
+                    <Below>
+                        <div class="mobile-message__under knowledge-test__reply">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge-test__muted">Nothing here is sent to a real customer.</Typography>
+                        </div>
+                    </Below>
+                </MobileChatBubble>
             </li>
 
             @foreach (var turn in _chat)
             {
                 var current = turn;
-                <li class="knowledge-test__message is-customer" @key="@($"q{current.Number}")">
-                    <div class="knowledge-test__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Reply.Question</Typography></div>
+                <li @key="@($"q{current.Number}")">
+                    <MobileChatBubble Tone="ChatBubbleTone.Customer" Side="ChatBubbleSide.End" Text="@current.Reply.Question" />
                 </li>
-                <li class="knowledge-test__message is-ai" @key="@($"a{current.Number}")">
-                    <span class="knowledge-test__avatar" aria-hidden="true"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
-                    <div class="knowledge-test__reply">
-                        <div class="@($"knowledge-test__bubble{(current.Reply.Knows ? null : " is-unknown")}")">
-                            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Reply.Answer</Typography>
-                        </div>
+                <li @key="@($"a{current.Number}")">
+                    <MobileChatBubble Tone="ChatBubbleTone.Agent" Text="@current.Reply.Answer" Face="AiMark" BubbleClass="@(current.Reply.Knows ? null : "is-unknown")">
+                    <Below>
+                    <div class="mobile-message__under knowledge-test__reply">
                         @if (current.Reply.Knows)
                         {
                             <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge-test__used-toggle" aria-expanded="@(current.ShowUsed ? "true" : "false")" @onclick="() => current.ShowUsed = !current.ShowUsed">
@@ -76,6 +75,8 @@
                             </Button>
                         }
                     </div>
+                    </Below>
+                    </MobileChatBubble>
                 </li>
             }
         </ol>
@@ -113,6 +114,11 @@
 </SectionContent>
 
 @code {
+    // The AI's mark beside its bubbles (it has no face of its own here).
+    // The AI agent beside its bubbles: the robot, as the web's (designer, 11 December 2026: an AI agent's icon, not the
+    // sparkle; this test isn't one agent's).
+    private RenderFragment AiMark => @<span class="mobile-message__agent-avatar knowledge-test__avatar" aria-hidden="true"><Icon Name="IconName.RiRobot3Fill" Size="IconSize.Sm" /></span>;
+
     // The round button while the box is empty: say it instead (the Inbox's composer, designer 7 December 2026).
     private static readonly RenderFragment MicGlyph = @<Icon Name="IconName.RiMicFill" />;
 

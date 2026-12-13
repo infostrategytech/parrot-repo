@@ -17,3 +17,9 @@
   padding: var(--spacing-sm) var(--spacing-lg) max(var(--spacing-none), calc(var(--spacing-lg) - var(--ds-mobile-safe-bottom, var(--spacing-none))));
 }
 .mobile-shell__menu-list { display: grid; gap: var(--spacing-md); }
+/* A password field's eye sits as far in from the right as the words do from the left, as on sign-in (designer,
+   9 December 2026: it sat 34px in). Its button keeps the full 48px touch target; the box's end padding gives back the
+   part of it around the 20px icon. */
+.mobile-shell ::deep .field__box:has(.password-input__visibility) {
+  padding-inline-end: calc(var(--spacing-lg) - (var(--ds-mobile-touch-target) - var(--icon-size-icon-md)) / 2);
+}

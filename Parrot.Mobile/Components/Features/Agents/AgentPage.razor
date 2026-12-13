@@ -8,6 +8,7 @@
 @inject IJSRuntime JS
 @inject IAgentCapabilities Capabilities
 @inject IAgentBriefing Briefing
+@inject MobileHostState Host
 @using Parrot.Web.Components.Pages.Dashboard.AiAgents
 @using Parrot.Web.Features.Dashboard.AiAgents
 
@@ -58,11 +59,12 @@ else
             </RowButton>
             <div class="agent-page__titles">
                 <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">@agent.Name</Typography>
-                <span class="agent-page__badge" @key="state"><StatusBadge Tone="@ToneOf(state)">@StatusWord(state)</StatusBadge></span>
             </div>
             @* Its job in full (a long one wraps, centred). Where it answers is said once, as the first setting
                (card audit, 1 December 2026). *@
             <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-page__muted agent-page__role">@AgentStates.JobName(agent)</Typography>
+            @* Its state on a line of its own under its job, not beside the name (designer, 8 December 2026). *@
+            <span class="agent-page__badge" @key="state"><StatusBadge Tone="@ToneOf(state)">@StatusWord(state)</StatusBadge></span>
         </header>
 
         <div class="agent-page__body">
@@ -146,13 +148,13 @@ else
                 {
                 <MobileMenuRow Label="Where it answers" Glyph="IconName.RiMessage2Fill" OnClick="() => Open(Sheet.Channels)"
                                AriaLabel="@($"Where it answers: {(channels.Count == 0 ? "not chosen yet" : AgentChannelMarks.Spoken(channels))}")"
-                               Description="@(channels.Count == 0 ? "Not chosen yet" : null)">
-                    <DescriptionContent>@if (channels.Count > 0) { <AgentChannelMarks Channels="channels" Lit="@(state == AgentState.Live)" /> }</DescriptionContent>
-                </MobileMenuRow>
+                               Description="@(channels.Count == 0 ? "Not chosen yet" : null)"
+                               DescriptionContent="@(channels.Count > 0 ? ChannelMarks(channels, state == AgentState.Live) : null)" />
                 }
                 <MobileMenuRow Label="Job" Glyph="IconName.RiFileTextFill" Description="@(Agents.Told(agent) ? "Its job description and what it can do" : "Not told its job yet")" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentJob, agent.Id)" />
-                <MobileMenuRow Label="Knowledge" Glyph="IconName.RiBookOpenFill" Description="What it answers from" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentKnowledge, agent.Id)" />
-                <MobileMenuRow Label="Personality" Glyph="IconName.RiChatSmile3Fill" Description="@($"Its name, look and how it talks: {ToneWord(agent.Settings.Tone)}")" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentPersonality, agent.Id)" />
+                @* No Knowledge of its own (designer, 13 December 2026, as the web's 10 December): every agent answers from the
+                   business's knowledge, on the Knowledge page (the Agents list's Business knowledge row). *@
+                <MobileMenuRow Label="Personality" Glyph="IconName.RiChatSmile3Fill" Description="@(Agents.IsLive ? $"Its name, look and how it talks: {ToneWord(agent.Settings.Tone)}" : "Its name and look")" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentPersonality, agent.Id)" />
                 <MobileMenuRow Label="Handover & safety" Glyph="IconName.RiUserSharedFill" Description="When it brings you in, and its limits" Href="@MobileRoutes.AgentSetting(MobileRoutes.AgentHandover, agent.Id)" />
             </MobileGroup>
 
@@ -228,6 +230,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         Agents.Changed += Redraw;
+        Host.BackRequested += BackRequested;
         // The agent as already read shows at once; a reload in progress updates it when done, rather than the page
         // waiting for it with "Agent not found" (designer, 7 December 2026).
         _agent = Agents.Find(Id);
@@ -290,7 +293,9 @@ else
         var told = Agents.Told(agent);
         var started = !told && Agents.Started(agent);
         var tested = Agents.Readiness.Tested(agent.Id);
-        var ready = told && (tested || !Briefing.CanTry);
+        // Ready to turn on as soon as it knows its job (designer, 8 December 2026): testing it is offered alongside, never
+        // in the way.
+        var ready = told;
         var name = agent.Name;
         return
         [
@@ -303,7 +308,7 @@ else
                     started ? "Continue" : "Start", ButtonVariant.Primary, () => { Tell(); return Task.CompletedTask; }),
             .. (Briefing.CanTry ? new[] { new ReadyStep(2, "Test as a customer", !told ? StepState.Later : tested ? StepState.Done : StepState.Now,
                 tested ? $"You've seen how {name} replies." : $"See how {name} replies before any customer does.",
-                tested ? "Again" : "Try it", tested ? ButtonVariant.Ghost : ButtonVariant.Primary, () => { TestAsCustomer(); return Task.CompletedTask; }) } : []),
+                tested ? "Again" : "Try it", ButtonVariant.Secondary, () => { TestAsCustomer(); return Task.CompletedTask; }) } : []),
             // Nowhere to answer yet: the last step asks for that first, in its own words.
             ready && channels.Count == 0
                 ? new ReadyStep(Briefing.CanTry ? 3 : 2, "Choose where it answers", StepState.Now,
@@ -318,6 +323,10 @@ else
         ];
     }
 
+    // The channels' own icons under Where it answers; with none, the row says "Not chosen yet" instead (an empty fragment
+    // took the line's place, so it said nothing).
+    private static RenderFragment ChannelMarks(IReadOnlyList<string> channels, bool lit) => @<AgentChannelMarks Channels="channels" Lit="lit" />;
+
     private RenderFragment ReadySteps(AiAgent agent, IReadOnlyList<string> channels) => __builder =>
     {
         <MobileGroup Title="@($"Get {agent.Name} ready")" Padded Class="agent-ready">
@@ -325,8 +334,9 @@ else
         </MobileGroup>
     };
 
-    // One step as a row: the mark, its name and its button on the right, on one line, every step
-    // alike (designer, 1 December 2026); only the step you're on says what it means, under its name, the full width.
+    // One step as a row: the mark, its name and its button on the right, every step alike (designer, 1 December 2026);
+    // only the step you're on says what it means, right under its name, with the button beside both (designer,
+    // 8 December 2026: the description sat far from its title).
     private RenderFragment StepRow(ReadyStep step) => __builder =>
     {
         var lit = step.State == StepState.Now && (step.Number > 1 || _fresh);
@@ -335,20 +345,23 @@ else
                 @if (step.State == StepState.Done) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> }
                 else { <Typography TextStyle="TextStyle.Small12Semibold" As="span">@step.Number</Typography> }
             </span>
-            <Typography TextStyle="@(step.State == StepState.Now ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallMedium)" As="strong" Prose Class="agent-ready__title">
-                @if (step.State == StepState.Done) { <span class="sr-only">Done: </span> }@step.Title
-            </Typography>
-            @if (step.State == StepState.Now)
-            {
-                @if (step.Action.Length > 0)
+            @* The name and what it means as one block, so the button's height never pushes them apart. *@
+            <span class="agent-ready__copy">
+                <Typography TextStyle="@(step.State == StepState.Now ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallMedium)" As="strong" Prose Class="agent-ready__title">
+                    @if (step.State == StepState.Done) { <span class="sr-only">Done: </span> }@step.Title
+                </Typography>
+                @if (step.State == StepState.Now)
                 {
-                    <Button Size="ButtonSize.Small" Variant="step.Variant" Class="agent-page__press agent-ready__action" Busy="step.Busy" @onclick="step.Do">@step.Action</Button>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-page__muted agent-ready__detail">@step.Detail</Typography>
                 }
-                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="agent-page__muted agent-ready__detail">@step.Detail</Typography>
+            </span>
+            @if (step.State == StepState.Now && step.Action.Length > 0)
+            {
+                <Button Size="ButtonSize.Small" Variant="step.Variant" Class="agent-page__press agent-ready__action" Busy="step.Busy" @onclick="step.Do">@step.Action</Button>
             }
             else if (step.State == StepState.Done)
             {
-                <Button Size="ButtonSize.Small" Variant="ButtonVariant.Ghost" Class="agent-page__press agent-ready__action" aria-label="@($"{step.Action}: {step.Title}")" @onclick="step.Do">@step.Action</Button>
+                <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-page__press agent-ready__action" aria-label="@($"{step.Action}: {step.Title}")" @onclick="step.Do">@step.Action</Button>
             }
         </li>
     };
@@ -530,7 +543,7 @@ else
         var on = AgentStates.Channels(agent).Contains(choice.Key);
         var there = Agents.All.Where(other => other.Id != agent.Id && AgentStates.Channels(other).Contains(choice.Key)).Select(other => other.Name).ToList();
         var verb = there.Count == 1 ? "answers" : "answer";
-        return there.Count > 0 ? $"{string.Join(" and ", there)} {(on ? $"also {verb} here" : $"{verb} here now")}"
+        return there.Count > 0 ? $"{AgentChannelMarks.Listed(there)} {(on ? $"also {verb} here" : $"{verb} here now")}"
             : choice.AccountName ?? "Connected";
     }
 
@@ -561,6 +574,14 @@ else
     }
 
     private void Close() => _sheet = Sheet.None;
+
+    // Android Back closes an open sheet first, as everywhere else in the app; a delete in progress isn't interrupted.
+    private bool BackRequested()
+    {
+        if (_sheet == Sheet.None) return false;
+        if (!_deleting) _ = InvokeAsync(() => { Close(); StateHasChanged(); });
+        return true;
+    }
 
     private async Task SaveAsync(AiAgent agent) => await Agents.TrySaveAsync(agent, Toasts);
 
@@ -719,6 +740,7 @@ else
     public async ValueTask DisposeAsync()
     {
         Agents.Changed -= Redraw;
+        Host.BackRequested -= BackRequested;
         _leaving?.Dispose();
         try { if (_motion is not null) await _motion.DisposeAsync(); }
         catch (Exception) { }
