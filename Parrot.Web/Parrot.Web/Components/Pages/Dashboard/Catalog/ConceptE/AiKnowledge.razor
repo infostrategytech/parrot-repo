@@ -1,5 +1,6 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.Catalog.ConceptE
 @using Parrot.Web.Features.Dashboard.Catalog
+@inject Parrot.Web.Services.UserClock Clock
 
 @* What the agent knows about one item (designer, 23 November 2026: "your agent", as the rest of yára says it), from the AI team's latest report on its
    latest save: whether it has learned it, and for each photo whether it was learned (with
@@ -86,7 +87,7 @@
         string when = age.TotalMinutes < 1 ? "just now"
             : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} min ago"
             : age.TotalDays < 1 ? $"{(int)age.TotalHours} h ago"
-            : at.ToLocalTime().ToString("d MMM yyyy");
+            : Clock.ToLocal(at.UtcDateTime).ToString("d MMM yyyy");
         return $" Updated {when}.";
     }
 

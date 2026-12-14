@@ -19,6 +19,7 @@
 @inject Parrot.Web.Features.Dashboard.Tools.BookingLinksClient BookingLinks
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskQuestions TaskQuestions
 @inject Parrot.Web.Features.Dashboard.AiAgents.State.AiAgentsState AgentSetup
+@inject Parrot.Web.Services.UserClock Clock
 
 <PageTitle>Inbox · yára</PageTitle>
 
@@ -620,6 +621,8 @@
         AuthState.OnChange += AuthChanged;
         TaskQuestions.Changed += QuestionsChanged; Tasks.Changed += QuestionsChanged;
         QuestionsChanged();
+        // Times show on the person's own device clock once the browser has said which zone it's in.
+        Clock.Changed += ClockChanged;
         Realtime.MessageReceived += OnMessagePushed;
         Realtime.ReceiptsChanged += OnReceiptsChanged;
         Realtime.MediaChanged += OnMediaChanged;
@@ -659,8 +662,11 @@
         await ReadSelectedSoonAsync();
     }
 
+    private void ClockChanged() => _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); });
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender) await Clock.ReadAsync();
         if (_customerFocusPending && _customerOpen)
         {
             _customerFocusPending = false;
@@ -1278,7 +1284,7 @@
 
     public void Dispose()
     {
-        TaskQuestions.Changed -= QuestionsChanged; Tasks.Changed -= QuestionsChanged;
+        TaskQuestions.Changed -= QuestionsChanged; Tasks.Changed -= QuestionsChanged; Clock.Changed -= ClockChanged;
         _disposed = true; AuthState.OnChange -= AuthChanged;
         Realtime.MessageReceived -= OnMessagePushed; Realtime.ReceiptsChanged -= OnReceiptsChanged; Realtime.MediaChanged -= OnMediaChanged; _mediaRefresh?.Cancel(); Realtime.Reconnected -= OnRealtimeReconnected; Realtime.AgentActivityReceived -= OnAgentActivityPushed;
         _searchCancel?.Cancel(); _searchCancel?.Dispose();

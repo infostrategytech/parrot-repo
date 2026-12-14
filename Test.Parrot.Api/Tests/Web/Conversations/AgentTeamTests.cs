@@ -78,7 +78,7 @@ public sealed class AgentTeamTests
     private static async Task<string> RenderList(IReadOnlyList<InboxReplyAgentDto> agents, IReadOnlyList<string> looks)
     {
         await using ServiceProvider services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoJs())
-            .AddSingleton<AuroraInterop>().BuildServiceProvider();
+            .AddSingleton<AuroraInterop>().AddSingleton<global::Parrot.Web.Services.UserClock>().BuildServiceProvider();
         await using HtmlRenderer renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () =>
         {
@@ -166,7 +166,7 @@ public sealed class AgentTeamTests
     private static async Task<string> RenderReply(ConvMessage reply, IReadOnlyList<string> looks)
     {
         await using ServiceProvider services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoJs())
-            .AddSingleton<AuroraInterop>().AddSingleton<ToastService>().BuildServiceProvider();
+            .AddSingleton<AuroraInterop>().AddSingleton<global::Parrot.Web.Services.UserClock>().AddSingleton<ToastService>().BuildServiceProvider();
         await using HtmlRenderer renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () =>
         {
@@ -204,7 +204,7 @@ public sealed class AgentTeamTests
 
     private static async Task<string> Render(ConversationItem conversation, IReadOnlyList<string> looks)
     {
-        await using ServiceProvider services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoJs()).AddSingleton<AuroraInterop>().BuildServiceProvider();
+        await using ServiceProvider services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(new NoJs()).AddSingleton<AuroraInterop>().AddSingleton<global::Parrot.Web.Services.UserClock>().BuildServiceProvider();
         await using HtmlRenderer renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () =>
         {
