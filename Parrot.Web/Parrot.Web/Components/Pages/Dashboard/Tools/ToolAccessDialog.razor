@@ -87,7 +87,7 @@
     private IReadOnlyList<ToolAction> Allowed => [.. Definition.Actions.Where(action => Connection.Granted.Contains(action.Id))];
     private string WhatTheyDo => Connection.ToolId switch
     {
-        "calendly" or "cal-com" or "google-calendar" => "They check open times and book appointments for customers.",
+        _ when Definition.Kind == ToolKind.Bookings => "They check open times and book appointments for customers.",
         "accelerate" => "They send payment links for the agreed amount, and see when they're paid.",
         "google-sheets" => "They check your sheets for answers, like delivery fees or wholesale prices.",
         _ => $"They can {string.Join(" and ", Allowed.Select(action => char.ToLowerInvariant(action.Name[0]) + action.Name[1..]))}.",

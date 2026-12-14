@@ -58,7 +58,7 @@ public sealed class WorkspaceToolsService(
         return new WorkspaceToolsResponse([.. found.Select(ToResponse)], true, connectable, agentAccess);
     }
 
-    private static bool IsScheduling(string toolId) => ToolCatalog.Scheduling.Contains(toolId);
+    private static bool IsScheduling(string toolId) => ToolCatalog.Find(toolId)?.Kind == ToolKind.Bookings;
 
     /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator.
     /// Empty actions disconnect the specialist; any actions connect it. An agent books through one scheduling tool:
@@ -85,13 +85,13 @@ public sealed class WorkspaceToolsService(
             "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
             workspaceId, agentId, connection.ToolId);
 
-        if (!IsScheduling(connection.ToolId))
+        if (!ToolCatalog.IsOnePerAgent(connection.ToolId))
         {
             return;
         }
 
         IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(ownerUserId, agentId, ct);
-        foreach (string replaced in specialists.Where(id => id != connection.ToolId && IsScheduling(id)).Distinct())
+        foreach (string replaced in ToolCatalog.ReplacedBy(connection.ToolId, specialists))
         {
             await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, replaced, ct);
             logger.LogInformation(
