@@ -60,6 +60,8 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+/* QuietText: the body's plain text as a Dialog's (small, medium, muted); fields and styled text set their own. */
+.content-modal__body--quiet { color: var(--colors-text-muted); }
 .content-modal__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--spacing-md); padding: var(--spacing-xl) var(--spacing-3xl); border-top: var(--ds-hairline) solid var(--colors-surface-border); background: var(--colors-surface-elevated); }
 @media (max-height: 800px), (max-width: 760px) {
   .content-modal-backdrop { padding: var(--spacing-lg); }
@@ -88,4 +90,18 @@
 @media (prefers-reduced-motion: reduce) {
   .content-modal, .content-modal-backdrop::before { animation: none; }
   .content-modal.is-resizing { transition: none; }
+}
+
+/* Leaving (designer, 11 December 2026): quicker than arriving, the card settling down a little as it fades, the
+   backdrop fading with it. The script keeps it on screen for this; nothing under it is blocked meanwhile. */
+.content-modal-backdrop.is-leaving::before { animation: content-modal-fade-out var(--ds-motion-fast) var(--ds-motion-enter) forwards; }
+.content-modal-backdrop.is-leaving .content-modal { animation: content-modal-leave var(--ds-motion-fast) var(--ds-motion-enter) forwards; }
+@keyframes content-modal-fade-out { to { opacity: 0; } }
+@keyframes content-modal-leave { to { opacity: 0; transform: translateY(var(--spacing-xs)); } }
+
+/* Reduced motion: fewer and gentler, not none. It still fades in and out, without moving. */
+@media (prefers-reduced-motion: reduce) {
+  .content-modal { animation: content-modal-fade var(--ds-motion-base) ease; }
+  .content-modal-backdrop::before { animation: content-modal-fade var(--ds-motion-base) ease; }
+  .content-modal-backdrop.is-leaving .content-modal { animation: content-modal-fade-out var(--ds-motion-fast) ease forwards; }
 }

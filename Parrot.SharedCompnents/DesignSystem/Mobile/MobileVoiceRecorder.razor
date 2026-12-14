@@ -20,7 +20,15 @@
     </div>
     <canvas @ref="_canvas" class="@($"mobile-voice-recorder__wave{(_status.Paused ? " is-paused" : null)}")" aria-hidden="true"></canvas>
     <Button Variant="ButtonVariant.Ghost" disabled="_busy" aria-label="@(_status.Paused ? "Resume recording" : "Pause recording")" @onclick="PauseAsync"><IconLeft><Icon Name="@(_status.Paused ? IconName.RiMicFill : IconName.RiPauseFill)" /></IconLeft></Button>
-    <Button Variant="ButtonVariant.Secondary" disabled="@(_busy || _status.Seconds < 1)" aria-label="Stop and preview recording" @onclick="FinishAsync"><IconLeft><Icon Name="IconName.RiStopFill" /></IconLeft></Button>
+    @* The web's box sends from here, as WhatsApp Web does; the phone stops to preview first. *@
+    @if (SendOnFinish)
+    {
+        <Button disabled="@(_busy || _status.Seconds < 1)" aria-label="Send voice message" title="Send voice message" @onclick="FinishAsync"><IconLeft><Icon Name="IconName.RiArrowUpLine" /></IconLeft></Button>
+    }
+    else
+    {
+        <Button Variant="ButtonVariant.Secondary" disabled="@(_busy || _status.Seconds < 1)" aria-label="Stop and preview recording" @onclick="FinishAsync"><IconLeft><Icon Name="IconName.RiStopFill" /></IconLeft></Button>
+    }
 </div>
 
 @code {
@@ -28,6 +36,8 @@
     [Parameter] public EventCallback<InboxPendingAttachment> OnFinished { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
     [Parameter] public EventCallback<string> OnError { get; set; }
+    /// <summary>The last button sends the recording (the web's box) instead of stopping it for a preview (the phone).</summary>
+    [Parameter] public bool SendOnFinish { get; set; }
     private ElementReference _canvas;
     private IJSObjectReference? _waveModule, _wave;
     private readonly CancellationTokenSource _lifetime = new();

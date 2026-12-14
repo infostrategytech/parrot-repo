@@ -17,6 +17,14 @@
     // After the face starts waking; each gap shorter than the last.
     private static readonly int[] Delays = [80, 140, 185, 215, 235];
 
+    /// <summary>Names as said aloud: "Tolu", "Tolu and Cunha", "Tolu, Cunha and Buju" (never "Tolu and Cunha and Buju").</summary>
+    public static string Listed(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => "",
+        1 => names[0],
+        _ => $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}",
+    };
+
     /// <summary>Channels as one list read aloud: "WhatsApp, Instagram and TikTok".</summary>
     public static string Spoken(IReadOnlyList<string> channels) => channels.Count switch
     {

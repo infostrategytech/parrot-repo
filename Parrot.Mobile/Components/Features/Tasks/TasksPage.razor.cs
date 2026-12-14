@@ -60,8 +60,9 @@ public partial class TasksPage
     private int FilterCount => (_kind is null ? 0 : 1) + (_person is not null && PersonFilterShown ? 1 : 0);
     private bool Filtering => _search.Trim().Length > 0 || FilterCount > 0;
 
-    // What needs acting on first, then urgent, then what's late or due soonest, then the oldest: first come, first
-    // served, so a task nobody has touched rises rather than sinks. Closed shows the latest first. (The web's order.)
+    // Late first (designer, 13 December 2026: two paid orders 10 and 3 days late sat at the bottom, under new tasks),
+    // then what needs acting on, then urgent, then what's due soonest, then the oldest: first come, first served, so a
+    // task nobody has touched rises rather than sinks. Closed shows the latest first.
     private IEnumerable<TaskBoardItem> Shown
     {
         get
@@ -69,14 +70,17 @@ public partial class TasksPage
             var query = _search.Trim();
             var tasks = InView(_view).Where(item => (_kind is null || item.Task.Kind == _kind)
                 && (_person is null || !PersonFilterShown || item.Task.AssigneeId == _person)
-                && (query.Length == 0 || $"{item.Task.Title} {item.Customer?.Name} {item.Task.AssignedTo} {item.Task.Id} {item.Task.Description}".Contains(query, StringComparison.CurrentCultureIgnoreCase)));
+                && (query.Length == 0 || $"{item.Task.Title} {item.Customer?.Name} {Digits(item.Customer?.Name)} {item.Task.AssignedTo} {item.Task.Id} {item.Task.Description}".Contains(query, StringComparison.CurrentCultureIgnoreCase)));
             return _view == TaskView.Closed
                 ? tasks.OrderByDescending(item => LastActivity(item.Task))
-                : tasks.OrderBy(item => TaskBoardWords.NeedsAction(item.Task.Status) ? 0 : 1).ThenBy(item => item.Task.Urgent ? 0 : 1)
+                : tasks.OrderBy(item => Late(item.Task) ? 0 : 1).ThenBy(item => TaskBoardWords.NeedsAction(item.Task.Status) ? 0 : 1).ThenBy(item => item.Task.Urgent ? 0 : 1)
                     .ThenBy(item => item.Task.DueDate?.ToDateTime(item.Task.DueTime ?? new TimeOnly(23, 59)) ?? DateTime.MaxValue)
                     .ThenBy(item => item.Task.RaisedAt ?? DateTimeOffset.MaxValue);
         }
     }
+    private static bool Late(InboxCustomerTask task) => TaskBoardWords.Due(task.DueDate, task.DueTime, DateTime.Now).Tone == StatusTone.Danger;
+    // "+234 915 846 4937" is found by "2349158" too.
+    private static string Digits(string? name) => CustomerName.IsNumber(name) ? new string(name!.Where(char.IsDigit).ToArray()) : "";
     private static DateTimeOffset LastActivity(InboxCustomerTask task) =>
         task.Updates.Select(update => update.At).DefaultIfEmpty(task.RaisedAt ?? DateTimeOffset.MinValue).Max();
 
@@ -134,7 +138,15 @@ public partial class TasksPage
         catch (Exception error) when (error is InvalidOperationException or HttpRequestException or NotSupportedException) { if (!_disposed) _team = []; }
     }
 
-    private void OpenTask(TaskBoardItem item) { _held = null; Nav.NavigateTo(MobileRoutes.TaskPage(item.Task.Id)); }
+    private void OpenTask(TaskBoardItem item) { _held = null; _statusFor = null; Nav.NavigateTo(MobileRoutes.TaskPage(item.Task.Id)); }
+
+    // ── The status on each row (designer, 13 December 2026) ────────────────────────────────────────────────
+    // A tap on a row's status opens its statuses under it; a pick saves at once, with Undo (as the long-press).
+    private string? _statusFor;
+    private TaskBoardItem? StatusTask => _statusFor is { } id ? _tasks?.FirstOrDefault(item => item.Task.Id == id) : null;
+    private static string StatusAnchor(string id) => "mobile-task-status-" + string.Concat(id.Where(char.IsLetterOrDigit));
+    private void OpenStatus(TaskBoardItem item) { _held = null; _statusFor = item.Task.Id; }
+    private Task PickStatusAsync(string state) { var item = StatusTask; _statusFor = null; return item is null ? Task.CompletedTask : SetStateAsync(item, state); }
 
     // ── Long-press: the web's Status and Assignee columns ───────────────────────────────────────────────────
     private ElementReference _section;
@@ -154,7 +166,7 @@ public partial class TasksPage
         catch (Exception error) when (error is JSException or OperationCanceledException or JSDisconnectedException or ObjectDisposedException) { }
     }
     [JSInvokable]
-    public Task TaskHeld(string id) => InvokeAsync(() => { _held = _tasks?.Any(item => item.Task.Id == id) == true ? id : null; StateHasChanged(); });
+    public Task TaskHeld(string id) => InvokeAsync(() => { _statusFor = null; _held = _tasks?.Any(item => item.Task.Id == id) == true ? id : null; StateHasChanged(); });
 
     private async Task<bool> SaveAsync(string key, Func<Task> change, string failed, Func<Task> retry)
     {
@@ -251,8 +263,8 @@ public partial class TasksPage
     private bool BackRequested()
     {
         if (_creating) return false;
-        if (_held is not null || _filtersOpen || _assigning is not null)
-        { _ = InvokeAsync(() => { _held = null; _filtersOpen = false; _assigning = null; StateHasChanged(); }); return true; }
+        if (_held is not null || _statusFor is not null || _filtersOpen || _assigning is not null)
+        { _ = InvokeAsync(() => { _held = null; _statusFor = null; _filtersOpen = false; _assigning = null; StateHasChanged(); }); return true; }
         return false;
     }
 

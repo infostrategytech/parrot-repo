@@ -1,0 +1,95 @@
+/* ==== The chat's background, the same on the web and the phone (designer, 9 December 2026). ====
+   Each person picks it from the chat's options menu: Mist, the brand's soft wash at the top (the default); Dots, an
+   even faint grid; Doodles, a seller's line drawings; Plain, none. One stylesheet and one image serve both apps, so
+   the patterns can't drift apart. The web keeps the choice in the browser, the phone on the phone. */
+:root {
+  /* Missing from the token set: the backgrounds' tile sizes and strengths, the dot grid's spacing, and the picker's
+     small picture of each. */
+  --ds-chat-wallpaper-tile: 320px;
+  --ds-chat-wallpaper-strength: 0.07;
+  --ds-chat-mist-strength: 14%;
+  /* The dots are quiet (designer, 9 December 2026: at 18% they pulled the eye from the chat). */
+  --ds-chat-dot-strength: 10%;
+  --ds-chat-dot: 1px;
+  --ds-chat-dot-gap: 22px;
+  --ds-chat-swatch: 28px;
+  --ds-chat-swatch-dot-gap: 6px;
+  --ds-chat-mist: radial-gradient(140% 70% at 50% 0%, color-mix(in srgb, var(--colors-brand-primary) var(--ds-chat-mist-strength), transparent), transparent 72%);
+  --ds-chat-dots: radial-gradient(circle, color-mix(in srgb, var(--colors-text-primary) var(--ds-chat-dot-strength), transparent) var(--ds-chat-dot), transparent calc(var(--ds-chat-dot) + var(--ds-hairline)));
+  /* The reply area's fade-in at its top, where it meets the thread. */
+  --ds-chat-under-fade: linear-gradient(to bottom, transparent, var(--colors-surface-card) var(--spacing-lg));
+}
+
+/* ---- The web: the thread (ConversationTimeline) ---- */
+.conversation-timeline.bg-mist { background: var(--ds-chat-mist); }
+/* The pattern runs down behind the reply area too (designer, 9 December 2026: the dots stopped at the composer). The
+   reply area's fill hides the messages scrolling under it, so it draws the same pattern again, both lined up from the
+   bottom, fading in over the same gap its fill does. */
+.conversation-timeline:is(.bg-dots, .bg-doodles)::before,
+.conversation-timeline:is(.bg-dots, .bg-doodles) .conversation-timeline__composer::before { position: absolute; inset: 0; pointer-events: none; content: ""; }
+.conversation-timeline:is(.bg-dots, .bg-doodles) .conversation-timeline__composer::before { z-index: -1; }
+.conversation-timeline.bg-dots::before,
+.conversation-timeline.bg-dots .conversation-timeline__composer::before {
+  background-image: var(--ds-chat-dots);
+  background-position: 0 100%;
+  background-size: var(--ds-chat-dot-gap) var(--ds-chat-dot-gap);
+}
+.conversation-timeline.bg-dots .conversation-timeline__composer::before {
+  -webkit-mask: var(--ds-chat-under-fade);
+  mask: var(--ds-chat-under-fade);
+}
+.conversation-timeline.bg-doodles::before,
+.conversation-timeline.bg-doodles .conversation-timeline__composer::before {
+  background: var(--colors-text-primary);
+  opacity: var(--ds-chat-wallpaper-strength);
+  -webkit-mask: url("../images/chat-wallpaper.svg") repeat 0 100% / var(--ds-chat-wallpaper-tile);
+  mask: url("../images/chat-wallpaper.svg") repeat 0 100% / var(--ds-chat-wallpaper-tile);
+}
+.conversation-timeline.bg-doodles .conversation-timeline__composer::before {
+  -webkit-mask: url("../images/chat-wallpaper.svg") repeat 0 100% / var(--ds-chat-wallpaper-tile), var(--ds-chat-under-fade);
+  -webkit-mask-composite: source-in;
+  mask: url("../images/chat-wallpaper.svg") repeat 0 100% / var(--ds-chat-wallpaper-tile), var(--ds-chat-under-fade);
+  mask-composite: intersect;
+}
+
+/* ---- The phone: drawn on the frame, so it stays still while the messages scroll and runs on behind the reply box,
+   as WhatsApp's and Telegram's do. index.html sets data-chat-background before the first paint. ---- */
+.mobile-shell.is-conversation .mobile-frame { isolation: isolate; }
+html:is([data-chat-background="mist"], :not([data-chat-background])) .mobile-shell.is-conversation .mobile-frame {
+  background: var(--ds-chat-mist), var(--ds-mobile-page-background, var(--colors-surface-muted));
+}
+html:is([data-chat-background="dots"], [data-chat-background="doodles"]) .mobile-shell.is-conversation .mobile-frame::before {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none; content: "";
+}
+html[data-chat-background="dots"] .mobile-shell.is-conversation .mobile-frame::before {
+  background-image: var(--ds-chat-dots);
+  background-size: var(--ds-chat-dot-gap) var(--ds-chat-dot-gap);
+}
+html[data-chat-background="doodles"] .mobile-shell.is-conversation .mobile-frame::before {
+  background: var(--colors-text-primary);
+  opacity: var(--ds-chat-wallpaper-strength);
+  -webkit-mask: url("../images/chat-wallpaper.svg") repeat 0 0 / var(--ds-chat-wallpaper-tile);
+  mask: url("../images/chat-wallpaper.svg") repeat 0 0 / var(--ds-chat-wallpaper-tile);
+}
+
+/* ---- The picker: each option's small picture of itself, as the chat draws it ---- */
+.chat-background-swatch {
+  position: relative;
+  display: block;
+  width: var(--ds-chat-swatch);
+  height: var(--ds-chat-swatch);
+  overflow: hidden;
+  background-color: var(--colors-surface-muted);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-md);
+}
+.chat-background-swatch.is-mist { background-image: radial-gradient(140% 90% at 50% 0%, color-mix(in srgb, var(--colors-brand-primary) 30%, transparent), transparent 75%); }
+.chat-background-swatch.is-dots { background-image: radial-gradient(circle, color-mix(in srgb, var(--colors-text-primary) 30%, transparent) var(--ds-hairline), transparent calc(var(--ds-hairline) * 2)); background-size: var(--ds-chat-swatch-dot-gap) var(--ds-chat-swatch-dot-gap); }
+/* The drawings in the text colour, so they show in dark mode too. */
+.chat-background-swatch.is-doodles::after {
+  position: absolute; inset: 0; content: "";
+  background: var(--colors-text-primary);
+  opacity: 0.4;
+  -webkit-mask: url("../images/chat-wallpaper.svg") 0 0 / calc(var(--ds-chat-swatch) * 1.6);
+  mask: url("../images/chat-wallpaper.svg") 0 0 / calc(var(--ds-chat-swatch) * 1.6);
+}

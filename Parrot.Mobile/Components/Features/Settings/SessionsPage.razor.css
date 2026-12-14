@@ -1,9 +1,22 @@
 .sessions-page { display: grid; min-width: 0; gap: var(--spacing-xl); padding: var(--spacing-xl); overflow-wrap: anywhere; }
 .sessions-page header { display: grid; gap: var(--spacing-sm); }
-.sessions-page__list { display: grid; gap: var(--spacing-lg); }
-.sessions-page__device { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-lg); padding: var(--spacing-lg); background: var(--colors-surface-card); border-radius: var(--radius-radius-xl); }
-.sessions-page__identity { display: flex; flex: 1 1 12em; min-width: 0; align-items: flex-start; gap: var(--spacing-md); color: var(--colors-icon-secondary); }
-.sessions-page__words { display: grid; min-width: 0; justify-items: start; gap: var(--spacing-sm); color: var(--colors-text-primary); }
 .sessions-page ::deep .sessions-page__muted { color: var(--colors-text-secondary); }
-/* Let the action sit beside the device when space allows, and wrap before its text is squeezed. */
-.sessions-page__device ::deep .sessions-page__signout { margin-inline-start: auto; max-width: 100%; }
+.sessions-page ::deep .sessions-page__subtle { color: var(--colors-text-muted); }
+
+/* One quiet card per device (after Grey's): a grey mark, the device's name, when, and how it signed in; the sign-out
+   mark small and red on the right, centred on the card. */
+.sessions-page__list { display: grid; gap: var(--spacing-sm); }
+.sessions-page__device {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-md);
+    padding: var(--spacing-lg); background: var(--colors-surface-card); border-radius: var(--radius-radius-xl);
+    box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.sessions-page__mark {
+    display: grid; place-items: center; align-self: start; padding: var(--spacing-sm);
+    border-radius: var(--radius-radius-lg); color: var(--colors-icon-secondary); background: var(--colors-surface-muted);
+}
+.sessions-page__device.is-current .sessions-page__mark { color: var(--colors-icon-brand); background: var(--colors-accent-brand-subtle); }
+.sessions-page__words { display: grid; min-width: 0; gap: var(--spacing-2xs); color: var(--colors-text-primary); }
+.sessions-page__words ::deep h2, .sessions-page__words ::deep p { margin: var(--spacing-none); }
+/* Sign out all the others: a quiet red line at the end of the list, not a full-width button. */
+.sessions-page ::deep .sessions-page__all { justify-self: center; }

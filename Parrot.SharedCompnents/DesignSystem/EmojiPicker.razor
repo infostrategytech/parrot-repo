@@ -5,7 +5,7 @@
    recently first. The emoji are plain text, so each device draws them in its
    own style (Apple, Microsoft, Google). Opens upwards, for composers at the
    bottom of the screen; Escape and a click elsewhere close it. *@
-<div class="ds-emoji-picker" @onkeydown="OnKeyDown">
+<div class="ds-emoji-picker" @onkeydown="OnKeyDown" @ref="_root">
     <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="@TriggerClass"
             aria-label="Add emoji" title="Add emoji"
             aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")"
@@ -15,9 +15,13 @@
 
     @if (_open)
     {
+        @* In the browser's top layer, as the action menu is (designer, 9 December 2026: it stayed open on a click
+           elsewhere): inside the reply box, a box that is moved or measured as a container kept the click-away layer
+           to the box. Placed against the button, above it when there's no room below. *@
+        <div class="ds-emoji-picker__layer" popover="manual" @ref="_layer">
         @* The click-away layer, the documented exception to building from components. *@
-        <button type="button" class="ds-emoji-picker__dismiss" tabindex="-1" aria-hidden="true" @onclick="Close"></button>
-        <section class="ds-emoji-picker__panel" role="dialog" aria-label="Emoji">
+        <button type="button" class="ds-emoji-picker__dismiss" tabindex="-1" aria-hidden="true" data-float-dismiss @onclick="Close"></button>
+        <section class="ds-emoji-picker__panel" role="dialog" aria-label="Emoji" @ref="_panel">
             <div class="ds-emoji-picker__search">
                 <SearchField Value="@_query" ValueChanged="value => _query = value ?? string.Empty"
                              Placeholder="Search emoji" AriaLabel="Search emoji" AutoFocus />
@@ -42,6 +46,7 @@
                 }
             </div>
         </section>
+        </div>
     }
 </div>
 
@@ -77,9 +82,22 @@
         }
     }
 
+    private ElementReference _root, _layer, _panel;
+    private bool _placing;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_placing) return;
+        _placing = false;
+        try { await Interop.FloatMenuAsync(_layer, _root, _panel); }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
     private async Task ToggleAsync()
     {
         _open = !_open;
+        _placing = _open;
         _query = "";
         if (_open) _recent = await ReadRecentAsync();
     }

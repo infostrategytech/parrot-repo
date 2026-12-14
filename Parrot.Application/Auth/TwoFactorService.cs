@@ -58,7 +58,25 @@ public sealed class TwoFactorService(
     /// <summary>The least time between two codes for one sign-in (the apps wait 30 seconds before they offer one).</summary>
     public static readonly TimeSpan ResendGap = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// A password log-in in the app from a phone it doesn't know (no fingerprint log-in set up there): the same
+    /// emailed code, before the phone gets a session it could turn fingerprint log-in on with. Unlike a two-factor
+    /// sign-in, each resend sends a new code and the earlier ones stop working.
+    /// </summary>
+    public static readonly TimeSpan DeviceResendGap = TimeSpan.FromSeconds(55);
+
+    /// <summary>Why a sign-in is waiting for a code: the account has two-factor on, or the phone is new.</summary>
+    public const string TwoFactorReason = "two_factor";
+    public const string NewDeviceReason = "new_device";
+
     private const string SignInPurpose = "signin";
+    private const string DevicePurpose = "device";
+
+    // Sign-ins a code has finished, by nonce, so a code (or its challenge) can't finish a second one. The last few
+    // are enough: a challenge can't be finished later than SignInLimit after it started.
+    private const string UsedProvider = "Parrot.SignInCodes";
+    private const string UsedName = "used";
+    private const int UsedKept = 20;
     private const string SetupPurpose = "setup";
     private const string DisablePurpose = "disable";
 
@@ -79,15 +97,28 @@ public sealed class TwoFactorService(
         return Challenge(id, user, expires);
     }
 
+    /// <summary>A password log-in from a phone the account doesn't trust yet: emails a code the phone must enter first.</summary>
+    public async Task<TwoFactorChallengeResponse> StartNewDeviceAsync(ApplicationUser user)
+    {
+        (string id, DateTime expires) = await IssueAsync(user, DevicePurpose);
+        using (logger.BeginEntityScope("User", user.Id))
+        {
+            logger.LogInformation("New device: verification code sent. Email: {Email}", user.Email);
+        }
+
+        return Challenge(id, user, expires, NewDeviceReason);
+    }
+
     /// <summary>
     /// Emails a code again and answers with the challenge to finish with from now on: another
     /// <see cref="ChallengeLifetime"/>, up to <see cref="SignInLimit"/> from the sign-in. Codes already sent still work.
     /// </summary>
     public async Task<TwoFactorChallengeResponse> ResendSignInAsync(string? challengeId)
     {
-        Opened challenge = await OpenNoteAsync(challengeId, SignInPurpose);
+        Opened challenge = await OpenNoteAsync(challengeId, SignInPurpose, orDevice: true);
         ApplicationUser user = challenge.User;
         await RefuseIfLockedAsync(user, signingIn: true);
+        bool device = challenge.Purpose == DevicePurpose;
 
         DateTimeOffset now = clock.GetUtcNow();
         if (challenge.Resends >= MaxResends)
@@ -95,16 +126,24 @@ public sealed class TwoFactorService(
             throw TwoFactorException.TooManyResends();
         }
 
-        if (challenge.SentAt is { } sent && now - sent < ResendGap)
+        if (challenge.SentAt is { } sent && now - sent < (device ? DeviceResendGap : ResendGap))
         {
             throw TwoFactorException.ResendTooSoon();
         }
 
         DateTimeOffset started = challenge.StartedAt ?? now;
         DateTimeOffset expires = Min(now.Add(ChallengeLifetime), started.Add(SignInLimit));
-        string id = Protect(SignInPurpose, user.Id, challenge.Nonce, started, challenge.Resends + 1, now, expires);
+        // A new device gets a new code: the one it replaces stops working. A two-factor sign-in keeps its codes.
+        string nonce = device ? NewNonce() : challenge.Nonce;
+        string id = Protect(challenge.Purpose, user.Id, nonce, started, challenge.Resends + 1, now, expires);
 
-        if (!await SendCodeAsync(user, SignInPurpose, challenge.Nonce))
+        if (device)
+        {
+            // The challenge it replaces is over too, so the code sent with it can't finish the sign-in either.
+            await MarkUsedAsync(user, challenge.Nonce);
+        }
+
+        if (!await SendCodeAsync(user, challenge.Purpose, nonce))
         {
             // Said now, rather than left to look like an email that's slow to come.
             throw TwoFactorException.NotSent();
@@ -116,20 +155,40 @@ public sealed class TwoFactorService(
                 challenge.Resends + 1, MaxResends, user.Email);
         }
 
-        return Challenge(id, user, expires.UtcDateTime);
+        return Challenge(id, user, expires.UtcDateTime, device ? NewDeviceReason : TwoFactorReason);
     }
 
     /// <summary>The account whose sign-in the code finishes; the caller issues the session.</summary>
-    public async Task<ApplicationUser> VerifySignInAsync(string? challengeId, string? code)
+    public async Task<ApplicationUser> VerifySignInAsync(string? challengeId, string? code) =>
+        (await VerifyAnySignInAsync(challengeId, code)).User;
+
+    /// <summary>
+    /// The account whose sign-in the code finishes, and whether it was a new device's. A code finishes one sign-in:
+    /// sent again (the same code, or the same challenge with any code) it's refused, and logged.
+    /// </summary>
+    public async Task<(ApplicationUser User, bool NewDevice)> VerifyAnySignInAsync(string? challengeId, string? code)
     {
-        (ApplicationUser user, string nonce, _) = await OpenAsync(challengeId, SignInPurpose);
-        await CheckCodeAsync(user, SignInPurpose, nonce, code);
-        using (logger.BeginEntityScope("User", user.Id))
+        Opened challenge = await OpenNoteAsync(challengeId, SignInPurpose, orDevice: true);
+        ApplicationUser user = challenge.User;
+        bool device = challenge.Purpose == DevicePurpose;
+        if (await UsedAsync(user, challenge.Nonce))
         {
-            logger.LogInformation("Two-factor sign-in completed. Email: {Email}", user.Email);
+            await RefuseReuseAsync(user);
         }
 
-        return user;
+        await CheckCodeAsync(user, challenge.Purpose, challenge.Nonce, code);
+        if (!await MarkUsedAsync(user, challenge.Nonce))
+        {
+            // Another request finished it at the same moment.
+            await RefuseReuseAsync(user);
+        }
+
+        using (logger.BeginEntityScope("User", user.Id))
+        {
+            logger.LogInformation(device ? "New device verified. Email: {Email}" : "Two-factor sign-in completed. Email: {Email}", user.Email);
+        }
+
+        return (user, device);
     }
 
     // ---------------------------------------------------------------- Settings
@@ -262,7 +321,7 @@ public sealed class TwoFactorService(
 
     private async Task<(string Id, DateTime ExpiresAt)> IssueAsync(ApplicationUser user, string purpose)
     {
-        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        string nonce = NewNonce();
         DateTimeOffset now = clock.GetUtcNow();
         DateTimeOffset expires = now.Add(ChallengeLifetime);
         string id = Protect(purpose, user.Id, nonce, now, 0, now, expires);
@@ -277,9 +336,38 @@ public sealed class TwoFactorService(
             resends.ToString(System.Globalization.CultureInfo.InvariantCulture),
             sent.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)), expires);
 
+    private static string NewNonce() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+    private async Task<bool> UsedAsync(ApplicationUser user, string nonce) =>
+        (await users.GetAuthenticationTokenAsync(user, UsedProvider, UsedName))?.Split(' ').Contains(nonce, StringComparer.Ordinal) == true;
+
+    // False when it couldn't be saved: another request changed the account at the same moment (it may have used it).
+    private async Task<bool> MarkUsedAsync(ApplicationUser user, string nonce)
+    {
+        string[] kept = (await users.GetAuthenticationTokenAsync(user, UsedProvider, UsedName))?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        IdentityResult? saved = await users.SetAuthenticationTokenAsync(user, UsedProvider, UsedName,
+            string.Join(' ', kept.Append(nonce).TakeLast(UsedKept)));
+        return saved is not { Succeeded: false };
+    }
+
+    private async Task RefuseReuseAsync(ApplicationUser user)
+    {
+        using (logger.BeginEntityScope("User", user.Id))
+        {
+            logger.LogWarning("A sign-in code was used again and refused. Email: {Email}", user.Email);
+        }
+
+        if (audit is not null)
+        {
+            await audit.RecordForPersonAsync(user.Id, Parrot.Application.Audit.AuditActions.SignInCodeReused);
+        }
+
+        throw TwoFactorException.Expired(signingIn: true);
+    }
+
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
 
-    private sealed record Opened(ApplicationUser User, string Nonce, DateTimeOffset ExpiresAt, DateTimeOffset? StartedAt, int Resends, DateTimeOffset? SentAt);
+    private sealed record Opened(ApplicationUser User, string Purpose, string Nonce, DateTimeOffset ExpiresAt, DateTimeOffset? StartedAt, int Resends, DateTimeOffset? SentAt);
 
     // Who the challenge is for, if it's still good. A setup is only ever the signed-in account's own.
     private async Task<(ApplicationUser User, string Nonce, DateTime ExpiresAt)> OpenAsync(string? id, string purpose, string? ownerId = null)
@@ -288,7 +376,8 @@ public sealed class TwoFactorService(
         return (opened.User, opened.Nonce, opened.ExpiresAt.UtcDateTime);
     }
 
-    private async Task<Opened> OpenNoteAsync(string? id, string purpose, string? ownerId = null)
+    // orDevice: a sign-in's challenge may be a new device's as well as a two-factor one.
+    private async Task<Opened> OpenNoteAsync(string? id, string purpose, string? ownerId = null, bool orDevice = false)
     {
         bool signingIn = purpose == SignInPurpose;
         if (string.IsNullOrWhiteSpace(id))
@@ -317,7 +406,8 @@ public sealed class TwoFactorService(
 
         // Three parts: a challenge issued before resends were counted (still good until it expires); six: now.
         string[] parts = note.Split('\n');
-        if (parts.Length is not (3 or 6) || parts[0] != purpose || (ownerId is not null && parts[1] != ownerId))
+        bool purposeFits = parts.Length > 0 && (parts[0] == purpose || (orDevice && parts[0] == DevicePurpose));
+        if (parts.Length is not (3 or 6) || !purposeFits || (ownerId is not null && parts[1] != ownerId))
         {
             throw TwoFactorException.Expired(signingIn);
         }
@@ -336,18 +426,19 @@ public sealed class TwoFactorService(
         }
 
         ApplicationUser user = await users.FindByIdAsync(parts[1]) ?? throw TwoFactorException.Expired(signingIn);
-        if (signingIn && !user.TwoFactorEnabled)
+        if (signingIn && parts[0] == SignInPurpose && !user.TwoFactorEnabled)
         {
             // Turned off since (on another device): this sign-in started under rules that no longer hold.
             throw TwoFactorException.Expired(signingIn);
         }
 
-        return new Opened(user, parts[2], expires, started, resends, sent);
+        return new Opened(user, parts[0], parts[2], expires, started, resends, sent);
     }
 
     private async Task CheckCodeAsync(ApplicationUser user, string purpose, string nonce, string? raw)
     {
-        await RefuseIfLockedAsync(user, purpose == SignInPurpose);
+        bool signingIn = purpose is SignInPurpose or DevicePurpose;
+        await RefuseIfLockedAsync(user, signingIn);
 
         string? code = Digits(raw);
         bool right = code is not null && (IsDevelopmentCode(code)
@@ -364,7 +455,7 @@ public sealed class TwoFactorService(
 
             if (await users.IsLockedOutAsync(user))
             {
-                throw TwoFactorException.Locked(purpose == SignInPurpose);
+                throw TwoFactorException.Locked(signingIn);
             }
 
             throw TwoFactorException.WrongCode();
@@ -411,18 +502,21 @@ public sealed class TwoFactorService(
         }
 
         string code = DevelopmentCode() ?? await users.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider, Purpose(purpose, nonce));
-        bool signingIn = purpose == SignInPurpose;
+        bool newDevice = purpose == DevicePurpose;
+        bool signingIn = purpose == SignInPurpose || newDevice;
         bool disabling = purpose == DisablePurpose;
-        string subject = signingIn ? "Your Parrot sign-in code"
+        string subject = newDevice ? "Your Parrot code for a new device"
+            : signingIn ? "Your Parrot sign-in code"
             : disabling ? "Your Parrot code to turn off two-factor authentication"
             : "Your Parrot code to turn on two-factor authentication";
-        string lead = signingIn ? "Enter this code in Parrot to finish signing in:"
+        string lead = newDevice ? "Someone logged in to your Parrot account on a phone we don't know yet. Enter this code on that phone to finish logging in:"
+            : signingIn ? "Enter this code in Parrot to finish signing in:"
             : disabling ? "Enter this code in Parrot to turn off two-factor authentication:"
             : "Enter this code in Parrot to turn on two-factor authentication:";
         string warning = signingIn
             ? "If you didn't just sign in, someone has your password: change it now."
             : "If you didn't ask for this, someone may be signed in to your account: sign out your other devices in Settings › Security.";
-        string heading = signingIn ? "Finish signing in" : disabling ? "Turn off two-factor authentication" : "Turn on two-factor authentication";
+        string heading = newDevice ? "Verify this device" : signingIn ? "Finish signing in" : disabling ? "Turn off two-factor authentication" : "Turn on two-factor authentication";
         string body = $"""
             <h2>{heading}</h2>
             <p>{lead}</p>
@@ -474,8 +568,8 @@ public sealed class TwoFactorService(
         }
     }
 
-    private static TwoFactorChallengeResponse Challenge(string id, ApplicationUser user, DateTime expires) =>
-        new(id, EmailMethod, user.Email!, expires, CanUseRecoveryCode: false, [EmailMethod]);
+    private static TwoFactorChallengeResponse Challenge(string id, ApplicationUser user, DateTime expires, string reason = TwoFactorReason) =>
+        new(id, EmailMethod, user.Email!, expires, CanUseRecoveryCode: false, [EmailMethod], reason);
 
     private static string Purpose(string purpose, string nonce) => $"TwoFactor:{purpose}:{nonce}";
 

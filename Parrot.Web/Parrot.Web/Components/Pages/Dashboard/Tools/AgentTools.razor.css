@@ -48,3 +48,29 @@
 .agent-tools__intro { display: grid; gap: var(--spacing-xs); color: var(--colors-text-primary); }
 .agent-tools__intro ::deep .agent-tools__hint { color: var(--colors-text-muted); }
 .agent-tools.is-choosing ::deep .agent-tools__more { justify-self: start; }
+
+/* The agent page's note that a bookings agent has no booking tool yet: a quiet card like the status card above it
+   (the agent page's card: white, a hairline, large corners), its icon in a muted tile, the fix on the right. */
+.agent-tools__summary {
+  /* Gap in the token set: the icon tile, as the agent page's stat icons. */
+  --ds-agent-tools-icon: 42px;
+  display: flex; gap: var(--spacing-md); align-items: center;
+  margin-bottom: var(--spacing-lg); padding: var(--spacing-xl);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-2xl);
+  box-shadow: 0 var(--spacing-sm) var(--spacing-2xl) var(--colors-surface-shadow-diffuse);
+}
+.agent-tools__summary-icon {
+  display: grid; flex: none; place-items: center;
+  width: var(--ds-agent-tools-icon); height: var(--ds-agent-tools-icon);
+  color: var(--colors-accent-orange-text); background: var(--colors-accent-orange-subtle);
+  border-radius: var(--radius-radius-lg);
+}
+.agent-tools__summary-text { display: grid; flex: 1 1 auto; gap: var(--spacing-2xs); min-width: 0; }
+.agent-tools__summary-text ::deep strong { color: var(--colors-text-primary); }
+.agent-tools__summary-text ::deep small { color: var(--colors-text-muted); }
+@media (max-width: 760px) {
+  .agent-tools__summary { flex-wrap: wrap; }
+  .agent-tools__summary > ::deep .ds-button { margin-inline-start: calc(var(--ds-agent-tools-icon) + var(--spacing-md)); }
+}

@@ -38,6 +38,9 @@
   color: inherit;
   background: transparent;
   border: 0;
+  /* Clicks always land here, even when the trigger's container hides it until hover (an inbox row's ⋮):
+     otherwise the click-away layer inherits "pointer-events: none" and the menu cannot be dismissed. */
+  pointer-events: auto;
 }
 
 /* Placed by floatMenu; "right: 0" tells it to line up with the trigger's end edge. */
@@ -62,7 +65,9 @@
   visibility: hidden;
   animation: ds-action-menu-show var(--ds-action-menu-instant) var(--ds-motion-slow) forwards;
 }
-.ds-action-menu__menu[data-placed] { visibility: visible; animation: none; }
+/* Once placed it grows out of its trigger (app.css, ds-float-pop). */
+.ds-action-menu__menu[data-placed] { visibility: visible; animation: ds-float-pop var(--ds-motion-base) var(--ds-motion-enter); }
+@media (prefers-reduced-motion: reduce) { .ds-action-menu__menu[data-placed] { animation: ds-float-fade var(--ds-motion-base) ease; } }
 @keyframes ds-action-menu-show { to { visibility: visible; } }
 
 /* Title, dividers and footer — the parts of the Figma Menu (node 361:2262)

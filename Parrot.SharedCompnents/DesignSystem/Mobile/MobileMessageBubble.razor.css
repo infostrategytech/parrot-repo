@@ -1,72 +1,11 @@
-.mobile-message {
-  position: relative;
-  /* Phone bubble width has no Figma component token. Text retains the shared 16px Medium style. */
-  --ds-mobile-bubble-max: 88%;
-  display: grid;
-  justify-items: start;
-  align-self: flex-start;
-  max-width: var(--ds-mobile-bubble-max);
-  gap: var(--spacing-xs);
-}
+/* The phone Inbox's own parts: the reply cue, the ticks, a photo, Not sent. The bubble itself is MobileChatBubble's, which
+   declares the colours and sizes read here; each read names a fallback so the token check can see it resolve. */
 .mobile-message__reply-cue { position: absolute; inset-inline-start: 0; top: var(--spacing-lg); display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-full); background: var(--colors-surface-card); color: var(--colors-icon-secondary); opacity: var(--ds-mobile-reply-reveal, 0); pointer-events: none; }
-.mobile-message__bubble { touch-action: pan-y; }
-.mobile-message ::deep .mobile-message__accessible-reply:focus-visible { position: static; width: auto; height: auto; clip: auto; clip-path: none; overflow: visible; white-space: normal; min-height: var(--spacing-4xl); margin: 0; }
-.mobile-message__bubble { padding: var(--spacing-md) var(--spacing-lg); border: 0; border-radius: var(--radius-radius-2xl); border-start-start-radius: var(--radius-radius-xs); background: var(--colors-surface-card); color: var(--colors-text-primary); box-shadow: none; }
-.mobile-message__bubble { display: grid; gap: var(--spacing-sm); min-width: 0; }
-/* Thumbnail geometry has no Figma component token yet. */
-.mobile-message { --ds-mobile-chat-photo-max: 240px; }
-/* A photo keeps its square from the start (designer, 7 December 2026: nothing jumps while a picture loads), filled and
-   cropped like WhatsApp's; tapping it shows the whole picture. */
-.mobile-message ::deep .mobile-message__photo { padding: var(--spacing-none); display: block; width: min(100%, var(--ds-mobile-chat-photo-max)); min-width: var(--spacing-4xl); aspect-ratio: 1; border-radius: var(--radius-radius-lg); overflow: hidden; background: var(--colors-surface-muted); }
-.mobile-message ::deep .mobile-message__photo .ds-button__label { display: block; width: 100%; height: 100%; padding: var(--spacing-none); }
-.mobile-message ::deep .mobile-message__photo img { height: 100%; max-height: none; }
-.mobile-message img { display: block; width: 100%; max-height: var(--ds-mobile-chat-photo-max); object-fit: cover; border-radius: var(--radius-radius-lg); }
-.mobile-message ::deep .mobile-message__file { min-height: var(--spacing-4xl); max-width: 100%; color: inherit; white-space: normal; overflow-wrap: anywhere; padding: var(--spacing-sm); }
-/* Long-press opens the message's actions (Copy text among them), as iMessage does, so bubbles don't start a text
-   selection or a browser menu (designer, 13 November 2026). The bubble dips a little while held. */
-.mobile-message ::deep .mobile-message__text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.mobile-message__bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter); }
-.mobile-message__bubble.is-held { transform: scale(var(--ds-mobile-press-scale, .97)); }
-@media (prefers-reduced-motion: reduce) { .mobile-message__bubble { transition: none; } .mobile-message__bubble.is-held { transform: none; } }
-.mobile-message ::deep .mobile-message__meta { color: var(--colors-text-muted); padding-inline: var(--spacing-xs); }
-.mobile-message--own { align-self: flex-end; justify-items: end; }
-.mobile-message--own .mobile-message__bubble { border-start-start-radius: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-xs); background: var(--colors-brand-primary); color: var(--colors-brand-primary-foreground); box-shadow: none; }
-/* Same semantic pair as the web Inbox's is-ai bubble. No new palette/borders. */
-.mobile-message--agent .mobile-message__bubble { background: var(--colors-accent-brand-subtle); color: var(--colors-text-secondary); border: var(--ds-mobile-agent-outline) solid var(--colors-accent-brand-muted); box-shadow: 0 var(--spacing-2xs) var(--spacing-md) var(--colors-surface-shadow-diffuse); }
-/* The web bubble's soft lift as well (ConversationMessageItem), which is what holds the pale teal off the page. */
-/* The web bubble's brand outline, at half a pixel (designer, 15 November 2026), so Kora's pale bubble still shows on the
-   conversation's muted canvas in light mode. Missing from Figma: a sub-pixel hairline. */
-.mobile-message--agent { --ds-mobile-agent-outline: 0.5px; }
-.mobile-message--agent { grid-template-columns: minmax(0, 1fr) var(--spacing-3xl); column-gap: var(--spacing-sm); align-items: start; }
-/* The reply and the card it quotes, one column: both as wide as the wider of them, as on the web. */
-.mobile-message__body { display: grid; gap: var(--spacing-xs); justify-items: stretch; min-width: 0; }
-.mobile-message--agent .mobile-message__body { grid-column: 1; grid-row: 1; }
-.mobile-message__agent-heading--above { padding-inline: var(--spacing-xs); }
-.mobile-message--own .mobile-message__agent-heading--above { justify-content: flex-end; }
-.mobile-message__agent-avatar { grid-column: 2; grid-row: 1; align-self: start; display: inline-flex; }
-/* Several agents: the group is a button that lists them. Exactly the avatar's square, so the reply doesn't move; the
-   touch area reaches past it to a comfortable size without taking room. */
-.mobile-message ::deep .ds-button.mobile-message__agents {
-  grid-column: 2; grid-row: 1; align-self: start;
-  position: relative; inline-size: var(--spacing-3xl); block-size: var(--spacing-3xl); min-width: 0; min-height: 0;
-  padding: 0; border-radius: var(--radius-radius-full);
-}
-.mobile-message ::deep .ds-button.mobile-message__agents::after { content: ""; position: absolute; inset: calc(-1 * var(--spacing-sm)); }
-.mobile-message--agent ::deep .mobile-message__meta { grid-column: 1; grid-row: 2; }
-.mobile-message__agent-heading { display: flex; align-items: center; justify-content: flex-start; min-width: 0; }
-.mobile-message__agent-heading ::deep .mobile-message-author { color: var(--colors-text-secondary); }
-/* Photo messages hug their thumbnail; captions wrap to the image, never widen it. */
-.mobile-message--image { width: min(var(--ds-mobile-bubble-max), var(--ds-mobile-chat-photo-max)); }
-.mobile-message--image .mobile-message__body { width: 100%; }
-.mobile-message--image .mobile-message__bubble { width: 100%; box-sizing: border-box; padding: var(--spacing-xs); }
-.mobile-message--image ::deep .mobile-message__text { padding: var(--spacing-xs) var(--spacing-sm); }
-.mobile-message--image .mobile-message__agent-heading { padding: var(--spacing-xs) var(--spacing-sm); }
-.mobile-message--image ::deep .mobile-message__photo { width: 100%; }
-.mobile-message ::deep .ds-voice-note { --ds-voice-note-ink: currentColor; --ds-voice-note-rest: color-mix(in srgb, currentColor 35%, transparent); max-width: 100%; }
-/* A voice note's bubble has a set width, as WhatsApp's, so its bars have room (the bars fill it, not size it).
-   Missing token: the phone's voice-note bubble width. */
-.mobile-message { --ds-mobile-voice-note-width: 232px; }
-.mobile-message ::deep .ds-voice-note.is-fill { width: var(--ds-mobile-voice-note-width); max-width: 100%; }
-.mobile-message ::deep .ds-voice-note__play { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }
-
-/* A quote in your own (brand) bubble is a shade deeper than the bubble, so it shows in dark mode too (designer, 15 November 2026). */
+.mobile-message__tick { display: inline-flex; }
+.mobile-message__tick.is-failed { color: var(--colors-feedback-destructive-text); }
+.mobile-message__tick.is-read { color: var(--bubble-read, var(--colors-accent-blue-solid)); }
+.mobile-message img { display: block; width: 100%; max-height: var(--ds-mobile-chat-photo-max, var(--spacing-6xl)); object-fit: cover; border-radius: var(--radius-radius-lg); }
+.mobile-message__failed { color: var(--colors-feedback-destructive-text); }
+.mobile-message__bubble.is-media-only img { border-radius: 0; }
+.mobile-message__bubble.is-media-only .mobile-message__tick.is-read { color: var(--ds-bubble-read-on-photo, var(--p-color-sky-300)); }
+.mobile-message img { max-height: var(--ds-mobile-chat-photo-height, var(--spacing-6xl)); }

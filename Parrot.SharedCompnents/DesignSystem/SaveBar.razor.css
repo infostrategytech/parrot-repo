@@ -27,3 +27,16 @@
   .ds-save-bar__actions { flex: 1; }
   .ds-save-bar__actions ::deep .ds-button { flex: 1; }
 }
+
+/* It rises from the window's foot when something changes, and goes back down once saved or discarded (designer,
+   11 December 2026): ease-out both ways, quicker going. With reduced motion it only fades. */
+.ds-save-bar { animation: ds-save-bar-in var(--ds-motion-slow) var(--ds-motion-enter); }
+.ds-save-bar.is-leaving { animation: ds-save-bar-out var(--ds-motion-fast) var(--ds-motion-enter) forwards; }
+@keyframes ds-save-bar-in { from { opacity: 0; transform: translateY(calc(100% + var(--spacing-lg))); } }
+@keyframes ds-save-bar-out { to { opacity: 0; transform: translateY(calc(100% + var(--spacing-lg))); } }
+@keyframes ds-save-bar-fade-in { from { opacity: 0; } }
+@keyframes ds-save-bar-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ds-save-bar { animation-name: ds-save-bar-fade-in; }
+  .ds-save-bar.is-leaving { animation-name: ds-save-bar-fade-out; }
+}

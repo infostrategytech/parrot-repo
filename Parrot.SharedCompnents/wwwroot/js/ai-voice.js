@@ -80,6 +80,10 @@ export async function converse(session, targets, dotnet, names, options = {}) {
   conversation = await VoiceConversation.startSession({
     signedUrl: session.signedUrl,
     connectionType: "websocket",
+    // The library waits 3 seconds on Android before connecting, so a phone can switch its audio (to a headset). The call
+    // starts with the microphone muted and the AI speaking first, so that wait was only silence (designer, 8 December
+    // 2026: Talk to me took 11 seconds on the Pixel; 3 of them were this).
+    connectionDelay: { default: 0, android: 0 },
     dynamicVariables: session.dynamicVariables ?? {},
     overrides: session.firstMessage ? { agent: { firstMessage: session.firstMessage } } : undefined,
     // Final transcripts only (tentative ones go to onDebug), each once: the greeting included.

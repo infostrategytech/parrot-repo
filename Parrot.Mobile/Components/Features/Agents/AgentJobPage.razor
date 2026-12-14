@@ -81,6 +81,11 @@
         {
             <Toggle Stretch Checked="context.Settings.CanCheckOrders" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanCheckOrders = on)"
                     Label="Checks order status" Description="Tells customers where their order is." />
+            @* Placing the order itself (the web's switch, 10 December 2026): the cart and the payment link. It needs the
+               catalog, as on the web. *@
+            var orderLocked = Capabilities.CanManageCatalogAccess && !context.Settings.CanAccessProductsAndServices;
+            <Toggle Stretch Checked="context.Settings.CanPlaceOrders" Disabled="@orderLocked" CheckedChanged="on => SetAsync(context, on, () => context.Settings.CanPlaceOrders = on)"
+                    Label="Can place order" Description="@(orderLocked ? "Turn on Products & Services to allow placing orders." : "Builds the customer's cart and sends the payment link.")" />
         }
     </MobileGroup>
 

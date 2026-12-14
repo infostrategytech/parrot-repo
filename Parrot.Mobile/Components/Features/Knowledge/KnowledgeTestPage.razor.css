@@ -7,20 +7,15 @@
 }
 ::deep .knowledge-test__muted { color: var(--colors-text-muted); }
 .knowledge-test__loading { display: grid; gap: var(--spacing-md); }
-.knowledge-test__thread { display: flex; flex-direction: column; gap: var(--spacing-lg); margin: 0; padding: 0; list-style: none; }
-
-.knowledge-test__message { display: flex; gap: var(--spacing-sm); align-items: flex-start; max-width: var(--ds-mobile-bubble-max); }
-/* What's asked: on the right, in the brand's colour (as what you send in the Inbox). */
-.knowledge-test__message.is-customer { align-self: flex-end; }
-.knowledge-test__message.is-customer .knowledge-test__bubble { border-start-start-radius: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-xs); background: var(--colors-brand-primary); color: var(--colors-brand-primary-foreground); }
-/* The AI's reply: on the left, its mark beside it, in the Inbox's pale AI bubble. */
-.knowledge-test__message.is-ai { align-self: flex-start; }
-.knowledge-test__avatar { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-full); color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
+/* The phone Inbox's bubbles, shared (MobileChatBubble, designer, 11 December 2026): what's asked on the right, the AI's
+   reply on the left with its mark beside it. */
+.knowledge-test__thread { --ds-mobile-thread-gap: var(--spacing-lg); display: flex; flex-direction: column; gap: var(--spacing-lg); margin: 0; padding: 0; list-style: none; }
+.knowledge-test__thread > li { display: flex; flex-direction: column; }
+/* The robot, centred in its round tile (the bubble lays the face out as a flex box, so centre it that way too). */
+.knowledge-test__avatar { display: grid; place-items: center; align-items: center; justify-content: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-full); color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); }
 .knowledge-test__reply { display: grid; gap: var(--spacing-xs); justify-items: start; min-width: 0; }
-.knowledge-test__bubble { padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); border-start-start-radius: var(--radius-radius-xs); background: var(--colors-surface-card); color: var(--colors-text-primary); overflow-wrap: anywhere; }
-.knowledge-test__message.is-ai .knowledge-test__bubble { background: var(--colors-accent-brand-subtle); color: var(--colors-text-secondary); }
 /* Doesn't know: a plain card, so it reads as a gap to fill, not an answer. */
-.knowledge-test__message.is-ai .knowledge-test__bubble.is-unknown { background: var(--colors-surface-card); color: var(--colors-text-secondary); }
+.knowledge-test__thread ::deep .mobile-message__bubble.is-unknown { --bubble-bg: var(--colors-surface-card); --bubble-ink: var(--colors-text-secondary); }
 .knowledge-test__reply ::deep .knowledge-test__used-toggle { margin-inline-start: calc(var(--spacing-sm) * -1); color: var(--colors-text-secondary); }
 
 /* What it used: a quiet card of the details, each with its section's mark and name. */

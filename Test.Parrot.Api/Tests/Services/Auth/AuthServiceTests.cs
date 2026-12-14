@@ -85,7 +85,7 @@ public class AuthServiceTests
     // only when the environment says Development as well.
     private readonly FakeAuthSessionRepository _sessions = new();
 
-    private AuthService CreateSut(IOptions<EmailSettings> emailSettings) =>
+    private AuthService CreateSut(IOptions<EmailSettings> emailSettings, IAuthClientContext? client = null) =>
         new AuthService(
             _userManagerMock.Object,
             _passwordHasherMock.Object,
@@ -97,13 +97,14 @@ public class AuthServiceTests
             Options.Create(new AuthSettings { DevelopmentVerificationCode = "222222", CheckBreachedPasswords = false }),
             _loggerMock.Object,
             _envMock.Object,
-            AuthSessionFixture.Sessions(_sessions),
-            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object),
+            AuthSessionFixture.Sessions(_sessions, client: client),
+            TwoFactorFixture.Service(_userManagerMock.Object, _emailServiceMock.Object, _envMock.Object, protection: _protection),
             _unitOfWork,
             Devices,
             _audit);
 
     private readonly RecordingUnitOfWork _unitOfWork = new();
+    private readonly Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider _protection = new();
     private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
     private readonly FakeTrustedDeviceRepository _devices = new();
@@ -1682,5 +1683,111 @@ public class AuthServiceTests
         Assert.Single(_sessions.Sessions);
         _userManagerMock.Verify(m => m.AddLoginAsync(It.Is<ApplicationUser>(u => u.Id == "new-user"),
             It.Is<UserLoginInfo>(l => l.LoginProvider == "Google" && l.ProviderKey == "google-key")), Times.Once);
+    }
+
+    // ---------------------------------------------------------------------------
+    // A new phone (password log-in in the app without fingerprint log-in for the account)
+    // ---------------------------------------------------------------------------
+
+    private AuthService App => CreateSut(EmailOptions(), new FixedAuthClient("mobile", "Pixel 8"));
+
+    // Identity's email codes, each challenge its own, and the store a used code is kept in.
+    private ApplicationUser PhoneUser(Dictionary<string, string> codes)
+    {
+        ApplicationUser user = CreateUser(emailConfirmed: true);
+        Dictionary<string, string> tokens = [];
+        _userManagerMock.Setup(m => m.FindByEmailAsync(user.Email!)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        _userManagerMock.Setup(m => m.CheckPasswordAsync(user, "Right-pass-1")).ReturnsAsync(true);
+        _userManagerMock.Setup(m => m.GenerateUserTokenAsync(user, TokenOptions.DefaultEmailProvider, It.IsAny<string>()))
+            .ReturnsAsync((ApplicationUser _, string _, string purpose) => codes[purpose] = $"{300001 + codes.Count}");
+        _userManagerMock.Setup(m => m.VerifyUserTokenAsync(user, TokenOptions.DefaultEmailProvider, It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((ApplicationUser _, string _, string purpose, string code) => codes.GetValueOrDefault(purpose) == code);
+        _userManagerMock.Setup(m => m.GetAuthenticationTokenAsync(user, It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((ApplicationUser _, string p, string n) => tokens.GetValueOrDefault(p + n));
+        _userManagerMock.Setup(m => m.SetAuthenticationTokenAsync(user, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
+            .Callback((ApplicationUser _, string p, string n, string? v) => tokens[p + n] = v!)
+            .ReturnsAsync(IdentityResult.Success);
+        _userManagerMock.Setup(m => m.ResetAccessFailedCountAsync(user)).ReturnsAsync(IdentityResult.Success);
+        _workspaces.Seed(user.Id, user.Id, name: "First");
+        return user;
+    }
+
+    [Fact]
+    public async Task In_the_app_a_password_from_a_new_phone_gets_no_session_until_the_emailed_code()
+    {
+        Dictionary<string, string> codes = [];
+        ApplicationUser user = PhoneUser(codes);
+        AuthService app = App;
+
+        TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+            app.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "Right-pass-1" }));
+
+        Assert.Equal(TwoFactorService.NewDeviceReason, required.Challenge.Reason);
+        Assert.Empty(_sessions.Sessions);
+        _emailServiceMock.Verify(e => e.SendEmailAsync(user.Email!, "Your Parrot code for a new device", It.IsAny<string>()), Times.Once);
+
+        AuthResponse response = await app.CompleteTwoFactorSignInAsync(new TwoFactorVerifyRequest(required.Challenge.Id, codes.Values.Single()));
+
+        Assert.Equal(user.Id, response.UserId);
+        Assert.True(Assert.Single(_sessions.Sessions).DeviceVerified);
+        Assert.Equal("a code emailed to a new device", _audit.Single(AuditActions.SignedIn).Detail);
+    }
+
+    [Fact]
+    public async Task In_the_app_a_phone_with_fingerprint_log_in_for_the_account_goes_straight_in()
+    {
+        ApplicationUser user = PhoneUser([]);
+        (_, string token) = await Devices.RegisterAsync(user.Id);
+
+        AuthResponse response = await App.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "Right-pass-1", DeviceToken = token });
+
+        Assert.Equal(user.Id, response.UserId);
+        Assert.True(Assert.Single(_sessions.Sessions).DeviceVerified);
+        _emailServiceMock.Verify(e => e.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task In_the_app_another_accounts_or_an_ended_phone_token_is_a_new_phone()
+    {
+        ApplicationUser user = PhoneUser([]);
+        (_, string someoneElses) = await Devices.RegisterAsync("someone-else");
+        (_, string ended) = await Devices.RegisterAsync(user.Id);
+        await Devices.ForgetAsync(ended, "turned_off");
+
+        foreach (string? token in new[] { someoneElses, ended, "garbage", null })
+        {
+            TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+                App.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "Right-pass-1", DeviceToken = token }));
+            Assert.Equal(TwoFactorService.NewDeviceReason, required.Challenge.Reason);
+        }
+
+        Assert.Empty(_sessions.Sessions);
+    }
+
+    [Fact]
+    public async Task In_the_app_with_two_factor_on_a_new_phone_gets_one_code_not_two()
+    {
+        Dictionary<string, string> codes = [];
+        ApplicationUser user = PhoneUser(codes);
+        user.TwoFactorEnabled = true;
+
+        TwoFactorRequiredException required = await Assert.ThrowsAsync<TwoFactorRequiredException>(() =>
+            App.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "Right-pass-1" }));
+        Assert.Equal(TwoFactorService.NewDeviceReason, required.Challenge.Reason);
+
+        await App.CompleteTwoFactorSignInAsync(new TwoFactorVerifyRequest(required.Challenge.Id, codes.Values.Single()));
+        Assert.True(Assert.Single(_sessions.Sessions).DeviceVerified);
+    }
+
+    [Fact]
+    public async Task On_the_web_a_password_still_signs_in_but_the_session_cant_make_a_phone_trusted()
+    {
+        ApplicationUser user = PhoneUser([]);
+
+        AuthResponse response = await _sut.LoginAsync(new LoginRequest { Identifier = user.Email!, Password = "Right-pass-1" });
+
+        Assert.Equal(user.Id, response.UserId);
+        Assert.False(Assert.Single(_sessions.Sessions).DeviceVerified);
     }
 }

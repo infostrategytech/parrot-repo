@@ -2,6 +2,7 @@
 @layout MainLayout
 @implements IDisposable
 @inject IServiceProvider Services
+@inject MobileHostState Host
 @inject IMobileProfile Profile
 @inject MobileAuthSession Session
 @inject NavigationManager Nav
@@ -13,7 +14,7 @@
         <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@Title</Typography>
         @if (Factor?.CanManage == true)
         {
-            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="factor-page__muted">@Description</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="factor-page__muted">@Description</Typography>
         }
     </header>
     @if (Factor?.CanManage != true)
@@ -71,26 +72,22 @@
                        Error="@(_proofError is not null)" HelperText="@_proofError" HelperTextStyle="TextStyle.Small12Medium" />
             }
             @if (_error is not null) { <InlineError Message="@_error" /> }
-            @if (!_replace)
-            {
-                <Button Type="ButtonType.Submit" FullWidth Busy="_busy" disabled="@_busy" Variant="@(SelectedEnabled ? ButtonVariant.Destructive : ButtonVariant.Primary)">
-                    @(_app ? (SelectedEnabled ? "Remove authenticator app" : "Get setup key") : SelectedEnabled ? (AsksPassword ? "Turn off email codes" : "Email me a code to turn it off") : "Send verification code")
-                </Button>
-            }
         </form>
     }
 </section>
 <SectionContent SectionName="mobile-footer">
-    @if (Factor?.CanManage == true && (_phase == Phase.Codes || (_replace && _phase == Phase.Password)))
+    @if (Factor?.CanManage == true && (_phase == Phase.Codes || _phase == Phase.Password))
     {
-        <MobileActionBar Label="Recovery codes">
+        <MobileActionBar Label="@(_phase == Phase.Codes || _replace ? "Recovery codes" : "Two-factor authentication")">
             @if (_phase == Phase.Codes)
             {
                 <Button FullWidth disabled="@(!_saved)" @onclick="Done">Done</Button>
             }
             else
             {
-                <MobileKeepKeyboard><Button FullWidth Type="ButtonType.Submit" form="factor-form" Busy="_busy" disabled="_busy">Get new codes</Button></MobileKeepKeyboard>
+                <MobileKeepKeyboard><Button FullWidth Type="ButtonType.Submit" form="factor-form" Busy="_busy" disabled="_busy" Variant="@(!_replace && SelectedEnabled ? ButtonVariant.Destructive : ButtonVariant.Primary)">
+                    @(_replace ? "Get new codes" : (_app ? (SelectedEnabled ? "Remove authenticator app" : "Get setup key") : SelectedEnabled ? (AsksPassword ? "Turn off email codes" : "Email me a code to turn it off") : "Send verification code"))
+                </Button></MobileKeepKeyboard>
             }
         </MobileActionBar>
     }
@@ -101,7 +98,7 @@
         <div class="factor-page__form">
             <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>Two-factor authentication stays on. You won’t see these recovery codes again.</Typography>
             <Button FullWidth @onclick="@(() => _target = null)">Back to codes</Button>
-            <Button FullWidth Variant="ButtonVariant.Secondary" @onclick="Leave">Leave without saving</Button>
+            <Button FullWidth Variant="ButtonVariant.Secondary" Destructive @onclick="Leave">Leave without saving</Button>
         </div>
     </MobileSheet>
 </SectionContent>
@@ -140,6 +137,7 @@
     // The signed-in address is where codes go; the profile has it too where the profile is connected.
     protected override async Task OnInitializedAsync()
     {
+        Host.BackRequested += BackRequested;
         _email = (await Profile.ReadAsync())?.Email ?? Session.Email;
         if (Factor is { CanManage: true } factor) await factor.LoadAsync(_life.Token);
     }
@@ -248,5 +246,13 @@
     }
     private void Leave() { if (_target is { } target) { _leave = true; _target = null; Nav.NavigateTo(target, replace: true); } }
     private void Done() { _finished = true; Nav.NavigateTo(MobileRoutes.Security, replace: true); }
-    public void Dispose() { _life.Cancel(); _life.Dispose(); Factor?.CancelSetup(); _setup = null; _proof = _password = null; _codes = []; }
+    // Android Back on "Leave without saving your codes?" is staying, as the sheet's close is.
+    private bool BackRequested()
+    {
+        if (_target is null) return false;
+        _ = InvokeAsync(() => { _target = null; StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose() { Host.BackRequested -= BackRequested; _life.Cancel(); _life.Dispose(); Factor?.CancelSetup(); _setup = null; _proof = _password = null; _codes = []; }
 }

@@ -64,7 +64,8 @@
 .product-page__part ::deep .product-page__add-variant { justify-self: start; margin-inline-start: calc(var(--spacing-sm) * -1); }
 
 .product-page__end { display: grid; justify-items: start; gap: var(--spacing-lg); }
-.product-page__end ::deep .product-page__delete { margin-inline-start: calc(var(--spacing-sm) * -1); color: var(--colors-text-destructive); }
+/* Delete item stands on its own at the foot, centred under the form (designer, 9 December 2026). */
+.product-page__end ::deep .product-page__delete { justify-self: center; }
 /* The browser preview's file picker: in the page so it can be opened, never seen. */
 /* The three-way switches (price, availability) share the width; on the smallest phones a long choice ("Price on
    request") wraps onto two lines rather than pushing past the screen. */

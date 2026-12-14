@@ -1,16 +1,15 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
 
-@* Name-and-describe before saving, in Aurora's Dialog. *@
+@* Name-and-describe before saving: a form, so the shared ContentModal (designer, 11 December 2026). *@
 
-<Dialog Open="Open"
-        Title="Name your playbook"
-        ConfirmLabel="Save playbook"
-        ConfirmDisabled="@string.IsNullOrWhiteSpace(_name)"
-        OnConfirm="Confirm"
-        OnCancel="OnCancel">
-    <GlyphContent><Icon Name="IconName.RiBookOpenFill" Size="IconSize.Md" /></GlyphContent>
-    <Body>
-        <p>Give this playbook a name and description so you can easily identify what this automation does.</p>
+<ContentModal Open="Open"
+              Title="Name your playbook"
+              Subtitle="Give this playbook a name and description so you can easily identify what this automation does."
+              QuietText
+              CloseOnBackdrop
+              OnClose="OnCancel"
+              OnSubmit="Confirm">
+    <ChildContent>
         <div class="save-playbook__fields">
             <Input FloatingLabel="Playbook name"
                    HelperText="e.g. Order food, Book appointment"
@@ -25,8 +24,12 @@
                           @oninput="e => _desc = e.Value?.ToString() ?? string.Empty"></textarea>
             </label>
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="OnCancel">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" disabled="@string.IsNullOrWhiteSpace(_name)">Save playbook</Button>
+    </Footer>
+</ContentModal>
 
 @code {
     [Parameter] public bool Open { get; set; }
@@ -49,5 +52,9 @@
         _wasOpen = Open;
     }
 
-    private async Task Confirm() => await OnSave.InvokeAsync(new PlaybookSaveArgs(_name ?? string.Empty, _desc));
+    private async Task Confirm()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) return;
+        await OnSave.InvokeAsync(new PlaybookSaveArgs(_name ?? string.Empty, _desc));
+    }
 }

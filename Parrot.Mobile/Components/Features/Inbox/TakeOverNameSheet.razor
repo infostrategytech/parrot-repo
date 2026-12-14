@@ -1,6 +1,7 @@
 @namespace Parrot.Mobile.Components.Features.Inbox
 @implements IDisposable
 @inject IMobileProfile Profile
+@inject MobileHostState Host
 
 @* Asked once, when someone whose account has no name takes over from the AI (designer, 7 December 2026): the team sees
    who is replying by name, and without one they'd see an email address. The web's name card on the phone's sheet: the
@@ -57,5 +58,15 @@
         finally { _saving = false; }
     }
 
-    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+    protected override void OnInitialized() => Host.BackRequested += BackRequested;
+
+    // Android Back closes an open sheet first, as everywhere else in the app.
+    private bool BackRequested()
+    {
+        if (!Open) return false;
+        _ = InvokeAsync(Close);
+        return true;
+    }
+
+    public void Dispose() { Host.BackRequested -= BackRequested; _life.Cancel(); _life.Dispose(); }
 }

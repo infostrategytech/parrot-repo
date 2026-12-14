@@ -112,17 +112,18 @@
                     @if (_phase is Phase.Listening or Phase.Finishing && (_said.Length > 0 || _interim.Length > 0))
                     {
                         @* What they're saying, filling in as they talk; the unfinished part quieter. *@
-                        <li class="job-editor__msg is-owner is-live">
-                            <div class="job-editor__bubble">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@_said<span class="job-editor__interim">@(_said.Length > 0 && _interim.Length > 0 ? " " : null)@_interim</span></Typography>
-                            </div>
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Team" Side="ChatBubbleSide.End" Continued="@(_messages.LastOrDefault()?.Who == Who.Owner)">
+                                <Words>@_said<span class="job-editor__interim">@(_said.Length > 0 && _interim.Length > 0 ? " " : null)@_interim</span></Words>
+                            </ChatBubble>
                         </li>
                     }
                     @if (_phase == Phase.Thinking)
                     {
-                        <li class="job-editor__msg is-agent">
-                            <span class="job-editor__face"><AgentFace Look="@Mascot" State="PresenceAvatarState.Thinking" Reactive /></span>
-                            <div class="job-editor__bubble is-typing" aria-label="@($"{Name} is thinking")"><i></i><i></i><i></i></div>
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Typing TypingLabel="@($"{Name} is thinking")" Continued="@(_messages.LastOrDefault()?.Who == Who.Agent)">
+                                <Face><span class="message-bubble__ai-face"><AgentFace Look="@Mascot" State="PresenceAvatarState.Thinking" Reactive /></span></Face>
+                            </ChatBubble>
                         </li>
                     }
                 </ol>
@@ -631,58 +632,68 @@
                 </li>
                 break;
             case Who.Owner:
-                <li class="job-editor__msg is-owner">
-                    <div class="job-editor__sent">
+                @* The Inbox's bubbles (designer, 11 December 2026): you on the right, the agent on the left; files in the
+                   bubble, above the words, as the Inbox draws them. *@
+                <li>
+                    <ChatBubble Tone="ChatBubbleTone.Team" Side="ChatBubbleSide.End" Text="@message.Text" Continued="@Follows(message)" GroupEnd="@Ends(message)"
+                                BoxClass="@(message.Files.Count > 0 ? "has-media" : null)">
                         @if (message.Files.Count > 0)
                         {
-                            <ul class="job-editor__files" aria-label="Attached files">
+                            <ul class="job-editor__files is-sent" aria-label="Attached files">
                                 @foreach (var file in message.Files)
                                 {
                                     <li><FileChip Name="@file.Name" Size="file.Size" Preview="@file.Preview" /></li>
                                 }
                             </ul>
                         }
-                        @if (message.Text.Length > 0)
-                        {
-                            <div class="job-editor__bubble">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@message.Text</Typography>
-                            </div>
-                        }
-                    </div>
+                    </ChatBubble>
                 </li>
                 break;
             default:
                 if (message.Text.Length == 0 && message.Check is not { Done: true }) break;
-                <li class="job-editor__msg is-agent">
-                    <span class="job-editor__face"><AgentFace Look="@Mascot" /></span>
-                    <div class="job-editor__reply">
-                        @if (message.Text.Length > 0 && message == _speaking && _phase == Phase.Speaking)
-                        {
-                            @* Said aloud now: each word lights as it is said. *@
-                            <div class="job-editor__bubble is-speaking" @ref="_caption">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>
-                                    @foreach (var (word, at) in Spoken(message.Text))
-                                    {
-                                        <span data-at="@at">@(word + " ")</span>
-                                    }
-                                </Typography>
-                            </div>
-                        }
-                        else if (message.Text.Length > 0)
-                        {
-                            <div class="job-editor__bubble">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@message.Text</Typography>
-                            </div>
-                        }
-                        @if (message.Check is { Done: true } check)
-                        {
-                            @Approved(check)
-                        }
-                    </div>
+                <li>
+                    @if (message.Text.Length > 0 && message == _speaking && _phase == Phase.Speaking)
+                    {
+                        @* Said aloud now: each word lights as it is said. *@
+                        <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="AgentFaceNow" Continued="@Follows(message)" GroupEnd="@Ends(message)" Below="@ApprovedBelow(message)">
+                            <Words><span class="job-editor__caption" @ref="_caption">@foreach (var (word, at) in Spoken(message.Text)) { <span data-at="@at">@(word + " ")</span> }</span></Words>
+                        </ChatBubble>
+                    }
+                    else if (message.Text.Length > 0)
+                    {
+                        <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="AgentFaceNow" Text="@message.Text" Continued="@Follows(message)" GroupEnd="@Ends(message)" Below="@ApprovedBelow(message)" />
+                    }
+                    else if (message.Check is { Done: true } check)
+                    {
+                        <div class="job-editor__reply is-alone">@Approved(check)</div>
+                    }
                 </li>
                 break;
         }
     };
+
+    // The agent's face beside its bubbles, as in the Inbox.
+    private RenderFragment AgentFaceNow => @<span class="message-bubble__ai-face"><AgentFace Look="@Mascot" /></span>;
+
+    // A topic it confirmed, under its words.
+    private RenderFragment? ApprovedBelow(Message message) => message.Check is { Done: true } check ? ApprovedUnder(check) : null;
+    private RenderFragment ApprovedUnder(TopicCheck check) => __builder =>
+    {
+        <div class="job-editor__reply">@Approved(check)</div>
+    };
+
+    // A run, as the Inbox groups one: the same speaker's messages together, its face and name once.
+    private bool Follows(Message message)
+    {
+        var at = _messages.IndexOf(message);
+        return at > 0 && _messages[at - 1].Who == message.Who;
+    }
+
+    private bool Ends(Message message)
+    {
+        var at = _messages.IndexOf(message);
+        return at < 0 || at == _messages.Count - 1 || _messages[at + 1].Who != message.Who;
+    }
 
     // A topic approved: what was given, to read.
     private RenderFragment Approved(TopicCheck check) => __builder =>

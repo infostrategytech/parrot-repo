@@ -157,11 +157,8 @@ public sealed class AuditTrail(
                 return;
             }
 
-            string name = string.IsNullOrWhiteSpace(agentName) ? "AI agent" : agentName.Trim();
-            AuditEvent e = Make(workspace.OwnerId, workspaceId, null, name, null, action, subject, detail, changes, LinkFor(action));
-            e.ActorKind = AuditActorKinds.Agent;
-            // Kept apart from people's ids, so the Who filter never mixes an agent up with a person.
-            e.ActorId = Clip($"agent:{(string.IsNullOrWhiteSpace(agentId) ? name : agentId.Trim())}", 200);
+            AuditEvent e = Make(workspace.OwnerId, workspaceId, null, AgentName(agentName), null, action, subject, detail, changes, LinkFor(action));
+            AsAgent(e, agentId);
             await store.AddAsync([e], ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -173,8 +170,8 @@ public sealed class AuditTrail(
     /// <summary>
     /// An event another service saw happen (the catalog's item changes), logged under its own id and time and as
     /// coming from the app it said. Logged once however often it's delivered. The workspace's owner gets it; when
-    /// the workspace isn't known here, <paramref name="import"/>'s owner does. An actor who isn't a person here (a
-    /// service's token) is logged as yára.
+    /// the workspace isn't known here, <paramref name="import"/>'s owner does. An agent (Omni-AI's events) is logged as
+    /// the agent; any other actor who isn't a person here (a service's token) as yára.
     /// </summary>
     public async Task RecordImportedAsync(AuditImport import, CancellationToken ct = default)
     {
@@ -202,6 +199,13 @@ public sealed class AuditTrail(
             e.OccurredAt = DateTime.SpecifyKind(import.OccurredAt, DateTimeKind.Utc);
             e.Client = ClientOf(import.Client);
             e.Device = Clip(import.Device, 120);
+            if (import.AgentId is not null || import.AgentName is not null)
+            {
+                e.ActorName = Clip(AgentName(import.AgentName), 200)!;
+                e.ActorRole = null;
+                AsAgent(e, import.AgentId);
+            }
+
             await store.AddAsync([e], ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -415,6 +419,15 @@ public sealed class AuditTrail(
         "bookings" => "/dashboard/inbox",
         _ => null,
     };
+
+    private static string AgentName(string? name) => string.IsNullOrWhiteSpace(name) ? "AI agent" : name.Trim();
+
+    private static void AsAgent(AuditEvent e, string? agentId)
+    {
+        e.ActorKind = AuditActorKinds.Agent;
+        // Kept apart from people's ids, so the Who filter never mixes an agent up with a person.
+        e.ActorId = Clip($"agent:{(string.IsNullOrWhiteSpace(agentId) ? e.ActorName : agentId.Trim())}", 200);
+    }
 
     private static string? Clip(string? value, int max) =>
         value is null ? null : value.Length <= max ? value : value[..max];

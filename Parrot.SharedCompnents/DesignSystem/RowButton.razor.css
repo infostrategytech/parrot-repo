@@ -6,6 +6,8 @@
   background: transparent;
   border: 0;
   cursor: pointer;
+  /* The hover tint eases in rather than snapping; fast, since rows are passed over many times a day. */
+  transition: background-color var(--ds-motion-fast) ease;
 }
 .ds-row-button:where(:hover:not(:disabled)) { background: var(--colors-interaction-hover); }
 .ds-row-button:where(:disabled) { cursor: not-allowed; }

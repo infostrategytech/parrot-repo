@@ -82,8 +82,14 @@ public sealed class MobileApiSession
     public event Action? Refused;
     public event Action? Changed;
 
-    /// <summary>A sign-in waiting for its emailed code: the challenge to finish it with, and where the code went.</summary>
-    public sealed record TwoFactorChallenge(string Id, string Email);
+    /// <summary>
+    /// A sign-in waiting for its emailed code: the challenge to finish it with, where the code went, and why: the
+    /// account has two-factor on, or this phone is new to it (<see cref="NewDevice"/>).
+    /// </summary>
+    public sealed record TwoFactorChallenge(string Id, string Email, string Reason = "two_factor")
+    {
+        public bool NewDevice => Reason == "new_device";
+    }
 
     private TwoFactorChallenge? _pendingTwoFactor;
 
@@ -108,8 +114,9 @@ public sealed class MobileApiSession
         {
             var id = challenge.TryGetProperty("id", out var idValue) && idValue.ValueKind == JsonValueKind.String ? idValue.GetString() : null;
             var email = challenge.TryGetProperty("email", out var emailValue) && emailValue.ValueKind == JsonValueKind.String ? emailValue.GetString() : null;
+            var reason = challenge.TryGetProperty("reason", out var reasonValue) && reasonValue.ValueKind == JsonValueKind.String ? reasonValue.GetString() : null;
             if (string.IsNullOrEmpty(id)) return new(null, MobileSignInProblem.Unexpected);
-            lock (_gate) _pendingTwoFactor = new(id, email ?? "");
+            lock (_gate) _pendingTwoFactor = new(id, email ?? "", reason ?? "two_factor");
             return new(null, MobileSignInProblem.TwoFactorRequired, Email: email);
         }
         if (session?.TwoFactor is { ValueKind: not JsonValueKind.Null })
@@ -215,9 +222,44 @@ public sealed class MobileApiSession
         }
 
         var response = await Http.SafeSendAsync(request, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.Unauthorized &&
-            (expectedSession is null || ReferenceEquals(Current, expectedSession))) Refused?.Invoke();
+        var ours = expectedSession is null || ReferenceEquals(Current, expectedSession);
+        if (response.StatusCode == HttpStatusCode.Unauthorized && ours) Refused?.Invoke();
+        else if (ours && await TokenTurnedAwayAsync(request, response, cancellationToken))
+        {
+            // The API no longer takes this token (it ran out, or the session was renewed or ended elsewhere): renew it
+            // and ask again; only a session that can't be renewed signs the person out, as a 401 does.
+            // A request with a body isn't sent twice: it fails once, and the next one goes with the new token.
+            if (!await RenewAsync(cancellationToken)) Refused?.Invoke();
+            else if (request.Content is null && Current is { } renewed)
+            {
+                using var again = new HttpRequestMessage(request.Method, request.RequestUri);
+                foreach (var header in request.Headers) again.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                again.Headers.Authorization = new AuthenticationHeaderValue("Bearer", renewed.Token);
+                var retried = await Http.SafeSendAsync(again, cancellationToken);
+                if (!await TokenTurnedAwayAsync(again, retried, cancellationToken)) { response.Dispose(); return retried; }
+                retried.Dispose();
+                Refused?.Invoke();
+            }
+        }
         return response;
+    }
+
+    /// <summary>
+    /// The API answers a signed-in request whose token it doesn't accept with 404 {"message":"Not found."} rather than
+    /// 401, so an endpoint's existence isn't revealed (Parrot.Api Program.cs, OnChallenge). Only that exact answer to a
+    /// request that carried a token counts; a real "not found" says what wasn't found.
+    /// </summary>
+    private static async Task<bool> TokenTurnedAwayAsync(HttpRequestMessage request, HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode != HttpStatusCode.NotFound || request.Headers.Authorization is not { Scheme: "Bearer" }) return false;
+        try
+        {
+            await response.Content.LoadIntoBufferAsync(cancellationToken);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.EnumerateObject().Count() == 1
+                && json.RootElement.TryGetProperty("message", out var message) && message.GetString() == "Not found.";
+        }
+        catch (JsonException) { return false; }
     }
 
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web)

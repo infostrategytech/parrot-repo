@@ -58,17 +58,21 @@ else
 </main>
 }
 
-<Dialog Open="_newCategory" Title="New category" ConfirmLabel="Create category" CancelLabel="Cancel"
-        Busy="_categorySaving" ConfirmDisabled="@string.IsNullOrWhiteSpace(_categoryName)"
-        OnConfirm="CreateCategoryAsync" OnCancel="CloseCategory">
-    <Body>
+@* A form, so the shared ContentModal (designer, 11 December 2026). *@
+<ContentModal Open="_newCategory" Title="New category" Busy="_categorySaving" QuietText CloseOnBackdrop
+              OnClose="CloseCategory" OnSubmit="CreateCategoryAsync">
+    <ChildContent>
         <div class="item-form__category-create">
             <Input FloatingLabel="Category name" maxlength="40" Value="@_categoryName" ValueChanged="value => { _categoryName = value ?? string.Empty; _categoryError = null; }"
                    HelperText="For example, Clothing or Hair care" Error="@(_categoryError is not null)" Disabled="_categorySaving" />
             @if (_categoryError is not null) { <InlineError Message="@_categoryError" /> }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseCategory">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" Busy="_categorySaving" disabled="@string.IsNullOrWhiteSpace(_categoryName)">Create category</Button>
+    </Footer>
+</ContentModal>
 
 @if (!Reviewing)
 {

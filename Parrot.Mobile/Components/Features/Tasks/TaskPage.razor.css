@@ -37,7 +37,8 @@
 .task-page__dot.is-large { width: var(--ds-task-page-dot-large); height: var(--ds-task-page-dot-large); }
 /* The status tones, as the web's badges. */
 .task-page__dot.is-info { background: var(--colors-feedback-info-text); }
-.task-page__dot.is-brand { background: var(--colors-icon-brand); }
+/* Work that's moving, in violet as on the task rows (designer, 13 December 2026). */
+.task-page__dot.is-brand { background: var(--colors-accent-violet-solid); }
 .task-page__dot.is-warning { background: var(--colors-feedback-warning-text); }
 .task-page__dot.is-success { background: var(--colors-feedback-success-text); }
 .task-page__dot.is-neutral { background: var(--colors-icon-muted); }

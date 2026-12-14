@@ -28,8 +28,12 @@ public partial class ConversationPage
                 items.Add(new(approval.Id, $"{approvalControl.AgentName} needs approval", approval.Description, "Review", IconName.RiShieldCheckFill, AgentMode: "approval"));
             foreach (var q in _work.Questions.Where(q => q.Conversation == _key && q.Waits(_userId)))
                 items.Add(new(q.Id, q.Answer is null ? $"{q.AskedBy.Name} asked you" : $"{q.AskedOf.Name} answered", q.Answer ?? q.Text, q.Answer is null ? "Answer" : "View answer", IconName.RiQuestionAnswerFill, Question: q));
-            foreach (var item in _work.For(_key).Where(item => item.Task.Kind != "Question" && InboxWorkRules.NeedsAction(item.Task) && (item.Task.AssigneeId is null || item.Task.AssigneeId == _userId)).OrderByDescending(item => item.Task.Urgent).ThenBy(item => item.Task.DueDate ?? DateOnly.MaxValue))
-                items.Add(new(item.Task.Id, item.Task.AssigneeId is null ? "Task for anyone" : "Task for you", item.Task.Title, "View task", IconName.RiClipboardFill, Task: item.Task));
+            // Of the tasks, only the hand-over of this customer needs you here (designer, 11 December 2026, as Needs you
+            // counts it and the web shows it): to you, or to nobody yet when you can take over. Orders, bookings and
+            // follow-ups stay in the customer's details and in Tasks.
+            if (_thread?.Conversation is { } conversation && _work.Handover(_userId, conversation) is { } handover)
+                items.Add(new(handover.Id, string.IsNullOrWhiteSpace(conversation.ResponsiblePersonId ?? handover.AssigneeId) ? "Task for anyone" : "Task for you",
+                    handover.Title, "View task", IconName.RiClipboardFill, Task: handover));
             return items;
         }
     }

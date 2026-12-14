@@ -873,6 +873,8 @@ builder.Services.AddSingleton<Parrot.Api.Realtime.AgentEventsRouter>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.AgentEventsConsumer>();
 // Products & Services changes, from the catalog service's events, into the activity log.
 builder.Services.AddHostedService<Parrot.Api.Realtime.CatalogActivityConsumer>();
+// What agents do inside Omni-AI (refused tools, questions, hand-overs), from activity.events, into the activity log.
+builder.Services.AddHostedService<Parrot.Api.Realtime.AgentActivityConsumer>();
 
 // Controllers & OpenAPI
 // The media endpoint is served cross-origin (the web app and API are on different domains).

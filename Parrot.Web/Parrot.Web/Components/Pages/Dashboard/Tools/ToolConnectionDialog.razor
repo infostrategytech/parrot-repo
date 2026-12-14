@@ -10,12 +10,11 @@
    signing in at the provider, Accelerate with its API keys. Connect goes straight to the provider; coming back is
    one window with the confirmation, the few choices left and the agent (designer, 2 November 2026). Refusing at
    the provider comes back to the card, with no window. *@
-<Dialog Open="@(Open && !_providerOpen && !_pickerOpen && _step != Step.Authorization)" Title="@Title" Subtitle="@Subtitle" Size="DialogSize.Wide" Dismissible
-        Type="@(_step == Step.Disconnect ? DialogType.Destructive : DialogType.Default)"
-        ConfirmLabel="@ConfirmLabel" CancelLabel="@(_step == Step.Disconnect ? "Keep connection" : "Cancel")"
-        Busy="_busy" BusyLabel="@(_step == Step.Keys ? "Checking your keys…" : "Working…")" HideFooter="@(_step is Step.Manage or Step.Loading)" OnConfirm="ContinueAsync" OnCancel="CloseAsync">
-    <GlyphContent><ToolMark Provider="@Tool.Id" Small /></GlyphContent>
-    <Body>
+@* Content with its own steps, so the shared ContentModal (designer, 11 December 2026); the tool's mark stays above its name. *@
+<ContentModal Open="@(Open && !_providerOpen && !_pickerOpen && _step != Step.Authorization)" Title="@Title" Subtitle="@Subtitle" Size="DialogSize.Wide"
+              Busy="_busy" QuietText CloseOnBackdrop OnClose="CloseAsync" Footer="@(_step is Step.Manage or Step.Loading ? null : ConnectionFooter)">
+    <Eyebrow><ToolMark Provider="@Tool.Id" Small /></Eyebrow>
+    <ChildContent>
         <div class="tool-dialog" tabindex="-1" role="group" aria-label="@Title" @ref="_content">
             @if (_step == Step.Loading)
             {
@@ -198,8 +197,8 @@
             @if (_restart)
             { <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@_busy" @onclick="BeginAsync">Start connection again</Button> }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+</ContentModal>
 
 @* For real, the provider's own window (a new tab) is where people sign in and allow access; the backend hears
    back from the provider. In the demo this stands in for that window, in the provider's words: Google's has a
@@ -352,6 +351,12 @@
         _ => null,
     };
     private string FinishLabel => ChangesAccount && AgentCount > 0 ? "Review change" : WasConnected ? "Save changes" : "Finish";
+    private RenderFragment<string> ConnectionFooter => formId => @<text>
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">@(_step == Step.Disconnect ? "Keep connection" : "Cancel")</Button>
+        <Button Variant="@(_step == Step.Disconnect ? ButtonVariant.Destructive : ButtonVariant.Primary)" Busy="_busy"
+                @onclick="ContinueAsync">@(_busy ? (_step == Step.Keys ? "Checking your keys…" : "Working…") : ConfirmLabel)</Button>
+    </text>;
+
     private string ConfirmLabel => _step switch
     {
         Step.Keys => WasConnected ? "Save keys" : "Connect",

@@ -323,10 +323,11 @@
         {
             var query = _search.Trim();
             var tasks = InView(_view).Where(t => (_kind is null || t.Kind == _kind) && (_person is null || t.Assignee?.Id == _person.Id) &&
-                (query.Length == 0 || $"{t.Title} {t.Customer?.Name} {t.RaisedBy} {t.Assignee?.Name} {t.Id} {t.Summary}".Contains(query, StringComparison.CurrentCultureIgnoreCase)));
+                (query.Length == 0 || $"{t.Title} {t.Customer?.Name} {(Parrot.SharedComponents.DesignSystem.CustomerName.IsNumber(t.Customer?.Name) ? new string(t.Customer!.Name.Where(char.IsDigit).ToArray()) : "")} {t.RaisedBy} {t.Assignee?.Name} {t.Id} {t.Summary}".Contains(query, StringComparison.CurrentCultureIgnoreCase)));
             return _view == View.Closed
                 ? tasks.OrderByDescending(t => t.LastActivityAt).ToList()
-                : tasks.OrderBy(t => t.NeedsAction ? 0 : 1).ThenBy(t => t.Urgent ? 0 : 1).ThenBy(t => t.DueAt ?? DateTime.MaxValue).ThenBy(t => t.RaisedAt).ToList();
+                // Late first (designer, 13 December 2026, as on the phone: late paid orders sank under new tasks).
+                : tasks.OrderBy(t => TaskWords.Due(t.DueAt, t.DueHasTime, _now, Clock.Zone).Tone == StatusTone.Danger ? 0 : 1).ThenBy(t => t.NeedsAction ? 0 : 1).ThenBy(t => t.Urgent ? 0 : 1).ThenBy(t => t.DueAt ?? DateTime.MaxValue).ThenBy(t => t.RaisedAt).ToList();
         }
     }
 

@@ -68,4 +68,14 @@ public static class InboxMessageAuthors
          previous.Identity?.Kind != current.Identity?.Kind || Name(previous) != Name(current) ||
          !previous.AgentsInvolved.Select(agent => agent.Id).SequenceEqual(current.AgentsInvolved.Select(agent => agent.Id)) ||
          current.ReceivedAt - previous.ReceivedAt > TimeSpan.FromMinutes(5));
+
+    /// <summary>
+    /// Follows the message before it in one sender's run (as the web's thread, designer, 9 December 2026): the same side,
+    /// within five minutes; a reply that quotes starts a run of its own. A run is drawn as one: the point only on its
+    /// first bubble, tighter corners where its bubbles meet, and close together.
+    /// </summary>
+    public static bool Continues(InboxChatMessage? previous, InboxChatMessage current) =>
+        previous is not null && previous.Outgoing == current.Outgoing &&
+        (current.Outgoing ? !StartsGroup(previous, current)
+            : current.ReplyTo is null && current.ReceivedAt - previous.ReceivedAt <= TimeSpan.FromMinutes(5));
 }

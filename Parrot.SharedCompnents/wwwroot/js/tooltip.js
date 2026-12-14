@@ -59,6 +59,8 @@ export function bindTooltip(root, bubble) {
   function show() {
     cancelTimer();
     if (disposed || suppressed || (!hovered && !focused) || !root.isConnected || root.closest("[inert]")) return;
+    // Moving straight from one tooltip to the next: the next opens at once, without its entrance.
+    bubble.toggleAttribute("data-instant", activeTooltip !== null && activeTooltip !== hide);
     activeTooltip?.();
     activeTooltip = hide;
     visible = true;

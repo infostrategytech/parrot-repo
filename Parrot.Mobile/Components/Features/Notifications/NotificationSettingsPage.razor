@@ -152,6 +152,7 @@
     protected override async Task OnInitializedAsync()
     {
         Host.ForegroundChanged += Returned;
+        Host.BackRequested += BackRequested;
         _settings = await Store.ReadAsync();
         _permission = await Push.PermissionAsync();
         _pushWanted = Push.Enabled;
@@ -269,5 +270,13 @@
         catch (OperationCanceledException) { }
     }
 
-    public void Dispose() => Host.ForegroundChanged -= Returned;
+    // Android Back closes an open sheet first, as everywhere else in the app.
+    private bool BackRequested()
+    {
+        if (_choosing is null && !_choosingEmail) return false;
+        _ = InvokeAsync(() => { _choosing = null; _choosingEmail = false; StateHasChanged(); });
+        return true;
+    }
+
+    public void Dispose() { Host.ForegroundChanged -= Returned; Host.BackRequested -= BackRequested; }
 }

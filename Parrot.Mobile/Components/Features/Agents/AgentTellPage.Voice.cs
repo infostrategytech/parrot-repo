@@ -34,8 +34,8 @@ public partial class AgentTellPage
         : _muted ? PresenceAvatarState.Idle
         : PresenceAvatarState.Listening;
 
-    private string CallTitle => _callConnecting || _callOpening ? "One moment…"
-        : _callSpeaking ? "I'm talking"
+    private string CallTitle => _callSpeaking ? "I'm talking"
+        : _callConnecting || _callOpening ? "One moment…"
         : _muted ? "Muted · tap the mic to talk"
         : _callAwaitingReply ? "Thinking…"
         : "I'm listening";
@@ -58,7 +58,11 @@ public partial class AgentTellPage
             _self ??= DotNetObjectReference.Create(this);
             _callOpening = true;
             _callAwaitingReply = true;
-            AiConversation call = await AiVoice.ConverseAsync(session, [], _self,
+            // The voice's loudness goes onto the face in the voice bar and the light along the edges.
+            List<ElementReference> lit = [];
+            if (!string.IsNullOrEmpty(_voiceFace.Id)) lit.Add(_voiceFace);
+            if (!string.IsNullOrEmpty(_aura.Id)) lit.Add(_aura);
+            AiConversation call = await AiVoice.ConverseAsync(session, lit, _self,
                 nameof(CallSaid), nameof(CallModeChanged), nameof(CallEnded), nameof(CallFailed), nameof(CallAlive), nameof(CallOpened), QuietStart);
             if (generation != _callGeneration) { await call.EndAsync(); return; }
             _call = call;

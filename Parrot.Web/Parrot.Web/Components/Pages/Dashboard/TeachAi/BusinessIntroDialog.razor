@@ -16,19 +16,16 @@
    picked from a list. The box is all Save needs. Hosted once, in the
    dashboard layout, beside "Connect a channel first". *@
 
+@* A form, so the shared ContentModal (designer, 11 December 2026), at the width it had. *@
 <div class="business-intro-host">
-<Dialog Open="State.IsOpen"
-        Title="@(State.Adding ? $"Tell us more about {Business}" : $"Tell us about {Business}")"
-        Subtitle="Your AI uses this to answer your customers."
-        Dismissible
-        ConfirmLabel="Save"
-        BusyLabel="Saving…"
-        Busy="_saving"
-        ConfirmDisabled="@(!CanSave)"
-        OnCancel="Cancel"
-        OnConfirm="SaveAsync">
-    <GlyphContent><Icon Name="IconName.RiStore2Fill" Size="IconSize.Md" /></GlyphContent>
-    <Body>
+<ContentModal Open="State.IsOpen"
+              Title="@(State.Adding ? $"Tell us more about {Business}" : $"Tell us about {Business}")"
+              Subtitle="Your AI uses this to answer your customers."
+              Busy="_saving"
+              QuietText
+              CloseOnBackdrop
+              OnClose="Cancel">
+    <ChildContent>
         <div class="business-intro">
             <section class="business-intro__about">
                 @* A label for the box: Typography has no <label>, so the text style is a class (as on the sign-in pages). *@
@@ -125,8 +122,12 @@
                 <InlineError Message="@_error" />
             }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="Cancel">Cancel</Button>
+        <Button Busy="_saving" disabled="@(!CanSave)" @onclick="SaveAsync">@(_saving ? "Saving…" : "Save")</Button>
+    </Footer>
+</ContentModal>
 </div>
 
 @code {

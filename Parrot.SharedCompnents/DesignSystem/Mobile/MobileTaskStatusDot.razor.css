@@ -1,0 +1,19 @@
+.mobile-task-dot {
+  /* Gap in the token set: a status dot's size (as the task page's). */
+  --ds-task-dot: 8px;
+  /* Gap in the token set: the larger dot in the status menu. */
+  --ds-task-dot-large: 10px;
+  display: inline-block;
+  flex: none;
+  width: var(--ds-task-dot);
+  height: var(--ds-task-dot);
+  border-radius: var(--radius-radius-full);
+  background: var(--colors-icon-muted);
+}
+.mobile-task-dot.is-large { width: var(--ds-task-dot-large); height: var(--ds-task-dot-large); }
+.mobile-task-dot.is-info { background: var(--colors-feedback-info-text); }
+/* Work that's moving, in violet as on the task rows (designer, 13 December 2026). */
+.mobile-task-dot.is-brand { background: var(--colors-accent-violet-solid); }
+.mobile-task-dot.is-warning { background: var(--colors-feedback-warning-text); }
+.mobile-task-dot.is-success { background: var(--colors-feedback-success-text); }
+.mobile-task-dot.is-neutral { background: var(--colors-icon-muted); }

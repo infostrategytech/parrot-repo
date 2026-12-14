@@ -22,7 +22,9 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
     public async Task<IReadOnlyList<TaskBoardItem>> ListAsync(string workspace, CancellationToken token)
     {
         var session = Scope(workspace);
+        var peopleRead = PeopleAsync(session, workspace, token);
         var tasks = await ReadWithDeadlineAsync(readToken => RequestAsync<List<TaskDto>>(session, HttpMethod.Get, "api/tasks", null, readToken), token);
+        await peopleRead;
         // Older deployments return only the broad state. Don't expose extended status edits on those servers.
         if (tasks.Any(task => !string.IsNullOrWhiteSpace(task.Stage))) _stageSession = session;
         var items = tasks.Select(Map).ToArray();
@@ -55,14 +57,14 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
             {
                 var entry = history[index];
                 // The API gives a person with no name as their email: never shown in the chat. "You" for the person reading.
-                var who = string.IsNullOrWhiteSpace(entry.Who) ? "A team member" : entry.Who.Trim();
+                var who = string.IsNullOrWhiteSpace(entry.Who) ? "A team member" : Person(entry.Who)!;
                 if (who.Contains('@')) who = string.Equals(who, me, StringComparison.OrdinalIgnoreCase) ? "You" : "A team member";
                 string? text = entry.Action switch
                 {
                     "raised" => $"{who} raised {aThing} from this conversation.",
                     "added" => $"{who} added {aThing}.",
                     "assigned" when entry.Value is { Length: > 0 } name => string.Equals(name.Trim(), entry.Who?.Trim(), StringComparison.OrdinalIgnoreCase)
-                        ? $"{who} took on {thing}." : $"{who} passed {thing} to {(name.Contains('@') ? string.Equals(name.Trim(), me, StringComparison.OrdinalIgnoreCase) ? "you" : "a teammate" : name.Trim())}.",
+                        ? $"{who} took on {thing}." : $"{who} passed {thing} to {(Person(name)!.Contains('@') ? string.Equals(name.Trim(), me, StringComparison.OrdinalIgnoreCase) ? "you" : "a teammate" : Person(name))}.",
                     "unassigned" => $"{who} left {thing} for anyone.",
                     "state" when entry.Value is { Length: > 0 } code => State(code) switch
                     {
@@ -103,7 +105,8 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
     {
         var session = Scope(workspace);
         var team = await ReadWithDeadlineAsync(readToken => RequestAsync<TeamDto>(session, HttpMethod.Get, "api/tasks/team", null, readToken), token);
-        return team.People ?? [];
+        await PeopleAsync(session, workspace, token);
+        return (team.People ?? []).Select(person => person with { Name = Person(person.Name, person.Id) ?? person.Name }).ToArray();
     }
 
     public async Task<IReadOnlyList<TaskCustomerRef>> CustomersAsync(string workspace, CancellationToken token)
@@ -113,7 +116,7 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
         // Use the channel-scoped conversation list. Do not expose customer identities outside the user's Inbox.
         var rows = await RequestAsync<List<ConversationDto>>(session, HttpMethod.Get, "api/conversations?skip=0&take=100", null, token);
         return rows.Where(row => row.ConnectionId != Guid.Empty && !string.IsNullOrWhiteSpace(row.Sender))
-            .Select(row => new TaskCustomerRef(row.Name, row.Channel ?? "", Conversation: new(row.ConnectionId, row.Sender))).ToArray();
+            .Select(row => new TaskCustomerRef(CustomerName.Shown(row.Name, row.Sender, row.Channel), row.Channel ?? "", Conversation: new(row.ConnectionId, row.Sender))).ToArray();
     }
 
     public Task<IReadOnlyList<TaskCatalogItem>> ItemsAsync(string workspace, CancellationToken token)
@@ -345,26 +348,55 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
         };
     }
 
+    // Teammates by their first and last names (designer, 13 December 2026: "we ought to see the first and last name
+    // instead of the email"). A task keeps the name a person had when they acted, which is their email for anyone who
+    // hadn't set a name yet; the team list has their name today. Read alongside the tasks, kept for the session and
+    // workspace; without access to the team, the task's own words stay.
+    private (MobileApiSessionData Session, string Workspace, IReadOnlyDictionary<string, string> Names)? _people;
+    private async Task PeopleAsync(MobileApiSessionData session, string workspace, CancellationToken token)
+    {
+        if (_people is { } kept && ReferenceEquals(kept.Session, session) && kept.Workspace == workspace) return;
+        try
+        {
+            var team = await ReadWithDeadlineAsync(readToken => RequestAsync<TeamListDto>(session, HttpMethod.Get, "api/team", null, readToken), token);
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var member in team.Members ?? [])
+            {
+                if (member.FullName?.Trim() is not { Length: > 0 } full || full.Contains('@')) continue;
+                if (member.UserId is { Length: > 0 } user) names[user] = full;
+                if (member.Email is { Length: > 0 } email) names[email.Trim()] = full;
+            }
+            if (ReferenceEquals(api.Current, session)) _people = (session, workspace, names);
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException or UnauthorizedAccessException) { }
+    }
+    private string? Person(string? shown, string? id = null)
+    {
+        if (string.IsNullOrWhiteSpace(shown) || _people is not { } people || !ReferenceEquals(people.Session, api.Current)) return shown?.Trim();
+        if (id is { Length: > 0 } && people.Names.TryGetValue(id, out var byId)) return byId;
+        return shown.Contains('@') && people.Names.TryGetValue(shown.Trim(), out var byEmail) ? byEmail : shown.Trim();
+    }
+
     private TaskBoardItem Map(TaskDto task)
     {
         var id = $"T-{task.Number.ToString(CultureInfo.InvariantCulture)}";
         var due = task.DueAt is { } at ? Utc(at).LocalDateTime : (DateTime?)null;
-        var customer = task.Customer is { } person ? new TaskCustomerRef(person.Name, person.Channel ?? "", person.Contact,
+        var customer = task.Customer is { } person ? new TaskCustomerRef(CustomerName.Shown(person.Name, person.Sender ?? person.Contact, person.Channel), person.Channel ?? "", person.Contact,
             person.ConnectionId is { } connection && connection != Guid.Empty && !string.IsNullOrWhiteSpace(person.Sender)
                 ? new InboxConversationKey(connection, person.Sender) : null) : null;
         var stage = task.Stage is { Length: > 0 } code && (TaskBoardWords.States.Contains(State(code)) || TaskBoardWords.NewStates.Contains(code))
             ? code : task.State;
         var validUntil = task.ValidUntil is { } valid ? Utc(valid) : (DateTimeOffset?)null;
-        var work = new InboxCustomerTask(id, task.Title, task.Summary, State(stage), task.Assignee?.Name)
+        var work = new InboxCustomerTask(id, task.Title, task.Summary, State(stage), Person(task.Assignee?.Name, task.Assignee?.Id))
         {
             Kind = task.Kind, Address = task.Address, Lines = task.Lines ?? [], Total = task.Total,
             CurrencyCode = task.Total is not null || task.Lines?.Any(line => line.Price is not null) == true ? CurrencyAmount.LegacyCode : null,
             AssigneeId = task.Assignee?.Id, RaisedAt = Utc(task.RaisedAt), Urgent = task.Urgent,
             RaisedBy = string.IsNullOrWhiteSpace(task.RaisedBy) ? null :
-                new(task.RaisedById ?? "", task.RaisedBy, task.RaisedByAgent ? InboxAuthorKind.Agent : InboxAuthorKind.Human),
+                new(task.RaisedById ?? "", task.RaisedByAgent ? task.RaisedBy : Person(task.RaisedBy, task.RaisedById)!, task.RaisedByAgent ? InboxAuthorKind.Agent : InboxAuthorKind.Human),
             DueDate = due is { } d ? DateOnly.FromDateTime(d) : null, DueTime = due is { } t && task.DueHasTime ? TimeOnly.FromDateTime(t) : null,
             Updates = (task.History ?? []).Select((entry, index) => new InboxTaskUpdate($"{id}:{entry.At.Ticks}:{index}",
-                History(task.Kind, entry), entry.Who, Utc(entry.At), entry.Action == "note")).ToArray(),
+                History(task.Kind, entry), Person(entry.Who) ?? entry.Who, Utc(entry.At), entry.Action == "note")).ToArray(),
             CanManage = CanCreate, Revision = Utc(task.LastActivityAt).UtcTicks.GetHashCode() & int.MaxValue,
             Payment = task.Payment is { } p ? new(p.State, p.Amount, p.PaidAt is { } paidAt ? Utc(paidAt) : null,
                 p.Reference, p.TransactionId, p.Problem, CollectedBy: p.CollectedBy, CurrencyCode: p.Currency, OrderId: p.OrderId) : null,
@@ -374,12 +406,12 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
         return new(work, customer);
     }
 
-    private static string History(string kind, TaskEventDto entry) => entry.Action switch
+    private string History(string kind, TaskEventDto entry) => entry.Action switch
     {
         "added" => "Added this task.", "raised" => "Raised this task from the conversation.", "edited" => "Edited the details.",
         "booked" => "Added it to Google Calendar and confirmed it.",
         "state" => TaskBoardWords.HistoryMoved(kind, State(entry.Value ?? "")),
-        "assigned" => entry.Value is { Length: > 0 } name ? $"Assigned the task to {name}." : "Assigned the task.",
+        "assigned" => entry.Value is { Length: > 0 } name ? $"Assigned the task to {Person(name)}." : "Assigned the task.",
         "unassigned" => "Unassigned the task.", "due" => entry.Value == "cleared" ? "Cleared the due date." : "Changed the due date.",
         "urgent" => entry.Value == "off" ? "Removed the urgent flag." : "Marked the task urgent.",
         "payment" => entry.Value switch
@@ -394,6 +426,8 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
     };
 
     private sealed record TeamDto(List<InboxTaskPerson>? People);
+    private sealed record TeamListDto(List<TeamMemberDto>? Members);
+    private sealed record TeamMemberDto(string? UserId, string? FullName, string? Email);
     private sealed record TaskSetupDto(bool? ChatPayments);
     private sealed record ConversationDto(Guid ConnectionId, string Sender, string Name, string? Channel);
     private sealed record CustomerDto(string Name, string? Channel, string? Contact, Guid? ConnectionId, string? Sender);

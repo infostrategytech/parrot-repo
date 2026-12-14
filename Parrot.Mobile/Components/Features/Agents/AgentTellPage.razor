@@ -36,6 +36,11 @@
 <NavigationLock OnBeforeInternalNavigation="GoingAway" />
 
 <section class="@($"agent-tell{(_started && !_toldNow ? null : " is-start")}")" aria-label="@(_agent is null ? "Tell its job" : $"Talk to {_agent.Name}")">
+    @* The voice chat, from Claude's, ChatGPT's and Gemini's (designer, 8 December 2026: "I want the best voice chat
+       experience"): no light round the edges; the face in the voice bar is the agent's voice, and a soft brand mist
+       rising from the bottom is theirs, growing as they speak and gone when they stop. What's said stays in the chat as
+       bubbles, to spot a mistake and switch between talking and typing. *@
+    <div class="agent-tell__mist" data-state="@(AuraState?.ToString().ToLowerInvariant() ?? "off")" aria-hidden="true" @ref="_aura"></div>
     @if (!Agents.Available || (Agents.Loaded && !Agents.CanEdit) || !Briefing.Available)
     {
         <EmptyState Glyph="IconName.RiRobot3Fill" Title="Not on the phone yet" Description="For now, tell your agent its job on the web." />
@@ -112,7 +117,8 @@
     {
         <header class="agent-tell__head">
             <div class="agent-tell__who">
-                <AgentLiveFace Agent="agent" Size="m" AwakeAnyway="_awake" State="FaceState" Replay="_hop" Travels="false" />
+                @* Still while voices are on: only the face in the voice bar moves with them (designer, 8 December 2026). *@
+                <AgentLiveFace Agent="agent" Size="m" AwakeAnyway="_awake" State="HeadState" Replay="_hop" Travels="false" />
                 <span class="agent-tell__who-copy">
                     <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@agent.Name</Typography>
                     <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-tell__muted" @key="StatusLine">@StatusLine</Typography>
@@ -151,44 +157,42 @@
                         </li>
                         break;
                     case Who.Owner:
-                        <li class="agent-tell__msg is-owner" @key="current.Key">
-                            <div class="agent-tell__sent">
+                        @* The phone Inbox's bubbles (designer, 11 December 2026): you on the right, the agent on the left;
+                           files in the bubble, above the words, as the Inbox draws them. *@
+                        <li class="agent-tell__line" @key="current.Key">
+                            <MobileChatBubble Tone="ChatBubbleTone.Team" Side="ChatBubbleSide.End" Text="@current.Text" Continued="@Follows(current)" GroupEnd="@Ends(current)">
                                 @if (current.Files is { Count: > 0 } files)
                                 {
-                                    <ul class="agent-tell__files" aria-label="Attached files">
+                                    <ul class="agent-tell__files is-sent" aria-label="Attached files">
                                         @foreach (var file in files)
                                         {
                                             <li><FileChip Name="@file.Name" Size="file.Size" Preview="@file.Preview" /></li>
                                         }
                                     </ul>
                                 }
-                                @if (current.Text.Length > 0)
-                                {
-                                    <div class="agent-tell__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Text</Typography></div>
-                                }
-                            </div>
+                            </MobileChatBubble>
                         </li>
                         break;
                     default:
-                        <li class="@($"agent-tell__msg is-agent{(_saying == current.Key ? " is-saying" : null)}")" @key="current.Key">
-                            <span class="agent-tell__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" State="@(_saying == current.Key ? PresenceAvatarState.Speaking : PresenceAvatarState.Idle)" /></span>
-                            <div class="agent-tell__bubble">
-                                @if (_saying == current.Key)
+                        var saying = _saying == current.Key;
+                        <li class="agent-tell__line" @key="current.Key">
+                            <MobileChatBubble Tone="ChatBubbleTone.Agent" Author="@agent.Name" Text="@(saying ? null : current.Text)" Continued="@Follows(current)" GroupEnd="@Ends(current)"
+                                              BubbleClass="@(saying ? "is-saying has-text" : null)">
+                                <Face><span class="mobile-message__agent-avatar"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" State="@(saying ? PresenceAvatarState.Speaking : PresenceAvatarState.Idle)" /></span></Face>
+                                <ChildContent>
+                                @if (saying)
                                 {
                                     @* Said aloud now: each word lights as it's said (paced as the phone's voice speaks). *@
                                     var words = current.Text.Split(' ');
-                                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__said" aria-label="@current.Text">
+                                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__said mobile-message__text" aria-label="@current.Text">
                                         @for (var index = 0; index < words.Length; index++)
                                         {
                                             <span style="@($"--ds-word-at: {index * WordMs}ms")">@(words[index] + " ")</span>
                                         }
                                     </Typography>
                                 }
-                                else
-                                {
-                                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Text</Typography>
-                                }
-                            </div>
+                                </ChildContent>
+                            </MobileChatBubble>
                         </li>
                         break;
                 }
@@ -196,13 +200,14 @@
             @if (_listening is not null && _voice && _heard.Length > 0)
             {
                 @* What they're saying, filling in as they talk: quieter until it's handed over. *@
-                <li class="agent-tell__msg is-owner is-pending"><div class="agent-tell__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@_heard</Typography></div></li>
+                <li class="agent-tell__line is-pending"><MobileChatBubble Tone="ChatBubbleTone.Team" Side="ChatBubbleSide.End" Text="@_heard" Continued="@(_messages.LastOrDefault()?.Who == Who.Owner)" /></li>
             }
             @if (_phase == Phase.Thinking)
             {
-                <li class="agent-tell__msg is-agent">
-                    <span class="agent-tell__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway State="PresenceAvatarState.Thinking" Travels="false" /></span>
-                    <div class="agent-tell__bubble is-typing" aria-label="@($"{agent.Name} is thinking")"><span class="agent-tell__dots"><i></i><i></i><i></i></span></div>
+                <li class="agent-tell__line">
+                    <MobileChatBubble Tone="ChatBubbleTone.Agent" Author="@agent.Name" Typing TypingLabel="@($"{agent.Name} is thinking")" Continued="@(_messages.LastOrDefault()?.Who == Who.Agent)">
+                        <Face><span class="mobile-message__agent-avatar"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway State="PresenceAvatarState.Thinking" Travels="false" /></span></Face>
+                    </MobileChatBubble>
                 </li>
             }
         </ol>
@@ -289,7 +294,7 @@
                         <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round" aria-label="Type this answer instead" @onclick="TypeOnceAsync">
                             <IconLeft><Icon Name="IconName.RiKeyboardFill" /></IconLeft>
                         </Button>
-                        <div class="agent-tell__voice-face">
+                        <div class="@($"agent-tell__voice-face{(InCall ? " is-call" : null)}")" data-state="@(AuraState?.ToString().ToLowerInvariant() ?? "off")" @ref="_voiceFace">
                             <RowButton Class="@($"agent-tell__face-button{(_pausing ? " is-pausing" : null)}")" OnClick="FaceTapAsync" aria-label="@FaceLabel" style="@Breath">
                                 <AgentLiveFace Agent="footer" Size="d" AwakeAnyway State="FaceState" Replay="_hop" Travels="false" />
                                 <svg class="agent-tell__ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100" /></svg>
@@ -300,7 +305,7 @@
                             <Button Variant="ButtonVariant.Secondary" Class="@($"agent-tell__round{(_muted ? " is-muted" : null)}")" aria-pressed="@(_muted ? "true" : "false")" aria-label="@(_muted ? "Turn the microphone on" : "Mute the microphone")" @onclick="ToggleMuteAsync">
                                 <IconLeft><Icon Name="@(_muted ? IconName.RiMicOffFill : IconName.RiMicFill)" /></IconLeft>
                             </Button>
-                            <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round" aria-label="Stop talking" @onclick="EndVoiceAsync">
+                            <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round is-end" aria-label="Stop talking" @onclick="EndVoiceAsync">
                                 <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
                             </Button>
                         </div>
@@ -356,10 +361,18 @@
     </MobileSheet>
     @if (_agent is { } picking)
     {
-        <MobileSheet Open="_pickingJob" Title="Its main job" View="job" OnClose="() => _pickingJob = false">
+        <MobileSheet Open="_pickingJob" Title="Its main job" View="job" OnClose="() => { _pickingJob = false; _takenPick = null; }">
             <div class="agent-tell__jobs">
-                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__muted">@($"Pick a new one and {picking.Name} asks you about it. Its job stays as it is until you finish.")</Typography>
-                <AgentJobTiles Value="@picking.Settings.UseCase" OnPick="StartNewJobAsync"
+                @* A job another agent has says so here, before the conversation (one agent per job, the API's rule). *@
+                @if (_takenPick is { } taken)
+                {
+                    <InlineError Message="@($"{taken} does this already, and each job has one agent. Pick another.")" />
+                }
+                else
+                {
+                    <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="agent-tell__muted">@($"Pick a new one and {picking.Name} asks you about it. Its job stays as it is until you finish.")</Typography>
+                }
+                <AgentJobTiles Value="@picking.Settings.UseCase" OnPick="StartNewJobAsync" TakenBy="@(job => TakenBy(picking, job))"
                                Jobs="@(AgentUseCase.All.Where(useCase => useCase.Id != AgentUseCase.Custom || picking.Settings.UseCase == AgentUseCase.Custom))" />
             </div>
         </MobileSheet>
@@ -433,9 +446,22 @@
     private AgentBrief? _written;
     private readonly List<string> _stream = [];
     private bool _typingOnce, _muted, _toldNow, _pickingJob;
+    private string? _takenPick;
+
+    // The other agent that has a job already (Something else can be shared).
+    private string? TakenBy(AiAgent agent, AgentUseCase job) => job.Id == AgentUseCase.Custom ? null
+        : Agents.All.FirstOrDefault(other => other.Id != agent.Id && other.Settings.UseCase == job.Id)?.Name;
     private bool _started, _updating, _awake, _voice, _pausing, _saving, _confirmingLeave, _done, _scroll, _listenStarting;
     private int? _saying;
     private double _level;
+    private ElementReference _aura;
+    private ElementReference _voiceFace;
+    // The face at the top stays calm while someone talks; thinking, waiting and the rest still show.
+    private PresenceAvatarState HeadState => FaceState is PresenceAvatarState.Speaking or PresenceAvatarState.Listening ? PresenceAvatarState.Idle : FaceState;
+    // Who's talking, for the light along the edges: the agent (cool), them (warm), a moment of thinking, or none.
+    private VoiceState? AuraState => InCall
+        ? (_callSpeaking ? VoiceState.Speaking : _callConnecting || _callOpening || _callAwaitingReply ? VoiceState.Thinking : _muted ? null : VoiceState.Listening)
+        : _saying is not null ? VoiceState.Speaking : _listening is not null ? VoiceState.Listening : null;
     private string? _leaveTo, _focusLine;
     private Kept? _resume;
     // A new main job (the web's): told on a copy of its settings, with no job description yet; kept once finished.
@@ -512,7 +538,8 @@
         : InOrientation && _orientation?.Ready == true ? "Knows enough to start"
         : "Getting to know its job";
 
-    private string VoiceTitle => InCall ? (OrientationAsking is not null && !_callSpeaking ? "A form is waiting · end the call to see it" : CallTitle)
+    // In a call, only who's talking: the AI ends the call itself when a review is ready (designer, 8 December 2026).
+    private string VoiceTitle => InCall ? CallTitle
         : _saying is not null ? "I'm talking · tap me to answer"
         : _muted ? "Muted · tap the mic to talk"
         : _pausing ? "Got it. Anything else?"
@@ -541,6 +568,9 @@
     {
         Host.BackRequested += BackRequested;
         Agents.Changed += Redraw;
+        // The agent as already read, at once: the page draws while the greeting's name is read below, and without it
+        // that first draw said "Agent not found" (designer, 8 December 2026: Start showed it first).
+        _agent = Agents.Find(Id);
         if (!Agents.Loaded) await Agents.LoadAsync();
         try
         {
@@ -553,11 +583,14 @@
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { }
     }
 
+    // Prepared once, when the agent is first known: where it got to, and its topics.
+    private bool _prepared;
     protected override async Task OnParametersSetAsync()
     {
-        if (_agent is not null) return;
-        _agent = Agents.Find(Id);
+        if (_prepared) return;
+        _agent ??= Agents.Find(Id);
         if (_agent is not { } agent) return;
+        _prepared = true;
         if (InOrientation) { _updating = false; FollowOrientation(agent.Id); return; }
         _updating = AgentStates.Told(agent);
         if (_updating) { _focusLine = Line is { Length: > 0 } line ? line.Trim() : null; return; }
@@ -604,7 +637,7 @@
                 <Typography TextStyle="TextStyle.Small12Semibold" As="h2" Class="agent-tell__muted" id="agent-tell-now">Its job now</Typography>
                 @if (Interview.Available && !_started)
                 {
-                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-tell__now-job" aria-haspopup="dialog" @onclick="() => _pickingJob = true">
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-tell__now-job" aria-haspopup="dialog" @onclick="() => { _takenPick = null; _pickingJob = true; }">
                         <ChildContent>@($"Main job: {AgentUseCase.NameOf(agent.Settings)}")</ChildContent>
                         <IconRight><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconRight>
                     </Button>
@@ -630,7 +663,9 @@
     // A new main job, from its job now (the web's): it's told its new job, its own topics, on a copy of its settings.
     private async Task StartNewJobAsync(AgentUseCase useCase)
     {
+        if (_agent is { } owner && TakenBy(owner, useCase) is { } taken) { Haptics.Play(MobileHaptic.Off); _takenPick = taken; return; }
         _pickingJob = false;
+        _takenPick = null;
         if (_agent is not { } agent || useCase.Id == agent.Settings.UseCase) return;
         Haptics.Play(MobileHaptic.Tick);
         var settings = agent.Settings.Copy();
@@ -1643,4 +1678,8 @@
         _life.Cancel();
         _life.Dispose();
     }
+    // A run, as the Inbox groups one: the same speaker's messages together, its face and point once.
+    private bool Follows(Message line) { var at = _messages.IndexOf(line); return at > 0 && _messages[at - 1].Who == line.Who; }
+    private bool Ends(Message line) { var at = _messages.IndexOf(line); return at < 0 || at == _messages.Count - 1 || _messages[at + 1].Who != line.Who; }
+
 }

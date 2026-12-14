@@ -4,6 +4,7 @@
 @using System.Globalization
 @using Parrot.SharedComponents.Features.Billing
 @inject IWorkspaceBilling Billing
+@inject MobileHostState Host
 @inject IMobileShellData Shell
 @inject MobileAuthSession Auth
 @inject NavigationManager Nav
@@ -12,7 +13,7 @@
 <section class="mobile-billing" aria-busy="@(_loading ? "true" : "false")">
     <header class="mobile-billing__heading">
         <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Plans &amp; billing</Typography>
-        <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-billing__muted">Your plan, usage and payments for @_workspaceName.</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-billing__muted">Your plan, usage and payments for @_workspaceName.</Typography>
     </header>
     @if (_loading)
     {
@@ -161,7 +162,15 @@
     private string _workspaceName = "this workspace";
     private string? _error;
     private bool _loading, _showPlans;
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override Task OnInitializedAsync() { Host.BackRequested += BackRequested; return LoadAsync(); }
+
+    // Android Back closes an open sheet first, as everywhere else in the app.
+    private bool BackRequested()
+    {
+        if (!_showPlans && _invoice is null) return false;
+        _ = InvokeAsync(() => { ClosePlans(); CloseInvoice(); StateHasChanged(); });
+        return true;
+    }
     private async Task LoadAsync()
     {
         if (_loading) return;
@@ -193,5 +202,5 @@
     private static string Date(DateOnly date) => date.ToString("d MMM yyyy", CultureInfo.CurrentCulture);
     private static string Money(BillingAmount amount) => CurrencyAmount.Format(amount.Amount, amount.Currency);
     private static StatusTone Tone(BillingInvoiceStatus status) => status switch { BillingInvoiceStatus.Paid => StatusTone.Success, BillingInvoiceStatus.Pending => StatusTone.Warning, _ => StatusTone.Danger };
-    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+    public void Dispose() { Host.BackRequested -= BackRequested; _life.Cancel(); _life.Dispose(); }
 }

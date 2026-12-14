@@ -30,3 +30,13 @@
   overflow-wrap: anywhere;
 }
 .ds-tooltip__bubble[hidden] { display: none; }
+
+/* It grows out of what it explains (designer, 11 December 2026, by Emil Kowalski's rules): from 97% and clear, from
+   the edge nearest its trigger, ease-out, quickly. Once one is showing, the next opens at once (data-instant), so
+   moving along a row of them isn't slowed. With reduced motion it only fades. */
+.ds-tooltip__bubble:not([hidden]) { transform-origin: bottom center; animation: ds-tooltip-in var(--ds-motion-fast) var(--ds-motion-enter); }
+.ds-tooltip__bubble[data-side="below"] { transform-origin: top center; }
+.ds-tooltip__bubble[data-instant] { animation: none; }
+@keyframes ds-tooltip-in { from { opacity: 0; transform: scale(0.97); } }
+@keyframes ds-tooltip-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ds-tooltip__bubble:not([hidden]) { animation-name: ds-tooltip-fade-in; } }

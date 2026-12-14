@@ -39,7 +39,7 @@
 }
 /* Floating glass controls: MobileGlass is the material; these only shape them. */
 .mobile-chat-header__profile,
-.mobile-chat-header ::deep .mobile-chat-header__back {
+.mobile-chat-header ::deep :is(.mobile-chat-header__back, .mobile-chat-header__options) {
   position: relative;
   isolation: isolate;
   flex: 0 1 auto;
@@ -58,7 +58,7 @@
   padding: var(--spacing-xs) var(--spacing-md) var(--spacing-xs) var(--spacing-xs);
 }
 .mobile-chat-header__profile--loading { pointer-events: none; }
-.mobile-chat-header ::deep .mobile-chat-header__back {
+.mobile-chat-header ::deep :is(.mobile-chat-header__back, .mobile-chat-header__options) {
   width: var(--spacing-4xl);
   height: var(--spacing-4xl);
   min-width: var(--spacing-4xl);
@@ -69,13 +69,15 @@
   transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter);
 }
 /* The glass hides a ghost button's pressed shade, so Back answers with the shared press scale instead. */
-.mobile-chat-header ::deep .mobile-chat-header__back:active { background: none; transform: scale(var(--ds-mobile-press-scale, .97)); }
+.mobile-chat-header ::deep :is(.mobile-chat-header__back, .mobile-chat-header__options):active { background: none; transform: scale(var(--ds-mobile-press-scale, .97)); }
 .mobile-chat-header__avatar { flex: 0 0 auto; }
 .mobile-chat-header__avatar ::deep .petal-avatar { width: var(--ds-mobile-chat-avatar); height: var(--ds-mobile-chat-avatar); border-radius: var(--radius-radius-full); }
 .mobile-chat-header__identity { display: grid; gap: var(--spacing-2xs); min-width: 0; }
 .mobile-chat-header__identity--loading { flex: 1; }
 .mobile-chat-header ::deep .mobile-chat-header__name { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mobile-chat-header__channel { display: flex; gap: var(--spacing-xs); align-items: center; color: var(--colors-text-secondary); }
+.mobile-chat-header__channel { display: flex; gap: var(--spacing-xs); align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--colors-text-secondary); }
+.mobile-chat-header__extra { display: inline-flex; align-items: center; gap: var(--spacing-xs); flex: none; }
+.mobile-chat-header__extra ::deep .mobile-chat-header__task { color: var(--colors-accent-teal-text); }
 .mobile-chat-header__channel ::deep .channel-glyph { width: var(--icon-size-icon-sm); height: var(--icon-size-icon-sm); }
 @media (prefers-reduced-transparency: reduce) {
   .mobile-chat-header::before {
@@ -85,8 +87,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mobile-chat-header ::deep .mobile-chat-header__back { transition: none; }
-  .mobile-chat-header ::deep .mobile-chat-header__back:active { transform: none; }
+  .mobile-chat-header ::deep :is(.mobile-chat-header__back, .mobile-chat-header__options) { transition: none; }
+  .mobile-chat-header ::deep :is(.mobile-chat-header__back, .mobile-chat-header__options):active { transform: none; }
 }
 /* The name pill opens customer details: a stretched button over it, with the shared press scale on the whole pill. */
 .mobile-chat-header__profile { transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter); }

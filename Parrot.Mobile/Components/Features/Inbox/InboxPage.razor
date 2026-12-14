@@ -2,6 +2,7 @@
 @layout MainLayout
 @implements IAsyncDisposable
 @inject IInboxData Data
+@inject MobileHostState Host
 @inject IInboxConversationActions ListActions
 @inject ToastService Toasts
 @inject IJSRuntime JS
@@ -81,7 +82,7 @@
                         @foreach (var hit in hits)
                         {
                             var current = hit;
-                            <MobileMenuRow @key="current.Key" Label="@current.Name" Glyph="IconName.RiChat3Fill" Href="@MobileRoutes.Thread(current.Key.ConnectionId, current.Key.Sender)" AriaLabel="@HitLabel(current)" DescriptionContent="@Snippet(current)" />
+                            <MobileMenuRow @key="current.Key" Label="@current.Name" Glyph="IconName.RiChat3Fill" Href="@MobileRoutes.Thread(current.Key.ConnectionId, current.Key.Sender, current.Snippets.FirstOrDefault(snippet => snippet.MessageId is not null)?.MessageId)" AriaLabel="@HitLabel(current)" DescriptionContent="@Snippet(current)" />
                         }
                     </div>
                     @if (_foundNext is not null)
@@ -140,6 +141,15 @@
                 }
             </MobileChoiceGroup>
         }
+        @* Linked tasks, last as on the web (11 December 2026): offered once a customer in the list has an open task. No
+           icon on the chip: the task glyph reads as a ticked box, as if it were already chosen. *@
+        @if (Queue.OpenTasksOnly || Queue.Items.Any(item => HasOpenTask(item.Key)))
+        {
+            <MobileChoiceGroup Label="Linked tasks">
+                <ChoiceChip Selected="@(!Queue.OpenTasksOnly)" OnClick="@(() => Queue.OpenTasksOnly = false)">Any task status</ChoiceChip>
+                <ChoiceChip Selected="Queue.OpenTasksOnly" OnClick="@(() => Queue.OpenTasksOnly = true)">Open tasks</ChoiceChip>
+            </MobileChoiceGroup>
+        }
     </div>
 </MobileSheet>
 </SectionContent>
@@ -156,16 +166,18 @@
     private InboxQueueState Queue => Session.Queue(_workspace);
     private IEnumerable<InboxQueueItem> VisibleItems => Queue.Items.Where(item =>
         (!Queue.UnreadOnly || item.IsUnread) &&
+        (!Queue.OpenTasksOnly || HasOpenTask(item.Key)) &&
         (Queue.Channel is null || item.Channel == Queue.Channel) && (Queue.Agent is null || item.AgentHint?.AgentName == Queue.Agent || item.AgentHint?.Agents.Any(agent => agent.Name == Queue.Agent) == true) &&
         (!Queue.NeedsYouOnly || (Queue.AgentQuestionsOnly ? item.AgentHint?.State == InboxAgentQueueState.NeedsAnswer
-            : _work.Needs(_viewer, item.Key) || item.AgentHint?.State is InboxAgentQueueState.NeedsAnswer or InboxAgentQueueState.NeedsApproval)) &&
+            : _work.NeedsYou(_viewer, item) || item.AgentHint?.State is InboxAgentQueueState.NeedsAnswer or InboxAgentQueueState.NeedsApproval)) &&
         (string.IsNullOrWhiteSpace(Queue.Search) || item.Name.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase) || item.Preview.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase)))
         // Pinned first (as the web), each part in the list's own order.
         .OrderByDescending(item => item.Pinned);
     private string EmptyTitle => Queue.FilterCount > 0 ? "No conversations match" : !string.IsNullOrWhiteSpace(Queue.Search) ? "No matching conversations" : Queue.AgentQuestionsOnly ? "No questions in this view" : Queue.NeedsYouOnly ? "Nothing needs you here" : Queue.UnreadOnly ? "You’re all caught up" : "No conversations yet";
-    private string EmptyDescription => Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? (Searcher is { Available: true } ? "Try another name, phone number or word from a message." : "Try another name or message. Search covers the conversations loaded in this list.") : Queue.NeedsYouOnly ? "No tasks or questions need you in this loaded conversation list." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
+    private string EmptyDescription => Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? (Searcher is { Available: true } ? "Try another name, phone number or word from a message." : "Try another name or message. Search covers the conversations loaded in this list.") : Queue.NeedsYouOnly ? "Questions, approvals and customers handed to you show here." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
     protected override async Task OnInitializedAsync()
     {
+        Host.BackRequested += BackRequested;
         // Who and where from the session, not the network: the list shows what it has at once (designer, 6 December 2026).
         var context = await ShellData.ReadWorkspaceIdentityAsync(_lifetime.Token); _workspace = context.WorkspaceId; _viewer = context.UserId;
         TaskWork.Changed += WorkChanged;
@@ -354,7 +366,9 @@
         .Select(group => group.FirstOrDefault(agent => agent.Look is not null) ?? group.First())
         .OrderBy(agent => agent.Name).ToArray();
     private static string ChannelName(string channel) => channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Messenger", "tiktok" => "TikTok", _ => channel };
-    private void ClearFilters() { Queue.Channel = null; Queue.Agent = null; }
+    private void ClearFilters() { Queue.Channel = null; Queue.Agent = null; Queue.OpenTasksOnly = false; }
+    // A customer with a task that isn't done or cancelled, at any stage (as the web's header and filter).
+    private bool HasOpenTask(InboxConversationKey key) => _work.For(key).Any(item => item.Task.Status is not ("Done" or "Cancelled") && item.Task.Kind != "Question");
     private RenderFragment FiltersFooter => @<div class="mobile-inbox-filters__actions">
         @if (Queue.FilterCount > 0) { <Button Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear</Button> }
         <Button Class="mobile-inbox-filters__show" @onclick="() => _filtersOpen = false">@ShowLabel</Button>
@@ -413,8 +427,17 @@
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
         { if (!_disposed) { Session.ApplyListMark(_workspace, item.Key, markedUnread: false); Toasts.ShowError("Couldn’t mark that conversation unread. Try again."); } }
     }
+    // Android Back closes an open sheet first, as everywhere else in the app.
+    private bool BackRequested()
+    {
+        if (!_filtersOpen) return false;
+        _ = InvokeAsync(() => { _filtersOpen = false; StateHasChanged(); });
+        return true;
+    }
+
     public async ValueTask DisposeAsync()
     {
+        Host.BackRequested -= BackRequested;
         _disposed = true; TaskWork.Changed -= WorkChanged; LiveData.QueueChanged -= QueueChanged; _lifetime.Cancel();
         try { if (_binding is not null) { await _binding.InvokeVoidAsync("dispose"); await _binding.DisposeAsync(); } if (_module is not null) await _module.DisposeAsync(); }
         catch (Exception error) when (error is JSDisconnectedException or JSException or ObjectDisposedException or TaskCanceledException) { }

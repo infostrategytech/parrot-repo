@@ -31,6 +31,8 @@ public class ConversationItem
     public bool Sending { get; set; }
     public string? SendError { get; set; }
     public List<ConvMessage> Messages { get; set; } = new();
+    /// <summary>Failed replies sent again from here (Try again): their copy stands in for them, so they're no longer shown.</summary>
+    public HashSet<string> Resent { get; } = [];
 
     /// <summary>whatsapp, instagram or facebook. Parrot connects WhatsApp only, so that is the default.</summary>
     public string Channel { get; set; } = "whatsapp";

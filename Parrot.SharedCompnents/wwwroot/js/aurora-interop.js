@@ -778,7 +778,8 @@ export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside, anc
     // As wide as the field at least (a select), never narrower than its own width.
     if (matchWidth) menu.style.minWidth = `${Math.round(a.width)}px`;
     menu.style.maxHeight = "";
-    const box = menu.getBoundingClientRect();
+    // Its own size, not its drawn one: it may still be growing in (scaled) when this runs again.
+    const box = { width: menu.offsetWidth, height: menu.offsetHeight };
     // Beside the trigger (from the rail): to its right, its top level with the trigger's, or its foot level with
     // the trigger's when there's more room above (a trigger low in the rail); kept on screen.
     if (beside) {
@@ -792,6 +793,8 @@ export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside, anc
       const left = Math.min(edge + margin, window.innerWidth - margin - box.width);
       menu.style.top = `${Math.round(top)}px`;
       menu.style.left = `${Math.round(Math.max(margin, left))}px`;
+      // It grows out of the trigger (Emil Kowalski's rule for popovers): from its edge, level with the trigger.
+      menu.style.transformOrigin = `0px ${Math.round(Math.max(0, Math.min(height, a.top + a.height / 2 - top)))}px`;
       menu.dataset.float = "beside";
       menu.dataset.placed = "";
       return;
@@ -811,6 +814,8 @@ export function floatMenu(layer, anchor, menu, alignEnd, matchWidth, beside, anc
     left = Math.max(margin, Math.min(left, window.innerWidth - margin - box.width));
     menu.style.top = `${Math.round(top)}px`;
     menu.style.left = `${Math.round(left)}px`;
+    // It grows out of the trigger (Emil Kowalski's rule for popovers): from the edge nearest it, under its middle.
+    menu.style.transformOrigin = `${Math.round(Math.max(0, Math.min(box.width, a.left + a.width / 2 - left)))}px ${down ? 0 : Math.round(height)}px`;
     menu.dataset.float = down ? "below" : "above";
     menu.dataset.placed = "";
   };
@@ -1008,4 +1013,43 @@ export function ensureScript(url) {
     }));
   }
   return scripts.get(url);
+}
+
+// A closing surface leaves the way it came (designer, 11 December 2026, by Emil Kowalski's rules: exits quicker than
+// entrances). Blazor removes the element the moment its component closes; this observer runs before the next paint,
+// puts the element back, fixed where it last was, with "is-leaving" for the component's exit animation, and removes it
+// once that has run. Nothing on it can be clicked while it goes. It watches until the element is removed, then stops.
+export function leaveGently(element, duration) {
+  const parent = element?.parentNode;
+  if (!element?.isConnected || !parent || element.dataset.leaveWatched) return;
+  element.dataset.leaveWatched = "1";
+  let rect = element.getBoundingClientRect();
+  const remember = () => { if (element.isConnected) rect = element.getBoundingClientRect(); };
+  const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(remember) : null;
+  sizes?.observe(element);
+  window.addEventListener("scroll", remember, { capture: true, passive: true });
+  window.addEventListener("resize", remember);
+  const stop = () => {
+    watch.disconnect();
+    sizes?.disconnect();
+    window.removeEventListener("scroll", remember, { capture: true });
+    window.removeEventListener("resize", remember);
+  };
+  const watch = new MutationObserver(() => {
+    if (element.isConnected) return;
+    stop();
+    delete element.dataset.leaveWatched;
+    if (!rect.width || !rect.height || document.hidden) return;
+    Object.assign(element.style, {
+      // inset first: it is the shorthand for top and left, which follow it.
+      position: "fixed", inset: "auto", top: `${rect.top}px`, left: `${rect.left}px`, width: `${rect.width}px`,
+      height: `${rect.height}px`, margin: "0", transform: "none", pointerEvents: "none",
+    });
+    element.setAttribute("aria-hidden", "true");
+    element.removeAttribute("id");
+    element.classList.add("is-leaving");
+    document.body.appendChild(element);
+    setTimeout(() => element.remove(), Math.max(0, duration) + 80);
+  });
+  watch.observe(parent, { childList: true });
 }

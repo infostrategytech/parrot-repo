@@ -60,3 +60,6 @@
   0%, 100% { background-color: var(--colors-surface-muted); }
   50% { background-color: var(--colors-surface-border); }
 }
+
+/* Reduced motion (designer, 11 December 2026): the shapes hold still; their shape alone says something is loading. */
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }

@@ -58,6 +58,11 @@ public static class MobileLiveBackend
         services.AddScoped<IMobileProfile>(provider => provider.GetRequiredService<ApiMobileProfile>());
         services.AddScoped<IMobileWorkspacePreference>(provider => provider.GetRequiredService<ApiMobileProfile>());
         services.AddScoped<IMobileBusinessProfile, ApiMobileBusinessProfile>();
+        // Signed-in devices (api/auth/sessions, since 4 December 2026).
+        services.AddScoped<IMobileSessions, ApiMobileSessions>();
+        // Wallet, as the web's (api/payments/wallet and the links waiting to be paid); the Overview's money comes from it.
+        services.AddScoped<IMobileWallet, ApiMobileWallet>();
+        services.AddScoped<Parrot.Mobile.Components.Features.Overview.IOverviewMoneySource, Parrot.Mobile.Components.Features.Overview.WalletOverviewMoneySource>();
         services.AddScoped<ICustomerDirectory, ApiMobileCustomerDirectory>();
         services.AddScoped<IChannelConnections, ApiMobileChannelConnections>();
         services.AddScoped<IMobileAiActivity, ApiMobileAiActivity>();
@@ -65,6 +70,8 @@ public static class MobileLiveBackend
         services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAiOperationsFeed, ApiMobileAiOperationsFeed>();
         // Telling an agent its job: the AI service's orientation, as on the web (designer, 6 December 2026).
         services.AddScoped<IMobileOrientation, ApiMobileOrientation>();
+        // Test as a customer: the AI service's turn on its web channel (designer, 8 December 2026).
+        services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentBriefing, ApiMobileAgentBriefing>();
         // What the business's AI knows: the AI service's business knowledge, as on the web (designer, 7 December 2026).
         services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.IKnowledgeMemory>(provider => new ApiMobileKnowledge(provider.GetRequiredService<MobileApiSession>()));
         services.AddScoped<Parrot.Web.Features.Settings.IActivityLog>(provider => new ApiMobileActivityLog(provider.GetRequiredService<MobileApiSession>()));

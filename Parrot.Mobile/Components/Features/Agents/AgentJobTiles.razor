@@ -8,10 +8,17 @@
     {
         var current = useCase;
         var chosen = Value == current.Id;
-        <RowButton Class="@($"agent-jobs__job is-{current.Id}{(chosen ? " is-chosen" : null)}")" OnClick="() => OnPick.InvokeAsync(current)" aria-pressed="@(chosen ? "true" : "false")"
-                   aria-label="@($"{current.Name}. {current.Does}")">
+        var owner = TakenBy?.Invoke(current);
+        <RowButton Class="@($"agent-jobs__job is-{current.Id}{(chosen ? " is-chosen" : null)}{(owner is null ? null : " is-taken")}")" OnClick="() => OnPick.InvokeAsync(current)" aria-pressed="@(chosen ? "true" : "false")"
+                   aria-label="@(owner is null ? $"{current.Name}. {current.Does}" : $"{current.Name}. {owner} does this already.")">
             <span class="agent-jobs__icon"><Icon Name="@current.Icon" Size="IconSize.Sm" /></span>
-            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong" Prose>@current.Name</Typography>
+            <span class="agent-jobs__name">
+                <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong" Prose>@current.Name</Typography>
+                @if (owner is not null)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-jobs__owner">@($"{owner}'s job")</Typography>
+                }
+            </span>
         </RowButton>
     }
 </div>
@@ -26,4 +33,8 @@
     [Parameter] public IEnumerable<AgentUseCase>? Jobs { get; set; }
 
     [Parameter] public string Label { get; set; } = "Its main job";
+
+    /// <summary>The agent that has a job already, if any. One agent per job (the API refuses a second with
+    /// USE_CASE_TAKEN), so a taken job says whose it is on its card, before anything else is filled in.</summary>
+    [Parameter] public Func<AgentUseCase, string?>? TakenBy { get; set; }
 }

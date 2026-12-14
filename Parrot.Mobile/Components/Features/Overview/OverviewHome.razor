@@ -1,0 +1,199 @@
+@using Parrot.Mobile.Components.Features.Agents
+@implements IDisposable
+
+@* The Overview, to-do first (designer, 2 December 2026): what needs you leads; then today, money first and louder; then
+   the next task and the AI's day. Until the AI answers, the setup steps lead, and on the first day the four things
+   the page will show wait under them, quietly. See OverviewHome.razor.cs. *@
+<section class="overview-home" aria-labelledby="overview-home-title">
+    <header class="overview-home__intro">
+        <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" Prose Id="overview-home-title">@Greeting</Typography>
+        @if (_loaded) { <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="overview-home__muted">@StatusLine</Typography> }
+    </header>
+
+    @if (_error is not null)
+    {
+        <InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_loading" @onclick="ReadAsync">Try again</Button></Action></InlineError>
+    }
+    else if (!_loaded)
+    {
+        @* Shaped as what's coming: what needs you, then today. *@
+        <div class="overview-home__loading" role="status" aria-label="Getting your overview">
+            <Skeleton Shape="SkeletonShape.Block" Height="var(--ds-overview-needs)" Order="0" />
+            <Skeleton Shape="SkeletonShape.Block" Height="var(--ds-overview-today)" Order="1" />
+        </div>
+    }
+    else
+    {
+        var needs = Needs;
+        @if (Broken is { } broken)
+        {
+            @* Broken: said first, once, with the fix. The one red thing on the page. *@
+            <article class="overview-home__problem" role="alert">
+                <span class="overview-home__icon is-red"><ChannelIcon Channel="@broken.Id.ToString().ToLowerInvariant()" Size="IconSize.Md" /></span>
+                <span class="overview-home__words">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@($"{broken.Name} needs attention")</Typography>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="overview-home__muted">@($"Your AI can't reply on {broken.Name} until it's fixed.")</Typography>
+                </span>
+                <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Channels))">Fix it</Button>
+            </article>
+        }
+
+        @if (SettingUp)
+        {
+            <MobileGroup Title="Get your AI answering" Padded>
+                <ol class="overview-home__steps">
+                    @foreach (var (step, index) in Steps.Select((step, index) => (step, index)))
+                    {
+                        <li class="@($"overview-home__step{(step.Done ? " is-done" : step.Now ? " is-now" : " is-later")}")" aria-current="@(step.Now ? "step" : null)">
+                            <span class="overview-home__step-mark" aria-hidden="true">
+                                @if (step.Done) { <Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /> } else { <Typography TextStyle="TextStyle.Small12Semibold" As="span">@(index + 1)</Typography> }
+                            </span>
+                            <Typography TextStyle="@(step.Now ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallMedium)" As="strong" Prose Class="overview-home__step-title">@if (step.Done) { <span class="sr-only">Done: </span> }@step.Title</Typography>
+                            @if (step.Now)
+                            {
+                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="overview-home__muted overview-home__step-detail">@step.Detail</Typography>
+                                <Button Size="ButtonSize.Small" Class="overview-home__step-action" @onclick="DoStep">@step.Action</Button>
+                            }
+                        </li>
+                    }
+                </ol>
+            </MobileGroup>
+        }
+
+        @if (Stage == OverviewStage.New)
+        {
+            @* The first day (C's preview): the four things this page will show, so finishing setup has a reason. *@
+            <section class="overview-home__preview" aria-labelledby="overview-home-preview">
+                <Typography TextStyle="TextStyle.Small12Semibold" As="h2" Id="overview-home-preview" Class="overview-home__muted">Once customers can message you, you'll see</Typography>
+                <ul class="overview-home__preview-grid">
+                    @foreach (var (icon, tone, title, line) in Preview)
+                    {
+                        <li class="overview-home__preview-card">
+                            <span class="@($"overview-home__icon {tone}")"><Icon Name="icon" Size="IconSize.Md" /></span>
+                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@title</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="overview-home__muted">@line</Typography>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+        else
+        {
+            @if (needs.Count > 0)
+            {
+                <MobileGroup Title="Needs you" Note="@(SettingUp ? "You're replying yourself until your AI is on" : "Most urgent first")">
+                    <ChildContent>
+                        @foreach (var need in needs.Take(3))
+                        {
+                            <RowButton Class="overview-home__need" OnClick="() => need.Open()" aria-label="@($"{need.Title}. {need.Detail}. Waiting {Waited(need.Since)}. {need.Action}.")">
+                                <span class="@($"overview-home__icon {NeedTone(need.Kind)}")"><Icon Name="@NeedIcon(need.Kind)" Size="IconSize.Md" /></span>
+                                <span class="overview-home__words">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong" Prose>@need.Title</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="overview-home__muted overview-home__clamp">@need.Detail</Typography>
+                                    <span class="overview-home__waited">
+                                        @if (need.Channel is { } channel) { <ChannelIcon Channel="@channel" Size="IconSize.Sm" /> }
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="overview-home__muted">@($"Waiting {Waited(need.Since)}")</Typography>
+                                    </span>
+                                </span>
+                                <Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="overview-home__action">@need.Action</Typography>
+                            </RowButton>
+                        }
+                    </ChildContent>
+                    <After>
+                        @if (needs.Count > 3)
+                        {
+                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenNeedsYou">
+                                <ChildContent>@($"See all {needs.Count} in Inbox")</ChildContent>
+                                <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+                            </Button>
+                        }
+                    </After>
+                </MobileGroup>
+            }
+            else if (!SettingUp)
+            {
+                <article class="overview-home__calm">
+                    <span class="overview-home__icon is-green"><Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Md" /></span>
+                    <span class="overview-home__words">
+                        <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">Nothing needs you</Typography>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="overview-home__muted">@(LiveAgents.Count > 0 ? $"{AiName} {(LiveAgents.Count == 1 ? "is" : "are")} answering your customers. We'll tell you when someone wants a person." : "We'll tell you when a customer is waiting.")</Typography>
+                    </span>
+                </article>
+            }
+
+            <MobileGroup Title="Today">
+                @* Money first, at a glance (C's): what came in, big; what's still waiting, in amber. *@
+                @if (_money is { } money)
+                {
+                    <RowButton Class="overview-home__money" OnClick="OpenMoney" aria-label="@($"{Naira(money.Received)} received today. {Naira(money.Waiting)} waiting. See payments.")">
+                        <span class="overview-home__icon is-green"><Icon Name="IconName.RiBankCardFill" Size="IconSize.Md" /></span>
+                        <span class="overview-home__words">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="overview-home__muted">Received today</Typography>
+                            <Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@Naira(money.Received)</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span">
+                                @if (money.Waiting > 0) { <span class="overview-home__amber">@($"{Naira(money.Waiting)} waiting")</span><span class="overview-home__muted">@($" · {Orders(money.Orders)}")</span> }
+                                else { <span class="overview-home__muted">@Orders(money.Orders)</span> }
+                            </Typography>
+                        </span>
+                        <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" Class="overview-home__chevron" />
+                    </RowButton>
+                }
+                else
+                {
+                    <MobileMenuRow Label="Get paid in the chat" Glyph="IconName.RiBankCardFill" OnClick="SetUpPaymentsAsync" Description="Send a payment link and see the moment it's paid." />
+                }
+                <MobileMenuRow Label="@PlanLabel" Glyph="IconName.RiCalendarCheckFill" Href="@MobileRoutes.Tasks" Description="@PlanDetail" />
+                @if (Stage == OverviewStage.Live && LiveAgents.Count > 0 && Agents.Activity.Available)
+                {
+                    var ai = AiToday;
+                    <MobileMenuRow Label="@(ai.Conversations > 0 ? $"{AiName} answered {ai.AnsweredAlone} of {ai.Conversations} on {(LiveAgents.Count == 1 ? "its" : "their")} own" : $"{AiName} {(LiveAgents.Count == 1 ? "is" : "are")} answering")"
+                                   Glyph="IconName.RiRobot3Fill" OnClick="OpenAi" Description="@(ai.Conversations == 0 ? "No conversations yet today" : ai.PassedToTeam == 1 ? "1 passed to you" : $"{ai.PassedToTeam} passed to you")" />
+                }
+            </MobileGroup>
+        }
+    }
+</section>
+
+<SectionContent SectionName="mobile-overlay">
+    <MobileSheet Open="_moneyOpen" Title="Today's money" OnClose="() => _moneyOpen = false">
+        @if (_money is { } money)
+        {
+            <div class="overview-home__sheet">
+                <div class="overview-home__sheet-sum">
+                    <span><Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@Naira(money.Received)</Typography><Typography TextStyle="TextStyle.Small12Medium" As="span" Class="overview-home__muted">Received</Typography></span>
+                    <span><Typography TextStyle="TextStyle.HeadingH2Semibold" As="strong">@Naira(money.Waiting)</Typography><Typography TextStyle="TextStyle.Small12Medium" As="span" Class="overview-home__muted">@($"Waiting · {Links(money.Unpaid)}")</Typography></span>
+                </div>
+                <ul class="overview-home__payments">
+                    @foreach (var payment in money.Payments)
+                    {
+                        var current = payment;
+                        <li>
+                            <RowButton Class="overview-home__payment" OnClick="() => OpenPaymentChatAsync(current)" aria-label="@($"{current.Customer}, {current.What}, {Naira(current.Amount)}, {(current.Paid ? "paid" : "not paid yet")}. Open the chat.")">
+                                <ChannelIcon Channel="@current.Channel" Size="IconSize.Md" />
+                                <span class="overview-home__words">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@current.Customer</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="overview-home__muted">@($"{current.What} · {current.When}")</Typography>
+                                </span>
+                                <span class="overview-home__payment-amount">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@Naira(current.Amount)</Typography>
+                                    <StatusBadge Tone="@(current.Paid ? StatusTone.Success : StatusTone.Warning)">@(current.Paid ? "Paid" : "Waiting")</StatusBadge>
+                                </span>
+                            </RowButton>
+                        </li>
+                    }
+                </ul>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="overview-home__muted">Paid through payment links in the chat.</Typography>
+            </div>
+        }
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    private static readonly (IconName Icon, string Tone, string Title, string Line)[] Preview =
+    [
+        (IconName.RiQuestionAnswerFill, "is-amber", "What needs you", "Customers waiting for a person, and your AI's questions"),
+        (IconName.RiBankCardFill, "is-green", "Money today", "What came in through the chat, and what's waiting"),
+        (IconName.RiCalendarCheckFill, "is-brand", "Today's plan", "Deliveries, pickups and bookings"),
+        (IconName.RiRobot3Fill, "is-violet", "Your AI's day", "Who it answered, and what it passed to you"),
+    ];
+}

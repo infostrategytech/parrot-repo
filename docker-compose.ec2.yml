@@ -116,6 +116,7 @@ services:
         create ai.reply.requested.dlq 3
         create business.knowledge.sources 6
         create payment.events 6
+        create activity.events 6
         create catalog.events 3
         create catalog.items 3
         create catalog.ingestion-report 3

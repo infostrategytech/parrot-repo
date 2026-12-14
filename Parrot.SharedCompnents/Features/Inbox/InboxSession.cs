@@ -298,7 +298,9 @@ public sealed class InboxQueueState
     /// <summary>Filters (designer, 16 November 2026): one channel and one AI agent at most; null shows all.</summary>
     public string? Channel { get; set; }
     public string? Agent { get; set; }
-    public int FilterCount => (Channel is null ? 0 : 1) + (Agent is null ? 0 : 1);
+    /// <summary>Only customers with a task that isn't done or cancelled (the web's Linked tasks filter, 13 December 2026).</summary>
+    public bool OpenTasksOnly { get; set; }
+    public int FilterCount => (Channel is null ? 0 : 1) + (Agent is null ? 0 : 1) + (OpenTasksOnly ? 1 : 0);
 }
 
 public sealed class InboxDraft

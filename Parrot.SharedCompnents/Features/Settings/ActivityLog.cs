@@ -207,6 +207,10 @@ public static class ActivityWords
             "security.email_changed" => "Changed their sign-in email",
             "security.devices_signed_out" => d.Length > 0 ? $"Signed out their other devices ({d})" : "Signed out their other devices",
             "security.device_signed_out" => d.Length > 0 ? $"Signed out {d}" : "Signed out a device",
+            "security.code_reused" => "Had a sign-in code refused because it had already been used",
+            "security.device_registration_blocked" => d.Length > 0
+                ? $"Was stopped from turning on fingerprint log-in on {d}: the phone wasn't verified"
+                : "Was stopped from turning on fingerprint log-in: the phone wasn't verified",
             "security.access_blocked" => s.Length > 0 ? $"Was blocked: {s} isn't part of their access" : "Was blocked from something their access doesn't allow",
             "team.invited" => d.Length > 0 ? $"Invited {s} as {d}" : $"Invited {s}",
             "team.invite_resent" => $"Sent {s} their invite again",
@@ -236,6 +240,13 @@ public static class ActivityWords
             "agents.approval_declined" => d.Length > 0 ? $"Turned down {s}'s request: {d}" : $"Turned down {s}'s request",
             "agents.question_answered" => d.Length > 0 ? $"Answered an agent's question in {s}'s chat: {d}" : $"Answered an agent's question in {s}'s chat",
             "agents.question_dismissed" => $"Closed an agent's question in {s}'s chat without answering",
+            "agents.tool_denied" => d.Length > 0 ? $"Wasn't allowed to use {s}: {d}" : $"Wasn't allowed to use {s}",
+            "agents.question_asked" when e.Actor.Kind == ActorKind.System =>
+                $"Asked you about {s}, which the business's knowledge doesn't answer",
+            "agents.question_asked" => d.Length > 0 ? $"Asked for approval to use {s}: {d}" : $"Asked for approval to use {s}",
+            "agents.handoff" => d.Length > 0 ? d : $"Handed the conversation to {s}",
+            "agents.tool_executed" => d.Length > 0 ? $"Used {s} ({d})" : $"Used {s}",
+            "agents.tool_failed" => d.Length > 0 ? $"Tried to use {s}, but it failed: {d}" : $"Tried to use {s}, but it failed",
             "inbox.taken_over" => d.Length > 0 ? $"Took over {s}'s chat from the AI for {d}" : $"Took over {s}'s chat from the AI",
             "inbox.ai_resumed" => $"Handed {s}'s chat back to the AI",
             "inbox.note_added" => d.Length > 0 ? $"Added a note to {s}'s chat: {d}" : $"Added a note to {s}'s chat",

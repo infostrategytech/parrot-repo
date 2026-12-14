@@ -21,24 +21,28 @@
 @inject IInboxNotes InboxNotes
 @inject IServiceProvider Services
 
-<div class="mobile-shell @(IsConversation ? "is-conversation" : null)" @ref="_frame">
+@* The Overview's mist at the top of the app's main sections (designer, 9 December 2026), plain wherever you're doing
+   one thing (MobileNavigationMap.ShowsMist). The Overview says itself, so its other looks can have none. *@
+<div class="mobile-shell @(IsConversation ? "is-conversation" : null) @(MistTint is { } tint ? $"top-{tint}" : null)" @ref="_frame">
     <MobileFrame OverlayFooter="@(!IsFoundation && !IsConversation)" OverlayHeader="@IsConversation">
         <Header>
             @if (IsFoundation || IsConversation) { <SectionOutlet SectionName="mobile-header" /> }
             else
             {
                 <MobileTopBar Compact="@(_path == MobileRoutes.Inbox)" WorkspaceName="@_context.WorkspaceName" UserId="@_context.UserId" UserName="@_context.UserName"
-                              UserImageUrl="@_context.UserImageUrl" Notifications="@BellCount" NotificationsNeedYou="@(_alertsLive && Alerts.UnreadNeedingYou > 0)"
+                              UserImageUrl="@_context.UserImageUrl" Notifications="@(HideSampleBadges ? null : BellCount)" NotificationsNeedYou="@(!HideSampleBadges && _alertsLive && Alerts.UnreadNeedingYou > 0)"
                               WorkspaceOpen="@_menuOpen"
                               ShowBack="@ShowBack" BackLabel="@BackLabel" OnBack="BackAsync"
                               OnWorkspace="OpenWorkspaces" OnAccount="OpenProfileAsync"
                               OnNotifications="@(() => GoAsync(MobileRoutes.Notifications))" />
             }
         </Header>
-        <ChildContent>@Body</ChildContent>
+        @* Switching workspace builds the open page again, so nothing of the last workspace stays on it (designer,
+           9 December 2026: the Overview kept the old workspace's agents and questions under the new name). *@
+        <ChildContent><CascadingValue Value="@_pageKey" @key="_pageKey" IsFixed="true">@Body</CascadingValue></ChildContent>
         <Footer>
             @if (IsFoundation || IsConversation || IsDetail || Host.PageFooter) { <SectionOutlet SectionName="mobile-footer" /> }
-            else { <div class="mobile-shell__dock"><MobileTabBar Items="@MobileNavigationMap.Tabs(_context)" ActiveKey="@ActiveTab" Action="@ScreenAction" OnAction="ShowAction" ActionOnly="@MobileNavigationMap.HidesTabs(_path)" /></div> }
+            else { <div class="mobile-shell__dock"><MobileTabBar Items="@MobileNavigationMap.Tabs(TabContext)" ActiveKey="@ActiveTab" Action="@ScreenAction" OnAction="ShowAction" ActionOnly="@MobileNavigationMap.HidesTabs(_path)" /></div> }
         </Footer>
     </MobileFrame>
     @* Native overlays must not live inside the scrolling/animated page: keyboard panning can otherwise
@@ -103,9 +107,9 @@
     private string _location = "", _detailReturn = MobileRoutes.Tasks;
     private string ActiveTab => MobileNavigationMap.TabFor(_path, _auxiliaryTab);
     private bool ShowBack => IsConversation || IsDetail || MobileNavigationMap.IsMoreChild(_path) || MobileNavigationMap.IsAuxiliary(_path);
-    private bool BackToOverviewConcept => MobileOverviewPreview.Enabled && Host.ShowOverviewConcept &&
+    private bool BackToOverviewConcept => Host.ShowOverviewConcept &&
         _path is MobileRoutes.Knowledge or MobileRoutes.KnowledgeCheck && MobileOverviewPreview.IsOrigin(Nav.Uri);
-    private string BackLabel => BackToOverviewConcept ? "Overview" : MobileNavigationMap.IsMoreChild(_path) ? "More"
+    private string BackLabel => Host.OverviewBackFor(_path) is not null || BackToOverviewConcept ? "Overview" : MobileNavigationMap.IsMoreChild(_path) ? "More"
         : IsDetail && MobileNavigationMap.PathOnly(_detailReturn) == MobileNavigationMap.ListOf(_path).Path ? MobileNavigationMap.ListOf(_path).Name : "Back";
 
     protected override async Task OnInitializedAsync()
@@ -117,6 +121,8 @@
         Inbox.UnreadChanged += UnreadChanged;
         Profile.Saved += ProfileSaved;
         Host.PageFooterChanged += PageFooterChanged;
+        Host.TopTintChanged += PageFooterChanged;
+        Host.OverviewScenarioChanged += PageFooterChanged;
         Agents.Changed += PageFooterChanged;
         Host.ForegroundChanged += ForegroundChanged;
         BusinessProfile.Saved += BusinessSaved;
@@ -156,6 +162,8 @@
     private MobileNotificationBannerItem? _banner;
     private bool _alertsLive;
     private int? BellCount => _alertsLive ? Alerts.Unread : _context.NotificationCount;
+    private bool HideSampleBadges => _path == MobileRoutes.Overview && Host.OverviewScenario is "new" or "connected" or "draft" or "quiet";
+    private MobileShellSnapshot TabContext => HideSampleBadges ? _context with { InboxCount = null, TaskCount = null } : _context;
     private async Task StartAlertsAsync()
     {
         Alerts.Banner += ShowBanner;
@@ -284,6 +292,20 @@
             await _navigation.InvokeVoidAsync("show", $"{_context.WorkspaceId}:{_path}", true);
         }
     }
+    private int _pageKey;
+    private string? MistTint => _path == MobileRoutes.Overview ? Host.TopTint : MobileNavigationMap.ShowsMist(_path) ? "mist" : null;
+    // The top bar named the workspace at once; the Inbox badge and the rest of the context follow from a fresh read.
+    private async Task RefreshContextAsync(string workspace)
+    {
+        try
+        {
+            var fresh = await ShellData.ReadAsync(_lifetime.Token);
+            if (_disposed || fresh.WorkspaceId != workspace || _context.WorkspaceId != workspace) return;
+            _context = fresh;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException or InvalidOperationException or UnauthorizedAccessException) { }
+    }
     private async Task SwitchWorkspaceAsync(string id)
     {
         if (_switching) return;
@@ -294,6 +316,8 @@
             var context = await ShellData.SwitchWorkspaceAsync(id, _lifetime.Token);
             if (_disposed) return;
             _context = context;
+            _pageKey++;
+            _ = RefreshContextAsync(id);
             await GoAsync(MobileRoutes.Overview);
         }
         catch (OperationCanceledException) { }
@@ -318,6 +342,11 @@
     }
     private async Task BackAsync()
     {
+        if (Host.OverviewBackFor(_path) is { } overview)
+        {
+            await GoAsync(overview, replace: true);
+            return;
+        }
         if (BackToOverviewConcept)
         {
             await GoAsync(MobileOverviewPreview.Route, replace: true);
@@ -362,6 +391,16 @@
         var reopened = _reopened;
         _reopened = false;
         _historyless = reopened;
+        // Agents, Wallet, Knowledge and Channels also open directly from Overview. More is only
+        // their parent when the user came through More. Preserve the exact concept and stage.
+        if (reopened || next is MobileRoutes.Overview or MobileRoutes.More or MobileRoutes.Inbox or MobileRoutes.Tasks or MobileRoutes.Products)
+            Host.OverviewShortcut = null;
+        else if (_path == MobileRoutes.Overview && previous.Length > 0 &&
+            (MobileNavigationMap.IsMoreChild(next) || next is MobileRoutes.AgentCreate or MobileRoutes.AgentDetail
+                or MobileRoutes.KnowledgeCheck or MobileRoutes.InboxThread))
+            Host.OverviewShortcut = (next, previous);
+        else if (_path == MobileRoutes.AgentCreate && next == MobileRoutes.AgentDetail && Host.OverviewBackFor(_path) is { } start)
+            Host.OverviewShortcut = (next, start);
         // Notification settings opened from Notifications' own gear goes back there; from Settings, to Settings.
         if (next == MobileRoutes.NotificationSettings && _path == MobileRoutes.Notifications) _detailReturn = MobileRoutes.Notifications;
         else if (next == MobileRoutes.Profile)
@@ -407,6 +446,8 @@
         InboxLive.QueueChanged -= InboxQueueChanged;
         Profile.Saved -= ProfileSaved;
         Host.PageFooterChanged -= PageFooterChanged;
+        Host.TopTintChanged -= PageFooterChanged;
+        Host.OverviewScenarioChanged -= PageFooterChanged;
         Agents.Changed -= PageFooterChanged;
         Host.ForegroundChanged -= ForegroundChanged;
         BusinessProfile.Saved -= BusinessSaved;

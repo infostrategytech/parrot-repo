@@ -11,18 +11,13 @@
 .agent-test__who { display: flex; align-items: center; gap: var(--spacing-md); margin-block-end: auto; padding-block-end: var(--spacing-md); }
 .agent-test__who-copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
 
-.agent-test__thread { display: flex; flex-direction: column; gap: var(--spacing-lg); margin: 0; padding: 0; list-style: none; }
-.agent-test__msg { display: flex; gap: var(--spacing-sm); align-items: flex-end; max-width: var(--ds-mobile-bubble-max); animation: agent-test-in 260ms var(--ds-agent-out) both; }
-/* What the customer asks: on the right, in the brand's colour (as what you send in the Inbox). */
-.agent-test__msg.is-customer { align-self: flex-end; }
-.agent-test__msg.is-customer .agent-test__bubble { border-end-end-radius: var(--radius-radius-xs); background: var(--colors-brand-primary); color: var(--colors-brand-primary-foreground); }
-/* Its reply: on the left beside its face, with what it went on under it. */
-.agent-test__msg.is-agent { align-self: flex-start; }
-.agent-test__face { flex: none; display: inline-flex; }
+/* The phone Inbox's bubbles, shared (MobileChatBubble, designer, 11 December 2026): the customer (you) on the right,
+   the agent on the left beside its face, with what it went on under its words. Each message rises in. */
+.agent-test__thread { --ds-mobile-thread-gap: var(--spacing-lg); display: flex; flex-direction: column; gap: var(--spacing-lg); margin: 0; padding: 0; list-style: none; }
+.agent-test__thread > li { display: flex; flex-direction: column; animation: agent-test-in 260ms var(--ds-agent-out) both; }
 .agent-test__reply { display: grid; gap: var(--spacing-xs); justify-items: start; min-width: 0; }
-.agent-test__bubble { padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-radius-2xl); border-end-start-radius: var(--radius-radius-xs); background: var(--colors-surface-card); color: var(--colors-text-primary); overflow-wrap: anywhere; }
 /* Doesn't know: quieter, so it reads as a gap to fill, not an answer. */
-.agent-test__bubble.is-unknown { color: var(--colors-text-secondary); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border); background: transparent; }
+.agent-test__thread ::deep .mobile-message__bubble.is-unknown { --bubble-bg: transparent; --bubble-ink: var(--colors-text-secondary); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border); filter: none; }
 .agent-test__why { display: inline-flex; align-items: flex-start; gap: var(--spacing-xs); padding-inline: var(--spacing-xs); color: var(--colors-text-muted); }
 .agent-test__why.is-knowledge, .agent-test__why.is-products, .agent-test__why.is-orders, .agent-test__why.is-calendar { color: var(--colors-accent-blue-text); }
 .agent-test__why.is-unknown { color: var(--colors-feedback-warning-text); }
@@ -52,6 +47,6 @@
 
 @keyframes agent-test-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) {
-    .agent-test__msg { animation: none; }
+    .agent-test__thread > li { animation: none; }
     .agent-test__dots i { animation: none; opacity: .6; }
 }

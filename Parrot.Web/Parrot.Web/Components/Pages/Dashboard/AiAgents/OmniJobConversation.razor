@@ -57,9 +57,10 @@
                     }
                     @if (Waiting)
                     {
-                        <li class="job-editor__msg is-agent">
-                            <span class="job-editor__face"><AgentFace Look="@Mascot" State="PresenceAvatarState.Thinking" Reactive /></span>
-                            <div class="job-editor__bubble is-typing" aria-label="@($"{Name} is thinking")"><i></i><i></i><i></i></div>
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Typing TypingLabel="@($"{Name} is thinking")" Continued="@(_messages.LastOrDefault()?.Who == Who.Agent)">
+                                <Face><span class="message-bubble__ai-face"><AgentFace Look="@Mascot" State="PresenceAvatarState.Thinking" Reactive /></span></Face>
+                            </ChatBubble>
                         </li>
                     }
                 </ol>
@@ -295,24 +296,36 @@
 
     private RenderFragment Bubble(Message message) => __builder =>
     {
+        // The Inbox's bubbles (designer, 11 December 2026): you on the right, the agent on the left.
+        var at = _messages.IndexOf(message);
+        var follows = at > 0 && _messages[at - 1].Who == message.Who;
+        var ends = at < 0 || at == _messages.Count - 1 || _messages[at + 1].Who != message.Who;
         if (message.Who == Who.Owner)
         {
-            <li class="job-editor__msg is-owner">
-                <div class="job-editor__bubble">
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@message.Text</Typography>
-                </div>
+            <li>
+                <ChatBubble Tone="ChatBubbleTone.Team" Side="ChatBubbleSide.End" Text="@message.Text" Continued="follows" GroupEnd="ends" />
             </li>
             return;
         }
-        <li class="job-editor__msg is-agent">
-            <span class="job-editor__face"><AgentFace Look="@Mascot" /></span>
-            <div class="job-editor__reply">
-                @if (message.Text.Length > 0)
-                {
-                    <div class="job-editor__bubble">
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@message.Text</Typography>
-                    </div>
-                }
+        <li>
+            @if (message.Text.Length > 0)
+            {
+                <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Text="@message.Text" Continued="follows" GroupEnd="ends" Below="@AnsweredBelow(message)">
+                    <Face><span class="message-bubble__ai-face"><AgentFace Look="@Mascot" /></span></Face>
+                </ChatBubble>
+            }
+            else
+            {
+                <div class="job-editor__reply is-alone">@AnsweredBelow(message)</div>
+            }
+        </li>
+    };
+
+    // What the agent checked with you, under its words.
+    private RenderFragment? AnsweredBelow(Message message) => message.Answered is null ? null : AnsweredCard(message);
+    private RenderFragment AnsweredCard(Message message) => __builder =>
+    {
+        <div class="job-editor__reply">
                 @if (message.Answered is { } answered)
                 {
                     <div class="job-editor__checked">
@@ -326,8 +339,7 @@
                         </div>
                     </div>
                 }
-            </div>
-        </li>
+        </div>
     };
 
     private void Add(Message message)

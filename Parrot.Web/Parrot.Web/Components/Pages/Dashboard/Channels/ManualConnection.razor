@@ -57,7 +57,6 @@
 
                 <Button disabled="@Busy" @onclick="() => OnAdvance.InvokeAsync(ManualSetupStage.Credentials)">
                     <ChildContent>My Number Is Verified</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </div>
         }
@@ -195,7 +194,6 @@
                 <Button disabled="@(!CredentialsReady || Busy)"
                         @onclick="() => OnAdvance.InvokeAsync(ManualSetupStage.Webhook)">
                     <ChildContent>Save Connection Details</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </div>
         }
@@ -247,7 +245,6 @@
 
                 <Button disabled="@(!WebhookConfirmed || Busy)" @onclick="OnFinish">
                     <ChildContent>Continue to Message Test</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </div>
         }

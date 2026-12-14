@@ -29,6 +29,18 @@
         </div>
     </MobileGroup>
 
+    @* The super agent writes every reply in the business's voice (designer, 13 December 2026, as the web's 10 December):
+       in the demo, how it talks is set once for all agents, and this goes there. The real app keeps each agent's own until
+       the AI service can keep a workspace voice. *@
+    @if (!Agents.IsLive)
+    {
+        <MobileGroup Title="How it talks">
+            <MobileMenuRow Label="Replies use your business voice" Glyph="IconName.RiChatSmile3Fill" Href="@AgentsSettingPage.Link(AgentSetting.Voice)"
+                           Description="@($"{ReplyVoiceDemo.Voice.Summary}. Set once for every reply, whichever agents helped.")" />
+        </MobileGroup>
+    }
+    else
+    {
     <MobileGroup Title="How it talks" Divided>
         <div class="mobile-group__row">
             <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Tone</Typography>
@@ -68,6 +80,7 @@
             </div>
         }
     </MobileGroup>
+    }
 </AgentSettingsFrame>
 
 @code {

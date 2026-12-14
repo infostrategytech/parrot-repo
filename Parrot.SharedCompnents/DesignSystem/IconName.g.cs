@@ -270,6 +270,8 @@ public enum IconName
     RiCameraFill,
     /// <summary>react-icons/ri/RiFingerprintFill (added by hand: the generator is not in this repo)</summary>
     RiFingerprintFill,
+    /// <summary>react-icons/ri/RiWallet3Fill (added by hand: the generator is not in this repo)</summary>
+    RiWallet3Fill,
 }
 
 public static class IconNameExtensions
@@ -404,6 +406,7 @@ public static class IconNameExtensions
         "ri-notification-3-fill",
         "ri-camera-fill",
         "ri-fingerprint-fill",
+        "ri-wallet-3-fill",
     };
 
     /// <summary>The symbol id inside wwwroot/icons/aurora-icons.svg.</summary>

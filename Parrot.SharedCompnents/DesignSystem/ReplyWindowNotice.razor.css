@@ -1,0 +1,10 @@
+/* The reply window on the web, as the phone draws it: closed, a card in the reply box's place; closing, one amber line. */
+.reply-window-notice { display: grid; gap: var(--spacing-sm); }
+.reply-window-notice__row { display: flex; align-items: flex-start; gap: var(--spacing-sm); }
+.reply-window-notice__icon { display: flex; flex: 0 0 auto; padding-block-start: var(--spacing-2xs); color: var(--colors-icon-muted); }
+.reply-window-notice__copy { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); overflow-wrap: anywhere; }
+.reply-window-notice__copy ::deep p { margin: var(--spacing-none); color: var(--colors-text-primary); }
+.reply-window-notice ::deep .reply-window-notice__detail { margin: var(--spacing-none); color: var(--colors-text-muted); }
+.reply-window-notice ::deep .reply-window-notice__hint { text-align: center; }
+/* Closing soon: one amber line, centred above the reply box. */
+.reply-window-notice__closing { display: flex; align-items: center; justify-content: center; gap: var(--spacing-xs); color: var(--colors-feedback-warning-text); }

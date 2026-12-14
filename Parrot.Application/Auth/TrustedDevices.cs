@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Parrot.Application.Audit;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 
@@ -25,7 +26,7 @@ public interface ITrustedDeviceRepository
 /// Fingerprint log-in on a phone: registering the phone while signed in gives it a device token
 /// (<c>{id}.{secret}</c>), which it trades for a session later. See <see cref="TrustedDevice"/>.
 /// </summary>
-public sealed class TrustedDevices(ITrustedDeviceRepository devices, IAuthClientContext client, TimeProvider clock)
+public sealed class TrustedDevices(ITrustedDeviceRepository devices, IAuthClientContext client, TimeProvider clock, IAuditTrail? audit = null)
 {
     /// <summary>A phone not used to log in for this long has to be set up again.</summary>
     public static readonly TimeSpan IdleLifetime = TimeSpan.FromDays(90);
@@ -61,6 +62,26 @@ public sealed class TrustedDevices(ITrustedDeviceRepository devices, IAuthClient
         return (device.Id, $"{device.Id:N}.{secret}");
     }
 
+    /// <summary>
+    /// Trusts this phone, as <see cref="RegisterAsync"/>, only from a session whose sign-in verified it (an emailed code,
+    /// Google or Facebook, fingerprint log-in): a password alone isn't enough to make a phone trusted. Refused (403),
+    /// it's logged in the person's activity.
+    /// </summary>
+    public async Task<(Guid Id, string Token)> RegisterFromSessionAsync(string userId, Guid? sessionId, AuthSessions sessions)
+    {
+        if (sessionId is not { } id || !await sessions.IsDeviceVerifiedAsync(id))
+        {
+            if (audit is not null)
+            {
+                await audit.RecordForPersonAsync(userId, AuditActions.DeviceRegistrationBlocked, Trim(client.DeviceName, 120));
+            }
+
+            throw new DeviceNotVerifiedException();
+        }
+
+        return await RegisterAsync(userId);
+    }
+
     /// <summary>Whose device token this is, if it's still good (401 otherwise). Using it keeps it for another <see cref="IdleLifetime"/>.</summary>
     public async Task<TrustedDevice> UseAsync(string? token)
     {
@@ -73,6 +94,10 @@ public sealed class TrustedDevices(ITrustedDeviceRepository devices, IAuthClient
 
         return device;
     }
+
+    /// <summary>Whether the token is a good one of <paramref name="userId"/>'s: this phone has fingerprint log-in for them. Doesn't use it up.</summary>
+    public async Task<bool> IsTrustedForAsync(string? token, string userId) =>
+        await FindAsync(token) is { } device && device.UserId == userId;
 
     /// <summary>Ends the device the token belongs to. Says nothing about whether it existed.</summary>
     public async Task ForgetAsync(string? token, string reason)

@@ -1,10 +1,11 @@
 @namespace Parrot.SharedComponents.DesignSystem
+@inject Parrot.SharedComponents.Services.AuroraInterop Interop
 
 @* The bar that appears once something on a page changes, and stays at the window's foot however long the page
    (designer, 15 October 2026 for an agent; 7 November 2026 for Business profile): what's unsaved on the left,
    Discard then Save on the right. A save that fails keeps every change and says so here, where the person is
    looking. Show it only while there are changes, as the page's last child, so it floats over everything above. *@
-<footer class="@ClassName">
+<footer class="@ClassName" @ref="_bar">
     <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="@(Error is null ? null : "is-error")" aria-live="polite">@(Error ?? Note)</Typography>
     <div class="ds-save-bar__actions">
         @* Not greyed while saving (designer, 8 November 2026: fields and buttons flashing grey reads as something going
@@ -15,6 +16,14 @@
 </footer>
 
 @code {
+    // It rises from the window's foot (the stylesheet) and, once saved or discarded, goes back down rather than
+    // vanishing (designer, 11 December 2026).
+    private ElementReference _bar;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Interop.LeaveGentlyAsync(_bar, 120);
+    }
+
     /// <summary>What's unsaved, or what's still needed before saving.</summary>
     [Parameter] public string Note { get; set; } = "You have changes that aren't saved.";
 

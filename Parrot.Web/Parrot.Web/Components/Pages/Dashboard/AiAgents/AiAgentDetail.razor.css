@@ -727,3 +727,11 @@
   .agent-detail__job-summary span { transition: none; }
   .agent-detail__job-summary span.is-new { animation: none; }
 }
+
+/* ── Motion (designer, 10 December 2026, by Emil Kowalski's rules) ───────── */
+/* A tab's content arrives with a quick fade, together, with no movement, so switching tabs doesn't jump. */
+/* Why a taken job can't be picked, above the jobs in the Main job menu. */
+::deep .agent-detail__job-taken { padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-sm); }
+
+.agent-detail ::deep .agent-detail__tabs ~ * { animation: agent-detail-view-in var(--ds-motion-base) var(--ds-motion-enter); }
+@keyframes agent-detail-view-in { from { opacity: 0; } }

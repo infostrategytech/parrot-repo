@@ -165,3 +165,8 @@
 .filter-popover__menu > header ::deep small { color: var(--colors-text-subtle); }
 
 .filter-popover { --ds-popover-ring: 3px; }
+
+/* Grows out of its trigger once placed (app.css, ds-float-pop). */
+.filter-popover__menu { visibility: hidden; animation: ds-float-show var(--ds-float-instant) var(--ds-motion-slow) forwards; }
+.filter-popover__menu[data-placed] { visibility: visible; animation: ds-float-pop var(--ds-motion-base) var(--ds-motion-enter); }
+@media (prefers-reduced-motion: reduce) { .filter-popover__menu[data-placed] { animation: ds-float-fade var(--ds-motion-base) ease; } }

@@ -2,14 +2,13 @@
 @layout MainLayout
 @implements IAsyncDisposable
 @inject IJSRuntime JS
-@inject MobileHostState Host
 @inject IMobileBusinessProfile BusinessProfile
 @inject Parrot.Web.Features.Settings.IActivityLog ActivityLog
 
 <PageTitle>@MobileBrand.PageTitle(IsAppearance ? "Appearance" : "Settings")</PageTitle>
 
 @* Appearance, kept on this phone (designer, 12 November 2026): frosted glass on the tab bar, or the clearer glass,
-   while the designer lives with both; and light or dark. The rest of Settings comes with its own screens. *@
+   while the designer lives with both; and the theme: light, dark, or the phone's own. The rest of Settings comes with its own screens. *@
 <div class="mobile-settings">
     @if (IsAppearance)
     {
@@ -18,7 +17,16 @@
             <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-settings__subtle">Choose how yára looks on this phone.</Typography>
         </header>
             <div class="mobile-settings__card">
-                <Toggle Label="Dark appearance" Checked="_dark" CheckedChanged="SetDarkAsync" Disabled="@(!_appearanceReady)" Stretch />
+                @* Match my device, Light or Dark, the web's Theme and its words (designer, 9 December 2026), as a row that
+                   opens a small menu, after ChatGPT's Appearance (designer, 13 December 2026: the tabs read heavy). Match my
+                   device until one is chosen, so it comes first. *@
+                <MobileSelectRow Class="mobile-settings__theme" Label="Theme" Value="@ThemeLabel" Open="_themeOpen"
+                                 OpenChanged="open => _themeOpen = open" Disabled="@(!_appearanceReady)">
+                    @foreach (var (value, label) in Themes)
+                    {
+                        <PopoverOption @key="value" Label="@label" Active="@(value == _theme)" OnSelect="() => SetThemeAsync(value)" />
+                    }
+                </MobileSelectRow>
                 <Toggle Label="Frosted glass" Description="Soften the background behind the tab bar and chat header." Checked="_frosted" CheckedChanged="SetFrostedAsync" Disabled="@(!_appearanceReady)" Stretch />
             </div>
     }
@@ -48,9 +56,12 @@
 @code {
     [Parameter] public bool IsAppearance { get; set; }
     private IJSObjectReference? _host;
-    private bool _frosted = true, _dark;
-    protected override void OnInitialized() => Host.ThemeChanged += ThemeChanged;
-    private void ThemeChanged(bool dark) { _dark = dark; _ = InvokeAsync(StateHasChanged); }
+    private bool _frosted = true;
+    private string _theme = "system";
+    private bool _themeOpen;
+    private static readonly (string Value, string Label)[] Themes =
+        [("system", "Match my device"), ("aurora-light", "Light"), ("aurora-dark", "Dark")];
+    private string ThemeLabel => Themes.FirstOrDefault(option => option.Value == _theme).Label ?? "Match my device";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -61,7 +72,8 @@
         {
             _host ??= await JS.InvokeAsync<IJSObjectReference>("import", "./mobile-host.js");
             _frosted = await _host.InvokeAsync<bool>("glassFrosted");
-            _dark = (await _host.InvokeAsync<bool[]>("inspectionOptions"))[0];
+            _theme = await _host.InvokeAsync<string>("themeChoice");
+            if (Themes.All(option => option.Value != _theme)) _theme = "system";
             _appearanceReady = true;
             StateHasChanged();
         }
@@ -75,15 +87,15 @@
         if (_host is not null) await _host.InvokeVoidAsync("setGlassFrosted", frosted);
     }
 
-    private async Task SetDarkAsync(bool dark)
+    private async Task SetThemeAsync(string theme)
     {
-        _dark = dark;
-        if (_host is not null) await _host.InvokeVoidAsync("setMobileAppearance", dark);
+        _theme = theme;
+        _themeOpen = false;
+        if (_host is not null) await _host.InvokeVoidAsync("setThemeChoice", theme);
     }
 
     public async ValueTask DisposeAsync()
     {
-        Host.ThemeChanged -= ThemeChanged;
         try { if (_host is not null) await _host.DisposeAsync(); }
         catch (JSDisconnectedException) { }
     }

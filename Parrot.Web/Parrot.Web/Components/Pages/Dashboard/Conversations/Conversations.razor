@@ -95,17 +95,17 @@
                     </ChildContent>
                 </FilterPopover>
 
-                @if (HasStatus)
+                @if (_filters.OnlyWithOpenTasks || Loaded.Any(HasOpenTask))
                 {
-                    <FilterPopover Label="@StatusLabel" Title="Conversation status" Subtitle="Choose a workflow stage" AlignEnd
+                    <FilterPopover Label="@(_filters.OnlyWithOpenTasks ? "Open tasks" : "Any task status")" Title="Linked tasks" AlignEnd
                                    Open="@(_openFilter == "status")" OpenChanged="@(open => SetOpenFilter("status", open))">
-                        <Leading>@StatusMark(_filters.Status)</Leading>
+                        <Leading>@TaskFilterMark(_filters.OnlyWithOpenTasks)</Leading>
                         <ChildContent>
-                            @foreach (var option in StatusOptions)
+                            @foreach (var option in TaskFilterOptions)
                             {
-                                <PopoverOption Label="@option.Label" Active="@(_filters.Status == option.Value)"
-                                               OnSelect="() => SetStatus(option.Value)">
-                                    <Leading>@StatusMark(option.Value)</Leading>
+                                <PopoverOption Label="@option.Label" Active="@(_filters.OnlyWithOpenTasks == option.Value)"
+                                               OnSelect="() => SetTaskFilter(option.Value)">
+                                    <Leading>@TaskFilterMark(option.Value)</Leading>
                                 </PopoverOption>
                             }
                         </ChildContent>
@@ -307,15 +307,16 @@
                             <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="inbox-conversation__meta">
                                 <ChannelGlyph Channel="@_selected.Channel" Tile Compact />
                                 @ChannelName(_selected.Channel)
+                                @if (HasOpenTask(_selected))
+                                {
+                                    <span aria-hidden="true">·</span>
+                                    <strong class="inbox-open-task">Open task</strong>
+                                }
+                                @* The time left to reply, back in the header (designer, 11 December 2026). *@
                                 @if (_selected.ReplyWindowEndsAt is not null)
                                 {
                                     <span aria-hidden="true">·</span>
-                                    <ReplyWindowChip Conversation="@_selected" />
-                                }
-                                @if (_selected.Status is { } status)
-                                {
-                                    <span aria-hidden="true">·</span>
-                                    <strong class="inbox-status is-@status.ToString().ToLowerInvariant()">@status</strong>
+                                    <ReplyWindowChip @key="_selected.Id" Conversation="@_selected" OnClosed="OnReplyWindowClosed" />
                                 }
                             </Typography>
                         </span>
@@ -349,7 +350,23 @@
                         {
                             <ActionMenuItem Label="Send booking link" Glyph="IconName.RiCalendarCheckFill" OnClick="StartBooking" />
                         }
+                        <ActionMenuDivider />
+                        <ActionMenuItem Label="Chat background" Glyph="IconName.RiImageFill" OnClick="() => _backgroundOpen = true" />
                     </ActionMenu>
+                    @* The chat's background, the person's own choice (designer, 9 December 2026), opened from the menu beside it:
+                       each option with a small picture of itself, the current one ticked. *@
+                    <Popover Title="Chat background" Subtitle="For every chat, on this browser." ShowHeading AlignEnd Role="menu"
+                             Open="_backgroundOpen" OpenChanged="open => _backgroundOpen = open" Class="inbox-background">
+                        <Anchor><span class="inbox-background__anchor" aria-hidden="true"></span></Anchor>
+                        <ChildContent>
+                            @foreach (var (value, label) in ChatBackgrounds.All)
+                            {
+                                <PopoverOption Label="@label" Active="@(_background == value)" OnSelect="() => ChooseBackgroundAsync(value)">
+                                    <Leading><span class="@($"chat-background-swatch is-{value}")"></span></Leading>
+                                </PopoverOption>
+                            }
+                        </ChildContent>
+                    </Popover>
                 </div>
             </header>
             <div class="inbox-conversation__content">
@@ -360,7 +377,7 @@
                                           OnCustomerDetails="OpenCustomerDetailsAsync" FocusMessageId="@FocusMessage"
                                           AgentLook="@AgentLookup.Look(_selected.AiAgent?.Id, _selected.AiAgent?.Name, AgentSetup.Agents)"
                                           TeamLooks="@TeamLooks(_selected)"
-                                          OnOpenTask="OpenTaskAsync" />
+                                          OnOpenTask="OpenTaskAsync" Background="@_background" />
                 </div>
 
                 @* A raw full-area button is intentional: it is the drawer's
@@ -404,6 +421,17 @@
     OnClose="() => _openTaskId = null" OnReply="() => _openTaskId = null" />
 
 @code {
+    private bool _backgroundOpen;
+    private string _background = ChatBackgrounds.Default;
+
+    private async Task ChooseBackgroundAsync(string value)
+    {
+        _background = value;
+        _backgroundOpen = false;
+        try { await Interop.WriteStorageAsync(ChatBackgrounds.StorageKey, value); }
+        catch (JSException) { /* It stays for this visit; the next one starts from the default. */ }
+    }
+
     private bool _taskOpen;
     private void StartTask() => _taskOpen = true;
 
@@ -485,6 +513,12 @@
     // What the banner's "questions need your answer" counts: agents' questions and the approvals they wait on.
     private static bool HasAgentQuestion(ConversationItem item) => item.NeedsAnswer || item.PendingApproval is not null;
     private bool NeedsMe(ConversationItem conversation) => Need(conversation) != InboxNeed.None;
+    private bool HasOpenTask(ConversationItem conversation) => _allTasks.Any(task =>
+        task.Customer?.ConversationId == conversation.Id && task.IsOpen
+        && task.Kind != Parrot.Web.Features.Dashboard.TaskRequests.TaskKind.Question);
+
+    // Refresh the composer and message actions at expiry without fetching the Inbox or disturbing a draft.
+    private void OnReplyWindowClosed() => StateHasChanged();
     private void QuestionsChanged() { if (!_disposed) _ = InvokeAsync(async () => { await LoadQuestionsAsync(); await RefreshAsync(); StateHasChanged(); }); }
     private async Task LoadQuestionsAsync()
     {
@@ -500,12 +534,8 @@
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException) { if (!_disposed && generation == _questionsGeneration) { _taskQuestions = []; _error = "Your tasks couldn't load. Refresh to check what needs you."; } }
     }
 
-    // Filters are labels only: FilterPopover draws no second line (7 November 2026). "Pending" is the weak
-    // one — it does not say whose move it is — but that is a label to settle, not a line to explain it away.
-    private static readonly (ConversationStatus? Value, string Label)[] StatusOptions =
-        [(null, "Any status"),
-         (ConversationStatus.Open, "Open"),
-         (ConversationStatus.Pending, "Pending")];
+    private static readonly (bool Value, string Label)[] TaskFilterOptions =
+        [(false, "All conversations"), (true, "With open tasks")];
 
     private IReadOnlyList<ConversationItem> Loaded => ConversationsState.Conversations;
 
@@ -513,7 +543,6 @@
     // are drawn; today's API sends none of these optional fields.
     private bool HasAiData => Loaded.Any(c => c.HasAiAgent || c.HasChannelAgent);
     private bool HasAssignment => HasAiData;
-    private bool HasStatus => Loaded.Any(c => c.Status is not null);
     private bool HasPriority => Loaded.Any(c => c.Priority is not null);
 
     /// <summary>WhatsApp always; the other social channels once a conversation arrives on one.</summary>
@@ -541,10 +570,9 @@
     private IEnumerable<Parrot.Web.Services.InboxPersonDto> Agents =>
         Loaded.Where(c => c.AiAgent is not null).Select(c => c.AiAgent!).DistinctBy(a => a.Id).OrderBy(a => a.Name);
 
-    private int ActiveFilterCount => (_onlyAiQuestions ? 1 : 0) + (_filters.Channel is not null ? 1 : 0) + (_filters.Status is not null ? 1 : 0) +
+    private int ActiveFilterCount => (_onlyAiQuestions ? 1 : 0) + (_filters.Channel is not null ? 1 : 0) + (_filters.OnlyWithOpenTasks ? 1 : 0) +
                                      (_filters.AgentId is not null ? 1 : 0) + (_filters.Sort != ConversationSort.Newest ? 1 : 0);
     private string ChannelLabel => ChannelOptions.First(option => option.Value == _filters.Channel).Label;
-    private string StatusLabel => StatusOptions.First(option => option.Value == _filters.Status).Label;
     private string AgentLabel => Agents.FirstOrDefault(agent => agent.Id == _filters.AgentId)?.Name ?? "All AI agents";
     private string SortLabel => SortOptions.FirstOrDefault(option => option.Value == _filters.Sort).Label ?? "Newest first";
 
@@ -577,7 +605,7 @@
             };
             if (_onlyAiQuestions) list = list.Where(HasAgentQuestion);
             if (_filters.Channel is { } channel) list = list.Where(item => item.Channel == channel);
-            if (_filters.Status is { } status) list = list.Where(item => item.Status == status);
+            if (_filters.OnlyWithOpenTasks) list = list.Where(HasOpenTask);
             if (_filters.AgentId is { } agent) list = list.Where(item => item.AiAgent?.Id == agent);
             list = ConversationsState.Order(list, _filters.Sort);
             return list.ToList();
@@ -639,6 +667,9 @@
             await Interop.FocusWhenInteractiveAsync(_customerPanel);
         }
         if (!firstRender) return;
+        // The chat background chosen on this browser, before anything else draws.
+        try { if (ChatBackgrounds.Known(await Interop.ReadStorageAsync(ChatBackgrounds.StorageKey)) is { } kept && kept != _background) { _background = kept; StateHasChanged(); } }
+        catch (JSException) { }
         _self = DotNetObjectReference.Create(this);
         await RefreshAsync();
         await Realtime.StartAsync();
@@ -663,7 +694,7 @@
         // Track the AI turn lifecycle: an inbound message starts a turn; an outbound AI reply ends it.
         if (item.AiState == AiState.Active)
         {
-            if (!message.Outgoing) item.AiTurnInProgress = true;
+            if (Parrot.Web.Services.InboxPushes.FromCustomer(message)) item.AiTurnInProgress = true;
             else if (message.Outgoing) item.AiTurnInProgress = false;
         }
 
@@ -673,7 +704,7 @@
             {
                 if (item.Messages.All(m => m.Id != message.MessageId)) await ReadSelectedSoonAsync();
             }
-            else if (ConversationsState.MergePushed(item, message))
+            else if (ConversationsState.MergePushed(item, message) && Parrot.Web.Services.InboxPushes.FromCustomer(message))
             {
                 Feedback.Play(Parrot.Web.Services.FeedbackSound.Incoming);
 
@@ -685,7 +716,7 @@
                 if (message.Attachments is { Count: > 0 }) await ReadSelectedSoonAsync();
             }
         }
-        else if (!message.Outgoing)
+        else if (Parrot.Web.Services.InboxPushes.FromCustomer(message))
         {
             item.UnreadCount = (item.UnreadCount ?? 0) + 1;
         }
@@ -1152,7 +1183,7 @@
         if (scope != InboxScope.NeedsYou) _onlyAiQuestions = false;
     }
     private void SetChannel(string? channel) { _filters.Channel = channel; _openFilter = null; }
-    private void SetStatus(ConversationStatus? status) { _filters.Status = status; _openFilter = null; }
+    private void SetTaskFilter(bool onlyWithOpenTasks) { _filters.OnlyWithOpenTasks = onlyWithOpenTasks; _openFilter = null; }
     private void SetAgent(string? agent) { _filters.AgentId = agent; _openFilter = null; }
     private void SetSort(ConversationSort sort) { _filters.Sort = sort; _openFilter = null; }
 
@@ -1160,7 +1191,7 @@
     {
         _onlyAiQuestions = false;
         _filters.Channel = null;
-        _filters.Status = null;
+        _filters.OnlyWithOpenTasks = false;
         _filters.AgentId = null;
         _filters.Sort = ConversationSort.Newest;
         _openFilter = null;
@@ -1211,12 +1242,9 @@
         ? Mark("brand", IconName.RiChat3Fill)
         : @<span class="inbox-mark is-channel"><ChannelGlyph Channel="@channel" /></span>;
 
-    private static RenderFragment StatusMark(ConversationStatus? status) => status switch
-    {
-        ConversationStatus.Open => Mark("open", IconName.RiChat3Fill),
-        ConversationStatus.Pending => Mark("pending", IconName.RiTimerFill),
-        _ => Mark("all", IconName.RiInbox2Fill)
-    };
+    private static RenderFragment TaskFilterMark(bool onlyWithOpenTasks) => onlyWithOpenTasks
+        ? Mark("open", IconName.RiTaskFill)
+        : Mark("all", IconName.RiInbox2Fill);
 
     private static RenderFragment AgentMark(string? agent) => Mark(agent ?? "all", IconName.RiRobot3Fill);
 

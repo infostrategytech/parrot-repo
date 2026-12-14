@@ -263,7 +263,7 @@
                 </div>
                 <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenCatalog">
                     <ChildContent>Open Products &amp; Services</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightSLine" /></IconRight>
+                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </div>
         </section>
@@ -274,24 +274,27 @@
                  OnTest="() => { _reviewOpen = false; _testOpen = true; }" />
 <KnowledgeTest Open="_testOpen" Facts="KnownFacts" CanTeach="Knowledge.CanEdit" OnClose="() => _testOpen = false" OnTeach="TeachFromTest" />
 
-<Dialog Open="_linkOpen"
-        Title="Add knowledge from a link"
-        Subtitle="yára finds the useful details and asks you to approve them."
-        ConfirmLabel="Check link"
-        Busy="_readingLink"
-        BusyLabel="Checking link…"
-        ConfirmDisabled="@string.IsNullOrWhiteSpace(_link)"
-        Dismissible
-        OnConfirm="ReadLinkAsync"
-        OnCancel="CloseLinkDialog">
-    <Body>
+@* A form, so the shared ContentModal (designer, 11 December 2026). *@
+<ContentModal Open="_linkOpen"
+              Title="Add knowledge from a link"
+              Subtitle="yára finds the useful details and asks you to approve them."
+              Busy="_readingLink"
+              QuietText
+              CloseOnBackdrop
+              OnClose="CloseLinkDialog"
+              OnSubmit="ReadLinkAsync">
+    <ChildContent>
         <Input FloatingLabel="Website or social link"
                Value="@_link"
                ValueChanged="value => _link = value"
                autocomplete="url"
                disabled="@_readingLink" />
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseLinkDialog">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" Busy="_readingLink" disabled="@string.IsNullOrWhiteSpace(_link)">@(_readingLink ? "Checking link…" : "Check link")</Button>
+    </Footer>
+</ContentModal>
 
 @code {
     /// <summary>The store to use instead of the app's (the preview, before the knowledge store exists).</summary>

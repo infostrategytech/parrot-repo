@@ -1,20 +1,69 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.Conversations
+@implements IDisposable
 
-@* How long the customer can still be replied to. Drawn only when the API sent the
-   window; the page re-renders on its poll, so the time stays close to true. *@
-@if (Conversation.ReplyWindowEndsAt is { } endsAt)
+@if (_endsAt is { } endsAt)
 {
-    <strong class="reply-window @ToneClass(endsAt)" title="@Title">@ReplyWindowLabel.Describe(endsAt, DateTime.UtcNow)</strong>
+    <time class="reply-window @ToneClass(endsAt - _now)" datetime="@endsAt.ToString("O")" title="@Title" aria-live="off">
+        @ReplyWindowLabel.DescribeCountdown(endsAt, _now)
+    </time>
 }
 
 @code {
     [Parameter, EditorRequired] public ConversationItem Conversation { get; set; } = default!;
+    [Parameter] public EventCallback OnClosed { get; set; }
+
+    private CancellationTokenSource? _clock;
+    private DateTime? _endsAt;
+    private DateTime _now;
+    private bool _disposed;
 
     private string Title => $"Replies are allowed for {Conversation.ReplyWindowHours} hours after the customer's last message.";
 
-    private static string ToneClass(DateTime endsAt)
+    protected override void OnParametersSet()
     {
-        TimeSpan left = endsAt - DateTime.UtcNow;
-        return left <= TimeSpan.Zero ? "is-closed" : left < TimeSpan.FromHours(1) ? "is-closing" : "is-open";
+        if (_endsAt == Conversation.ReplyWindowEndsAt) return;
+        StopClock();
+        _endsAt = Conversation.ReplyWindowEndsAt;
+        _now = DateTime.UtcNow;
+        if (_endsAt is { } endsAt && endsAt > _now)
+        {
+            _clock = new();
+            _ = WatchAsync(endsAt, _clock.Token);
+        }
     }
+
+    private async Task WatchAsync(DateTime endsAt, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var delay = ReplyWindowLabel.TimeUntilNextTick(endsAt, DateTime.UtcNow);
+                if (delay > TimeSpan.Zero) await Task.Delay(delay, token);
+                var closed = false;
+                await InvokeAsync(async () =>
+                {
+                    if (_disposed || token.IsCancellationRequested) return;
+                    _now = DateTime.UtcNow;
+                    closed = _now >= endsAt;
+                    StateHasChanged();
+                    if (closed) await OnClosed.InvokeAsync();
+                });
+                if (closed) return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private static string ToneClass(TimeSpan left) =>
+        left <= TimeSpan.Zero ? "is-closed" : left < TimeSpan.FromHours(1) ? "is-closing" : "is-open";
+
+    private void StopClock()
+    {
+        _clock?.Cancel();
+        _clock?.Dispose();
+        _clock = null;
+    }
+
+    public void Dispose() { _disposed = true; StopClock(); }
 }

@@ -242,7 +242,11 @@ public static partial class TaskWords
     /// <summary>"Raised by Kora" for an agent, "Added by Adaeze" for a person.</summary>
     public static string RaisedBy(TaskRequest task) => (task.RaisedByAgent ? "Raised by " : "Added by ") + task.RaisedBy;
 
-    /// <summary>How long ago, the way people say it: "3h ago", "Yesterday", "2 weeks ago" (by the person's own calendar).</summary>
+    /// <summary>
+    /// How long ago, the way people say it: "3h ago", "Yesterday", "3 days ago", then the date, "28 Oct" (designer, 13
+    /// December 2026: the same on the web and the phone; past a week a date says more than "6 weeks ago"). By the
+    /// person's own calendar.
+    /// </summary>
     public static string Ago(DateTime at, DateTime now, TimeZoneInfo zone)
     {
         var gap = now - at;
@@ -251,8 +255,9 @@ public static partial class TaskWords
         if (gap < TimeSpan.FromHours(24)) return $"{(int)gap.TotalHours}h ago";
         var days = (Local(now, zone).Date - Local(at, zone).Date).Days;
         if (days <= 1) return "Yesterday";
-        if (days < 14) return $"{days} days ago";
-        return $"{days / 7} weeks ago";
+        if (days < 7) return $"{days} days ago";
+        var day = Local(at, zone);
+        return day.ToString(day.Year == Local(now, zone).Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

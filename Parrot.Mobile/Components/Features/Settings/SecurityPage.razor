@@ -5,7 +5,10 @@
 
 <PageTitle>@MobileBrand.PageTitle("Sign-in & security")</PageTitle>
 <section class="security-page">
-    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Sign-in &amp; security</Typography>
+    <header>
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Sign-in &amp; security</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="security-page__muted">Your password, extra sign-in checks and devices.</Typography>
+    </header>
     <div class="security-page__options">
     @if (Passwords.CanChange)
     {

@@ -23,10 +23,16 @@
     transform var(--ds-agent-card-motion) ease;
 }
 
-.agent-card:hover,
+/* The lift answers a mouse only: on touch, a tap would leave the card lifted (designer, 10 December 2026). */
 .agent-card:focus-visible {
   box-shadow: 0 var(--spacing-md) var(--spacing-3xl) var(--colors-surface-shadow);
   transform: translateY(var(--ds-agent-lift));
+}
+@media (hover: hover) and (pointer: fine) {
+  .agent-card:hover {
+    box-shadow: 0 var(--spacing-md) var(--spacing-3xl) var(--colors-surface-shadow);
+    transform: translateY(var(--ds-agent-lift));
+  }
 }
 
 .agent-card:focus-visible {

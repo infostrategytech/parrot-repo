@@ -5,12 +5,10 @@
 @inject ICustomerLinks Links
 @implements IDisposable
 
-<Dialog Open="Open" Title="@Title" Subtitle="@Subtitle" Size="DialogSize.Wide"
-        ConfirmLabel="@ConfirmLabel" BusyLabel="@(_separating is null ? "Linking profiles…" : "Separating profiles…")"
-        Busy="_saving" ConfirmDisabled="@(!CanConfirm)" HideFooter="@(_selected is null && _separating is null)"
-        CancelLabel="Cancel" OnCancel="CloseAsync" OnConfirm="ConfirmAsync">
-    <GlyphContent><Icon Name="IconName.RiLinksFill" Size="IconSize.Md" /></GlyphContent>
-    <Body>
+@* Content with its own steps, so the shared ContentModal (designer, 11 December 2026). *@
+<ContentModal Open="Open" Title="@Title" Subtitle="@Subtitle" Size="DialogSize.Wide" Busy="_saving" QuietText CloseOnBackdrop
+              OnClose="CloseAsync" Footer="@(_selected is null && _separating is null ? null : LinkFooter)">
+    <ChildContent>
         <div class="customer-link" tabindex="-1" role="group" aria-label="@Title" @ref="_content">
             @if (_separating is { } separating)
             {
@@ -106,8 +104,8 @@
                 </InlineError>
             }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+</ContentModal>
 
 @code {
     [Parameter] public bool Open { get; set; }
@@ -135,6 +133,11 @@
     };
     private string Title => _separating is not null ? "Separate these profiles?" : _managing ? "Linked profiles" : _selected is null ? "Link to existing customer" : "Are these the same customer?";
     private string Subtitle => _managing ? "Your original profiles and conversations are kept." : "One person can message you on different channels.";
+    private RenderFragment<string> LinkFooter => formId => @<text>
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">Cancel</Button>
+        <Button Busy="_saving" disabled="@(!CanConfirm)" @onclick="ConfirmAsync">@(_saving ? (_separating is null ? "Linking profiles…" : "Separating profiles…") : ConfirmLabel)</Button>
+    </text>;
+
     private string ConfirmLabel => _separating is not null ? "Separate profiles" : _selected is null ? "Continue" : "Link profiles";
     private bool CanConfirm => !_loading && !_reading && (_separating is not null || _selected is not null && _confirmed == CheckboxState.Checked);
 

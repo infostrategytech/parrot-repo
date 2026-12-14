@@ -56,7 +56,7 @@
             <Typography TextStyle="TextStyle.HeadingH3Semibold" As="p" Prose>@NameShown</Typography>
             @if (_draft.CanEdit && _draft.LogoUrl is not null)
             {
-                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@(_logoBusy || _saving)" @onclick="RemoveLogoAsync">Remove logo</Button>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Destructive disabled="@(_logoBusy || _saving)" @onclick="RemoveLogoAsync">Remove logo</Button>
             }
             @if (_logoError is not null) { <InlineError Message="@_logoError" /> }
         </div>
@@ -251,7 +251,7 @@
         <Footer>
             @if (_special is { } removing)
             {
-                <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="() => RemoveSpecial(removing)">Remove this day</Button>
+                <Button Variant="ButtonVariant.Secondary" Destructive FullWidth @onclick="() => RemoveSpecial(removing)">Remove this day</Button>
             }
             <Button FullWidth @onclick="() => _special = null">Done</Button>
         </Footer>
@@ -276,7 +276,7 @@
         </ChildContent>
         <Footer>
             <Button FullWidth @onclick="() => _next = null">Keep editing</Button>
-            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="Leave">Discard changes</Button>
+            <Button Variant="ButtonVariant.Secondary" Destructive FullWidth @onclick="Leave">Discard changes</Button>
         </Footer>
     </MobileSheet>
 </SectionContent>

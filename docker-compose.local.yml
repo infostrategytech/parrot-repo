@@ -92,6 +92,7 @@ services:
         create ai.reply.requested.dlq 3
         create business.knowledge.sources 6
         create payment.events 6
+        create activity.events 6
     restart: "no"
     networks: [parrot]
 
