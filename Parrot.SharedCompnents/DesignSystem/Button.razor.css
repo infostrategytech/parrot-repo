@@ -65,6 +65,9 @@
 
 .ds-button--full-width { width: 100%; }
 
+/* Drawn as a link (Href): the same button, without the browser's link underline. */
+a.ds-button { box-sizing: border-box; text-decoration: none; }
+
 /* Sizes — padding, icon box, type scale and leading all move together.
 
    Measured against the spec sheet at 606:2892, every value below is exact:

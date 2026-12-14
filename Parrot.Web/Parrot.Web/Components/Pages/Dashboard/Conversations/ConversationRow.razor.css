@@ -102,7 +102,8 @@
 ::deep .conversation-row__unread { transition: transform var(--ds-motion-base) var(--ds-motion-ease); }
 
 .conversation-row-host:hover .conversation-row__menu,
-.conversation-row-host:focus-within .conversation-row__menu { opacity: 1; pointer-events: auto; transform: none; }
+.conversation-row-host:focus-within .conversation-row__menu,
+.conversation-row__menu:has(.is-open) { opacity: 1; pointer-events: auto; transform: none; }
 .conversation-row-host:hover ::deep .conversation-row__unread,
 .conversation-row-host:focus-within ::deep .conversation-row__unread { transform: translateX(calc(-1 * (var(--ds-conversation-row-menu) + var(--spacing-xs)))); }
 
