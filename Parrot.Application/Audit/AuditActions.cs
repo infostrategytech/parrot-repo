@@ -70,6 +70,21 @@ public static class AuditActions
     /// <summary>Detail: the tool's error.</summary>
     public const string AgentToolFailed = "agents.tool_failed";
 
+    // The business's knowledge, from Omni-AI's activity.events (as the person who did it, or yára).
+    /// <summary>
+    /// Files, links, a description or a channel import finished processing. Subject: what was sent ("menu.pdf") or the
+    /// channels; detail: what was found ("Found 12 details").
+    /// </summary>
+    public const string KnowledgeIngestionCompleted = "knowledge.ingestion_completed";
+    /// <summary>That processing failed. Detail: how ("It couldn't be read").</summary>
+    public const string KnowledgeIngestionFailed = "knowledge.ingestion_failed";
+    /// <summary>A suggestion approved or answered. Subject: the area of the business; detail: Omni's words ("Approved a detail").</summary>
+    public const string KnowledgeSuggestionApproved = "knowledge.suggestion_approved";
+    /// <summary>A suggestion rejected. Subject: the area of the business.</summary>
+    public const string KnowledgeSuggestionRejected = "knowledge.suggestion_rejected";
+    /// <summary>An agent setup review form went live. Subject: its topic; detail: "Published 5 details".</summary>
+    public const string KnowledgeSuggestionPublished = "knowledge.suggestion_published";
+
     // Inbox: what the team does in a conversation (the subject is the customer).
     public const string InboxTakenOver = "inbox.taken_over";
     public const string InboxAiResumed = "inbox.ai_resumed";
@@ -155,7 +170,7 @@ public static class AuditActions
     /// <summary>The areas, as the first part of a type, for the Area filter.</summary>
     public static readonly IReadOnlySet<string> Areas = new HashSet<string>(StringComparer.Ordinal)
     {
-        "agents", "catalog", "inbox", "tasks", "orders", "bookings", "tools", "channels", "customers", "security", "business",
+        "agents", "knowledge", "catalog", "inbox", "tasks", "orders", "bookings", "tools", "channels", "customers", "security", "business",
         "team", "billing",
     };
 }

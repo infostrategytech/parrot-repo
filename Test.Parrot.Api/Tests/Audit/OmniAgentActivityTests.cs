@@ -40,6 +40,7 @@ public class OmniAgentActivityTests
 
     private const string Cunha = """{ "kind": "agent", "id": "agt_01M6", "name": "Cunha" }""";
     private const string Yara = """{ "kind": "system" }""";
+    private const string Owner = """{ "kind": "person", "id": "owner-1" }""";
 
     [Fact]
     public void Omnis_message_reads_as_sent()
@@ -151,5 +152,68 @@ public class OmniAgentActivityTests
         Assert.Equal("Used the customer notes tool (in Ada Obi's chat)", Say("agents.tool_executed", "the customer notes tool", "in Ada Obi's chat"));
         Assert.Equal("Tried to use the refund tool, but it failed: declined", Say("agents.tool_failed", "the refund tool", "declined"));
         Assert.Equal(ActivityArea.Agents, ActivityWords.AreaOf("agents.tool_denied"));
+    }
+
+    [Theory]
+    [InlineData("knowledge.ingestion_completed", AuditActions.KnowledgeIngestionCompleted)]
+    [InlineData("knowledge.ingestion_failed", AuditActions.KnowledgeIngestionFailed)]
+    [InlineData("knowledge.suggestion_approved", AuditActions.KnowledgeSuggestionApproved)]
+    [InlineData("knowledge.suggestion_rejected", AuditActions.KnowledgeSuggestionRejected)]
+    [InlineData("knowledge.suggestion_published", AuditActions.KnowledgeSuggestionPublished)]
+    public void A_knowledge_event_is_logged_as_the_person_with_its_subject_as_sent(string type, string action)
+    {
+        AuditImport entry = AgentActivity.ToImport(Read(Event(type, Owner, "menu.pdf, adirehouse.ng", "Found 12 details", inChat: false)), null)!;
+
+        Assert.Equal((action, "menu.pdf, adirehouse.ng", "Found 12 details"), (entry.Action, entry.Subject, entry.Detail));
+        Assert.Equal(("owner-1", (string?)null, (string?)null), (entry.ActorUserId, entry.AgentId, entry.AgentName));
+        Assert.True(AuditActions.Areas.Contains("knowledge"));
+    }
+
+    [Fact]
+    public void A_channel_import_is_yaras()
+    {
+        AuditImport entry = AgentActivity.ToImport(Read(Event("knowledge.ingestion_completed", Yara, "Instagram, Website", "Found nothing new", inChat: false)), null)!;
+
+        Assert.Equal(((string?)null, (string?)null), (entry.ActorUserId, entry.AgentName));
+    }
+
+    [Fact]
+    public async Task A_person_is_logged_by_name_and_one_unknown_here_as_yara()
+    {
+        MemoryAuditStore store = new();
+        Mock<UserManager<ApplicationUser>> users = new(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
+        ApplicationUser owner = new() { Id = "owner-1", FirstName = "Ada", LastName = "Obi", Email = "ada@example.com" };
+        users.Setup(u => u.FindByIdAsync("owner-1")).ReturnsAsync(owner);
+        Mock<IWorkspaceRepository> workspaces = new();
+        workspaces.Setup(w => w.GetByIdAsync(Ws)).ReturnsAsync(new Workspace { Id = Ws, OwnerId = "owner-1", Name = "Adire House" });
+        Mock<ITeamRepository> team = new();
+        team.Setup(t => t.ListGrantsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync([]);
+        AuditTrail trail = new(store, users.Object, team.Object, workspaces.Object, new FakeClient(), new ManualClock(),
+            Mock.Of<global::Parrot.Application.Logging.IAppLogger<AuditTrail>>());
+
+        await trail.RecordImportedAsync(AgentActivity.ToImport(Read(Event("knowledge.suggestion_approved", Owner, "Delivery", "Approved a detail", inChat: false)), null)!);
+        await trail.RecordImportedAsync(AgentActivity.ToImport(Read(Event("knowledge.suggestion_rejected",
+            """{ "kind": "person", "id": "someone-gone" }""", "Delivery", "Rejected a detail", inChat: false, id: "3b4e28ba-2fa1-4c2d-8b3e-6f9e1c2a7d10")), null)!);
+
+        Assert.Equal((AuditActorKinds.Person, "owner-1", AuditTrail.NameOf(owner), "/dashboard/knowledge"),
+            (store.Events[0].ActorKind, store.Events[0].ActorId, store.Events[0].ActorName, store.Events[0].Link));
+        Assert.Null(store.Events[1].ActorId);
+    }
+
+    [Fact]
+    public void The_log_reads_knowledge_events_as_sentences()
+    {
+        static string Say(string action, string? subject, string? detail) =>
+            ActivityWords.Sentence(new ActivityEvent("1", DateTime.UtcNow, new ActivityActor(ActorKind.Person, "owner-1", "Ada Obi"), action, subject, detail));
+
+        Assert.Equal("Learned from menu.pdf: Found 12 details", Say("knowledge.ingestion_completed", "menu.pdf", "Found 12 details"));
+        Assert.Equal("Had trouble learning from Voice note: It couldn't be processed", Say("knowledge.ingestion_failed", "Voice note", "It couldn't be processed"));
+        Assert.Equal("Edited and approved a detail about Delivery", Say("knowledge.suggestion_approved", "Delivery", "Edited and approved a detail"));
+        Assert.Equal("Rejected a detail about Prices and offers", Say("knowledge.suggestion_rejected", "Prices and offers", null));
+        Assert.Equal("Published 5 details about Opening hours", Say("knowledge.suggestion_published", "Opening hours", "Published 5 details"));
+        Assert.Equal((ActivityArea.Knowledge, "knowledge", "Knowledge"),
+            (ActivityWords.AreaOf("knowledge.ingestion_failed"), ActivityWords.AreaKey(ActivityArea.Knowledge), ActivityWords.AreaName(ActivityArea.Knowledge)));
+        Assert.Contains(ActivityArea.Knowledge, ActivityWords.Areas);
+        Assert.Equal("Open Knowledge", ActivityTime.LinkLabel("/dashboard/knowledge"));
     }
 }
