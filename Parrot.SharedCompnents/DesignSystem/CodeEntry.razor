@@ -119,13 +119,14 @@
         public static readonly Outcome Ok = new();
     }
 
-    private const int ResendWaitSeconds = 30;
+    /// <summary>How long before a code can be sent again (a new phone's check waits a minute).</summary>
+    [Parameter] public int ResendWaitSeconds { get; set; } = 30;
 
     private readonly CancellationTokenSource _lifetime = new();
     private string _code = "";
     private string? _error;
     private bool _resent;
-    private int _secondsRemaining = ResendWaitSeconds;
+    private int _secondsRemaining;
     private bool _verifying;
     private bool _resending;
     private bool _locked;
@@ -172,7 +173,7 @@
 
     protected override void OnInitialized()
     {
-        if (!JustSent) _secondsRemaining = 0;
+        _secondsRemaining = JustSent ? ResendWaitSeconds : 0;
         _ = RunCountdownAsync();
     }
 

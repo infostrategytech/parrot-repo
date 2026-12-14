@@ -58,6 +58,8 @@
             Toasts.Show("Fingerprint log-in is on", ToastStatus.Success);
         }
         catch (OperationCanceledException) { }
+        // Signed in with a password alone before phones were checked: the API says to log in again and enter the emailed code.
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden) { Toasts.Show(ex.Message, ToastStatus.Error); }
         catch (HttpRequestException) { Toasts.Show("We couldn’t reach yára. Check your connection and try again.", ToastStatus.Error); }
         finally { _busy = false; }
     }

@@ -13,6 +13,9 @@ public record LoginRequest
     [Required(ErrorMessage = "Enter your email or phone number")]
     required public string Identifier { get; init; }
 
+    [Description("The app only: the phone's fingerprint log-in token for this account, when it has one. Without a good one, a log-in in the app is a new device and answers with a { twoFactor } challenge (reason \"new_device\") instead of a session.")]
+    public string? DeviceToken { get; init; }
+
     [Description("The password of the account being signed into.")]
     [Required(ErrorMessage = "Password is required")]
     required public string Password { get; init; }

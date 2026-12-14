@@ -7,16 +7,25 @@
 @inject MobileSignInDraft Draft
 @inject MobileReturningSignIn Returning
 @inject IServiceProvider Services
+@inject IMobileBiometrics Biometrics
+@inject IMobileDeviceSignIn DeviceSignIn
 
 @* Two-factor at sign-in (the web's "Confirm it's you", designer 9 November 2026): the password was right, and the
    code from the authenticator app finishes it, checked on the sixth digit. An app makes its own codes, so there is
    no resend. *@
-<PageTitle>@MobileBrand.PageTitle("Confirm it’s you")</PageTitle>
+@* A new phone (a password log-in from a phone without fingerprint log-in for this account) gets the same screen as
+   "Verify this device": the code goes to the account's address, shown masked, a resend waits a minute and replaces the
+   code, and once it's in the phone is offered fingerprint log-in. Until then it has no session. *@
+<PageTitle>@MobileBrand.PageTitle(_newDevice ? "Verify this device" : "Confirm it’s you")</PageTitle>
 
 <AuthScreen OnBack="Back" BackLabel="Back to log in">
-    <Title>Confirm it’s you</Title>
+    <Title>@(_newDevice ? "Verify this device" : "Confirm it’s you")</Title>
     <Description>
-        @if (_usingRecovery)
+        @if (_newDevice)
+        {
+            <text>We don’t know this phone yet. To keep your account safe, enter the 6-digit code we sent to <strong>@Parrot.Web.Features.Settings.EmailMask.Mask(_email)</strong>.</text>
+        }
+        else if (_usingRecovery)
         {
             <text>Enter one of the recovery codes you saved. Each works once.</text>
         }
@@ -50,7 +59,8 @@
             }
             else
             {
-                <CodeEntry @key="_emailMode" Verify="ConfirmAsync" SubmitLabel="Log in" InputId="mobile-confirm-code"
+                <CodeEntry @key="_emailMode" Verify="ConfirmAsync" SubmitLabel="@(_newDevice ? "Verify" : "Log in")" InputId="mobile-confirm-code"
+                           ResendWaitSeconds="@(_newDevice ? 60 : 30)"
                            ShowDemoHint="@(Hints?.LoginHint is not null || !_ownerChallenge && Services.GetService(typeof(IMobileDemoSignIn)) is not null)"
                            DemoCode="@(_emailMode ? Hints?.LoginHint ?? "" : "123456")" DemoExpiredCode="@(_emailMode ? null : "000000")"
                            Resend="@(_emailMode ? ResendAsync : null)" />
@@ -71,13 +81,19 @@
 @code {
     private string? _email;
     private string? _backup, _problem;
-    private bool _emailMode, _usingRecovery, _busy, _locked, _ownerChallenge;
+    private bool _emailMode, _usingRecovery, _busy, _locked, _ownerChallenge, _newDevice;
     private readonly CancellationTokenSource _life = new();
     private IMobileEmailChallenge? EmailChallenge => Services.GetService(typeof(IMobileEmailChallenge)) as IMobileEmailChallenge;
     private IMobilePreviewFactorHints? Hints => Services.GetService(typeof(IMobilePreviewFactorHints)) as IMobilePreviewFactorHints;
     private IMobileTwoFactorSignIn? TwoFactor => Services.GetService(typeof(IMobileTwoFactorSignIn)) as IMobileTwoFactorSignIn;
 
-    protected override void OnInitialized() { _email = Draft.Email; _emailMode = EmailChallenge?.IsEmailChallenge == true; _ownerChallenge = EmailChallenge?.HasOwnerChallenge == true; }
+    protected override void OnInitialized()
+    {
+        _email = Draft.Email;
+        _emailMode = EmailChallenge?.IsEmailChallenge == true;
+        _ownerChallenge = EmailChallenge?.HasOwnerChallenge == true;
+        _newDevice = (Services.GetService(typeof(MobileApiSession)) as MobileApiSession)?.PendingTwoFactor?.NewDevice == true;
+    }
     private async Task SwitchFactorAsync()
     {
         if (_busy || EmailChallenge is not { CanSwitchMethod: true } challenge) return;
@@ -122,15 +138,19 @@
                 // Remembered on this phone, as a password log-in is: "Welcome back", and fingerprint log-in in Settings.
                 Returning.Remember(result.Email ?? Draft.Email);
                 Draft.Email = null;
-                Nav.NavigateTo(MobileRoutes.Overview, replace: true);
+                // A phone just verified goes on to fingerprint log-in: that's what makes it trusted. Skipped, it stays a
+                // new phone, and the next log-in asks for a code again.
+                bool offer = _newDevice && result.NeedsWorkspaceSetup != true && DeviceSignIn.Available
+                    && await Biometrics.StateAsync() == MobileBiometricState.Ready;
+                Nav.NavigateTo(offer ? MobileRoutes.AllowFingerprint : MobileRoutes.Overview, replace: true);
                 return CodeEntry.Outcome.Ok;
             }
             _locked = result.Problem is MobileSignInProblem.ExpiredCode or MobileSignInProblem.TooManyAttempts;
             return result.Problem switch
             {
-                MobileSignInProblem.InvalidCode => new(_usingRecovery ? "That recovery code is incorrect or already used." : _emailMode ? "That code isn’t right. Use the latest email code." : "That code isn’t right. Use the newest code in your app."),
-                MobileSignInProblem.ExpiredCode => new("This log in has expired. Go back and log in again.", Locked: true),
-                MobileSignInProblem.TooManyAttempts => new("Too many attempts. Go back and log in again.", Locked: true),
+                MobileSignInProblem.InvalidCode => new(_usingRecovery ? "That recovery code is incorrect or already used." : _newDevice ? "That code isn’t right. Use the latest code we emailed: sending a new one cancels the old." : _emailMode ? "That code isn’t right. Use the latest email code." : "That code isn’t right. Use the newest code in your app."),
+                MobileSignInProblem.ExpiredCode => new(_newDevice ? "This code has expired or was already used. Go back and log in again." : "This log in has expired. Go back and log in again.", Locked: true),
+                MobileSignInProblem.TooManyAttempts => new(_newDevice ? "Too many wrong codes. Try again in 15 minutes." : "Too many attempts. Go back and log in again.", Locked: true),
                 _ => new(SignInPage.ProblemText(result.Problem)),
             };
         }

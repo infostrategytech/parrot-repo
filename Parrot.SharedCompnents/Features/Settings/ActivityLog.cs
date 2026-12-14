@@ -207,6 +207,10 @@ public static class ActivityWords
             "security.email_changed" => "Changed their sign-in email",
             "security.devices_signed_out" => d.Length > 0 ? $"Signed out their other devices ({d})" : "Signed out their other devices",
             "security.device_signed_out" => d.Length > 0 ? $"Signed out {d}" : "Signed out a device",
+            "security.code_reused" => "Had a sign-in code refused because it had already been used",
+            "security.device_registration_blocked" => d.Length > 0
+                ? $"Was stopped from turning on fingerprint log-in on {d}: the phone wasn't verified"
+                : "Was stopped from turning on fingerprint log-in: the phone wasn't verified",
             "security.access_blocked" => s.Length > 0 ? $"Was blocked: {s} isn't part of their access" : "Was blocked from something their access doesn't allow",
             "team.invited" => d.Length > 0 ? $"Invited {s} as {d}" : $"Invited {s}",
             "team.invite_resent" => $"Sent {s} their invite again",

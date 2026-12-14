@@ -138,6 +138,20 @@ public class AuthService : IAuthService
             // Google or Facebook, an invite link), which an invite relies on.
         }
 
+        // In the app, a phone this account hasn't set up fingerprint log-in on is a new device: the password alone
+        // doesn't get it a session (or the fingerprint log-in a session could turn on). The emailed code comes first,
+        // two-factor or not; a phone that has it set up sends its token and goes on as before.
+        bool knownPhone = false;
+        if (_sessions.FromApp)
+        {
+            knownPhone = _devices is not null && await _devices.IsTrustedForAsync(request.DeviceToken, user.Id);
+            if (!knownPhone)
+            {
+                // As for two-factor: failed attempts stay until a right code clears them.
+                throw new TwoFactorRequiredException(await _twoFactor.StartNewDeviceAsync(user));
+            }
+        }
+
         if (user.TwoFactorEnabled)
         {
             // The emailed code comes next. Failed attempts are left as they are: only a right code clears them, or
@@ -152,7 +166,8 @@ public class AuthService : IAuthService
             _logger.LogInformation("User logged in successfully. Email: {Email}", user.Email);
         }
 
-        return await BuildAuthResponseAsync(user, signedInWith: "a password");
+        // A password proves the device only on a phone that already has fingerprint log-in.
+        return await BuildAuthResponseAsync(user, signedInWith: "a password", deviceVerified: knownPhone);
     }
 
     public async Task<AuthResponse?> RegisterAsync(RegisterRequest request)
@@ -648,16 +663,17 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse> CompleteTwoFactorSignInAsync(TwoFactorVerifyRequest request)
     {
-        ApplicationUser user = await _twoFactor.VerifySignInAsync(request.ChallengeId, request.Code);
-        return await BuildAuthResponseAsync(user, signedInWith: "two-factor authentication");
+        (ApplicationUser user, bool newDevice) = await _twoFactor.VerifyAnySignInAsync(request.ChallengeId, request.Code);
+        return await BuildAuthResponseAsync(user, signedInWith: newDevice ? "a code emailed to a new device" : "two-factor authentication");
     }
 
     /// <param name="signedInWith">How they proved it's them, for the activity log ("a password", "Google",
     /// "fingerprint"…); null when this isn't a sign-in to log (a new account's first session).</param>
-    private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, bool handoff = false, string? signedInWith = null)
+    /// <param name="deviceVerified">The sign-in proved the device too (see <see cref="AuthSession.DeviceVerified"/>).</param>
+    private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, bool handoff = false, string? signedInWith = null, bool deviceVerified = true)
     {
         WorkspaceAccess access = await _workspaces.ResolveForSignInAsync(user);
-        (AuthSession session, string refresh) = await _sessions.StartAsync(user.Id, access.Workspace.Id, handoff);
+        (AuthSession session, string refresh) = await _sessions.StartAsync(user.Id, access.Workspace.Id, handoff, deviceVerified);
         if (signedInWith is not null && _audit is not null)
         {
             await _audit.RecordForPersonAsync(user.Id, AuditActions.SignedIn, signedInWith);
