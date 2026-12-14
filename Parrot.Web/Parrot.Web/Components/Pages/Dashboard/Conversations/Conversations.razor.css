@@ -64,7 +64,26 @@
 .inbox-filters ::deep .inbox-filters__clear { grid-column: 1 / -1; width: fit-content; }
 
 .inbox-queue__summary { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); padding: var(--spacing-sm) var(--spacing-xl); color: var(--colors-text-muted); background: var(--colors-surface-background); border-block: var(--ds-hairline) solid var(--colors-surface-border); }
-.inbox-list { min-height: 0; overflow-y: auto; scrollbar-color: var(--colors-accent-neutral-border) transparent; }
+/* A slim, rounded scrollbar that shows only while the pointer is over the list (designer, 9 December 2026). Its room is
+   always kept (scrollbar-gutter), so nothing shifts when it appears; the thumb fills out a little when it is grabbed. */
+.inbox-list {
+  /* Missing from the token set: a scrollbar's width and the inset that slims its thumb. */
+  --ds-inbox-scrollbar: 10px;
+  --ds-inbox-scrollbar-inset: 3px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.inbox-list::-webkit-scrollbar { width: var(--ds-inbox-scrollbar); }
+.inbox-list::-webkit-scrollbar-track { background: transparent; }
+.inbox-list::-webkit-scrollbar-thumb { background: transparent; background-clip: padding-box; border: var(--ds-inbox-scrollbar-inset) solid transparent; border-radius: var(--radius-radius-full); }
+.inbox-list:hover::-webkit-scrollbar-thumb { background-color: var(--colors-accent-neutral-border); }
+.inbox-list::-webkit-scrollbar-thumb:hover, .inbox-list::-webkit-scrollbar-thumb:active { background-color: var(--colors-text-subtle); border-width: calc(var(--ds-inbox-scrollbar-inset) - var(--ds-hairline)); }
+/* Browsers without those (Firefox): the thin bar, shown on hover. */
+@supports not selector(::-webkit-scrollbar) {
+  .inbox-list { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .inbox-list:hover { scrollbar-color: var(--colors-accent-neutral-border) transparent; }
+}
 .inbox-list > ::deep .inline-error { margin: var(--spacing-md); }
 .inbox-list > ::deep .empty-state { min-height: 100%; }
 /* Parrot pages its list; Aurora has no equivalent control. */
@@ -189,10 +208,7 @@
 .inbox-stage ::deep .inbox-stage__copy { max-width: var(--ds-inbox-stage-measure); color: var(--colors-text-muted); }
 
 /* ── Conversation toolbar: status, the AI agent, and who owns it. ───────── */
-.inbox-conversation__identity ::deep .inbox-status { font-weight: inherit; }
-.inbox-conversation__identity ::deep .inbox-status.is-open { color: var(--colors-accent-teal-text); }
-.inbox-conversation__identity ::deep .inbox-status.is-pending { color: var(--colors-feedback-warning-text); }
-.inbox-conversation__identity ::deep .inbox-status.is-resolved { color: var(--colors-text-muted); }
+.inbox-conversation__identity ::deep .inbox-open-task { font-weight: inherit; color: var(--colors-accent-teal-text); }
 
 
 .inbox-ownership { display: inline-flex; gap: var(--spacing-xs); align-items: center; color: var(--colors-text-muted); white-space: nowrap; }
@@ -282,3 +298,7 @@
 }
 
 /* The agent's face in its header pill (designer, 15 November 2026). Missing from the token set: an inline avatar size. */
+
+/* The chat background picker (designer, 9 December 2026): it opens from the header's menu, under it, at its end. */
+.inbox-background__anchor { display: block; width: 0; height: var(--spacing-3xl); }
+/* Each option's small picture of itself comes from the shared chat-backgrounds.css. */

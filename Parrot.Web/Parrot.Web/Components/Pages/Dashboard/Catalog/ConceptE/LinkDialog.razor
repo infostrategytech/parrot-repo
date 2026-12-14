@@ -8,21 +8,19 @@
    while it says so, and hands what it read to the item's form, filled in, beside the post. Any public post
    from Instagram, Facebook or TikTok; a private or missing one is said plainly, and the window stays. *@
 
-<Dialog Open="Open"
-        Title="Add from a post link"
-        Subtitle="From Instagram, Facebook or TikTok. We'll fill in the item details."
-        ConfirmLabel="Continue"
-        BusyLabel="Reading the post…"
-        Busy="_reading"
-        ConfirmDisabled="@string.IsNullOrWhiteSpace(_link)"
-        OnConfirm="ReadAsync"
-        OnCancel="CloseAsync">
-    <GlyphContent><Icon Name="IconName.RiLinksFill" Size="IconSize.Md" /></GlyphContent>
-    <Body>
+@* A form, so the shared ContentModal (designer, 11 December 2026): Enter and Continue share one way in. *@
+<ContentModal Open="Open"
+              Title="Add from a post link"
+              Subtitle="From Instagram, Facebook or TikTok. We'll fill in the item details."
+              Busy="_reading"
+              QuietText
+              CloseOnBackdrop
+              OnClose="CloseAsync"
+              OnSubmit="ReadAsync">
+    <ChildContent>
         <div class="link-dialog">
             <Input FloatingLabel="Post link" type="url" inputmode="url" maxlength="500" Value="@_link" Disabled="_reading"
-                   ValueChanged="value => { _link = value; _error = null; }" Error="@(_error is not null)" HelperText="@_error"
-                   @onkeydown="KeyAsync" />
+                   ValueChanged="value => { _link = value; _error = null; }" Error="@(_error is not null)" HelperText="@_error" />
             @if (_reading)
             {
                 <span class="link-dialog__reading" role="status">
@@ -31,8 +29,12 @@
                 </span>
             }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">Cancel</Button>
+        <Button Type="ButtonType.Submit" form="@formId" Busy="_reading" disabled="@string.IsNullOrWhiteSpace(_link)">@(_reading ? "Reading the post…" : "Continue")</Button>
+    </Footer>
+</ContentModal>
 
 @code {
     [Parameter, EditorRequired] public bool Open { get; set; }
@@ -56,11 +58,6 @@
         // Each time it opens, it starts empty.
         if (Open && !_wasOpen) { _link = null; _error = null; _reading = false; }
         _wasOpen = Open;
-    }
-
-    private async Task KeyAsync(KeyboardEventArgs args)
-    {
-        if (args.Key == "Enter") await ReadAsync();
     }
 
     private async Task ReadAsync()

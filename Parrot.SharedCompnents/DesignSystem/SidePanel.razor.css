@@ -47,7 +47,7 @@
   --ds-side-panel-blur: 3px;
   --ds-side-panel-backdrop-enter: 150ms;
   --ds-side-panel-enter: 220ms;
-  --ds-side-panel-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ds-side-panel-ease: var(--ds-motion-enter);
   --ds-side-panel-hairline: 1px;
   --ds-side-panel-rise: 24px;
 }
@@ -108,4 +108,18 @@
 @media (prefers-reduced-motion: reduce) {
   .ds-side-panel-backdrop,
   .ds-side-panel { animation: none; }
+}
+
+/* Leaving (designer, 11 December 2026): back out to the right, quicker than it came, the backdrop fading with it. */
+.ds-side-panel-backdrop.is-leaving { animation: ds-side-panel-fade-out var(--ds-motion-fast) var(--ds-motion-enter) forwards; }
+.ds-side-panel-backdrop.is-leaving .ds-side-panel { animation: ds-side-panel-out var(--ds-motion-fast) var(--ds-motion-enter) forwards; }
+@keyframes ds-side-panel-fade-out { to { opacity: 0; } }
+@keyframes ds-side-panel-out { to { opacity: 0; transform: translateX(var(--ds-side-panel-rise)); } }
+
+/* Reduced motion: it still fades in and out, without sliding. */
+@keyframes ds-side-panel-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ds-side-panel-backdrop,
+  .ds-side-panel { animation: ds-side-panel-fade-in var(--ds-motion-base) ease; }
+  .ds-side-panel-backdrop.is-leaving .ds-side-panel { animation: ds-side-panel-fade-out var(--ds-motion-fast) ease forwards; }
 }

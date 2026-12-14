@@ -180,7 +180,6 @@
             <footer class="post-picker__bar">
                 <Button @onclick="ReadChosenAsync">
                     <ChildContent>@ReviewLabel(_chosen.Count)</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </footer>
         }
@@ -201,9 +200,10 @@
     </Dialog>
 </div>
 
-<Dialog Open="_previewOpen" Title="Post Preview" Size="DialogSize.Wide" Dismissible HideFooter
-        OnCancel="() => _previewOpen = false" OnConfirm="SelectPreview">
-    <Body>
+@* A preview, so the shared ContentModal (designer, 11 December 2026). *@
+<ContentModal Open="_previewOpen" Title="Post Preview" Size="DialogSize.Wide" QuietText CloseOnBackdrop
+              OnClose="() => _previewOpen = false">
+    <ChildContent>
         @if (_previewPost is { } post)
         {
             <div class="post-preview">
@@ -227,8 +227,8 @@
                 </div>
             </div>
         }
-    </Body>
-</Dialog>
+    </ChildContent>
+</ContentModal>
 
 @code {
     [CascadingParameter] public WorkspaceCurrencyValue Currency { get; set; } = WorkspaceCurrencyValue.Legacy;

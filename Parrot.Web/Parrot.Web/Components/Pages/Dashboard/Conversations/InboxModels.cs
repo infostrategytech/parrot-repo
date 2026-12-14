@@ -65,7 +65,7 @@ public sealed class ConversationFilters
 {
     public string Search { get; set; } = "";
     public string? Channel { get; set; }
-    public ConversationStatus? Status { get; set; }
+    public bool OnlyWithOpenTasks { get; set; }
     public string? AgentId { get; set; }
     public InboxScope Scope { get; set; } = InboxScope.All;
     public ConversationSort Sort { get; set; } = ConversationSort.Newest;

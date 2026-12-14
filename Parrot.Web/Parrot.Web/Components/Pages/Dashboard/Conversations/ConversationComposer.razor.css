@@ -1,29 +1,52 @@
 .conversation-composer {
+  /* Missing from the token set: no composer shadow, line height or disabled-opacity scale. One line of the box is
+     also the round button's size. */
+  --ds-composer-shadow: 36px;
+  --ds-composer-motion: 260ms;
+  --ds-composer-disabled-opacity: 0.58;
+  --ds-composer-line: 40px;
+
+  position: relative;
   display: grid;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm);
   color: var(--colors-text-secondary);
   background: var(--colors-surface-card);
   border: var(--ds-hairline) solid var(--colors-surface-border);
   border-radius: var(--radius-radius-2xl);
   box-shadow: 0 var(--spacing-lg) var(--ds-composer-shadow) var(--colors-surface-shadow);
-  /* Locking and unlocking, as the bar above changes hands, eases instead of flashing. */
+  /* After Take over, the box rises into place under the card rather than appearing. */
+  animation: composer-quote-in var(--ds-motion-base) var(--ds-motion-enter);
   transition: background-color var(--ds-composer-motion) ease, border-color var(--ds-composer-motion) ease;
 }
 
 .conversation-composer.is-note { border-color: var(--colors-feedback-warning-border); }
-.conversation-composer.is-reply-locked { background: var(--colors-surface-muted); }
-.conversation-composer.is-disabled { opacity: var(--ds-composer-disabled-opacity); }
-
-/* React's composer tabs are flat: no tray, the chosen one is filled. */
-/* The tabs are the design system's Flat set. */
+/* Closed: the same white card as the reply box, holding the reply window's notice (as the phone's). */
+.conversation-composer.is-reply-locked { padding: var(--spacing-md); }
 
 .conversation-composer__disclosure { display: flex; gap: var(--spacing-xs); align-items: center; color: var(--colors-brand-primary); }
-/* Note mode, as React draws it: the note tab and the privacy line in amber. */
+/* Note mode: the privacy line in amber, with the way back to replying at its end. */
 .conversation-composer__disclosure.is-note { padding: var(--spacing-xs) var(--spacing-sm); color: var(--colors-accent-yellow-text); background: var(--colors-accent-amber-muted); border-radius: var(--radius-radius-md); }
-.conversation-composer.is-note ::deep .ds-tab.is-active { color: var(--colors-feedback-warning-text); background: var(--colors-accent-amber-subtle); }
-.conversation-composer__attachment { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--spacing-xs); align-items: center; width: fit-content; max-width: 100%; padding: var(--spacing-xs) var(--spacing-sm); color: var(--colors-text-muted); background: var(--colors-surface-muted); border-radius: var(--radius-radius-full); }
-.conversation-composer__attachment button { display: grid; place-items: center; padding: 0; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.conversation-composer__disclosure ::deep .conversation-composer__back { margin-inline-start: auto; color: inherit; }
+
+/* The chosen file before it goes: a photo as a thumbnail (as on the phone), anything else by its name. */
+.conversation-composer__attachment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--spacing-sm);
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-sm);
+  color: var(--colors-text-muted);
+  background: var(--colors-surface-muted);
+  border-radius: var(--radius-radius-lg);
+  animation: composer-quote-in var(--ds-motion-base) var(--ds-motion-enter);
+}
+.conversation-composer__attachment.is-photo { padding-inline-start: var(--spacing-xs); }
+.conversation-composer__thumb { display: block; width: var(--spacing-5xl); height: var(--spacing-5xl); object-fit: cover; border-radius: var(--radius-radius-md); }
+.conversation-composer__attachment ::deep .conversation-composer__attachment-name { overflow: hidden; color: var(--colors-text-primary); text-overflow: ellipsis; white-space: nowrap; }
+
 /* The message a reply quotes (designer, 19 October 2026): a quiet card above the box, with no coloured edge.
    A reply arrow in the quoted side's colour says what it is, who wrote it leads, and up to two muted lines of
    what they said sit apart from what is being typed. */
@@ -68,35 +91,73 @@
 .conversation-composer__quote-text ::deep .conversation-composer__quote-media { margin-inline-end: var(--spacing-2xs); vertical-align: middle; }
 .conversation-composer__quote ::deep .ds-button { color: var(--colors-text-muted); }
 @keyframes composer-quote-in { from { opacity: 0; transform: translateY(var(--spacing-xs)); } }
-@media (prefers-reduced-motion: reduce) { .conversation-composer__quote { animation: none; } }
 
-.conversation-composer > footer { display: flex; gap: var(--spacing-sm); align-items: center; }
-.conversation-composer__tools { display: flex; gap: var(--spacing-xs); align-items: center; }
-.conversation-composer__tool { display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); padding: 0; color: var(--colors-text-muted); background: transparent; border: 0; border-radius: var(--radius-radius-full); cursor: pointer; }
-.conversation-composer__tool:hover { color: var(--colors-brand-primary); background: var(--colors-interaction-hover); }
-.conversation-composer__tool:disabled,
-.conversation-composer__tool.is-disabled { cursor: not-allowed; opacity: var(--ds-composer-disabled-opacity); pointer-events: none; }
-/* React's send hint: the character count and the shortcut that sends. */
-.conversation-composer__hint { display: flex; flex: 1; gap: var(--spacing-2xs); align-items: center; justify-content: flex-end; min-width: 0; color: var(--colors-text-subtle); }
-.conversation-composer__hint > ::deep span { margin-right: var(--spacing-xs); }
-.conversation-composer__hint kbd { display: grid; place-items: center; min-width: var(--spacing-lg); height: var(--spacing-lg); padding: 0 var(--spacing-2xs); color: var(--colors-text-muted); font-family: inherit; background: var(--colors-surface-muted); border: var(--ds-hairline) solid var(--colors-surface-border); border-radius: var(--radius-radius-xs); }
+/* Saved replies opens from +, out of the flow at the box's top edge, so its list rises above the box. */
+.conversation-composer__anchor { position: absolute; top: 0; left: var(--spacing-sm); }
+
+/* The row: + · emoji · the words · draft · mic or send. */
+.conversation-composer__row { display: flex; align-items: flex-end; gap: var(--spacing-2xs); min-width: 0; animation: composer-quote-in var(--ds-motion-base) var(--ds-motion-enter); }
+.conversation-composer__row > ::deep textarea { flex: 1; min-width: 0; }
+/* The tools sit level with the round button's middle, however tall the words grow. */
+.conversation-composer__row > ::deep :not(textarea):not(.conversation-composer__round) { margin-block-end: calc((var(--ds-composer-line) - var(--spacing-3xl)) / 2); }
+.conversation-composer ::deep .ds-text-area--plain { min-height: var(--ds-composer-line); padding: var(--spacing-sm) var(--spacing-xs); }
 ::deep .conversation-composer__tool { color: var(--colors-text-muted); }
-/* React draws an unavailable tool as a quieter icon, not a filled disabled control. */
 ::deep .conversation-composer__tool:disabled { background: transparent; }
-
-.conversation-composer {
-  /* Missing from the token set: no composer height, shadow or disabled-opacity scale. */
-  --ds-composer-shadow: 36px;
-  --ds-composer-motion: 260ms;
-  --ds-composer-disabled-opacity: 0.58;
+.conversation-composer ::deep .ds-action-menu__trigger { border-radius: var(--radius-radius-full); }
+/* The + menu opens from the box's start edge, over the box, not out over the conversation's side. */
+.conversation-composer ::deep .ds-action-menu__menu { left: 0; right: auto; }
+.conversation-composer ::deep .conversation-composer__round {
+  flex: none;
+  width: var(--ds-composer-line);
+  min-width: var(--ds-composer-line);
+  height: var(--ds-composer-line);
+  min-height: var(--ds-composer-line);
+  padding: var(--spacing-none);
+  border-radius: var(--radius-radius-full);
 }
+.conversation-composer__count-row { display: flex; justify-content: flex-end; padding-inline: var(--spacing-sm); }
+.conversation-composer__count-row ::deep .conversation-composer__count { color: var(--colors-text-muted); white-space: nowrap; }
 
+/* Recording, in the box's place: the phone's recorder, its buttons at the box's line height. */
+.conversation-composer__recording { display: grid; align-items: center; min-height: var(--ds-composer-line); animation: composer-quote-in var(--ds-motion-base) var(--ds-motion-enter); }
+.conversation-composer__recording ::deep .mobile-voice-recorder { padding: var(--spacing-none); }
+.conversation-composer__recording ::deep .mobile-voice-recorder .ds-button { width: var(--ds-composer-line); min-width: var(--ds-composer-line); height: var(--ds-composer-line); min-height: var(--ds-composer-line); }
+.conversation-composer__recording ::deep .conversation-composer__starting { padding-inline: var(--spacing-sm); color: var(--colors-text-muted); }
+
+/* ---- Motion, only where it explains a change (Emil Kowalski's design-engineering rules, read 9 December 2026). ---- */
+/* The + menu grows out of the +: the design system's shared pop (app.css, floatMenu sets the origin). */
+/* Mic to send and back: the new icon comes in through a short blur, so the swap reads as one button changing. */
+.conversation-composer ::deep .conversation-composer__round svg { animation: composer-swap var(--ds-motion-base) var(--ds-motion-enter); }
+@keyframes composer-swap { from { opacity: 0; filter: blur(var(--spacing-2xs)); transform: scale(0.9); } }
+/* A press answers at once: a slight squeeze on the round button and the tools. */
+.conversation-composer ::deep :is(.conversation-composer__round, .conversation-composer__tool, .ds-action-menu__trigger, .ds-emoji-picker__trigger) { transition: transform var(--ds-motion-fast) var(--ds-motion-enter); }
+.conversation-composer ::deep :is(.conversation-composer__round, .conversation-composer__tool, .ds-action-menu__trigger, .ds-emoji-picker__trigger):active:not(:disabled) { transform: scale(0.97); }
+
+/* Less motion asked for: the fades stay, the movement goes. */
 @media (prefers-reduced-motion: reduce) {
   .conversation-composer { transition: none; }
+  .conversation-composer,
+  .conversation-composer__quote,
+  .conversation-composer__attachment,
+  .conversation-composer__row,
+  .conversation-composer__recording,
+  .conversation-composer ::deep .conversation-composer__round svg,
+  .conversation-composer ::deep :is(.conversation-composer__round, .conversation-composer__tool, .ds-action-menu__trigger, .ds-emoji-picker__trigger):active:not(:disabled) { transform: none; }
 }
 
-/* Narrow screens: the keyboard-shortcut hint means nothing on a touch keyboard. */
+/* Narrow screens: a little less rounding, as the box nears the screen's edges. */
 @media (max-width: 760px) {
-  .conversation-composer__hint kbd { display: none; }
   .conversation-composer { border-radius: var(--radius-radius-xl); }
 }
+
+/* Telegram's sizes (designer, 9 December 2026): + and emoji as plain 20px icons on a 40px target, not small outlined
+   buttons; the + menu's rows roomier, with 20px icons. */
+.conversation-composer__row ::deep :is(.ds-action-menu__trigger, .conversation-composer__tool) {
+  width: var(--ds-composer-line); min-width: var(--ds-composer-line); height: var(--ds-composer-line); min-height: var(--ds-composer-line);
+  padding: var(--spacing-none); color: var(--colors-text-muted); background: transparent; border-color: transparent; box-shadow: none;
+}
+.conversation-composer__row ::deep :is(.ds-action-menu__trigger, .conversation-composer__tool):hover:not(:disabled) { color: var(--colors-text-primary); background: var(--colors-interaction-hover); }
+.conversation-composer__row ::deep :is(.ds-action-menu__trigger, .conversation-composer__tool) svg { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }
+.conversation-composer__row > ::deep :not(textarea):not(.conversation-composer__round) { margin-block-end: 0; }
+.conversation-composer ::deep .ds-action-menu__menu .ds-action-menu-item { min-height: var(--ds-composer-line); gap: var(--spacing-md); padding-inline: var(--spacing-md) var(--spacing-xl); }
+.conversation-composer ::deep .ds-action-menu__menu .ds-action-menu-item__icon { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }

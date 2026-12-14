@@ -61,9 +61,11 @@ else if (Message.Kind == MessageKind.Note)
 }
 else
 {
-    @* As WhatsApp Web: double-click the empty space beside a message (its row, not the message) to reply to it. *@
-    <div class="message-row @DirectionClass" @ondblclick="ReplyAsync">
-    <article class="message-bubble @DirectionClass @KindClass @(_highlighted ? "is-highlighted" : null)" @ref="_element" @ondblclick:stopPropagation>
+    @* As WhatsApp Web: double-click the empty space beside a message (its row, not the message) to reply to it.
+       The conversation header already names the customer. Only business-side replies show a sender label. *@
+    <ChatBubble @ref="_bubble" Tone="Tone" Side="@(Outbound ? ChatBubbleSide.End : ChatBubbleSide.Start)" Continued="Continued" GroupEnd="GroupEnd"
+                Highlighted="_highlighted" Author="@(Message.Kind == MessageKind.Customer ? null : AuthorLabel)" BoxClass="@BoxClass" OnRowDoubleClick="ReplyAsync">
+        <Face>
         @if (Message.Kind == MessageKind.Ai)
         {
             @if (Message.Agents.Count > 0)
@@ -92,14 +94,9 @@ else
         {
             <PetalAvatar Seed="@AvatarSeed" Initials="@AvatarInitials" Size="AvatarSize.Md" />
         }
-
-        <div class="message-bubble__content">
-            <header>
-                <Typography TextStyle="TextStyle.Small12Semibold" As="strong">@AuthorLabel</Typography>
-            </header>
-
+        </Face>
+        <ChildContent>
             @* The message itself (its quote, words and files): hovered, it shows its arrow. *@
-            <div class="message-bubble__box">
             @if (Message.ReplyTo is { } quote)
             {
                 @* The message this replies to; choosing it scrolls to the original when the thread has it. *@
@@ -119,7 +116,7 @@ else
 
             @if (Message.Text.Length > 0)
             {
-                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="message-bubble__body">@Message.Text</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="message-bubble__body">@BodyText</Typography>
             }
 
             @if (Message.Attachment is { } attachment)
@@ -194,11 +191,12 @@ else
                         }
                         else if (file.Kind is "audio" or "voice")
                         {
-                            <audio class="message-audio" controls preload="none" src="@file.Url" aria-label="@MediaLabels.Name(file)"></audio>
+                            @* As on the phone (designer, 9 December 2026): play, the waveform filling as it plays, and its length. *@
+                            <VoiceNotePlayer Url="@file.Url" Key="@file.Url" Fill Class="message-voice" />
                         }
                         else
                         {
-                            <a class="message-file" href="@(file.Url + "?download=true")" download="@MediaLabels.Name(file)">
+                            <a class="message-file" href="@(file.Url!.StartsWith("data:", StringComparison.Ordinal) ? file.Url : file.Url + "?download=true")" download="@MediaLabels.Name(file)">
                                 <Icon Name="@MediaLabels.Glyph(file)" Size="IconSize.Sm" />
                                 <span><Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@MediaLabels.Name(file)</Typography>
                                       <Typography TextStyle="TextStyle.Small10Medium" As="small">@FileDetail(file)</Typography></span>
@@ -211,31 +209,51 @@ else
 
                 @* WhatsApp's arrow: in the bubble's top-right corner, shown while the message is pointed at
                    or reached by keyboard (always, on a touch screen). *@
+                @* The same as the phone's long press (designer, 9 December 2026): Reply and Copy text, with its icons. *@
                 @if (Replyable || Message.Text.Length > 0)
                 {
                     <div class="message-actions">
                         <ActionMenu Label="Message options" Glyph="IconName.RiArrowDownSLine">
                             @if (Replyable)
                             {
-                                <ActionMenuItem Label="Reply" OnClick="ReplyAsync" />
+                                <ActionMenuItem Label="Reply" Glyph="IconName.RiReplyFill" OnClick="ReplyAsync" />
                             }
                             @if (Message.Text.Length > 0)
                             {
-                                <ActionMenuItem Label="Copy" OnClick="CopyAsync" />
+                                <ActionMenuItem Label="Copy text" Glyph="IconName.RiFileCopyFill" OnClick="CopyAsync" />
                             }
+
                         </ActionMenu>
                     </div>
                 }
-            </div>
-
+        </ChildContent>
+        <Corner>
+            @* Its time and delivery in the bubble's corner, as WhatsApp and Telegram show them. *@
+            <Typography TextStyle="TextStyle.Small10Regular" As="span">@TimeLabel</Typography>
+            @if (Outbound) { <span class="@($"message-bubble__tick is-{Message.Status.ToLowerInvariant()}")"><Icon Name="@DeliveryGlyph" Size="IconSize.Sm" /></span> }
+        </Corner>
+        <Below>
             <footer>
-                <Typography TextStyle="TextStyle.Small10Regular" As="time">@TimeLabel</Typography>
+                <Typography TextStyle="TextStyle.Small10Regular" As="time" Class="message-time">@TimeLabel</Typography>
                 @if (Outbound)
                 {
                     <span class="message-delivery @(IsFailed ? "is-failed" : IsRead ? "is-read" : null)" title="@DeliveryTitle">
                         <Icon Name="@DeliveryGlyph" />
                         <Typography TextStyle="TextStyle.Small10Regular" As="span">@DeliveryLabel</Typography>
                     </span>
+                    @* Turned down by the channel: send a fresh copy (designer, 9 December 2026, as on the phone). *@
+                    @if (IsFailed && OnRetry.HasDelegate && CanRetry)
+                    {
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="message-retry" disabled="@Retrying"
+                                aria-label="Try sending this message again" @onclick="() => OnRetry.InvokeAsync(Message)">Try again</Button>
+                    }
+                }
+                @* An agent's reply can be improved for next time (designer, 9 December 2026: outside the bubble, on the right,
+                   in muted words; what was sent stays). *@
+                @if (CanImprove)
+                {
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="message-improve" title="Give a better answer for next time"
+                            @onclick="() => OnCorrect.InvokeAsync(Message)">Improve this reply</Button>
                 }
                 @if (Message.KnowledgeUpdated)
                 {
@@ -244,18 +262,9 @@ else
                         <Typography TextStyle="TextStyle.Small10Medium" As="span">Knowledge updated</Typography>
                     </span>
                 }
-                else if (Message.Kind == MessageKind.Ai && CanTeach)
-                {
-                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="message-correction"
-                            @onclick="() => OnCorrect.InvokeAsync(Message)">
-                        <IconLeft><Icon Name="IconName.RiFeedbackFill" /></IconLeft>
-                        <ChildContent><Typography TextStyle="TextStyle.Small12Semibold" As="span">Correct for next time</Typography></ChildContent>
-                    </Button>
-                }
             </footer>
-        </div>
-    </article>
-    </div>
+        </Below>
+    </ChatBubble>
 }
 
 @code {
@@ -270,6 +279,8 @@ else
     [Parameter] public string? AgentMascot { get; set; }
     /// <summary>The corrections and answers that teach the AI can be saved.</summary>
     [Parameter] public bool CanTeach { get; set; }
+    // An agent's reply not yet improved, where its answers can be taught.
+    private bool CanImprove => CanTeach && Message.Kind == MessageKind.Ai && !Message.KnowledgeUpdated;
     /// <summary>The conversation agent's saved look, for its bubbles.</summary>
     [Parameter] public string? AgentLook { get; set; }
     /// <summary>The look of each agent asked for this AI reply, in Message.Agents' order: shown in place of the chat agent's.</summary>
@@ -288,8 +299,35 @@ else
     /// <summary>Tasks can be kept: a customer's message offers to become one.</summary>
     /// <summary>A quote was chosen: the thread scrolls to the quoted message, by its id.</summary>
     [Parameter] public EventCallback<string> OnJumpTo { get; set; }
+    /// <summary>Follows a message from the same sender a moment before: no face or name again, and closer to it.</summary>
+    [Parameter] public bool Continued { get; set; }
+    /// <summary>The last of its sender's run (the Soft look puts the time and the face here).</summary>
+    [Parameter] public bool GroupEnd { get; set; } = true;
+
+    private string GroupClass => $"{(Continued ? "is-continued" : null)} {(GroupEnd ? "is-group-end" : null)}".Trim();
+    // Links in a message open in a new tab, shown as the customer wrote them (ChatLinks, shared with the phone).
+    private RenderFragment BodyText => __builder =>
+    {
+        foreach (var (part, href) in Parrot.SharedComponents.Features.Inbox.ChatLinks.Split(Message.Text))
+        {
+            if (href is null) { @part }
+            else { <a class="message-link" href="@href" target="_blank" rel="noopener noreferrer">@part</a> }
+        }
+    };
+
+    private bool HasMedia => Message.Attachments.Count > 0 || Message.Attachment is not null;
+    private bool HasPicture => Message.Attachments.Any(file => file.Available && file.Kind is "image" or "gif" or "sticker" or "video")
+        || Message.Attachment is { Type: "image", Url: not null };
+    // The bubble's surface: with words, media, or a photo on its own.
+    private string BoxClass => (Message.Text.Length > 0 ? "has-text" : "")
+        + (HasMedia ? " has-media" : null)
+        + (HasPicture && Message.Text.Length == 0 && Message.ReplyTo is null ? " is-media-only" : null);
 
     private ElementReference _element;
+    private ChatBubble? _bubble;
+    // The message's element to scroll to: the bubble's, or a system line's.
+    private ElementReference Target => _bubble?.Element ?? _element;
+    private ChatBubbleTone Tone => Message.Kind switch { MessageKind.Ai => ChatBubbleTone.Agent, MessageKind.Human => ChatBubbleTone.Team, _ => ChatBubbleTone.Customer };
     private bool _highlighted;
 
     private bool Replyable => CanReply && QuoteLabels.CanQuote(Message);
@@ -312,12 +350,12 @@ else
     /// <summary>Brought into view and lit: at the top ("start"), or "center" with what came before it above.</summary>
     public async Task ShowAsync(string block = "start")
     {
-        await Interop.ScrollIntoViewAsync(_element, block);
+        await Interop.ScrollIntoViewAsync(Target, block);
         _highlighted = true;
         StateHasChanged();
         // Again once photos above it have loaded and pushed it down.
         await Task.Delay(450);
-        try { await Interop.ScrollIntoViewAsync(_element, block); }
+        try { await Interop.ScrollIntoViewAsync(Target, block); }
         catch (JSException) { }
         await Task.Delay(1150);
         _highlighted = false;
@@ -344,13 +382,13 @@ else
         ? CustomerName
         : Message.Kind == MessageKind.Ai && Message.AnsweredBy is { Count: > 0 } answered
             ? AgentTeam.Names(answered.Select(a => a.Name).ToList())
-            : Message.Author?.Name ?? AuthorName;
+            : Message.Author?.Name ?? (Message.Kind == MessageKind.Human ? "" : AuthorName);
     private string AvatarSeed => Message.Kind == MessageKind.Customer
         ? CustomerSeed
         : Message.Author?.Id ?? AuthorSeed;
     private string AvatarInitials => Message.Kind == MessageKind.Customer && CustomerInitials is { } initials
         ? initials
-        : Initials.From(AuthorLabel);
+        : Initials.From(AuthorLabel.Length > 0 ? AuthorLabel : AuthorName);
     private bool _confirmingDelete;
 
     private async Task DeleteNoteAsync()
@@ -387,14 +425,25 @@ else
         "accepted" => "Accepted by the channel; no delivery report yet",
         _ => null
     };
-    // "Read", "Sent", "Failed": React capitalises the delivery state.
-    private string DeliveryLabel => Message.Status.Length == 0 ? "" : char.ToUpperInvariant(Message.Status[0]) + Message.Status[1..].ToLowerInvariant();
+    // As the phone says it: a reply shows at once as Sending; one the channel turned down is Not sent.
+    private string DeliveryLabel => Message.Status.ToLowerInvariant() switch
+    {
+        "read" => "Read", "delivered" => "Delivered", "accepted" or "sent" => "Sent", "pending" => "Sending", "failed" => "Not sent",
+        "" => "", _ => "Status unknown",
+    };
+
+    /// <summary>A reply the channel turned down: send it again. Shown only while the chat can take a reply.</summary>
+    [Parameter] public EventCallback<ConvMessage> OnRetry { get; set; }
+    [Parameter] public bool CanRetry { get; set; }
+    /// <summary>This one is being sent again now.</summary>
+    [Parameter] public bool Retrying { get; set; }
 
     private IconName DeliveryGlyph => Message.Status.ToLowerInvariant() switch
     {
         "failed" => IconName.RiErrorWarningFill,
         "pending" or "unknown" => IconName.RiTimeFill,
-        "accepted" => IconName.RiCheckFill,
+        // One tick once sent, two once delivered, two in blue once read (as WhatsApp, which the customers use).
+        "accepted" or "sent" => IconName.RiCheckFill,
         _ => IconName.RiCheckDoubleFill
     };
 

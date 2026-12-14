@@ -138,6 +138,7 @@
   color: var(--colors-icon-brand);
   background: var(--colors-accent-brand-subtle);
   border-radius: var(--radius-radius-lg);
+  transition: color var(--ds-motion-fast) ease, background-color var(--ds-motion-fast) ease;
 }
 /* A little colour makes the jobs easier to scan, as in Concept A; choosing
    one still uses the single brand treatment. */
@@ -147,14 +148,18 @@
 .agent-create__jobs ::deep .is-bookings:not(.is-chosen) .agent-create__job-icon { color: var(--colors-accent-orange-text); background: var(--colors-accent-orange-subtle); }
 .agent-create__jobs ::deep .is-followups:not(.is-chosen) .agent-create__job-icon { color: var(--colors-accent-cyan-text); background: var(--colors-accent-cyan-subtle); }
 .agent-create__jobs ::deep .is-custom:not(.is-chosen) .agent-create__job-icon { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-subtle); }
+/* A job another agent has: the icon quiet, so the free ones stand out (as on the phone). */
+.agent-create__jobs ::deep .is-taken:not(.is-chosen) .agent-create__job-icon { color: var(--colors-icon-muted); background: var(--colors-surface-muted); }
 .agent-create__jobs ::deep .is-chosen .agent-create__job-icon { color: var(--colors-accent-brand-on-solid); background: var(--colors-brand-primary); }
 .agent-create__jobs ::deep .agent-create__job-text { display: grid; gap: var(--spacing-xs); min-width: 0; }
 .agent-create__jobs ::deep .agent-create__job-text strong { color: var(--colors-text-primary); }
 .agent-create__jobs ::deep .agent-create__job-text span { color: var(--colors-text-muted); }
-.agent-create__jobs ::deep .agent-create__job-text .agent-create__done-by { color: var(--colors-accent-blue-text); }
+.agent-create__jobs ::deep .agent-create__job-text .agent-create__done-by { color: var(--colors-text-secondary); }
 .agent-create__jobs ::deep .agent-create__tick { display: grid; color: var(--colors-brand-primary); opacity: 0; transition: opacity var(--ds-motion-fast) ease; }
 .agent-create__jobs ::deep .is-chosen .agent-create__tick { opacity: 1; }
 .agent-create__custom { animation: agent-create-in var(--ds-agent-create-reveal) var(--ds-motion-enter); }
+/* Why a taken job can't be picked: eases in under the cards each time one is picked (keyed by the job). */
+.agent-create__taken { animation: agent-create-in var(--ds-motion-base) var(--ds-motion-enter); }
 
 /* ── 2. Its name and look, as customers will see them ────────────────────── */
 
@@ -191,8 +196,11 @@
   .agent-create__actions ::deep .ds-button { flex: 1; }
 }
 
+/* Reduced motion keeps the fade, so a new step or reveal still reads as new, and drops the rise. */
 @media (prefers-reduced-motion: reduce) {
   .agent-create__step,
   .agent-create__custom,
-  .agent-create__looks { animation: none; }
+  .agent-create__taken,
+  .agent-create__looks { animation-name: agent-create-fade; }
 }
+@keyframes agent-create-fade { from { opacity: 0; } }

@@ -1,0 +1,90 @@
+@namespace Parrot.SharedComponents.DesignSystem
+@using Parrot.SharedComponents.Features.Inbox
+@implements IDisposable
+
+@* The channel's reply window on the web, as the phone shows it (MobileReplyWindow, designer, 16 November 2026; brought to
+   the web 11 December 2026 in place of the developer's notice). Under two hours left: one quiet amber line above the
+   reply box, named for the channel. Closed: the reply box gives way to this card, because the channel would refuse a
+   reply; it says when replying works again and offers the customer's own app. *@
+@if (Closed)
+{
+    <div class="reply-window-notice" role="status" data-reply-window="closed">
+        <div class="reply-window-notice__row">
+            <span class="reply-window-notice__icon" aria-hidden="true"><Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /></span>
+            <div class="reply-window-notice__copy">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Reply window closed</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="reply-window-notice__detail">@Detail</Typography>
+            </div>
+        </div>
+        @if (LinkLabel is not null && LinkUrl is not null)
+        {
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" FullWidth Class="reply-window-notice__open" Href="@LinkUrl">
+                <ChildContent>@LinkLabel</ChildContent>
+                <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
+            </Button>
+            @if (LinkHint is not null)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="reply-window-notice__detail reply-window-notice__hint">@LinkHint</Typography>
+            }
+        }
+    </div>
+}
+else if (InboxReplyWindow.IsClosing(EndsAt, _now))
+{
+    @* Not announced every minute; the end time stays available. *@
+    <div class="reply-window-notice__closing" data-reply-window="closing">
+        <Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" />
+        <Typography TextStyle="TextStyle.Small12Medium" As="time" datetime="@EndsAt.ToString("O")" aria-live="off">@($"{Platform}’s reply window closes in {InboxReplyWindow.Left(EndsAt, _now)}")</Typography>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public DateTimeOffset EndsAt { get; set; }
+    /// <summary>"WhatsApp", "Messenger", "Instagram", "TikTok".</summary>
+    [Parameter, EditorRequired] public string Platform { get; set; } = "";
+    [Parameter, EditorRequired] public string CustomerName { get; set; } = "";
+    /// <summary>"Open chat in WhatsApp"; none when there's no safe link to the customer's own app.</summary>
+    [Parameter] public string? LinkLabel { get; set; }
+    /// <summary>What to do there, when the link doesn't open the chat itself ("Tap Message there").</summary>
+    [Parameter] public string? LinkHint { get; set; }
+    /// <summary>The customer's chat in their own app (wa.me, the Page inbox): opened as a real link.</summary>
+    [Parameter] public string? LinkUrl { get; set; }
+    /// <summary>The window has just closed while open: the page swaps the reply box for this card.</summary>
+    [Parameter] public EventCallback OnClosed { get; set; }
+    /// <summary>Only the amber line (above the reply box), or only the card (in its place).</summary>
+    [Parameter] public bool OnlyClosing { get; set; }
+
+    private CancellationTokenSource? _clock;
+    private DateTimeOffset _watched, _now = DateTimeOffset.UtcNow;
+    private bool _disposed;
+    private bool Closed => !OnlyClosing && EndsAt <= _now;
+    private string Detail => LinkLabel is null || LinkUrl is null
+        ? $"You can reply here again when {CustomerName} messages you."
+        : $"Continue this conversation in {CustomerName}'s {Platform} DM. You can reply here again when they message you.";
+
+    protected override void OnParametersSet()
+    {
+        if (_clock is not null && _watched == EndsAt) return;
+        _clock?.Cancel(); _clock?.Dispose();
+        _clock = new(); _watched = EndsAt; _now = DateTimeOffset.UtcNow;
+        if (EndsAt > _now) _ = TickAsync(_clock.Token);
+    }
+
+    private async Task TickAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!_disposed && EndsAt > DateTimeOffset.UtcNow)
+            {
+                // Minutes are the smallest unit shown; wake at the next minute or at the close, whichever is first.
+                var left = EndsAt - DateTimeOffset.UtcNow;
+                await Task.Delay(left < TimeSpan.FromMinutes(1) ? left : TimeSpan.FromSeconds(30), token);
+                await InvokeAsync(() => { if (!_disposed && !token.IsCancellationRequested) { _now = DateTimeOffset.UtcNow; StateHasChanged(); } });
+            }
+            if (!_disposed && !token.IsCancellationRequested) await InvokeAsync(async () => { _now = DateTimeOffset.UtcNow; StateHasChanged(); await OnClosed.InvokeAsync(); });
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public void Dispose() { _disposed = true; _clock?.Cancel(); _clock?.Dispose(); }
+}

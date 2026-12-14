@@ -84,11 +84,11 @@ public sealed class InboxUnreadState(ConversationClient client, RealtimeClient r
         if (next != current) Changed?.Invoke();
     }
 
-    // A customer's message adds one. The business's own replies never do. A message into the
+    // A customer's message adds one. The business's own replies and event lines never do. A message into the
     // thread the agent is looking at is marked read by the inbox page, whose answer replaces this.
     public Task OnMessageReceived(StoredMessage message)
     {
-        if (!message.Outgoing) Adjust(1);
+        if (InboxPushes.FromCustomer(message)) Adjust(1);
         return Task.CompletedTask;
     }
 

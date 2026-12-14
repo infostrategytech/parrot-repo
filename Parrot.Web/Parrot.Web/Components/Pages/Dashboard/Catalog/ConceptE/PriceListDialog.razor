@@ -12,17 +12,16 @@
    screenshot), an Excel or CSV file, or words pasted from WhatsApp or notes. It's read here; a file's
    columns are confirmed here; then the review opens as a page (ItemReview), the same as for posts. *@
 
-<Dialog Open="Open"
-        Title="@Title"
-        Subtitle="@Subtitle"
-        Size="DialogSize.Wide"
-        Dismissible
-        HideFooter="@(_stage == Stage.Reading || (_stage == Stage.Get && _source != ImportSource.Paste))"
-        ConfirmLabel="@(_stage == Stage.Columns ? "Continue" : "Read list")"
-        ConfirmDisabled="@((_stage == Stage.Get && string.IsNullOrWhiteSpace(_text)) || (_stage == Stage.Columns && _lines.Count == 0))"
-        OnConfirm="ConfirmAsync"
-        OnCancel="CloseAsync">
-    <Body>
+@* Content with its own steps, so the shared ContentModal (designer, 11 December 2026). *@
+<ContentModal Open="Open"
+              Title="@Title"
+              Subtitle="@Subtitle"
+              Size="DialogSize.Wide"
+              QuietText
+              CloseOnBackdrop
+              OnClose="CloseAsync"
+              Footer="@(ShowFooter ? ListFooter : null)">
+    <ChildContent>
         <div class="price-list">
             @* The file choosers stay in the window through every step: one removed while its file is read stops the reading. *@
             <InputFile @ref="_photoPicker" OnChange="ReadPhotoAsync" accept="image/jpeg,image/png,image/webp" capture="environment" class="sr-only price-list__file is-photo" tabindex="-1" aria-hidden="true" />
@@ -114,8 +113,8 @@
                     break;
             }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+</ContentModal>
 
 @code {
     [CascadingParameter] public WorkspaceCurrencyValue Currency { get; set; } = WorkspaceCurrencyValue.Legacy;
@@ -133,6 +132,14 @@
     [Parameter] public EventCallback<(IReadOnlyList<ReviewDraft> Drafts, ReviewSource Source)> OnRead { get; set; }
 
     private enum Stage { Get, Reading, Columns }
+
+    // The way on shows only where there's something to confirm: pasted words, or a file's columns.
+    private bool ShowFooter => !(_stage == Stage.Reading || (_stage == Stage.Get && _source != ImportSource.Paste));
+    private RenderFragment<string> ListFooter => formId => @<text>
+        <Button Variant="ButtonVariant.Secondary" @onclick="CloseAsync">Cancel</Button>
+        <Button disabled="@((_stage == Stage.Get && string.IsNullOrWhiteSpace(_text)) || (_stage == Stage.Columns && _lines.Count == 0))"
+                @onclick="ConfirmAsync">@(_stage == Stage.Columns ? "Continue" : "Read list")</Button>
+    </text>;
 
     private const string PastePlaceholder = "One item a line, with its price. For example:\nAnkara kaftan - 25,000\nSmall chops (50 pieces) 18k\nGele tying 8000";
     private const long MaxPhotoBytes = 15 * 1024 * 1024;

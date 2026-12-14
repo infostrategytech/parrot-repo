@@ -47,7 +47,6 @@
             <Button Variant="ButtonVariant.Secondary" @onclick="OnExit">Save and exit</Button>
             <Button @onclick="OnStart">
                 <ChildContent>Start setup</ChildContent>
-                <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
             </Button>
         </footer>
     </section>
@@ -174,7 +173,6 @@ else
                 <Button Variant="ButtonVariant.Secondary" @onclick="OnExit">Save and exit</Button>
                 <Button disabled="@Busy" @onclick="OnNext">
                     <ChildContent>Continue</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                 </Button>
             </footer>
         }

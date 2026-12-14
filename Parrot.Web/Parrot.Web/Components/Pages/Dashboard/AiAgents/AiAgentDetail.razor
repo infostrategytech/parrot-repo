@@ -421,7 +421,10 @@ else
                 </div>
             }
 
-                <Parrot.Web.Components.Pages.Dashboard.Tools.AgentTools AgentId="@agent.Id" AgentName="@agent.Name" UseCase="@agent.Settings.UseCase" SummaryOnly />
+                @* In a wrapper of the page's own, so it keeps to the page's column like everything else on it. *@
+                <div class="agent-detail__notice">
+                    <Parrot.Web.Components.Pages.Dashboard.Tools.AgentTools AgentId="@agent.Id" AgentName="@agent.Name" UseCase="@agent.Settings.UseCase" SummaryOnly />
+                </div>
                 @* Where it answers, here rather than a tab of its own: the thing to
                    check before turning it on. *@
                 @if (_form is not null)
@@ -434,7 +437,8 @@ else
 
         @if (IsConfigTab(_activeTab) && _form is not null)
         {
-            <div class="agent-detail__config">
+            @* Keyed by the tab, so a new tab's content is new and fades in rather than swapping in place. *@
+            <div class="agent-detail__config" @key="_activeTab">
                 @switch (_activeTab)
                 {
                     case "job":
@@ -614,10 +618,19 @@ else
                     <div class="agent-detail__update-head">
                         <Typography TextStyle="TextStyle.Small12Semibold" As="h3" Class="agent-detail__update-label">Its job now</Typography>
                         <FilterPopover Label="@($"Main job: {_form.RoleName}")" Title="Its main job" Subtitle="@($"Pick a new one and {telling.Name} asks you about it. Its job stays as it is until you finish.")" AlignEnd Open="@(_menu == "job")" OpenChanged="JobMenu">
+                            @* One agent per job (the API's rule): a taken one says whose it is, and picking it says why
+                               here, before the conversation, not when it's saved (as on the phone, 8 December 2026). *@
+                            @if (_takenPick is { } takenBy)
+                            {
+                                <div class="agent-detail__job-taken">
+                                    <InlineError Message="@($"{takenBy} does this already, and each job has one agent. Pick another.")" />
+                                </div>
+                            }
                             @foreach (var useCase in AgentUseCase.All.Where(item => item.Id != AgentUseCase.Custom || _form.Settings.UseCase == AgentUseCase.Custom))
                             {
                                 var current = useCase;
-                                <PopoverOption Label="@current.Name" Active="@(_form.Settings.UseCase == current.Id)" OnSelect="() => StartNewJob(current)" />
+                                var owner = JobTakenBy(telling, current);
+                                <PopoverOption Label="@current.Name" Badge="@(owner is null ? null : $"{owner}'s job")" Active="@(_form.Settings.UseCase == current.Id)" OnSelect="() => StartNewJob(current, owner)" />
                             }
                         </FilterPopover>
                     </div>
@@ -755,19 +768,31 @@ else
     [
         new("overview", "Overview", IconName.RiHome5Fill),
         new("job", "Job", IconName.RiFileTextFill),
-        new("knowledge", "Knowledge", IconName.RiBookOpenFill),
+        // Hidden for now (designer, 10 December 2026): the business knowledge is the Knowledge page's, reached from
+        // the Agents page's "What your AI knows". Its tab body below is kept, to bring back by removing the slashes.
+        // new("knowledge", "Knowledge", IconName.RiBookOpenFill),
         new("personality", "Personality", IconName.RiChatSmile3Fill),
         new("handover", "Handover & safety", IconName.RiUserSharedFill),
     ];
 
     // Knowledge only where there is a knowledge service to show.
-    private IReadOnlyList<Tab> CurrentTabs => TabsB.Where(tab => tab.Id != "knowledge" || Knowledge.Available).ToList();
+    private IReadOnlyList<Tab> CurrentTabs => TabsB.Where(tab => tab.Id != "knowledge" || Knowledge.Available)
+        .ToList();
 
     private static bool IsConfigTab(string id) => id is "job" or "knowledge" or "personality" or "handover";
 
     private bool _testing, _createdDismissed, _reading, _openedOnJob, _createdSaid, _testAsked;
     private string? _menu;
-    private void JobMenu(bool open) => _menu = open ? "job" : null;
+    private void JobMenu(bool open)
+    {
+        _menu = open ? "job" : null;
+        _takenPick = null;
+    }
+
+    // The other agent that has a job already, if any (Something else can be shared).
+    private string? _takenPick;
+    private string? JobTakenBy(AiAgent agent, AgentUseCase job) => job.Id == AgentUseCase.Custom ? null
+        : AiAgentsState.Agents.FirstOrDefault(other => other.Id != agent.Id && other.Settings.UseCase == job.Id)?.Name;
     private int _siteWaiting;
     // A sentence to change, from the test chat ("Change this"): marked in its job now, in the update view.
     private string? _focusLine;
@@ -777,8 +802,11 @@ else
 
     // A new main job, from the update view: it's told its new job, its own topics, on a copy of its settings with
     // no job description yet; finished, that copy becomes its settings. Until then nothing about it changes.
-    private void StartNewJob(AgentUseCase useCase)
+    private void StartNewJob(AgentUseCase useCase, string? takenBy = null)
     {
+        // A taken job keeps the menu open and says why there.
+        if (takenBy is not null) { _takenPick = takenBy; return; }
+        _takenPick = null;
         _menu = null;
         if (_form is null || useCase.Id == _form.Settings.UseCase) return;
         var settings = _form.Settings.Copy();

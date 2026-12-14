@@ -82,7 +82,7 @@
                     var on = Form.Channels.Contains(key);
                     var there = AgentForm.Covering(Others, key);
                     var detail = there.Count > 0
-                        ? $"{string.Join(" and ", there)} {(on ? "also answers here" : "answers here now")}"
+                        ? $"{Names(there)} {(on ? (there.Count == 1 ? "also answers here" : "also answer here") : (there.Count == 1 ? "answers here now" : "answer here now"))}"
                         : string.IsNullOrWhiteSpace(channel.AccountName) ? "Connected" : channel.AccountName;
                     <li class="agent-basics__item @(on ? "is-on" : null)">
                         <span class="agent-basics__badge"><ChannelIcon Channel="@key" Size="IconSize.Md" /></span>
@@ -173,6 +173,10 @@
 }
 
 @code {
+    // "Cunha", "Cunha and Buju", "Cunha, Buju and Testing_mobile".
+    private static string Names(IReadOnlyList<string> names) => names.Count <= 1 ? string.Join("", names)
+        : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+
     [Parameter, EditorRequired] public AgentForm Form { get; set; } = default!;
 
     /// <summary>The name and look; off on a tab that shows something else (Concept B).</summary>

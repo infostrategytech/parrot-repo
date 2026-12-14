@@ -1,34 +1,11 @@
-.route-choice-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--ds-route-layer);
-  display: grid;
-  place-items: center;
-  padding: var(--ds-route-backdrop-pad);
-  background: var(--colors-surface-overlay);
-  backdrop-filter: blur(var(--ds-route-blur));
-  animation: route-backdrop-in var(--ds-route-backdrop-enter) ease;
-}
+/* The window is the shared ContentModal (designer, 11 December 2026). It still hugs its cards: three for WhatsApp,
+   two for Facebook; the heading wraps to the cards' width rather than widening it. */
+.route-choice-host ::deep .content-modal { width: fit-content; max-width: 100%; }
+.route-choice-host ::deep .content-modal__header { width: 0; min-width: 100%; padding-bottom: var(--spacing-xs); }
+/* Room above the cards for a lifted card's shadow, which the scrolling body would otherwise cut off. */
+.route-choice-host ::deep .content-modal__body { padding-top: var(--spacing-xl); }
 
-/* Focus is moved here by script (as Dialog does); it is not a control, so no ring. */
-.route-choice:focus { outline: none; }
-
-/* The modal hugs its cards: three for WhatsApp, two for Facebook. */
-.route-choice {
-  display: grid;
-  gap: var(--spacing-xl);
-  width: fit-content;
-  max-width: 100%;
-  max-height: 100%;
-  overflow-y: auto;
-  padding: var(--ds-route-pad);
-  background: var(--colors-surface-elevated);
-  border-radius: var(--ds-route-radius);
-  box-shadow: 0 var(--spacing-2xl) var(--spacing-6xl) var(--colors-surface-shadow-diffuse);
-  animation: route-choice-in var(--ds-route-enter) var(--ds-route-ease);
-}
-
-.route-choice-backdrop {
+.route-choice-host {
   /* Geometry the token set has no scale for: React draws this dialog at 940px
      with 32px padding and a 25px radius, none of which sit on our spacing or
      radius rungs. */
@@ -44,16 +21,6 @@
   --ds-route-mark: 48px;
   --ds-route-mark-radius: 15px;
   --ds-route-close: 36px;
-}
-
-/* The heading wraps to the cards' width rather than widening the modal. */
-.route-choice__header {
-  width: 0;
-  min-width: 100%;
-  display: grid;
-  grid-template-columns: var(--ds-route-mark) minmax(0, 1fr) var(--ds-route-close);
-  gap: var(--spacing-md);
-  align-items: center;
 }
 
 /* Meta's colours, as on the landing card — allowlisted, not tokens. */
@@ -80,12 +47,6 @@
   box-shadow: 0 var(--spacing-sm) var(--spacing-xl) color-mix(in srgb, #1877f2 20%, transparent);
 }
 
-.route-choice__intro { display: grid; gap: var(--spacing-xs); min-width: 0; }
-::deep .route-choice__lede { color: var(--colors-text-muted); }
-
-
-/* As Dialog draws its close: muted, on a muted circle. */
-.route-choice__header ::deep .route-choice__close { flex: none; color: var(--colors-text-muted); background: var(--colors-surface-muted); border-radius: var(--radius-radius-full); }
 
 /* One column per card, each the width three took at the original 940px, so
    the modal is as wide as its cards; on a narrower window they share what
@@ -98,7 +59,7 @@
   gap: var(--ds-route-card-gap);
 }
 
-.route-choice-backdrop {
+.route-choice-host {
   /* Gaps in the token set: the design's 14px card gap, and each card's width,
      (940 - 2 × 32 padding - 2 × 14 gaps) ÷ 3. */
   --ds-route-card-gap: 14px;
@@ -125,7 +86,7 @@
     box-shadow var(--ds-route-card-motion) ease;
 }
 
-.route-choice-backdrop {
+.route-choice-host {
   /* Geometry the token set has no scale for: the card is drawn to a fixed
      302px min-height at 24px padding with a 19px radius, and the icon, arrow
      circle and decorative corner circle are all one-off sizes from the
@@ -157,7 +118,7 @@
   transition: transform var(--ds-route-circle-motion) ease;
 }
 
-.route-choice-backdrop {
+.route-choice-host {
   /* Gap in the token set: no motion scale. This one differs slightly from
      the card border/shadow transition above it, matching the source. */
   --ds-route-circle-motion: 180ms;
@@ -215,7 +176,7 @@
   color: var(--colors-text-primary);
 }
 
-.route-choice-backdrop { --ds-route-label-measure: 220px; }
+.route-choice-host { --ds-route-label-measure: 220px; }
 
 ::deep .route-card__explanation {
   margin: var(--spacing-md) var(--spacing-none) var(--spacing-2xl);
@@ -322,7 +283,7 @@
   color: var(--colors-text-muted);
 }
 
-.route-choice-backdrop { --ds-route-footer-gap: 21px; }
+.route-choice-host { --ds-route-footer-gap: 21px; }
 
 /* The manual link: the Ghost Button, text only and underlined, so it reads as
    a way round rather than a second choice. */
@@ -331,21 +292,7 @@
   text-underline-offset: var(--ds-route-underline-offset);
 }
 
-.route-choice-backdrop {
+.route-choice-host {
   /* Gap in the token set: no underline-offset scale. */
   --ds-route-underline-offset: 3px;
-}
-
-
-
-
-@keyframes route-backdrop-in {
-  from { opacity: 0; }
-}
-
-@keyframes route-choice-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--spacing-md)) scale(0.985);
-  }
 }

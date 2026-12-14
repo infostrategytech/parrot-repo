@@ -33,7 +33,9 @@
             <span class="ds-voice-note__bars is-played">@Waveform</span>
         }
     </span>
-    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ds-voice-note__time">@Clock</Typography>
+    @* Its length; while it plays (or sits paused part-way) the time counts up instead (designer, 9 December 2026), the
+       elapsed part kept by the page so it moves every second without redrawing the chat. *@
+    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ds-voice-note__time"><span class="ds-voice-note__total">@Clock</span><span class="ds-voice-note__elapsed" aria-hidden="true"></span></Typography>
     @if (Url is not null)
     {
         <audio @ref="_audio" src="@Url" preload="metadata"></audio>

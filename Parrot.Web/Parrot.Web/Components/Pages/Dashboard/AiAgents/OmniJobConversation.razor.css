@@ -193,6 +193,8 @@
 .job-editor__log::-webkit-scrollbar,
 .job-editor__dock.is-asking::-webkit-scrollbar { display: none; }
 .job-editor__thread {
+  --ds-thread-measure: var(--ds-job-editor-bubble);
+  --ds-chat-gap: var(--spacing-lg);
   display: grid;
   gap: var(--spacing-lg);
   margin: var(--spacing-none);
@@ -217,49 +219,19 @@
 
 /* The messages, in the test chat's colours: the agent in the soft brand tint
    on the left, beside its face; the owner in solid brand on the right. */
-.job-editor__msg { display: flex; gap: var(--spacing-sm); align-items: flex-start; min-width: 0; animation: job-editor-in var(--ds-motion-base) var(--ds-motion-enter) both; }
-.job-editor__msg > .job-editor__face { display: grid; flex: none; width: var(--ds-job-editor-face); height: var(--ds-job-editor-face); }
-.job-editor__msg.is-owner { justify-content: flex-end; }
-.job-editor__reply { display: grid; flex: 1; gap: var(--spacing-sm); justify-items: start; min-width: 0; }
+/* Each message eases in; its bubble is the shared ChatBubble (the Inbox's, designer, 11 December 2026). */
+.job-editor__thread > li:not(.job-editor__divider) { animation: job-editor-in var(--ds-motion-base) var(--ds-motion-enter) both; }
+/* What sits under the agent's words (a topic confirmed), or on its own. */
+.job-editor__reply { display: grid; gap: var(--spacing-sm); justify-items: start; min-width: 0; margin-top: var(--spacing-xs); }
+.job-editor__reply.is-alone { margin-top: var(--spacing-none); }
+/* Files in the bubble, above the words, as the Inbox draws them. */
+.job-editor__files.is-sent { padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-none); }
 
-.job-editor__bubble {
-  max-width: var(--ds-job-editor-bubble);
-  padding: var(--spacing-md) var(--spacing-lg);
-  border-radius: var(--radius-radius-2xl);
-}
-.job-editor__bubble ::deep p { margin: var(--spacing-none); }
-.is-agent .job-editor__bubble {
-  color: var(--colors-text-secondary);
-  background: var(--colors-accent-brand-subtle);
-  border: var(--ds-hairline) solid var(--colors-accent-brand-muted);
-  border-top-left-radius: var(--radius-radius-sm);
-}
-.is-owner .job-editor__bubble {
-  color: var(--colors-brand-primary-foreground);
-  background: var(--colors-brand-primary);
-  border-top-right-radius: var(--radius-radius-sm);
-}
 /* Said aloud now: each word lights as it is said. */
-.job-editor__bubble.is-speaking ::deep span { transition: opacity var(--ds-job-editor-word) ease-out; }
-.job-editor__bubble.is-speaking ::deep span:not([data-on]) { opacity: var(--ds-job-editor-unsaid); }
+.job-editor__caption span { transition: opacity var(--ds-job-editor-word) ease-out; }
+.job-editor__caption span:not([data-on]) { opacity: var(--ds-job-editor-unsaid); }
 /* Their words as they talk: the part still being heard, quieter. */
-.is-live .job-editor__bubble ::deep .job-editor__interim { opacity: var(--ds-job-editor-interim); }
-
-/* Thinking: three dots. */
-.job-editor__bubble.is-typing { display: flex; gap: var(--spacing-2xs); padding-block: var(--spacing-md); }
-.job-editor__bubble.is-typing i {
-  width: var(--ds-job-editor-dot);
-  height: var(--ds-job-editor-dot);
-  background: var(--colors-icon-brand);
-  border-radius: var(--radius-radius-full);
-  animation: job-editor-typing var(--ds-job-editor-pulse) ease-in-out infinite;
-}
-.job-editor__bubble.is-typing i:nth-child(2) { animation-delay: calc(var(--ds-job-editor-pulse) / 6); }
-.job-editor__bubble.is-typing i:nth-child(3) { animation-delay: calc(var(--ds-job-editor-pulse) / 3); }
-@keyframes job-editor-typing {
-  0%, 60%, 100% { opacity: 0.3; }
-  30% { opacity: 1; }
-}
+.job-editor__interim { opacity: var(--ds-job-editor-interim); }
 
 
 /* A topic confirmed: what was given, to read. */
@@ -469,11 +441,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .job-editor__brief,
-  .job-editor__msg,
+  .job-editor__thread > li,
   .job-editor__streaming ::deep span,
   .job-editor__brief ::deep .ds-text-area.is-new { animation: none; }
-  .job-editor__bubble.is-speaking ::deep span:not([data-on]) { opacity: 1; }
-  .job-editor__bubble.is-typing i { animation: none; opacity: 1; }
+  .job-editor__caption span:not([data-on]) { opacity: 1; }
   .job-editor__countdown > span { animation: none; width: 100%; }
   .job-editor__noted,
   .job-editor__added { transition: none; }

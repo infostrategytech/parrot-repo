@@ -9,7 +9,6 @@
 @inject IAiOperationsFeed Feed
 @inject IBusinessKnowledge Knowledge
 @inject IAgentCapabilities AgentCapabilities
-@inject Parrot.Web.Components.Pages.Dashboard.TeachAi.TeachAiState TeachAi
 @inject Parrot.Web.Components.Pages.Dashboard.TeachAi.BusinessIntroState Intro
 @using Parrot.Web.Features.Dashboard.AiAgents
 @using Parrot.Web.Components.Pages.Dashboard.TeachAi
@@ -42,6 +41,22 @@
                 </Button>
             }
         </header>
+
+        @* The page's two views, drawn as every page's views are (Tasks, Products & Services, Team): the tray, small
+           labels, the count of agents (designer, 10 December 2026). Settings are the ones every agent shares. *@
+        @if (ShowSettings && !IsEmpty && !AiAgentsState.LoadFailed)
+        {
+            <div class="operations-views">
+                <Tabs Label="Agents page" Variant="TabsVariant.Tray">
+                    <Tab Selected="@(!_settingsTab)" Count="@(Loading ? null : AiAgentsState.Agents.Count.ToString())" OnClick="() => _settingsTab = false">
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span">Your agents</Typography>
+                    </Tab>
+                    <Tab Selected="_settingsTab" OnClick="() => _settingsTab = true">
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span">Settings</Typography>
+                    </Tab>
+                </Tabs>
+            </div>
+        }
 
         @* Pending questions remain reachable even when no agent is active or a list refresh fails. *@
         @if (IsEmpty || AiAgentsState.LoadFailed) { @WaitingSummary }
@@ -95,6 +110,10 @@
             @KnowledgeSummary
             </div>
         }
+        else if (SettingsTabOpen)
+        {
+            <div class="operations-settings"><AgentSettingsList OnOpen="s => _dialogSetting = s" /></div>
+        }
         else
         {
             @* Today, at a glance: is the AI doing the work? Shown once an agent is on. *@
@@ -142,17 +161,27 @@
             @WaitingSummary
 
             <section class="operations-agents" aria-labelledby="operations-agents-title">
-                <header class="operations-section-head">
+                @* With the page's tabs, the "Your agents" tab already names this. *@
+                <header class="@($"operations-section-head {(ShowSettings ? "sr-only" : null)}")">
                     <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="operations-agents-title">Your agents</Typography>
-                    @* Sorting through them only helps once there are many. *@
-                    @if (AiAgentsState.Agents.Count > ManyAgents)
-                    {
-                        <div class="operations-tools">
-                            <SegmentedControl TValue="AgentFilter" Label="Show agents" Options="FilterOptions" Value="_filter" ValueChanged="v => _filter = v" />
-                            <SearchField Value="@_search" ValueChanged="v => _search = v ?? string.Empty" Placeholder="Search agents" AriaLabel="Search agents" />
-                        </div>
-                    }
                 </header>
+                @* Sorting through them only helps once there are many. The page's own tabs (Your agents, Settings) sit
+                   above, so the status is a dropdown beside the search, as on Customers and Products (designer,
+                   11 December 2026). *@
+                @if (AiAgentsState.Agents.Count > ManyAgents)
+                {
+                    <div class="operations-tools">
+                        <SearchField Value="@_search" ValueChanged="v => _search = v ?? string.Empty" Placeholder="Search agents" AriaLabel="Search agents" Class="operations-search" />
+                        <FilterPopover Label="@FilterLabel(_filter)" Title="Status" Subtitle="Narrow the list by status" AlignEnd
+                                       Open="_filterOpen" OpenChanged="open => _filterOpen = open">
+                            @foreach (var (filter, label, count) in Filters)
+                            {
+                                var current = filter;
+                                <PopoverOption Label="@($"{label} ({count})")" Active="@(_filter == current)" OnSelect="() => PickFilter(current)" />
+                            }
+                        </FilterPopover>
+                    </div>
+                }
 
                 <div class="agent-grid">
                     @foreach (var agent in FilteredAgents)
@@ -178,11 +207,16 @@
             </section>
         }
 
-        @if (AiAgentsState.IsLoaded && !IsEmpty && !AiAgentsState.IsLoading)
+        @if (AiAgentsState.IsLoaded && !IsEmpty && !AiAgentsState.IsLoading && !SettingsTabOpen)
         {
             @KnowledgeSummary
         }
     </main>
+
+@if (ShowSettings)
+{
+    <AgentSettingDialog Setting="_dialogSetting" OnClose="() => _dialogSetting = null" />
+}
 
 @* What every agent answers from: the business knowledge from "Tell us about…".
    Blue is knowledge, wherever it shows. *@
@@ -202,20 +236,27 @@
         }
     };
 
+    // A way to the business knowledge (designer, 10 December 2026): the whole card goes to the Knowledge page, where
+    // it is read and added to, rather than a button beside the settings that could be taken for one of them. What's
+    // covered and missing is the Knowledge page's to say, not this card's (designer, 11 December 2026).
     private RenderFragment KnowledgeSummary => __builder =>
     {
         if (Knowledge.Available && Intro.CanAdd)
         {
-            <section class="operations-knowledge" aria-labelledby="operations-knowledge-title">
+            <div class="operations-knowledge-link">
+            <RowButton Class="operations-knowledge" aria-label="@($"Business knowledge. {KnowledgeLine} Go to Knowledge.")" OnClick="@(() => Nav.NavigateTo(KnowledgeRoute))">
                 <span class="operations-knowledge__icon"><Icon Name="IconName.RiBookOpenFill" Size="IconSize.Md" /></span>
-                <div class="operations-knowledge__text">
-                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="operations-knowledge-title">What your AI knows</Typography>
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@KnowledgeLine</Typography>
-                </div>
-                <Button Variant="ButtonVariant.Secondary" Class="ds-no-shrink" @onclick="UpdateKnowledgeAsync">@(_knowledgeApproved ? "Add to it" : "Tell us about your business")</Button>
-            </section>
+                <span class="operations-knowledge__text">
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="span">Business knowledge</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="span">@KnowledgeLine</Typography>
+                </span>
+                <Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Md" Class="operations-knowledge__go" />
+            </RowButton>
+            </div>
         }
     };
+
+    private const string KnowledgeRoute = "/dashboard/knowledge";
 
     // Until the agents have been read once, the page shows the loading cards
     // rather than "No agents yet".
@@ -242,7 +283,36 @@
 @code {
     private enum AgentFilter { All, On, Off, Draft }
 
+    // ── The settings every agent shares (demo only until the AI service keeps them: agents-backend-requests) ──
+    /// <summary>?settings=voice and the like, from an agent's page: that setting opens at once.</summary>
+    [SupplyParameterFromQuery(Name = "settings")] public string? SettingsQuery { get; set; }
+
+    // Off until the AI service keeps these settings (agents-backend-requests); the screens are ready for it.
+    private static bool ShowSettings => false;
+    private bool _settingsTab;
+    private AgentSetting? _dialogSetting;
+    private bool SettingsTabOpen => ShowSettings && _settingsTab && !IsEmpty && !Loading && !AiAgentsState.LoadFailed;
+
+    // A link from an agent's page opens the Settings tab with that setting open.
+    private void OpenLinkedSetting()
+    {
+        if (!ShowSettings || SharedSettings.FromQuery(SettingsQuery) is not { } setting) return;
+        _settingsTab = true;
+        _dialogSetting = setting;
+    }
+
+    private void OnSettingsChanged() => _ = InvokeAsync(StateHasChanged);
+
     private AgentFilter _filter = AgentFilter.All;
+    private bool _filterOpen;
+
+    private void PickFilter(AgentFilter filter)
+    {
+        _filter = filter;
+        _filterOpen = false;
+    }
+
+    private string FilterLabel(AgentFilter filter) => Filters.First(item => item.Filter == filter).Label;
     private string _search = string.Empty;
     private string? _busyAgentId;
     private AiAgent? _pendingDelete;
@@ -263,89 +333,32 @@
         : $"{Waiting.Count} questions need your answer";
 
     // Drafts are frontend only for now (saved on the setup screen, never turned on).
-    private IReadOnlyList<SegmentedOption<AgentFilter>> FilterOptions =>
+    private IReadOnlyList<(AgentFilter Filter, string Label, int Count)> Filters =>
     [
-        new(AgentFilter.All, $"All {AiAgentsState.Agents.Count}"),
-        new(AgentFilter.On, $"On {LiveAgents.Count}"),
-        new(AgentFilter.Off, $"Off {AiAgentsState.Agents.Count(agent => !agent.IsActive && !agent.IsDraft)}"),
-        new(AgentFilter.Draft, $"Drafts {AiAgentsState.Agents.Count(agent => agent.IsDraft)}"),
+        (AgentFilter.All, "All agents", AiAgentsState.Agents.Count),
+        (AgentFilter.On, "Turned on", LiveAgents.Count),
+        (AgentFilter.Off, "Turned off", AiAgentsState.Agents.Count(agent => !agent.IsActive && !agent.IsDraft)),
+        (AgentFilter.Draft, "Drafts", AiAgentsState.Agents.Count(agent => agent.IsDraft)),
     ];
 
-    // ── What your agents know ───────────────────────────────────────────────
-    private bool _knowledgeApproved;
-    private IReadOnlyList<KnowledgeCard> _knowledge = [];
-
-    private string KnowledgeLine
-    {
-        get
-        {
-            if (!_knowledgeApproved) return "Tell us about your business, so your agents answer the way you would.";
-            var core = _knowledge.Where(c => c.Topic != KnowledgeTopic.Notes).ToList();
-            var covered = core.Count(c => c.Status == KnowledgeStatus.Confirmed && c.HasContent);
-            var missing = core.Where(c => !(c.Status == KnowledgeStatus.Confirmed && c.HasContent))
-                // "Who I ask for help" is the agent speaking, in the chat; here it is a topic.
-                .Select(c => c.Topic == KnowledgeTopic.Handover ? "Handover" : TeachAiConversation.Name(c.Topic)).ToList();
-            var line = $"{covered} of {core.Count} topics covered";
-            if (missing.Count == 0) return $"{line}. Everything they need to answer your customers.";
-            var names = missing.Count == 1 ? missing[0] : $"{string.Join(", ", missing[..^1])} and {missing[^1]}";
-            return $"{line}. Still missing: {names}.";
-        }
-    }
+    private const string KnowledgeLine = "Help your agents understand your business, so they answer the way you would.";
 
     protected override async Task OnInitializedAsync()
     {
-        TeachAi.Changed += OnTeachAiChanged;
-        Intro.Changed += OnIntroChanged;
         AiAgentsState.Changed += OnAgentsChanged;
-        await Task.WhenAll(AiAgentsState.LoadAsync(), LoadKnowledgeAsync());
+        ReplyVoiceDemo.Changed += OnSettingsChanged;
+        OpenLinkedSetting();
+        await AiAgentsState.LoadAsync();
     }
 
     // The agents or their figures changed, possibly off the circuit's thread
     // (a push from the hub): draw again on it.
     private void OnAgentsChanged() => _ = InvokeAsync(StateHasChanged);
 
-    private async Task LoadKnowledgeAsync()
-    {
-        if (!Knowledge.Available) return;
-        _knowledgeApproved = await Knowledge.HasApprovedAsync();
-        _knowledge = _knowledgeApproved ? await Knowledge.GetDraftAsync() : [];
-    }
-
-    // The business dialog closed: show what the agents know now.
-    private void OnIntroChanged()
-    {
-        if (Intro.IsOpen) return;
-        _ = InvokeAsync(async () =>
-        {
-            await LoadKnowledgeAsync();
-            StateHasChanged();
-        });
-    }
-
-    // Closed after adding to it: show what the agents know now.
-    private void OnTeachAiChanged()
-    {
-        if (TeachAi.IsOpen) return;
-        _ = InvokeAsync(async () =>
-        {
-            await LoadKnowledgeAsync();
-            StateHasChanged();
-        });
-    }
-
-    private Task UpdateKnowledgeAsync()
-    {
-        // The business dialog is the one way to add business knowledge (designer, 14 October 2026).
-        if (_knowledgeApproved) Intro.AddMore();
-        else return Intro.RequireAsync(() => Task.CompletedTask);
-        return Task.CompletedTask;
-    }
-
     public void Dispose()
     {
-        TeachAi.Changed -= OnTeachAiChanged;
-        Intro.Changed -= OnIntroChanged;
         AiAgentsState.Changed -= OnAgentsChanged;
+        ReplyVoiceDemo.Changed -= OnSettingsChanged;
     }
 
     // The questions wait in the inbox, where the agent asks them.

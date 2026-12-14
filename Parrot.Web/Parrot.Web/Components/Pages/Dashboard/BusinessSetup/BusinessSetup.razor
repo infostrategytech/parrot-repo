@@ -33,7 +33,6 @@
                     <Button Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo("/dashboard"))">Go to overview</Button>
                     <Button @onclick="@(() => Nav.NavigateTo("/dashboard/ai-operations"))">
                         <ChildContent>View AI agents</ChildContent>
-                        <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                     </Button>
                 </div>
             </div>
@@ -182,7 +181,6 @@
                         }
                         <Button Busy="@_enriching" @onclick="GoToStep2">
                             <ChildContent>Continue — Review profile</ChildContent>
-                            <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                         </Button>
                     </div>
                 </footer>
@@ -303,7 +301,6 @@
                     </Button>
                     <Button @onclick="() => _step = 3">
                         <ChildContent>Continue — Employ agents</ChildContent>
-                        <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
                     </Button>
                 </footer>
             }

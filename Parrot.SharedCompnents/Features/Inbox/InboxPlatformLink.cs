@@ -7,6 +7,13 @@ public sealed record InboxPlatformLink(string Url, string Platform, string Kind)
 {
     public string Label => Kind switch { "chat" => $"Open chat in {Platform}", "profile" => $"Open profile on {Platform}", _ => $"Open {Platform} inbox" };
     public string ActionLabel => Kind switch { "chat" => "Open chat", "profile" => "View profile", _ => "Open inbox" };
+    /// <summary>What to do there when it doesn't open the chat itself (the web's ChannelLinks words); none when it does.</summary>
+    public string? Hint(string customerName) => Kind switch
+    {
+        "chat" => null,
+        "profile" => $"Opens {customerName}'s {Platform} profile. Tap Message there.",
+        _ => $"Opens your {Platform} inbox. Find {customerName} there.",
+    };
     public bool IsSafe => Uri.TryCreate(Url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && string.IsNullOrEmpty(uri.UserInfo)
         && uri.IsDefaultPort && uri.Host is "wa.me" or "www.instagram.com" or "www.facebook.com" or "business.facebook.com" or "www.tiktok.com";
     public static InboxPlatformLink? For(string? channel, string sender, string? username = null, string? accountId = null)

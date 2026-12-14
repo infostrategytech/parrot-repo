@@ -216,8 +216,9 @@ public static partial class TaskBoardWords
         if (gap < TimeSpan.FromHours(24)) return $"{(int)gap.TotalHours}h ago";
         var days = (now.Date - local.Date).Days;
         if (days <= 1) return "Yesterday";
-        if (days < 14) return $"{days} days ago";
-        return $"{days / 7} weeks ago";
+        // Past a week, the date (designer, 13 December 2026: the same rule as the web's).
+        if (days < 7) return $"{days} days ago";
+        return local.ToString(local.Year == now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.InvariantCulture);
     }
 
     public static string Channel(string channel) => channel switch

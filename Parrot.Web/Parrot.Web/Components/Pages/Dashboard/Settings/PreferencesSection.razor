@@ -47,8 +47,8 @@
         if (!firstRender) return;
         await Clock.ReadAsync();
         try { _theme = await JS.InvokeAsync<string>("yaraTheme.get"); }
-        catch (JSException) { _theme = "aurora-light"; }
-        if (Themes.All(option => option.Value != _theme)) _theme = "aurora-light";
+        catch (JSException) { _theme = "system"; }
+        if (Themes.All(option => option.Value != _theme)) _theme = "system";
         StateHasChanged();
     }
 

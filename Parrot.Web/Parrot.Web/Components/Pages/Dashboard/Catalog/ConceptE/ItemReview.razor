@@ -92,9 +92,10 @@ else
 
 @if (Source.Photo is { } photo)
 {
-    <Dialog Open="_photoOpen" Title="Your price list" Size="DialogSize.Wide" Dismissible HideFooter OnCancel="ClosePhoto" OnConfirm="ClosePhoto">
-        <Body><img class="review__photo-preview" src="@photo" alt="The price-list photo you imported" /></Body>
-    </Dialog>
+    @* A preview, so the shared ContentModal (designer, 11 December 2026). *@
+    <ContentModal Open="_photoOpen" Title="Your price list" Size="DialogSize.Wide" CloseOnBackdrop OnClose="ClosePhoto">
+        <img class="review__photo-preview" src="@photo" alt="The price-list photo you imported" />
+    </ContentModal>
 }
 
 <NavigationLock ConfirmExternalNavigation="@(Drafts.Count > 0 && !_saving)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />

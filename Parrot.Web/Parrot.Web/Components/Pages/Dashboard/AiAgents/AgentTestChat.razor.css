@@ -75,6 +75,9 @@
 /* ── The conversation ────────────────────────────────────────────────────── */
 
 .test-chat__thread {
+  /* The shared ChatBubble's measure and run spacing, at this chat's own. */
+  --ds-thread-measure: var(--ds-test-chat-bubble);
+  --ds-chat-gap: var(--spacing-lg);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-lg);
@@ -86,32 +89,14 @@
   list-style: none;
   background: var(--colors-surface-background);
 }
-.test-chat__msg { display: flex; gap: var(--spacing-sm); align-items: flex-start; max-width: var(--ds-test-chat-bubble); animation: test-chat-rise var(--ds-test-chat-motion) var(--ds-motion-enter); }
-.test-chat__msg > .test-chat__face { display: grid; flex: none; width: var(--ds-test-chat-avatar); height: var(--ds-test-chat-avatar); }
-.test-chat__msg.is-agent { align-self: flex-start; }
-.test-chat__msg.is-customer { align-self: flex-end; }
-.test-chat__reply { display: grid; gap: var(--spacing-sm); justify-items: start; min-width: 0; }
-
-.test-chat__bubble {
-  display: grid;
-  gap: var(--spacing-xs);
-  min-width: 0;
-  padding: var(--spacing-md) var(--spacing-lg);
-  border-radius: var(--radius-radius-2xl);
-}
-.test-chat__bubble ::deep p { margin: var(--spacing-none); }
-.is-agent .test-chat__bubble {
-  color: var(--colors-text-secondary);
-  background: var(--colors-accent-brand-subtle);
-  border: var(--ds-hairline) solid var(--colors-accent-brand-muted);
-  border-top-left-radius: var(--radius-radius-sm);
-}
-.is-customer .test-chat__bubble {
-  color: var(--colors-brand-primary-foreground);
-  background: var(--colors-brand-primary);
-  border-top-right-radius: var(--radius-radius-sm);
-}
-.is-customer .test-chat__bubble ::deep .test-chat__transcript { opacity: 0.85; }
+/* Each message rises in as it arrives; the bubble itself is the shared ChatBubble (the Inbox's). */
+.test-chat__thread > li { animation: test-chat-rise var(--ds-test-chat-motion) var(--ds-motion-enter); }
+/* Where a reply came from, and what to do about it, under the agent's bubble. */
+.test-chat__reply { display: grid; gap: var(--spacing-sm); justify-items: start; min-width: 0; margin-top: var(--spacing-xs); }
+/* A voice note and what it said, in the customer's bubble. */
+.test-chat__voice { display: grid; gap: var(--spacing-xs); padding: var(--spacing-sm) var(--spacing-md); }
+.test-chat__voice ::deep p { margin: var(--spacing-none); }
+.test-chat__voice ::deep .test-chat__transcript { color: var(--colors-text-muted); }
 
 /* What a reply came from: a quiet line, its icon in the source's colour. */
 .test-chat__why { display: flex; gap: var(--spacing-xs); align-items: flex-start; color: var(--colors-text-muted); }
@@ -136,21 +121,6 @@
 .test-chat__taught { display: flex; flex-wrap: wrap; gap: var(--spacing-xs) var(--spacing-sm); align-items: center; color: var(--colors-feedback-success-text); }
 .test-chat__taught ::deep span { color: var(--colors-text-secondary); }
 
-/* Typing: three dots. */
-.test-chat__bubble.is-typing { display: flex; gap: var(--spacing-2xs); padding-block: var(--spacing-md); }
-.test-chat__bubble.is-typing i {
-  width: var(--ds-test-chat-dot);
-  height: var(--ds-test-chat-dot);
-  background: var(--colors-icon-brand);
-  border-radius: var(--radius-radius-full);
-  animation: test-chat-typing var(--ds-test-chat-pulse) ease-in-out infinite;
-}
-.test-chat__bubble.is-typing i:nth-child(2) { animation-delay: calc(var(--ds-test-chat-pulse) / 6); }
-.test-chat__bubble.is-typing i:nth-child(3) { animation-delay: calc(var(--ds-test-chat-pulse) / 3); }
-@keyframes test-chat-typing {
-  0%, 60%, 100% { opacity: 0.3; }
-  30% { opacity: 1; }
-}
 
 /* ── The composer ────────────────────────────────────────────────────────── */
 
@@ -180,10 +150,12 @@
   .test-chat__bar { padding-inline: var(--spacing-lg) var(--spacing-md); }
   .test-chat__thread,
   .test-chat__dock { padding-inline: var(--spacing-lg); }
-  .test-chat__msg { max-width: var(--ds-test-chat-bubble-phone); }
+  .test-chat__thread { --ds-thread-measure: var(--ds-test-chat-bubble-phone); }
 }
 
+/* Reduced motion keeps the fade, which tells you something new arrived, and drops the rise. */
 @media (prefers-reduced-motion: reduce) {
   .test-chat__panel,
-  .test-chat__msg { animation: none; }
+  .test-chat__thread > li { animation-name: test-chat-fade; }
 }
+@keyframes test-chat-fade { from { opacity: 0; } }

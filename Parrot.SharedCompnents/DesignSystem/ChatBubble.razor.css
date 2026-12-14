@@ -1,0 +1,333 @@
+/* The Inbox's bubble (designer, 9 December 2026), shared by every chat on the web (designer, 11 December 2026).
+   Moved here from the Inbox's message, unchanged: its surface, point, colours, run, time corner and the parts of a
+   message drawn inside it (quote, photo, media). The Inbox keeps the styles of its own parts (files, links, footer). */
+
+.message-bubble {
+  display: flex;
+  gap: var(--spacing-sm);
+  align-items: flex-start;
+  max-width: var(--ds-message-measure);
+}
+.message-bubble.is-outbound { flex-direction: row-reverse; }
+/* The message's row, the thread's width: the space beside the message is where a double-click replies. */
+.message-row { display: flex; }
+.message-row.is-outbound { justify-content: flex-end; }
+.message-bubble__content { display: grid; min-width: 0; }
+.message-bubble ::deep .ds-button.message-customer-trigger {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: var(--radius-radius-lg);
+}
+.message-bubble ::deep .ds-button.message-customer-trigger:hover:not(:disabled),
+.message-bubble ::deep .ds-button.message-customer-trigger:active:not(:disabled) { background: transparent; box-shadow: none; }
+.message-bubble ::deep .ds-button.message-customer-trigger .ds-button__icon { width: auto; height: auto; }
+.message-bubble__content > header { display: flex; gap: var(--spacing-sm); align-items: center; margin-bottom: var(--spacing-xs); }
+.message-bubble.is-outbound .message-bubble__content > header { justify-content: flex-end; }
+.message-bubble__content > header ::deep strong { color: var(--colors-text-secondary); }
+.message-bubble__content > header ::deep span { padding: var(--spacing-2xs) var(--spacing-xs); color: var(--colors-brand-primary); background: var(--colors-accent-brand-subtle); border-radius: var(--radius-radius-full); }
+::deep .message-bubble__body {
+  padding: var(--spacing-md) var(--spacing-lg);
+  color: var(--colors-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-sm) var(--radius-radius-lg) var(--radius-radius-lg) var(--radius-radius-lg);
+  box-shadow: 0 var(--spacing-2xs) var(--spacing-md) var(--colors-surface-shadow-diffuse);
+}
+.message-bubble.is-outbound ::deep .message-bubble__body {
+  border-radius: var(--radius-radius-lg) var(--radius-radius-sm) var(--radius-radius-lg) var(--radius-radius-lg);
+}
+.message-bubble.is-human ::deep .message-bubble__body {
+  color: var(--colors-brand-primary-foreground);
+  background: var(--colors-brand-primary);
+  border-color: var(--colors-brand-primary);
+}
+.message-bubble.is-ai ::deep .message-bubble__body {
+  color: var(--colors-text-secondary);
+  background: var(--colors-accent-brand-subtle);
+  border-color: var(--colors-accent-brand-muted);
+}
+.message-bubble__who ::deep .message-bubble__ai-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--spacing-3xl);
+  height: var(--spacing-3xl);
+  color: var(--colors-brand-primary);
+  background: var(--colors-accent-brand-subtle);
+  border-radius: var(--radius-radius-md);
+}
+/* The thumbnail is a design-system Button, a child component, so its rules
+   must reach into it (::deep); without that they never apply and the button
+   stretches to the whole bubble. */
+.message-bubble__content ::deep .message-image {
+  display: grid;
+  justify-self: start;
+  width: var(--ds-message-image);
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  margin-top: var(--spacing-sm);
+  padding: 0;
+  overflow: hidden;
+  color: var(--colors-text-muted);
+  text-align: left;
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-lg);
+}
+.message-bubble.is-outbound .message-bubble__content ::deep .message-image { justify-self: end; margin-left: auto; }
+.message-bubble__content ::deep .message-image .ds-button__label { display: grid; width: 100%; padding: 0; overflow: visible; line-height: normal; }
+.message-bubble__content ::deep .message-image:hover:not(:disabled) { background: var(--colors-surface-card); border-color: var(--colors-accent-brand-border); }
+.message-bubble__content ::deep .message-media {
+  display: grid;
+  width: var(--ds-message-media);
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--colors-surface-muted);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-lg);
+}
+.message-bubble__content ::deep .message-media .ds-button__label { display: grid; width: 100%; padding: 0; overflow: visible; line-height: normal; }
+.message-bubble__content ::deep .message-media:hover:not(:disabled) { border-color: var(--colors-accent-brand-border); }
+/* A sticker is drawn on the thread itself, as the customer's app does, not in a framed card. */
+.message-bubble__content ::deep .message-media.is-sticker { width: var(--ds-message-sticker); background: transparent; border-color: transparent; }
+.message-bubble {
+  /* Missing from the token set: no readable chat-message measures. */
+  --ds-message-measure: var(--ds-thread-measure, min(640px, 84%));
+  --ds-system-measure: 720px;
+  --ds-system-glyph: 24px;
+  --ds-note-measure: 640px;
+  --ds-question-measure: 620px;
+  --ds-message-attachment: 240px;
+  --ds-message-image: 184px;
+  /* Gap in the token set: the loading line beside a pending attachment's name. */
+  --ds-message-pending-line: 64px;
+  --ds-message-image-height: 128px;
+  --ds-message-media: 240px;
+  --ds-message-media-height: 240px;
+  --ds-message-sticker: 144px;
+}
+/* Narrow screens: bubbles may use more of the row. */
+@media (max-width: 760px) {
+  .message-bubble { --ds-message-measure: 92%; }
+}
+/* Replying, as WhatsApp (designer, 18 October 2026): the message's arrow sits in its bubble's top-right
+   corner, with no fade, and shows while the message itself is pointed at or reached by keyboard; a touch
+   screen always shows it. Double-clicking the space beside the message replies too. */
+.message-bubble__box { position: relative; display: grid; min-width: 0; }
+.message-bubble { --ds-message-ink: var(--colors-text-subtle); }
+.message-bubble.is-human { --ds-message-ink: var(--colors-brand-primary-foreground); }
+.message-bubble.is-ai { --ds-message-ink: var(--colors-text-secondary); }
+/* The message a reply quotes (designer, 20 October 2026: no edge down one side): a quiet card above the
+   reply, as the reply box shows it before sending. A reply arrow in the quoted side's colour, who wrote it,
+   and up to two lines of what they said. Choosing it goes to the original. */
+.message-bubble__content ::deep .ds-button.message-quote {
+  /* Missing from the token set: the reply arrow's round tile. */
+  --ds-message-quote-glyph: 28px;
+  --ds-message-quote-ink: var(--colors-accent-brand-text);
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--spacing-sm);
+  align-items: center;
+  justify-items: stretch;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  margin-bottom: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-sm) var(--spacing-sm);
+  text-align: start;
+  white-space: normal;
+  color: var(--colors-text-secondary);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  border-radius: var(--radius-radius-lg);
+}
+.message-bubble__content ::deep .ds-button.message-quote.is-own { --ds-message-quote-ink: var(--colors-accent-teal-text); }
+.message-bubble__content ::deep .message-quote__glyph {
+  display: grid;
+  place-items: center;
+  width: var(--ds-message-quote-glyph);
+  height: var(--ds-message-quote-glyph);
+  color: var(--ds-message-quote-ink);
+  background: var(--colors-surface-muted);
+  border-radius: var(--radius-radius-full);
+}
+.message-bubble__content ::deep .message-quote__text { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.message-bubble__content ::deep .ds-button.message-quote strong { color: var(--colors-text-primary); }
+.message-bubble__content ::deep .ds-button.message-quote .message-quote__text > span {
+  color: var(--colors-text-muted);
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.message-bubble__content ::deep .ds-button.message-quote:hover:not(:disabled) { background: var(--colors-surface-card); border-color: var(--colors-accent-brand-border); }
+.message-bubble__content ::deep .ds-button.message-quote:disabled { cursor: default; opacity: 1; }
+/* Reached from a quote: marked for a moment so the eye finds it. */
+.message-bubble ::deep .message-bubble__body { transition: box-shadow var(--ds-motion-base) var(--ds-motion-ease); }
+.message-bubble.is-highlighted ::deep .message-bubble__body { box-shadow: 0 0 0 var(--spacing-2xs) var(--colors-accent-brand-border); }
+@media (prefers-reduced-motion: reduce) {
+  .message-bubble ::deep .message-bubble__body { transition: none; }
+}
+/* The agent's own face on its bubbles, the size of the people's avatars (designer, 15 November 2026). */
+.message-bubble__who ::deep .message-bubble__ai-face { display: grid; flex: 0 0 auto; width: var(--spacing-3xl); height: var(--spacing-3xl); }
+.message-bubble__who ::deep .message-bubble__ai-faces { display: flex; flex: 0 0 auto; align-items: flex-start; }
+/* ==== One bubble per message (designer, 9 December 2026: "Wide and Tail", after comparing with Messenger's style): the quote, the photo, file or
+   voice note, and the words in one surface; a sender's run grouped, its face and name once. As WhatsApp and
+   Telegram: the time and tick in the bubble's corner. ==== */
+.message-bubble__who { display: flex; flex: 0 0 auto; }
+.message-bubble__meta { display: none; }
+.message-bubble {
+  /* Missing from the token set: a bubble's media width and the room its corner time needs on the last line. */
+  --ds-bubble-media: 280px;
+  --ds-bubble-meta-space: 56px;
+  --bubble-bg: var(--colors-surface-card);
+  --bubble-border: var(--colors-surface-border);
+  --bubble-ink: var(--colors-text-secondary);
+  --bubble-meta: var(--colors-text-subtle);
+  --bubble-inset: var(--colors-surface-muted);
+}
+.message-bubble.is-outbound { --ds-bubble-meta-space: 76px; }
+.message-bubble.is-human {
+  --bubble-bg: var(--colors-brand-primary);
+  --bubble-border: var(--colors-brand-primary);
+  --bubble-ink: var(--colors-brand-primary-foreground);
+  --bubble-meta: color-mix(in srgb, var(--colors-brand-primary-foreground) 72%, transparent);
+  --bubble-inset: color-mix(in srgb, var(--colors-brand-primary-foreground) 14%, transparent);
+}
+.message-bubble.is-ai { --bubble-bg: var(--colors-accent-brand-subtle); --bubble-border: var(--colors-accent-brand-muted); --bubble-inset: var(--colors-surface-card); }
+/* The surface. */
+.message-row .message-bubble__box {
+  display: grid;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--bubble-ink);
+  background: var(--bubble-bg);
+  border: 0;
+  border-radius: var(--ds-bubble-radius);
+  /* A shadow that follows the bubble's shape, its pointed corner too, so it floats on the wallpaper. */
+  filter: drop-shadow(0 var(--ds-hairline) var(--spacing-2xs) var(--colors-surface-shadow-diffuse));
+  transition: box-shadow var(--ds-motion-base) var(--ds-motion-ease);
+}
+.message-row .message-bubble.is-outbound .message-bubble__box { justify-self: end; }
+.message-row .message-bubble.is-highlighted .message-bubble__box { box-shadow: 0 0 0 var(--spacing-2xs) var(--colors-accent-brand-border); }
+/* With a photo, file or voice note, the words wrap to its width, as a caption does. */
+.message-row .message-bubble__box.has-media { width: min-content; }
+.message-row .message-bubble ::deep .message-bubble__body { order: 1; padding: var(--spacing-sm) var(--spacing-md); color: inherit; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+/* Inside it: the quote first, then the media, then the words. */
+.message-row .message-bubble__content ::deep .ds-button.message-quote {
+  order: -2; width: auto; margin: var(--spacing-xs) var(--spacing-xs) 0; color: var(--bubble-ink); background: var(--bubble-inset); border: 0; border-radius: var(--radius-radius-md);
+}
+.message-row .message-bubble__content ::deep .ds-button.message-quote:hover:not(:disabled) { background: var(--bubble-inset); }
+.message-row .message-bubble.is-human .message-bubble__content ::deep .ds-button.message-quote :is(strong, .message-quote__text > span, .message-quote__glyph) { color: var(--bubble-ink); }
+.message-row .message-bubble__content ::deep .message-quote__glyph { background: var(--bubble-bg); }
+.message-row .message-bubble__content ::deep .message-media { width: var(--ds-bubble-media); margin: 0; border: 0; border-radius: var(--radius-radius-md); }
+.message-row .message-bubble__content ::deep .message-media.is-sticker { width: var(--ds-message-sticker); }
+.message-row .message-bubble__content ::deep .message-image { order: -1; width: var(--ds-bubble-media); max-width: none; margin: var(--spacing-xs) var(--spacing-xs) 0; border: 0; border-radius: var(--radius-radius-md); }
+/* A run: the face and name once, the messages close together. */
+.message-row .message-bubble.is-continued .message-bubble__who { visibility: hidden; }
+.message-row .message-bubble.is-continued .message-bubble__content > header { display: none; }
+.message-row.is-continued { margin-top: calc(var(--spacing-xs) - var(--ds-chat-gap, var(--spacing-xl))); }
+@media (max-width: 760px) {
+  .message-row.is-continued { margin-top: calc(var(--spacing-xs) - var(--ds-chat-gap, var(--spacing-lg))); }
+}
+/* Telegram's bubble (designer, 9 December 2026), its point at the top rather than the bottom: the first of a run
+   has a square corner towards its sender and a small curved point out from it. */
+.message-row .message-bubble {
+  /* Missing from the token set: the size of a bubble's point (Telegram's, 7 by 17). */
+  --ds-bubble-tail: 7px;
+  --ds-bubble-tail-height: 17px;
+  --ds-bubble-radius: var(--radius-radius-2xl);
+}
+/* The point: Telegram's shape (the side curving out to a small rounded tip), turned to the top, drawn in the bubble's
+   own colour. It overlaps the bubble by a hairline so no seam shows. */
+.message-row .message-bubble:not(.is-continued) .message-bubble__box::before {
+  position: absolute;
+  top: 0;
+  width: var(--ds-bubble-tail);
+  height: var(--ds-bubble-tail-height);
+  content: "";
+  background: var(--bubble-bg);
+  /* Telegram's point (7 by 17), drawn in place, the same shape as the phone's. */
+  clip-path: path("M6 17H0V0c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 0 1 6 17z");
+}
+.message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box::before { right: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scaleY(-1); }
+.message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box::before { left: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scale(-1, -1); }
+.message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box { border-top-left-radius: 0; }
+.message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box { border-top-right-radius: 0; }
+.message-row .message-bubble__meta { position: absolute; right: var(--spacing-sm); bottom: var(--spacing-xs); order: 2; display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--bubble-meta); white-space: nowrap; pointer-events: none; }
+/* The last line keeps room for it, so a short message has its time beside the words, as WhatsApp does. */
+.message-row .message-bubble__box.has-text.has-meta ::deep .message-bubble__body::after { display: inline-block; width: var(--ds-bubble-meta-space); content: ""; }
+/* No words: the time on its own line at the foot; over a photo, on a dark pill. */
+.message-row .message-bubble__box:not(.has-text) .message-bubble__meta { position: static; justify-self: end; padding: 0 var(--spacing-sm) var(--spacing-xs); }
+.message-row .message-bubble__box.is-media-only .message-bubble__meta { position: absolute; right: var(--spacing-sm); bottom: var(--spacing-sm); padding: var(--spacing-2xs) var(--spacing-xs); color: var(--colors-text-inverse); background: var(--colors-surface-overlay); border-radius: var(--radius-radius-full); }
+@media (prefers-reduced-motion: reduce) {
+  .message-row .message-bubble__box { transition: none; }
+}
+/* A photo fills its bubble's width, whatever its own size (its button sized its column to the picture). */
+.message-row .message-bubble__content ::deep :is(.message-image, .message-media) { grid-template-columns: minmax(0, 1fr); }
+.message-row .message-bubble__content ::deep :is(.message-image, .message-media) .ds-button__label { width: 100%; max-width: none; }
+/* Room for the point between a bubble and its sender's face. */
+.message-row .message-bubble { gap: calc(var(--spacing-sm) + var(--ds-bubble-tail)); }
+/* A run reads as one, as Telegram draws it (designer, 9 December 2026): the sender's side tightens where its bubbles
+   meet; the far side stays round; the point stays at the top of the first. */
+.message-row .message-bubble.is-inbound.is-continued .message-bubble__box { border-top-left-radius: var(--radius-radius-sm); }
+.message-row .message-bubble.is-inbound:not(.is-group-end) .message-bubble__box { border-bottom-left-radius: var(--radius-radius-sm); }
+.message-row .message-bubble.is-outbound.is-continued .message-bubble__box { border-top-right-radius: var(--radius-radius-sm); }
+.message-row .message-bubble.is-outbound:not(.is-group-end) .message-bubble__box { border-bottom-right-radius: var(--radius-radius-sm); }
+/* Read: the two ticks turn blue, as WhatsApp's do (designer, 9 December 2026: one tick sent, two delivered, two blue
+   read). On our own teal bubble a pale blue, so it still shows against it. */
+.message-bubble {
+  --bubble-read: var(--colors-accent-blue-solid);
+  /* Missing from the token set: a read tick that shows on the brand's teal, and on a photo's dark time pill. */
+  --ds-bubble-read-on-brand: var(--p-color-sky-200);
+  --ds-bubble-read-on-photo: var(--p-color-sky-300);
+  --ds-bubble-pill-ink: var(--p-color-zinc-50);
+}
+.message-bubble.is-human { --bubble-read: var(--ds-bubble-read-on-brand); }
+/* A photo on its own (designer, 9 December 2026: it was framed in the bubble's colour and cut short): the photo is the
+   bubble, as Telegram draws it: no frame, no point, its own shape up to a little taller than square, rounded as the
+   bubble, the time and ticks on a dark pill that reads in both themes. */
+.message-row .message-bubble__box.is-media-only { overflow: clip; background: transparent; }
+.message-row .message-bubble .message-bubble__box.is-media-only::before { display: none; }
+.message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box.is-media-only { border-top-left-radius: var(--ds-bubble-radius); }
+.message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box.is-media-only { border-top-right-radius: var(--ds-bubble-radius); }
+.message-row .message-bubble__box.is-media-only ::deep .message-media { border-radius: 0; }
+.message-row .message-bubble__box.is-media-only .message-bubble__meta { color: var(--ds-bubble-pill-ink); }
+
+/* Writing: three dots in the bubble, pulsing in turn (an opacity pulse only, so it stays calm). */
+.message-bubble__typing {
+  /* Gaps in the token set: the dots' size and the pulse's length. */
+  --ds-chat-dot: 6px;
+  --ds-chat-pulse: 1.2s;
+  display: inline-flex;
+  gap: var(--spacing-2xs);
+  align-items: center;
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+.message-bubble__typing i {
+  width: var(--ds-chat-dot);
+  height: var(--ds-chat-dot);
+  background: var(--colors-icon-brand);
+  border-radius: var(--radius-radius-full);
+  animation: chat-bubble-typing var(--ds-chat-pulse) ease-in-out infinite;
+}
+.message-bubble__typing i:nth-child(2) { animation-delay: calc(var(--ds-chat-pulse) / 6); }
+.message-bubble__typing i:nth-child(3) { animation-delay: calc(var(--ds-chat-pulse) / 3); }
+@keyframes chat-bubble-typing {
+  0%, 60%, 100% { opacity: 0.3; }
+  30% { opacity: 1; }
+}

@@ -13,7 +13,7 @@
 
 @if (Open)
 {
-    <div class="ds-side-panel-backdrop" @onmousedown="RequestCloseAsync">
+    <div class="ds-side-panel-backdrop" @onmousedown="RequestCloseAsync" @ref="_backdrop">
         <section class="ds-side-panel @(Compact ? "is-compact" : null) @Class"
                  role="dialog"
                  aria-modal="true"
@@ -80,7 +80,7 @@
     [Parameter] public bool FlushBody { get; set; }
     [Parameter] public TextStyle TitleStyle { get; set; } = TextStyle.HeadingH3Semibold;
 
-    private ElementReference _panel;
+    private ElementReference _panel, _backdrop;
     private IAsyncDisposable? _trap;
     private DotNetObjectReference<SidePanel>? _self;
     private bool _wasOpen;
@@ -93,6 +93,8 @@
             _self ??= DotNetObjectReference.Create(this);
             _trap = await Interop.TrapFocusAsync(_panel, _self, nameof(OnEscapeAsync));
             await _panel.FocusAsync();
+            // Closing then plays its exit (is-leaving in the stylesheet) instead of vanishing.
+            await Interop.LeaveGentlyAsync(_backdrop, 120);
         }
         else if (!Open && _wasOpen)
         {

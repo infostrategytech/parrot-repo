@@ -425,9 +425,18 @@ export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
     audio.addEventListener("durationchange", onLength);
     if (audio.readyState >= 1) onLength();
   }
-  const update = () => host?.style.setProperty("--progress", Math.min(1, audio.currentTime / length()).toFixed(3));
+  // While it plays, or sits paused part-way, the clock counts up (designer, 9 December 2026); at the start or end it
+  // shows the note's length again. The host is marked data-elapsed while it counts, for the styles.
+  const elapsed = host?.querySelector(".ds-voice-note__elapsed");
+  const clock = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  const update = () => {
+    host?.style.setProperty("--progress", Math.min(1, audio.currentTime / length()).toFixed(3));
+    if (!host || !elapsed) return;
+    if (audio.currentTime > 0 && !audio.ended) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; }
+    else delete host.dataset.elapsed;
+  };
   const tell = (playing) => dotnet.invokeMethodAsync(changed, playing).catch(() => {});
-  const onPlay = () => tell(true);
+  const onPlay = () => { if (host && elapsed) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; } tell(true); };
   const onPause = () => tell(false);
   const onEnded = () => { audio.currentTime = 0; update(); tell(false); };
   audio.addEventListener("timeupdate", update);

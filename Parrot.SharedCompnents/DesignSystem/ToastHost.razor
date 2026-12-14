@@ -2,6 +2,7 @@
 @using Parrot.SharedComponents.Services
 @implements IDisposable
 @inject ToastService Toasts
+@inject AuroraInterop Interop
 
 @* Rendered once, by the layout. Owns where a toast sits so no page has to —
    React had five page shells each nudging .toast sideways to keep it centred
@@ -9,7 +10,7 @@
 
 @if (Toasts.Current is { } message)
 {
-    <div class="toast-host">
+    <div class="toast-host" @ref="_host">
         <Toast Title="@message.Title"
                Description="@message.Description"
                Status="message.Status"
@@ -21,6 +22,18 @@
 
 @code {
     protected override void OnInitialized() => Toasts.Changed += OnChanged;
+
+    // When a toast goes, it leaves the way it came (is-leaving in the stylesheet) instead of vanishing. The host is
+    // new each time a toast appears, so it is watched each time.
+    private ElementReference _host;
+    private bool _watching;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Toasts.Current is null) { _watching = false; return; }
+        if (_watching) return;
+        _watching = true;
+        await Interop.LeaveGentlyAsync(_host, 120);
+    }
 
     // The dismiss timer fires on a thread pool thread, so the re-render has to
     // be marshalled onto the renderer. A bare StateHasChanged() here is the

@@ -6,40 +6,33 @@
    grounded reply from approved facts; production replaces Match with its
    knowledge-answer endpoint and returns the facts used with the answer. *@
 
+@* Content, so the shared ContentModal (designer, 11 December 2026). It owns its composer, so no footer. *@
 <div class="knowledge-test-shell">
-    <Dialog Open="Open"
-            Title="Test as a customer"
-            Subtitle="Ask what a customer would. Nothing here is sent to a real person."
-            Size="DialogSize.Large"
-            Dismissible
-            HideFooter
-            OnConfirm="NoopAsync"
-            OnCancel="OnClose">
-        <Body>
+    <ContentModal Open="Open"
+                  Title="Test as a customer"
+                  Subtitle="Ask what a customer would. Nothing here is sent to a real person."
+                  Size="DialogSize.Large"
+                  QuietText
+                  CloseOnBackdrop
+                  OnClose="OnClose">
+        <ChildContent>
             <div class="knowledge-test">
                 <ol class="knowledge-test__thread" aria-label="Knowledge test conversation" aria-live="polite">
-                    <li class="knowledge-test__message is-ai">
-                        <span class="knowledge-test__avatar"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
-                        <div class="knowledge-test__bubble">
-                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Ask me something a customer might ask. I only answer from what you've approved.</Typography>
-                        </div>
+                    @* The Inbox's bubbles (designer, 11 December 2026): the AI on the left, you, as the customer, on the right. *@
+                    <li>
+                        <ChatBubble Tone="ChatBubbleTone.Agent" Face="AiFace" Text="Ask me something a customer might ask. I only answer from what you've approved." />
                     </li>
 
                     @foreach (var turn in _chat)
                     {
-                        <li class="knowledge-test__message is-customer">
-                            <div class="knowledge-test__bubble">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@turn.Question</Typography>
-                            </div>
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Customer" Side="ChatBubbleSide.End" Text="@turn.Question" />
                         </li>
 
-                        <li class="knowledge-test__message is-ai">
-                            <span class="knowledge-test__avatar"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Agent" Face="AiFace" Text="@turn.Answer" BoxClass="@(!turn.Knows ? "is-unknown" : null)">
+                            <Below>
                             <div class="knowledge-test__reply">
-                                <div class="knowledge-test__bubble @(!turn.Knows ? "is-unknown" : null)">
-                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@turn.Answer</Typography>
-                                </div>
-
                                 @if (turn.Knows)
                                 {
                                     <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge-test__source-toggle" @onclick="() => ToggleSources(turn)">
@@ -76,6 +69,8 @@
                                     </Button>
                                 }
                             </div>
+                            </Below>
+                            </ChatBubble>
                         </li>
                     }
                 </ol>
@@ -111,11 +106,16 @@
                     </div>
                 </footer>
             </div>
-        </Body>
-    </Dialog>
+        </ChildContent>
+    </ContentModal>
 </div>
 
 @code {
+    // The AI's face beside its bubbles, as the Inbox draws an AI without a face of its own.
+    // The AI agent beside its bubbles: the robot, as the Inbox draws an AI reply without an agent's face (designer,
+    // 11 December 2026: an AI agent's icon, not the sparkle; this test isn't one agent's).
+    private RenderFragment AiFace => @<span class="message-bubble__ai-avatar"><Icon Name="IconName.RiRobot3Fill" Size="IconSize.Sm" /></span>;
+
     [Parameter, EditorRequired] public bool Open { get; set; }
     [Parameter] public IReadOnlyList<KnowledgeFact> Facts { get; set; } = [];
     [Parameter] public EventCallback OnClose { get; set; }
@@ -217,5 +217,4 @@
 
     private static void ToggleSources(TestTurn turn) => turn.ShowSources = !turn.ShowSources;
     private Task Teach(string question) => OnTeach.InvokeAsync(question);
-    private static Task NoopAsync() => Task.CompletedTask;
 }

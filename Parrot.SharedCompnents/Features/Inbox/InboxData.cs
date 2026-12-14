@@ -10,6 +10,14 @@ public sealed record InboxQueueItem(InboxConversationKey Key, string Name, strin
     public bool Pinned { get; init; }
     /// <summary>Marked unread by a person, with nothing new in it (real API: summary.markedUnread).</summary>
     public bool MarkedUnread { get; init; }
+    /// <summary>The task that hands this customer over to a person (real API: attention.handoverTaskId). An ordinary
+    /// linked order or booking is not a hand-over.</summary>
+    public string? HandoverTaskId { get; init; }
+    /// <summary>Who the hand-over is for; null when it waits for anyone who can take over (attention.responsiblePersonId).</summary>
+    public string? ResponsiblePersonId { get; init; }
+    /// <summary>The signed-in person may take over this chat (the conversations.take-over permission), so a hand-over to
+    /// nobody yet waits for them too.</summary>
+    public bool CanTakeOver { get; init; }
     public bool IsUnread => UnreadCount > 0 || MarkedUnread;
 }
 

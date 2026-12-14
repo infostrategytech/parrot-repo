@@ -128,3 +128,29 @@ html.is-navigating .activity {
     .nav-loader span:nth-child(3) { animation-delay: 0.5s; }
     @keyframes nav-loader-fade { 50% { opacity: 0.35; } }
 }
+
+/* ---- Inbox: a message that arrives while the chat is open rises in (designer, 9 December 2026; Emil Kowalski: motion
+   only for what changed, ease-out, under 200ms). Only what is added after the chat has opened: ConversationTimeline
+   sets is-live then, so opening a chat or switching to its notes never animates the whole thread. A sent message
+   takes over its "Sending" copy's place, so it doesn't arrive twice. A global rule: @starting-style needs one. ---- */
+.conversation-timeline__messages > * {
+  transition: opacity var(--ds-motion-base) var(--ds-motion-enter), translate var(--ds-motion-base) var(--ds-motion-enter);
+}
+@starting-style {
+  .conversation-timeline__messages.is-live > * { opacity: 0; translate: 0 var(--spacing-sm); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-timeline__messages > * { transition: opacity var(--ds-motion-base) ease; }
+  @starting-style { .conversation-timeline__messages.is-live > * { translate: none; } }
+}
+
+/* Inbox: paging the cards above the reply box ("1 of 2") slides the next card in from the side it is on. */
+.conversation-timeline__task { transition: opacity var(--ds-motion-base) var(--ds-motion-enter), translate var(--ds-motion-base) var(--ds-motion-enter); }
+@starting-style {
+  .conversation-timeline__task.is-next { opacity: 0; translate: var(--spacing-lg) 0; }
+  .conversation-timeline__task.is-prev { opacity: 0; translate: calc(var(--spacing-lg) * -1) 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-timeline__task { transition: opacity var(--ds-motion-base) ease; }
+  @starting-style { .conversation-timeline__task:is(.is-next, .is-prev) { translate: none; } }
+}

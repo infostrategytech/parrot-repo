@@ -232,3 +232,12 @@
 .dialog__heading { display: grid; flex: 1; gap: var(--spacing-2xs); min-width: 0; }
 .dialog__heading ::deep p { margin: var(--spacing-none); color: var(--colors-text-muted); }
 .dialog > header ::deep .dialog__close { flex: 0 0 auto; margin-left: auto; color: var(--colors-text-muted); background: var(--colors-surface-muted); border-radius: var(--radius-radius-full); }
+
+/* Reduced motion (designer, 11 December 2026): fewer and gentler, not none. It still fades in and out, without
+   rising or settling. */
+@keyframes dialog-fade-in { from { opacity: 0; } }
+@keyframes dialog-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .dialog { animation-name: dialog-fade-in; }
+  .dialog.is-closing { animation-name: dialog-fade-out; }
+}

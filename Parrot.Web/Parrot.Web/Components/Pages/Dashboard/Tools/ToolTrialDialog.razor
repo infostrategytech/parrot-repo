@@ -3,11 +3,11 @@
 @inject IToolActionRequests Requests
 @inject NavigationManager Nav
 
-<Dialog Open="Open" Title="Try a task" Subtitle="See how this agent's tool permissions work." Size="DialogSize.Wide" Dismissible
-        Busy="_busy" BusyLabel="Preparing task…" ConfirmLabel="Open test task" ConfirmDisabled="@(SelectedAccess is null || string.IsNullOrEmpty(_action))"
-        OnConfirm="StartAsync" OnCancel="OnClose">
-    <GlyphContent><ToolMark Provider="@Connection.ToolId" Small /></GlyphContent>
-    <Body>
+@* A form, so the shared ContentModal (designer, 11 December 2026); the tool's mark stays above its name. *@
+<ContentModal Open="Open" Title="Try a task" Subtitle="See how this agent's tool permissions work." Size="DialogSize.Wide"
+              Busy="_busy" QuietText CloseOnBackdrop OnClose="OnClose">
+    <Eyebrow><ToolMark Provider="@Connection.ToolId" Small /></Eyebrow>
+    <ChildContent>
         <div class="tool-access">
             <InlineError Tone="InlineErrorTone.Info" Message="This is a test task. It won't contact the provider, take payments or change bookings." />
             <SelectField FloatingLabel="Agent" Value="@Agents.FirstOrDefault(agent => agent.Id == _agent)?.Name" Open="_agentOpen" OpenChanged="open => _agentOpen = open" Disabled="_busy">
@@ -26,8 +26,12 @@
             }
             @if (_error is not null) { <InlineError Message="@_error" /> }
         </div>
-    </Body>
-</Dialog>
+    </ChildContent>
+    <Footer Context="formId">
+        <Button Variant="ButtonVariant.Secondary" @onclick="OnClose">Cancel</Button>
+        <Button Busy="_busy" disabled="@(SelectedAccess is null || string.IsNullOrEmpty(_action))" @onclick="StartAsync">@(_busy ? "Preparing task…" : "Open test task")</Button>
+    </Footer>
+</ContentModal>
 
 @code {
     [Parameter] public bool Open { get; set; }

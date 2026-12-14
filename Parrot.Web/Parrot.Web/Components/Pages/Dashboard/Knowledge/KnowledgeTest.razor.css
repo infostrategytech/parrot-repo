@@ -6,12 +6,14 @@
   --ds-knowledge-test-hairline: 1px;
 }
 
-.knowledge-test-shell ::deep .dialog {
-  grid-template-rows: auto minmax(0, 1fr);
-  height: min(var(--ds-knowledge-test-height), calc(100dvh - 2 * var(--spacing-3xl)));
-  overflow: hidden;
+/* A chat's height, whatever it holds: the conversation scrolls inside it, not the modal's body. Held by a minimum and
+   a maximum, not a height, so the modal's own easing to fit its content measures the same height and stays put. */
+.knowledge-test-shell ::deep .content-modal {
+  --ds-knowledge-test-fit: min(var(--ds-knowledge-test-height), calc(100dvh - 2 * var(--spacing-3xl)));
+  min-height: var(--ds-knowledge-test-fit);
+  max-height: var(--ds-knowledge-test-fit);
 }
-.knowledge-test-shell ::deep .dialog__body { min-height: 0; }
+.knowledge-test-shell ::deep .content-modal__body { min-height: 0; overflow: hidden; scrollbar-gutter: auto; }
 
 .knowledge-test {
   display: grid;
@@ -25,6 +27,9 @@
 .knowledge-test ::deep .knowledge-test__muted { color: var(--colors-text-muted); }
 
 .knowledge-test__thread {
+  /* The shared ChatBubble's measure and run spacing, at this chat's own. */
+  --ds-thread-measure: 78%;
+  --ds-chat-gap: var(--spacing-lg);
   display: grid;
   align-content: start;
   gap: var(--spacing-lg);
@@ -36,45 +41,11 @@
   scrollbar-gutter: stable;
 }
 
-.knowledge-test__message {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: flex-start;
-  max-width: 78%;
-}
-.knowledge-test__message.is-customer { justify-self: end; }
-.knowledge-test__message.is-ai { justify-self: start; }
-
-.knowledge-test__avatar {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: var(--ds-knowledge-test-avatar);
-  height: var(--ds-knowledge-test-avatar);
-  color: var(--colors-icon-brand);
-  background: var(--colors-accent-brand-subtle);
-  border-radius: var(--radius-radius-full);
-}
-
-.knowledge-test__reply { display: grid; gap: var(--spacing-xs); justify-items: start; }
-.knowledge-test__bubble {
-  width: fit-content;
-  padding: var(--spacing-sm) var(--spacing-md);
-  color: var(--colors-text-secondary);
-  background: var(--colors-accent-brand-subtle);
-  border-radius: var(--radius-radius-xl);
-  border-bottom-left-radius: var(--radius-radius-sm);
-}
-.knowledge-test__message.is-customer .knowledge-test__bubble {
-  color: var(--colors-brand-primary-foreground);
-  background: var(--colors-brand-primary);
-  border-bottom-right-radius: var(--radius-radius-sm);
-  border-bottom-left-radius: var(--radius-radius-xl);
-}
-.knowledge-test__bubble.is-unknown {
-  color: var(--colors-text-secondary);
-  background: var(--colors-accent-amber-subtle);
-}
+/* What it used, or Teach the answer, under the AI's bubble. */
+.knowledge-test__reply { display: grid; gap: var(--spacing-xs); justify-items: start; margin-top: var(--spacing-xs); }
+.knowledge-test__reply:empty { display: none; }
+/* An answer it doesn't have: the bubble in amber, its point too. */
+.knowledge-test__thread ::deep .message-bubble__box.is-unknown { --bubble-bg: var(--colors-accent-amber-subtle); }
 
 .knowledge-test ::deep .knowledge-test__source-toggle,
 .knowledge-test ::deep .knowledge-test__teach { justify-self: start; }
@@ -121,11 +92,10 @@
 .knowledge-test__composer > ::deep .ds-textarea { min-height: 0; background: transparent; border: 0; box-shadow: none; }
 
 @media (max-height: 800px) {
-  .knowledge-test-shell ::deep .dialog { height: calc(100dvh - 2 * var(--spacing-lg)); }
+  .knowledge-test-shell ::deep .content-modal { --ds-knowledge-test-fit: calc(100dvh - 2 * var(--spacing-lg)); }
 }
 
 @media (max-width: 760px) {
-  .knowledge-test__message { max-width: 92%; }
   .knowledge-test__suggestions { flex-wrap: nowrap; padding-bottom: var(--spacing-xs); overflow-x: auto; }
   .knowledge-test__suggestions > ::deep .ds-button { flex: 0 0 auto; }
 }

@@ -306,45 +306,26 @@
 }
 /* Like a chat app: a short conversation sits just above the bar, and grows up. */
 .teach-ai__thread > :first-child { margin-top: auto; }
+/* Each line rises in; its bubble is the shared ChatBubble (the Inbox's, designer, 11 December 2026), the AI's at up
+   to 88% of the column, yours at up to 80%. A run sits as close as the thread's own gap. */
 .teach-ai__line {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: flex-start;
-  max-width: 80%;
+  --ds-thread-measure: 88%;
+  --ds-chat-gap: var(--spacing-xs);
   animation: teach-ai-rise var(--ds-teach-ai-motion) var(--ds-teach-ai-ease) both;
 }
 .teach-ai__line.is-turn:not(:first-child) { margin-top: var(--spacing-md); }
-.teach-ai__line.is-agent { align-self: flex-start; max-width: 88%; }
-.teach-ai__line.is-person { flex-direction: column; gap: var(--spacing-2xs); align-items: flex-end; align-self: flex-end; }
+.teach-ai__line.is-person { --ds-thread-measure: 80%; }
+.teach-ai__line.is-person ::deep .message-bubble__content { justify-items: end; }
 /* The agent's avatar: the orb, still, at the start of each of its turns;
    its later messages keep the same indent. */
 .teach-ai__line ::deep .teach-ai__avatar { flex: none; --ds-voice-orb-size: var(--ds-teach-ai-avatar); }
-.teach-ai__avatar-space { flex: none; width: var(--ds-teach-ai-avatar); }
 /* A form from the AI takes the thread's width beside the orb: its questions need the room a bubble does not. */
-.teach-ai__line.teach-ai__form-line { width: 88%; }
+.teach-ai__line.teach-ai__form-line { display: flex; gap: var(--spacing-sm); align-items: flex-start; width: 88%; }
 .teach-ai__form-line ::deep .questionnaire,
 .teach-ai__form-line ::deep .questionnaire-form { flex: 1; }
-.teach-ai__bubble {
-  min-width: 0;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border-radius: var(--radius-radius-2xl);
-}
-.teach-ai__bubble ::deep p { margin: 0; }
-/* The Inbox's colours, so a conversation looks the same across the product:
-   the AI's messages in the soft brand tint, the person's own in solid brand. */
-.teach-ai__line.is-agent .teach-ai__bubble {
-  color: var(--colors-text-secondary);
-  background: var(--colors-accent-brand-subtle);
-  border: var(--ds-hairline) solid var(--colors-accent-brand-muted);
-  border-radius: var(--radius-radius-sm) var(--radius-radius-2xl) var(--radius-radius-2xl) var(--radius-radius-2xl);
-}
-.teach-ai__line.is-person .teach-ai__bubble {
-  color: var(--colors-brand-primary-foreground);
-  background: var(--colors-brand-primary);
-  border: var(--ds-hairline) solid var(--colors-brand-primary);
-  border-radius: var(--radius-radius-2xl) var(--radius-radius-sm) var(--radius-radius-2xl) var(--radius-radius-2xl);
-  transition: color var(--ds-teach-ai-motion) var(--ds-teach-ai-ease), background-color var(--ds-teach-ai-motion) var(--ds-teach-ai-ease), border-color var(--ds-teach-ai-motion) var(--ds-teach-ai-ease);
-}
+/* The words inside the bubble, at the Inbox bubble's padding. */
+.teach-ai__words { min-width: 0; padding: var(--spacing-sm) var(--spacing-md); }
+.teach-ai__words ::deep p { margin: 0; }
 
 /* What was found: one card, an item per row, each under what it is about
    and where it came from. Read once, here; the agent's words frame it. */
@@ -373,15 +354,15 @@
 }
 .teach-ai__evidence-item.is-unsure ::deep p { color: var(--colors-text-secondary); }
 .teach-ai__evidence-item.is-open ::deep p { color: var(--colors-text-muted); font-style: italic; }
-.teach-ai__bubble ::deep .teach-ai__then { margin-top: var(--spacing-sm); }
+.teach-ai__words ::deep .teach-ai__then { margin-top: var(--spacing-sm); }
 
 /* A voice note in your bubble: the player in the bubble's own ink, then what
    was heard, smaller, as a transcript. */
-.teach-ai__line.is-person .teach-ai__bubble ::deep .teach-ai__note {
+.teach-ai__line.is-person .teach-ai__words ::deep .teach-ai__note {
   --ds-voice-note-ink: var(--colors-brand-primary-foreground);
   min-width: var(--ds-teach-ai-note);
 }
-.teach-ai__bubble ::deep .teach-ai__transcript { margin-top: var(--spacing-xs); }
+.teach-ai__words ::deep .teach-ai__transcript { margin-top: var(--spacing-xs); }
 
 /* Under your words: what it understood, a sentence per topic, each value a
    chip to tap and correct. Saved already; fixing is a tap. */
@@ -405,12 +386,15 @@
 /* Editing a message, as in other AI chats: the actions show when you point
    at your message (or tab to them); editing opens the whole message in place,
    across the column. */
-.teach-ai__sent { display: flex; gap: var(--spacing-xs); align-items: center; justify-content: flex-end; max-width: 100%; }
-.teach-ai__sent .teach-ai__bubble { min-width: 0; }
+/* Beside your bubble, on its inner side, taking no room of its own. */
 .teach-ai__message-actions {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + var(--spacing-xs));
   display: flex;
   flex: none;
   opacity: 0;
+  transform: translateY(-50%);
   transition: opacity var(--ds-teach-ai-quick) ease;
 }
 .teach-ai__line.is-person:hover .teach-ai__message-actions,
@@ -453,19 +437,20 @@
    reaches it (voice.js marks it data-on). Typed: the words fade in one after
    another at reading pace. Hidden words keep their room, so the bubble is its
    full size from the start and nothing below it shifts. */
-.teach-ai__bubble.is-streaming ::deep .teach-ai__word { transition: opacity var(--ds-teach-ai-word) ease-out; }
-.teach-ai__bubble.is-streaming ::deep .teach-ai__word:not([data-on]) { opacity: 0; }
-.teach-ai__bubble.is-typing ::deep .teach-ai__word {
+.teach-ai__words.is-streaming ::deep .teach-ai__word { transition: opacity var(--ds-teach-ai-word) ease-out; }
+.teach-ai__words.is-streaming ::deep .teach-ai__word:not([data-on]) { opacity: 0; }
+.teach-ai__words.is-typing ::deep .teach-ai__word {
   animation: teach-ai-word var(--ds-teach-ai-word) ease-out both;
   animation-delay: calc(var(--at) * var(--type, var(--ds-teach-ai-type)));
 }
 
 /* Words still arriving as the person speaks: lighter, with a caret. When
    they are sent, the same bubble settles into a normal message. */
-.teach-ai__line.is-live .teach-ai__bubble {
-  color: var(--colors-text-secondary);
-  background: transparent;
+.teach-ai__line.is-live ::deep .message-bubble__box {
+  --bubble-ink: var(--colors-text-secondary);
+  --bubble-bg: transparent;
   border: var(--ds-hairline) dashed var(--colors-accent-brand-border);
+  filter: none;
 }
 .teach-ai__caret {
   display: inline-block;
@@ -476,23 +461,13 @@
   background: var(--colors-brand-primary);
   animation: teach-ai-pulse var(--ds-teach-ai-pulse) steps(2) infinite;
 }
-.teach-ai__bubble ::deep .teach-ai__note-tag {
+.teach-ai__words ::deep .teach-ai__note-tag {
   display: inline-flex;
   gap: var(--spacing-2xs);
   align-items: center;
   margin-bottom: var(--spacing-2xs);
   opacity: 0.8;
 }
-.teach-ai__bubble.is-thinking { display: flex; gap: var(--spacing-xs); align-items: center; padding-block: var(--spacing-md); }
-.teach-ai__bubble.is-thinking span {
-  width: var(--spacing-xs);
-  height: var(--spacing-xs);
-  background: var(--colors-icon-muted);
-  border-radius: var(--radius-radius-full);
-  animation: teach-ai-dot var(--ds-teach-ai-pulse) ease-in-out infinite;
-}
-.teach-ai__bubble.is-thinking span:nth-child(2) { animation-delay: calc(var(--ds-teach-ai-pulse) / 6); }
-.teach-ai__bubble.is-thinking span:nth-child(3) { animation-delay: calc(var(--ds-teach-ai-pulse) / 3); }
 
 .teach-ai__composer {
   display: grid;
@@ -738,12 +713,11 @@
   .teach-ai__replies.is-chips:not(.is-waiting),
   .teach-ai__saved,
   .teach-ai__noted,
-  .teach-ai__bubble.is-thinking span,
   .teach-ai__caret,
-  .teach-ai__bubble.is-typing ::deep .teach-ai__word { animation: none; }
+  .teach-ai__words.is-typing ::deep .teach-ai__word { animation: none; }
   .teach-ai__topics ::deep .teach-ai__tile::before,
   .teach-ai__message-actions { transition: none; }
   /* The words are simply there. */
-  .teach-ai__bubble.is-streaming ::deep .teach-ai__word,
-  .teach-ai__bubble.is-streaming ::deep .teach-ai__word:not([data-on]) { opacity: 1; transition: none; }
+  .teach-ai__words.is-streaming ::deep .teach-ai__word,
+  .teach-ai__words.is-streaming ::deep .teach-ai__word:not([data-on]) { opacity: 1; transition: none; }
 }

@@ -37,7 +37,6 @@
        its icon slot and keeps its label). *@
     <Button Size="ButtonSize.Large" Class="live-test__action" Busy="@Busy" @onclick="OnCheck">
         <ChildContent>@(ShowMissed ? "Check again" : "I’ve sent it")</ChildContent>
-        <IconRight><Icon Name="@(ShowMissed ? IconName.RiRefreshLine : IconName.RiArrowRightLine)" /></IconRight>
     </Button>
 </section>
 

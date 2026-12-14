@@ -11,9 +11,10 @@
       // Set the theme before first paint so the app never flashes the wrong
       // colours on the way in. Settings, Preferences (and the sign-in pages'
       // ThemeToggle) change it from then on. "system" follows the device, also
-      // while yára is open (designer, 1 November 2026).
+      // while yára is open (designer, 1 November 2026), and is the choice until
+      // another is made (designer, 13 December 2026).
       (function () {
-        var key = "aurora-theme-preview", pick = "aurora-light";
+        var key = "aurora-theme-preview", pick = "system";
         var dark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
         var apply = function () {
           document.documentElement.dataset.theme = pick === "system" ? (dark && dark.matches ? "aurora-dark" : "aurora-light") : pick;
@@ -48,6 +49,7 @@
     <link rel="stylesheet" href="@Assets["_content/Parrot.SharedComponents/css/typography.css"]" />
     <link rel="stylesheet" href="@Assets["_content/Parrot.SharedComponents/css/app.css"]" />
     <link rel="stylesheet" href="@Assets["_content/Parrot.SharedComponents/css/cadence.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/Parrot.SharedComponents/css/chat-backgrounds.css"]" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["Parrot.Web.styles.css"]" />
     <ImportMap />

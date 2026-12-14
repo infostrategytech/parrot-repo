@@ -6,6 +6,7 @@ using Parrot.Application.Tasks;
 using Parrot.Domain.Entities;
 using Parrot.Web.Features.Auth.State;
 using Parrot.Web.Services;
+using Parrot.SharedComponents.DesignSystem;
 
 namespace Parrot.Web.Features.Dashboard.TaskRequests;
 
@@ -38,9 +39,40 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
 
     public async Task<IReadOnlyList<TaskRequest>> ListAsync(CancellationToken cancellationToken = default)
     {
+        var namesRead = NamesAsync(cancellationToken);
         var tasks = await RequestAsync<List<TaskResponse>>(HttpMethod.Get, "api/tasks", null, cancellationToken) ?? [];
+        await namesRead;
         return tasks.Select(ToTask).ToList();
     }
+
+    // Teammates by their first and last names (designer, 13 December 2026, as on the phone: "we ought to see the first
+    // and last name instead of the email"). A task keeps the name a person had when they acted, their email for anyone
+    // who hadn't set one; the team list has their name today. Read with the tasks, once per sign-in; without access to
+    // the team, the task's own words stay.
+    private (string? Token, IReadOnlyDictionary<string, string> Names) _names = (null, new Dictionary<string, string>());
+    private async Task NamesAsync(CancellationToken cancellationToken)
+    {
+        var token = auth.CurrentUser?.Token;
+        if (token is null || _names.Token == token) return;
+        try
+        {
+            var team = await RequestAsync<TeamNamesResponse>(HttpMethod.Get, "api/team", null, cancellationToken);
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var member in team?.Members ?? [])
+            {
+                if (member.FullName?.Trim() is not { Length: > 0 } full || full.Contains('@')) continue;
+                if (member.UserId is { Length: > 0 } user) names[user] = full;
+                if (member.Email is { Length: > 0 } email) names[email.Trim()] = full;
+            }
+            _names = (token, names);
+        }
+        catch (Exception error) when (error is not OperationCanceledException) { }
+    }
+    private string Person(string name, string? id = null) =>
+        id is { Length: > 0 } && _names.Names.TryGetValue(id, out var byId) ? byId
+        : name.Contains('@') && _names.Names.TryGetValue(name.Trim(), out var byEmail) ? byEmail : name;
+    private sealed record TeamNamesResponse(List<TeamNameResponse>? Members);
+    private sealed record TeamNameResponse(string? UserId, string? FullName, string? Email);
 
     private bool? _chatPayments;
 
@@ -51,8 +83,9 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
     {
         var team = await RequestAsync<TaskTeamResponse>(HttpMethod.Get, "api/tasks/team", null, cancellationToken)
             ?? throw new HttpRequestException("The server returned an empty response.");
-        _me = new TaskPerson(team.Me.Id, team.Me.Name);
-        return team.People.Select(p => new TaskPerson(p.Id, p.Name)).ToList();
+        await NamesAsync(cancellationToken);
+        _me = new TaskPerson(team.Me.Id, Person(team.Me.Name, team.Me.Id));
+        return team.People.Select(p => new TaskPerson(p.Id, Person(p.Name, p.Id))).ToList();
     }
 
     /// <summary>Each of the latest customers once per conversation they have with the business.</summary>
@@ -162,22 +195,22 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
             draft.Assignee?.Id);
     }
 
-    private static TaskRequest ToTask(TaskResponse t) => new()
+    private TaskRequest ToTask(TaskResponse t) => new()
     {
         Id = Prefix + t.Number.ToString(CultureInfo.InvariantCulture),
         Kind = Enum.TryParse<TaskKind>(t.Kind, out var kind) ? kind : TaskKind.Other,
         Title = t.Title,
         Summary = t.Summary,
         Customer = t.Customer is { } c
-            ? new TaskCustomer(c.Name, c.Channel ?? "", c.Contact, c.ConnectionId is { } connection && c.Sender is { } sender ? ConversationId(connection, sender) : null)
+            ? new TaskCustomer(CustomerName.Readable(c.Name), c.Channel ?? "", c.Contact, c.ConnectionId is { } connection && c.Sender is { } sender ? ConversationId(connection, sender) : null)
             : null,
         Address = t.Address,
-        RaisedBy = t.RaisedBy,
+        RaisedBy = t.RaisedByAgent ? t.RaisedBy : Person(t.RaisedBy, t.RaisedById),
         RaisedById = t.RaisedById,
         RaisedByAgent = t.RaisedByAgent,
         RaisedAt = t.RaisedAt,
         RaisedInMessageId = t.RaisedInMessageId,
-        Assignee = t.Assignee is { } a ? new TaskPerson(a.Id, a.Name) : null,
+        Assignee = t.Assignee is { } a ? new TaskPerson(a.Id, Person(a.Name, a.Id)) : null,
         // An API from before statuses had types sends only the state: it reads as the type's first status in it.
         Stage = t.Stage is { Length: > 0 } stage ? stage : t.State,
         Urgent = t.Urgent,
@@ -185,7 +218,8 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         DueHasTime = t.DueHasTime,
         Lines = t.Lines.Select(line => new TaskLine(line.Name, line.Quantity, line.Price, line.Note, line.Charge)).ToList(),
         Total = t.Total,
-        History = t.History.Select(e => new TaskEvent(e.At, TaskWords.What(e, Enum.TryParse<TaskKind>(t.Kind, out var named) ? named : TaskKind.Other), e.Who, e.Action == WorkTaskActions.Note ? e.Note ?? "" : null)).ToList(),
+        History = t.History.Select(e => e with { Who = Person(e.Who, e.WhoId), Value = e.Action == WorkTaskActions.Assigned && e.Value is { } to ? Person(to, e.TargetId) : e.Value })
+            .Select(e => new TaskEvent(e.At, TaskWords.What(e, Enum.TryParse<TaskKind>(t.Kind, out var named) ? named : TaskKind.Other), e.Who, e.Action == WorkTaskActions.Note ? e.Note ?? "" : null)).ToList(),
         LastActivityAt = t.LastActivityAt,
         Payment = t.Payment is { } paid ? ToPayment(paid) : null,
         ValidUntil = t.ValidUntil,

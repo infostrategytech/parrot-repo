@@ -16,7 +16,8 @@
 .task-status.is-info ::deep .filter-popover__leading .task-status__dot,
 ::deep .task-status__dot.is-info { background: var(--colors-feedback-info-text); }
 .task-status.is-brand ::deep .filter-popover__leading .task-status__dot,
-::deep .task-status__dot.is-brand { background: var(--colors-brand-primary); }
+/* Work that's moving in violet, as on the phone (designer, 13 December 2026): the brand teal read as switched off. */
+::deep .task-status__dot.is-brand { background: var(--colors-accent-violet-solid); }
 .task-status.is-warning ::deep .filter-popover__leading .task-status__dot,
 ::deep .task-status__dot.is-warning { background: var(--colors-feedback-warning-text); }
 .task-status.is-success ::deep .filter-popover__leading .task-status__dot,
