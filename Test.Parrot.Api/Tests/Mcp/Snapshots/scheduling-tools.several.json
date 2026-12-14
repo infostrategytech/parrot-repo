@@ -1,0 +1,132 @@
+[
+  {
+    "note": "agent: agent-google"
+  },
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "connected",
+      "booking_type": "direct",
+      "allow_overlapping_appointments": false
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "booking_options": [
+        {
+          "uri": "https://api.calendly.com/event_types/et1",
+          "name": "30 Minute Meeting",
+          "duration_minutes": 30
+        }
+      ]
+    }
+  },
+  {
+    "note": "agent: agent-calendly"
+  },
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "connected",
+      "booking_type": "link"
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "booking_options": [
+        {
+          "uri": "https://api.calendly.com/event_types/et1",
+          "name": "30 Minute Meeting",
+          "duration_minutes": 30
+        }
+      ]
+    }
+  },
+  {
+    "note": "agent: agent-cal"
+  },
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "connected",
+      "booking_type": "direct",
+      "booking_options_required": true
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "booking_options": [
+        {
+          "uri": "101",
+          "name": "Consultation",
+          "duration_minutes": 30
+        }
+      ]
+    }
+  },
+  {
+    "note": "agent: agent-without-tools"
+  },
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "not_connected"
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "booking_options": [
+        {
+          "uri": "https://api.calendly.com/event_types/et1",
+          "name": "30 Minute Meeting",
+          "duration_minutes": 30
+        }
+      ]
+    }
+  },
+  {
+    "note": "agent: (none in token)"
+  },
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "not_connected"
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "booking_options": [
+        {
+          "uri": "https://api.calendly.com/event_types/et1",
+          "name": "30 Minute Meeting",
+          "duration_minutes": 30
+        }
+      ]
+    }
+  }
+]

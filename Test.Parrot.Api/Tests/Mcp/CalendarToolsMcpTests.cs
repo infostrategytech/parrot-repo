@@ -27,7 +27,7 @@ namespace Test.Parrot.Api.Tests.Mcp;
 /// token, as Omni does. The workspace comes from the token; routes to the right provider based on what is
 /// connected; another workspace's token sees nothing.
 /// </summary>
-public sealed class SchedulingToolsMcpTests : IAsyncLifetime
+public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
 {
     private const string Secret = "test-secret-that-is-long-enough-for-hmac-sha256-0123456789";
     private const string Workspace = "8f14e45f-ceea-467f-a0e6-2b9d1c7f3a21";
