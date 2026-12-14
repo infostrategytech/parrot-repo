@@ -46,7 +46,7 @@ public class TaskOrderActivityTests
         _people[Owner] = new ApplicationUser { Id = Owner, FirstName = "Ngozi", LastName = "Eze" };
         _people["ada"] = new ApplicationUser { Id = "ada", FirstName = "Ada", LastName = "Obi" };
         _team.Grant(Owner, "ada", Ws, WorkspaceRoles.ConversationManager);
-        return new TaskService(_tasks, _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections),
+        return new TaskService(_tasks, new FakeTaskQuestionRepository(_tasks), _workspaces, _team, TeamFixture.Access(_workspaces, _team, _connections),
             _connections, users.Object, TimeProvider.System, audit: _audit);
     }
 
