@@ -56,7 +56,7 @@ else if (InboxReplyWindow.IsClosing(EndsAt, _now))
     private bool Closed => EndsAt <= _now;
     private string Detail => LinkLabel is null
         ? $"You can reply here again when {CustomerName} messages you."
-        : $"You can reply here again when {CustomerName} messages you. To reply now, continue in {Platform}.";
+        : $"Continue this conversation in {CustomerName}'s {Platform} DM. You can reply here again when they message you.";
     protected override void OnParametersSet()
     {
         if (_clock is not null && _watched == EndsAt) return;
