@@ -15,16 +15,8 @@
   {
     "call": "get_booking_options",
     "arguments": {},
-    "is_error": false,
-    "answer": {
-      "booking_options": [
-        {
-          "uri": "https://api.calendly.com/event_types/et1",
-          "name": "30 Minute Meeting",
-          "duration_minutes": 30
-        }
-      ]
-    }
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: Booking options and links are only available when booking_type is \u0022link\u0022 or booking_options_required is true. Use check_availability and create_appointment."
   },
   {
     "note": "agent: agent-calendly"
@@ -93,16 +85,8 @@
   {
     "call": "get_booking_options",
     "arguments": {},
-    "is_error": false,
-    "answer": {
-      "booking_options": [
-        {
-          "uri": "https://api.calendly.com/event_types/et1",
-          "name": "30 Minute Meeting",
-          "duration_minutes": 30
-        }
-      ]
-    }
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
   },
   {
     "note": "agent: (none in token)"
@@ -118,15 +102,7 @@
   {
     "call": "get_booking_options",
     "arguments": {},
-    "is_error": false,
-    "answer": {
-      "booking_options": [
-        {
-          "uri": "https://api.calendly.com/event_types/et1",
-          "name": "30 Minute Meeting",
-          "duration_minutes": 30
-        }
-      ]
-    }
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
   }
 ]

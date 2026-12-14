@@ -13,7 +13,7 @@
     "call": "get_booking_options",
     "arguments": {},
     "is_error": true,
-    "answer": "An error occurred invoking \u0027get_booking_options\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: Booking options and links are only available when booking_type is \u0022link\u0022 or booking_options_required is true. Use check_availability and create_appointment."
   },
   {
     "call": "create_scheduling_link",
@@ -21,7 +21,7 @@
       "option_uri": "https://api.calendly.com/event_types/et1"
     },
     "is_error": true,
-    "answer": "An error occurred invoking \u0027create_scheduling_link\u0027: Calendly is not connected for this workspace."
+    "answer": "An error occurred invoking \u0027create_scheduling_link\u0027: Booking options and links are only available when booking_type is \u0022link\u0022 or booking_options_required is true. Use check_availability and create_appointment."
   },
   {
     "call": "check_availability",
