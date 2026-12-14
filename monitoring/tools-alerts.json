@@ -108,6 +108,57 @@
             "summary": "More than 20% of calls to Google are failing",
             "description": "{{ $values.A }} of Google calls in the last 10 minutes ended busy, rate-limited or unreachable, after retries. Teams can't add events while this lasts. rate_limited means the project's Calendar quota is too low for the load: ask Google for more in the Cloud console (APIs & Services > Google Calendar API > Quotas)."
           }
+        },
+        {
+          "uid": "parrot-cal-com-errors",
+          "title": "Cal.com API failing",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 600,
+                "to": 0
+              },
+              "datasourceUid": "PROMETHEUS_DATASOURCE_UID",
+              "model": {
+                "refId": "A",
+                "expr": "sum(rate(cal_com_api_requests_total{outcome=~\"server_error|network_error|rate_limited\"}[10m])) / clamp_min(sum(rate(cal_com_api_requests_total[10m])), 0.0001)",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0.2
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "for": "10m",
+          "labels": {
+            "severity": "critical",
+            "team": "parrot"
+          },
+          "annotations": {
+            "summary": "More than 20% of calls to Cal.com are failing",
+            "description": "{{ $values.A }} of Cal.com calls in the last 10 minutes ended busy, rate-limited or unreachable, after retries. Agents can't check times or book on Cal.com while this lasts. Check https://www.cal.com/status. rate_limited means a workspace is near Cal.com's 120 calls a minute per account: look at cal_com_api_requests_total by operation."
+          }
         }
       ]
     }

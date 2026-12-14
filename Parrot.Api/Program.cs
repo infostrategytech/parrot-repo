@@ -651,12 +651,14 @@ builder.Services.AddOptions<CalComSettings>()
         settings.ClientSecret = builder.Configuration[$"{CalComSettings.SectionName}:ClientSecret"];
         settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
     });
-builder.Services.AddHttpClient<ICalComOAuthClient, CalComOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+// Cal.com calls are retried only where that's safe (CalComRetryHandler) and measured on the Parrot.Tools meter.
+builder.Services.AddHttpClient<ICalComOAuthClient, CalComOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new CalComRetryHandler());
 builder.Services.AddHttpClient<ICalComClient, CalComClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
     client.DefaultRequestHeaders.Add("Accept", "application/json");
-});
+}).AddHttpMessageHandler(() => new CalComRetryHandler());
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();

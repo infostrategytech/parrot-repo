@@ -138,7 +138,7 @@ That adds a write to the webhook's hot path, so it is left as its own change. Un
 
 ## Tools: Google Calendar
 
-The API records the Google Calendar tool on its own meter, `Parrot.Tools` (`Parrot.Application/Tools/ToolMetrics.cs`), on the same `:8080/metrics`. No label carries a workspace, account, token or event detail.
+The API records the Google Calendar and Cal.com tools on their own meter, `Parrot.Tools` (`Parrot.Application/Tools/ToolMetrics.cs`), on the same `:8080/metrics`. No label carries a workspace, account, token or event detail.
 
 | Metric | Type | Labels |
 |---|---|---|
@@ -146,10 +146,13 @@ The API records the Google Calendar tool on its own meter, `Parrot.Tools` (`Parr
 | `google_api_retries_total` | counter | `operation` (tries made again because Google was busy or unreachable) |
 | `google_api_request_duration_seconds` | histogram | `operation` (retries included) |
 | `google_access_tokens_total` | counter | `source`: cache, refreshed (a high refreshed share means tokens aren't being reused) |
-| `calendar_events_total` | counter | `outcome`: added, repeated, not_connected, needs_reconnect, google_busy, google_refused (Google rejected the event itself) |
-| `tool_connections_needing_attention_total` | counter | — (connections marked for reconnecting because Google stopped accepting them) |
+| `cal_com_api_requests_total` | counter | `operation`: token, me, event_types, slots, create_booking, list_bookings, get_booking, cancel_booking, reschedule_booking; `outcome`: ok, rate_limited, server_error, network_error, unauthorized, forbidden, not_found, conflict, bad_request |
+| `cal_com_api_retries_total` | counter | `operation` (tries made again: any call after a rate limit; only reads and cancels after a busy answer) |
+| `cal_com_api_request_duration_seconds` | histogram | `operation` (retries included) |
+| `calendar_events_total` | counter | `outcome`: added, repeated, not_connected, needs_reconnect, google_busy, google_refused (Google rejected the event itself), slot_taken; for Cal.com cal_com_booked, cal_com_cancelled, cal_com_rescheduled, cal_com_refused, cal_com_token_busy, booking_busy, availability_busy, cancel_busy, reschedule_busy |
+| `tool_connections_needing_attention_total` | counter | — (connections marked for reconnecting because Google or Cal.com stopped accepting them) |
 
-`tools-alerts.json` holds two Grafana rules: many connections lost in an hour (warning), and more than 20% of Google calls failing for 10 minutes (critical). Load them the same way as the message alerts, naming the file:
+`tools-alerts.json` holds three Grafana rules: many connections lost in an hour (warning), and more than 20% of Google calls, or of Cal.com calls, failing for 10 minutes (critical). Load them the same way as the message alerts, naming the file:
 
 ```
 ALERTS_FILE=tools-alerts.json GRAFANA_URL=... GRAFANA_TOKEN=... PROMETHEUS_DATASOURCE_UID=... monitoring/load-alerts.sh
