@@ -1,155 +1,169 @@
-using System.Text.Json;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using Moq;
+using Parrot.Application.Agents;
 using Parrot.Application.Audit;
+using Parrot.Application.DTOs.Agents;
+using Parrot.Application.Integrations;
+using Parrot.Application.Logging;
 using Parrot.Application.Messaging;
-using Parrot.Application.Models;
-using Parrot.Application.Teams;
-using Parrot.Application.Workspaces;
 using Parrot.Domain.Entities;
+using Parrot.Domain.Exceptions;
 using Parrot.Web.Features.Settings;
-using Test.Parrot.Api.Tests.Services.Auth;
-using Xunit;
 
 namespace Test.Parrot.Api.Tests.Audit;
 
-// Omni-AI's activity.events into the activity log: what agents do that never reaches Parrot's API, logged once each,
-// as the agent (or yára), at the time it happened, naming the tool in words and the customer's chat.
+/// <summary>
+/// What the agents' screens put in the activity log: each change once it's saved, by whoever is signed in, in the
+/// agent's workspace; an edit says what it changed in the screens' own words; nothing is logged for a change refused
+/// or for a save that changed nothing.
+/// </summary>
 public class AgentActivityTests
 {
-    private const string Ws = "ws-1";
-    private const string Connection = "53d047a3-0000-4000-8000-000000000001";
+    private const string Workspace = "ws-1";
 
-    private static AgentActivityMessage Read(string json) =>
-        JsonSerializer.Deserialize<AgentActivityMessage>(json, MessageJson.Options)!;
+    private readonly Mock<IAgentRepository> _repository = new();
+    private readonly RecordingAuditTrail _audit = new();
+    private readonly AgentService _sut;
 
-    private static string Event(string type, string actor, string subject, string? detail = null, bool inChat = true, string id = "1b4e28ba-2fa1-4c2d-8b3e-6f9e1c2a7d10") => $$"""
+    public AgentActivityTests()
+    {
+        _sut = new AgentService(_repository.Object, new Mock<IMessageBus>().Object, Options.Create(new KafkaSettings()),
+            new Mock<IAppLogger<AgentService>>().Object, _audit);
+    }
+
+    private Agent Holds(bool draft = false, bool active = true)
+    {
+        Agent agent = new()
         {
-          "schema_version": 1,
-          "event_id": "{{id}}",
-          "type": "{{type}}",
-          "workspace_id": "{{Ws}}",
-          "occurred_at": "2026-12-11T10:15:00Z",
-          "actor": {{actor}},
-          "subject": "{{subject}}",
-          {{(detail is null ? "" : $"\"detail\": \"{detail}\",")}}
-          {{(inChat ? $"\"conversation\": {{ \"connection_id\": \"{Connection}\", \"sender\": \"2348012345678\" }}," : "")}}
-          "severity": "high"
-        }
-        """;
+            Id = Guid.NewGuid(),
+            WorkspaceId = Workspace,
+            Name = "Nova",
+            Description = "Answers questions.",
+            MascotUrl = "/a.png",
+            Channels = ["whatsapp"],
+            SettingsJson = AgentSettingsJson.Write(Settings()),
+            IsDraft = draft,
+            IsActive = active,
+        };
+        _repository.Setup(r => r.GetByIdAsync(agent.Id)).ReturnsAsync(agent);
+        return agent;
+    }
 
-    private const string Cunha = """{ "kind": "agent", "id": "agt_01M6", "name": "Cunha" }""";
-    private const string Yara = """{ "kind": "system" }""";
+    private static AgentSettingsDto Settings(string tone = "Warm", bool refunds = false) => new() { Tone = tone, CanApproveRefunds = refunds };
+
+    private static AgentInfo Same(Agent agent, AgentSettingsDto? settings = null, string? name = null, List<string>? channels = null) => new()
+    {
+        Name = name ?? agent.Name,
+        Description = agent.Description,
+        MascotUrl = agent.MascotUrl,
+        SupportsHumanTakeover = agent.SupportsHumanTakeover,
+        Channels = channels ?? agent.Channels.ToList(),
+        Settings = settings ?? Settings(),
+    };
 
     [Fact]
-    public void Omnis_message_reads_as_sent()
+    public async Task Creating_an_agent_is_logged_in_its_workspace()
     {
-        AgentActivityMessage m = Read(Event("agents.tool_denied", Cunha, "payments.refund", "amount 200000 exceeds the automatic limit 100000"));
+        await _sut.CreateAsync(Workspace, "owner-1", new AgentInfo { Name = " Atlas ", Description = "", MascotUrl = "/b.png", SupportsHumanTakeover = false });
 
-        Assert.Equal((1, "agents.tool_denied", Ws, "Cunha", "agt_01M6"), (m.SchemaVersion, m.Type, m.WorkspaceId, m.Actor!.Name, m.Actor.Id));
-        Assert.Equal(new DateTime(2026, 12, 11, 10, 15, 0, DateTimeKind.Utc), m.OccurredAt.ToUniversalTime());
-        Assert.Equal((Guid.Parse(Connection), "2348012345678"), AgentActivity.ConversationOf(m));
+        RecordingAuditTrail.Entry entry = _audit.Single(AuditActions.AgentCreated);
+        Assert.Equal("signed-in", entry.Kind);
+        Assert.Equal(Workspace, entry.WorkspaceId);
+        Assert.Equal("Atlas", entry.Subject);
     }
 
     [Fact]
-    public void A_refused_tool_is_the_agents_entry_naming_the_tool_in_words_and_the_customers_chat()
+    public async Task An_edit_lists_what_changed_in_the_screens_words()
     {
-        AuditImport entry = AgentActivity.ToImport(
-            Read(Event("agents.tool_denied", Cunha, "payments.refund", "amount 200000 exceeds the automatic limit 100000")), "Ada Obi")!;
+        Agent agent = Holds();
 
-        Assert.Equal(Guid.Parse("1b4e28ba-2fa1-4c2d-8b3e-6f9e1c2a7d10"), entry.Id);
-        Assert.Equal((AuditActions.AgentToolDenied, "the refund tool", "amount 200000 exceeds the automatic limit 100000 (Ada Obi's chat)"),
-            (entry.Action, entry.Subject, entry.Detail));
-        Assert.Equal(("agt_01M6", "Cunha", (string?)null), (entry.AgentId, entry.AgentName, entry.ActorUserId));
-        Assert.Equal(new DateTime(2026, 12, 11, 10, 15, 0, DateTimeKind.Utc), entry.OccurredAt);
+        await _sut.UpdateAsync(Workspace, "owner-1", agent.Id,
+            Same(agent, Settings(tone: "Upbeat", refunds: true), name: "Nova 2", channels: ["whatsapp", "instagram"]));
+
+        RecordingAuditTrail.Entry entry = _audit.Single(AuditActions.AgentEdited);
+        Assert.Equal("Nova", entry.Subject);
+        Assert.Equal(
+        [
+            new AuditChange("Name", "Nova", "Nova 2"),
+            new AuditChange("Channels", "WhatsApp", "WhatsApp, Instagram"),
+            new AuditChange("Tone", "Warm", "Upbeat"),
+            new AuditChange("Can approve refunds", "No", "Yes"),
+        ], entry.Changes);
     }
 
     [Fact]
-    public void Each_type_reads_its_own_way()
+    public async Task A_save_that_changes_nothing_isnt_logged()
     {
-        AuditImport approval = AgentActivity.ToImport(Read(Event("agents.question_asked", Cunha, "bookings.create_appointment", "needs approval")), null)!;
-        Assert.Equal(("the booking tool", "needs approval"), (approval.Subject, approval.Detail));
+        Agent agent = Holds();
 
-        // A question to the owner is yára's, about a topic (not a tool), and not in a chat.
-        AuditImport question = AgentActivity.ToImport(Read(Event("agents.question_asked", Yara, "Delivery to Abuja",
-            "Asked the owner something the business's knowledge doesn't answer", inChat: false)), null)!;
-        Assert.Equal(("Delivery to Abuja", (string?)null, (string?)null), (question.Subject, question.AgentId, question.AgentName));
+        await _sut.UpdateAsync(Workspace, "owner-1", agent.Id, Same(agent));
 
-        AuditImport handoff = AgentActivity.ToImport(Read(Event("agents.handoff", Cunha, "Team")), "Ada Obi")!;
-        Assert.Equal(("Team", "Handed the conversation to Team (Ada Obi's chat)"), (handoff.Subject, handoff.Detail));
-
-        AuditImport note = AgentActivity.ToImport(Read(Event("agents.tool_executed", Cunha, "memory.write")), "2348012345678")!;
-        Assert.Equal(("the customer notes tool", "in 2348012345678's chat"), (note.Subject, note.Detail));
-
-        Assert.Equal("the create thing tool", AgentActivity.ToolName("other.create_thing"));
+        Assert.Empty(_audit.Entries);
     }
 
     [Fact]
-    public void A_long_reason_is_cut_so_the_chat_still_shows()
+    public async Task A_new_look_shows_as_changed_without_the_image_addresses()
     {
-        AuditImport entry = AgentActivity.ToImport(Read(Event("agents.tool_failed", Cunha, "payments.refund", new string('x', 200))), "Ada Obi")!;
+        Agent agent = Holds();
+        AgentInfo info = Same(agent);
+        info.MascotUrl = "/c.png";
 
-        Assert.Equal(200, entry.Detail!.Length);
-        Assert.EndsWith("… (Ada Obi's chat)", entry.Detail);
-    }
+        await _sut.UpdateAsync(Workspace, "owner-1", agent.Id, info);
 
-    [Theory]
-    [InlineData("agents.deployed")]
-    [InlineData("something.else")]
-    public void A_type_this_doesnt_know_isnt_logged(string type) =>
-        Assert.Null(AgentActivity.ToImport(Read(Event(type, Cunha, "x")), null));
-
-    [Fact]
-    public void An_event_without_an_id_or_workspace_isnt_logged()
-    {
-        Assert.Null(AgentActivity.ToImport(Read(Event("agents.handoff", Cunha, "Team", id: "not-a-guid")), null));
-        Assert.Null(AgentActivity.ToImport(Read(Event("agents.handoff", Cunha, "Team").Replace($"\"{Ws}\"", "\"\"")), null));
+        Assert.Equal([new AuditChange("Look", "Previous look", "New look")], _audit.Single(AuditActions.AgentEdited).Changes);
     }
 
     [Fact]
-    public async Task It_is_logged_once_as_the_agent_in_the_workspaces_business_at_its_own_time()
+    public async Task Turning_on_and_off_is_logged_only_when_it_changes_whether_the_agent_answers()
     {
-        MemoryAuditStore store = new();
-        Mock<UserManager<ApplicationUser>> users = new(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
-        Mock<IWorkspaceRepository> workspaces = new();
-        workspaces.Setup(w => w.GetByIdAsync(Ws)).ReturnsAsync(new Workspace { Id = Ws, OwnerId = "owner-1", Name = "Adire House" });
-        Mock<ITeamRepository> team = new();
-        team.Setup(t => t.ListGrantsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync([]);
-        AuditTrail trail = new(store, users.Object, team.Object, workspaces.Object, new FakeClient(), new ManualClock(),
-            Mock.Of<global::Parrot.Application.Logging.IAppLogger<AuditTrail>>());
+        Agent agent = Holds(active: true);
+        await _sut.SetLiveAsync(Workspace, "owner-1", agent.Id, true);
+        Assert.Empty(_audit.Entries);
 
-        AuditImport entry = AgentActivity.ToImport(Read(Event("agents.tool_denied", Cunha, "payments.refund", "over the limit")), "Ada Obi")!;
-        await trail.RecordImportedAsync(entry);
-        await trail.RecordImportedAsync(entry);
+        await _sut.SetLiveAsync(Workspace, "owner-1", agent.Id, false);
+        Assert.Equal("Nova", _audit.Single(AuditActions.AgentTurnedOff).Subject);
 
-        AuditEvent logged = Assert.Single(store.Events);
-        Assert.Equal(("owner-1", Ws, AuditActorKinds.Agent, "agent:agt_01M6", "Cunha", (string?)null),
-            (logged.OwnerId, logged.WorkspaceId, logged.ActorKind, logged.ActorId, logged.ActorName, logged.ActorRole));
-        Assert.Equal(new DateTime(2026, 12, 11, 10, 15, 0, DateTimeKind.Utc), logged.OccurredAt);
-        Assert.Equal("/dashboard/ai-operations", logged.Link);
-
-        // yára's question is logged as yára.
-        await trail.RecordImportedAsync(AgentActivity.ToImport(Read(Event("agents.question_asked", Yara, "Delivery to Abuja",
-            inChat: false, id: "2b4e28ba-2fa1-4c2d-8b3e-6f9e1c2a7d10")), null)!);
-        Assert.Equal(AuditActorKinds.System, store.Events[1].ActorKind);
+        await _sut.SetLiveAsync(Workspace, "owner-1", agent.Id, true);
+        _audit.Single(AuditActions.AgentTurnedOn);
     }
 
     [Fact]
-    public void The_log_reads_them_as_sentences()
+    public async Task Publishing_a_draft_is_turning_it_on()
     {
-        static string Say(string action, string? subject, string? detail, ActorKind kind = ActorKind.Agent) =>
-            ActivityWords.Sentence(new ActivityEvent("1", DateTime.UtcNow, new ActivityActor(kind, "agent:1", "Cunha"), action, subject, detail));
+        Agent agent = Holds(draft: true, active: false);
 
-        Assert.Equal("Wasn't allowed to use the refund tool: over the limit (Ada Obi's chat)",
-            Say("agents.tool_denied", "the refund tool", "over the limit (Ada Obi's chat)"));
-        Assert.Equal("Asked for approval to use the refund tool: amount over the limit",
-            Say("agents.question_asked", "the refund tool", "amount over the limit"));
-        Assert.Equal("Asked you about Delivery to Abuja, which the business's knowledge doesn't answer",
-            Say("agents.question_asked", "Delivery to Abuja", "Asked the owner something", ActorKind.System));
-        Assert.Equal("Handed the conversation to the team (Ada Obi's chat)",
-            Say("agents.handoff", "Team", "Handed the conversation to the team (Ada Obi's chat)"));
-        Assert.Equal("Used the customer notes tool (in Ada Obi's chat)", Say("agents.tool_executed", "the customer notes tool", "in Ada Obi's chat"));
-        Assert.Equal("Tried to use the refund tool, but it failed: declined", Say("agents.tool_failed", "the refund tool", "declined"));
-        Assert.Equal(ActivityArea.Agents, ActivityWords.AreaOf("agents.tool_denied"));
+        await _sut.SetLiveAsync(Workspace, "owner-1", agent.Id, true);
+
+        _audit.Single(AuditActions.AgentTurnedOn);
+    }
+
+    [Fact]
+    public async Task Deleting_is_logged_and_a_refused_change_is_not()
+    {
+        Agent agent = Holds();
+        await _sut.DeleteAsync(Workspace, "owner-1", agent.Id);
+        Assert.Equal("Nova", _audit.Single(AuditActions.AgentDeleted).Subject);
+
+        Agent theirs = Holds();
+        theirs.WorkspaceId = "someone-else";
+        await Assert.ThrowsAsync<ForbiddenException>(() => _sut.DeleteAsync(Workspace, "owner-1", theirs.Id));
+        Assert.Single(_audit.Entries);
+    }
+
+    [Fact]
+    public void The_log_reads_the_new_types_as_sentences()
+    {
+        static string Say(string action, string? subject = null, string? detail = null) =>
+            ActivityWords.Sentence(new ActivityEvent("1", DateTime.UtcNow, new ActivityActor(ActorKind.Person, "u", "Ada"), action, subject, detail));
+
+        Assert.Equal("Deleted the AI agent Nova", Say("agents.deleted", "Nova"));
+        Assert.Equal("Approved Nova's request: Refund above the limit", Say("agents.approval_allowed", "Nova", "Refund above the limit"));
+        Assert.Equal("Turned down Nova's request", Say("agents.approval_declined", "Nova"));
+        Assert.Equal("Added Tolu Ade as a customer", Say("customers.added", "Tolu Ade"));
+        Assert.Equal("Merged Ada IG into Ada WA", Say("customers.merged", "Ada IG into Ada WA"));
+        Assert.Equal("Separated Ada IG from Ada WA", Say("customers.separated", "Ada IG from Ada WA"));
+        Assert.Equal("Added Quilted bag to Products & Services", Say("catalog.item_added", "Quilted bag"));
+        Assert.Equal("Published Quilted bag", Say("catalog.item_published", "Quilted bag"));
+        Assert.Equal(ActivityArea.Products, ActivityWords.AreaOf("catalog.item_added"));
     }
 }
