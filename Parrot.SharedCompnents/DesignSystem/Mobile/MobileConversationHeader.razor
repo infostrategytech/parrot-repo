@@ -18,11 +18,19 @@
         <span class="mobile-chat-header__avatar"><PetalAvatar Seed="@($"{conversation.Key.ConnectionId}:{conversation.Key.Sender}")" Initials="@Initials.From(conversation.Name)" Size="AvatarSize.Md" SubtleInDarkMode /></span>
         <div class="mobile-chat-header__identity">
             <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h1" Prose Class="mobile-chat-header__name" title="@conversation.Name">@conversation.Name</Typography>
-            <span class="mobile-chat-header__channel"><ChannelGlyph Channel="@(conversation.Channel ?? "unknown")" Compact ShowTitle="false" /><Typography TextStyle="TextStyle.Small12Medium">@ChannelLabel</Typography>
+            <span class="mobile-chat-header__channel"><ChannelGlyph Channel="@(conversation.Channel ?? "unknown")" Compact ShowTitle="false" />@if (!Busy) { <Typography TextStyle="TextStyle.Small12Medium">@ChannelLabel</Typography> } else { <span class="sr-only">@ChannelLabel</span> }
                 @if (NoteCount > 0)
-                { <span class="mobile-chat-header__notes" aria-hidden="true"><Typography TextStyle="TextStyle.Small12Medium">·</Typography><Icon Name="IconName.RiStickyNoteFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Semibold">@(NoteCount == 1 ? "1 note" : $"{NoteCount} notes")</Typography></span> }</span>
+                { <span class="mobile-chat-header__notes" aria-hidden="true"><Typography TextStyle="TextStyle.Small12Medium">·</Typography><Icon Name="IconName.RiStickyNoteFill" Size="IconSize.Sm" /><Typography TextStyle="TextStyle.Small12Semibold">@(NoteCount == 1 ? "1 note" : $"{NoteCount} notes")</Typography></span> }
+                @* As the web's header (designer, 13 December 2026): "Open task" only while the customer has a task that isn't
+                   done or cancelled; then the channel's mark alone names the channel, so the line fits. The reply window
+                   stays above the reply box on the phone, not here. *@
+                @if (OpenTask)
+                { <span class="mobile-chat-header__extra"><Typography TextStyle="TextStyle.Small12Medium" aria-hidden="true">·</Typography><Typography TextStyle="TextStyle.Small12Medium" Class="mobile-chat-header__task">Open task</Typography></span> }</span>
         </div>
         </div>
+        @* The chat's options, as the web's ⋯ (designer, 9 December 2026): the same glass as Back. *@
+        @if (OnOptions.HasDelegate)
+        { <Button Variant="ButtonVariant.Ghost" Class="mobile-chat-header__options" id="@OptionsId" aria-label="Chat options" aria-haspopup="menu" @onclick="OnOptions"><IconLeft><MobileGlass /><Icon Name="IconName.RiMore2Fill" /></IconLeft></Button> }
     }
     else if (Loading)
     {
@@ -44,6 +52,12 @@
     [Parameter] public string BackLabel { get; set; } = "Back to Inbox";
     [Parameter] public EventCallback OnDetails { get; set; }
     [Parameter] public int NoteCount { get; set; }
+    /// <summary>The ⋯ was tapped: open the chat's options (MobileChatOptions, anchored to <see cref="OptionsId"/>).</summary>
+    [Parameter] public EventCallback OnOptions { get; set; }
+    public const string OptionsId = "mobile-chat-options";
+    /// <summary>The customer has a task that isn't done or cancelled, at any stage.</summary>
+    [Parameter] public bool OpenTask { get; set; }
+    private bool Busy => OpenTask;
     private string NotesLabel => NoteCount switch { 0 => "", 1 => ", 1 note", _ => $", {NoteCount} notes" };
     private string ChannelLabel => Conversation?.Channel switch { "whatsapp" => "WhatsApp", "instagram" => "Instagram", "facebook" => "Facebook", "tiktok" => "TikTok", _ => "Messages" };
 }

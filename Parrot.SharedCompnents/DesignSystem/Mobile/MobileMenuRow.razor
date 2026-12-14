@@ -1,6 +1,6 @@
 @namespace Parrot.SharedComponents.DesignSystem.Mobile
 
-<div class="mobile-menu-row @(Selected ? "is-selected" : null) @Class">
+<div class="mobile-menu-row @(Selected ? "is-selected" : null) @(Destructive ? "is-destructive" : null) @Class">
     @if (!string.IsNullOrWhiteSpace(Href))
     {
         <NavLink href="@Href" class="mobile-menu-row__control" aria-label="@AriaLabel">@Content</NavLink>
@@ -26,6 +26,8 @@
     /// <summary>Off for a list of choices (a level, a sort): words and a tick, as a phone's own choice lists are.</summary>
     [Parameter] public bool ShowIcon { get; set; } = true;
     [Parameter] public bool Disabled { get; set; }
+    /// <summary>An action that deletes, removes or signs out: red, and no arrow, since it's an action, not a place.</summary>
+    [Parameter] public bool Destructive { get; set; }
     [Parameter] public EventCallback OnClick { get; set; }
     /// <summary>A page's own hook, such as a tint for the icon tile (the Add sheet's ways in, as the web's).</summary>
     [Parameter] public string? Class { get; set; }
@@ -39,6 +41,6 @@
         @* A choice shows a tick on the one chosen and nothing on the rest; only a row that goes somewhere has the arrow
            (notifications audit, 25 November 2026: an arrow on a choice read as "opens another screen"). *@
         @if (Selected) { <span class="mobile-menu-row__trailing is-chosen"><Icon Name="IconName.RiCheckFill" Size="IconSize.Sm" /></span> }
-        else if (!Selectable) { <span class="mobile-menu-row__trailing"><Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" /></span> }
+        else if (!Selectable && !Destructive) { <span class="mobile-menu-row__trailing"><Icon Name="IconName.RiArrowRightSLine" Size="IconSize.Sm" /></span> }
     </span>;
 }

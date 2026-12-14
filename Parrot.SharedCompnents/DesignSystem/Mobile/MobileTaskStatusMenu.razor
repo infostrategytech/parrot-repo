@@ -1,0 +1,36 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* A task's statuses, from a tap on its status in the list (designer, 13 December 2026, as ClickUp's list): its type's
+   own words, each with its colour, the current one ticked; an order's On its way and Ready for pickup sit under In
+   progress, as on the task page. A pick saves at once, with Undo. *@
+<div class="mobile-task-status-menu"><Popover Title="Status" Role="menu" Open="Open" OpenChanged="@(_ => OnClose.InvokeAsync())" AnchorId="@AnchorId" FocusMenu>
+    <Anchor><span aria-hidden="true"></span></Anchor>
+    <ChildContent>
+        @if (Item is { } task)
+        {
+            @foreach (var state in TaskBoardWords.MenuStates(task.Kind, task.Status, Extended))
+            {
+                var current = state;
+                var expired = Expired && current == task.Status;
+                <div class="@(TaskBoardWords.IsStep(current) ? "mobile-task-status-menu__step" : null)">
+                    <PopoverOption Label="@(expired ? "Expired" : TaskBoardWords.State(task.Kind, current))" Active="@(current == task.Status)"
+                                   OnSelect="@(() => OnPick.InvokeAsync(current))">
+                        <Leading><MobileTaskStatusDot Tone="@(expired ? StatusTone.Warning : TaskBoardWords.Tone(task.Kind, current))" Large /></Leading>
+                    </PopoverOption>
+                </div>
+            }
+        }
+    </ChildContent>
+</Popover></div>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    /// <summary>The status it opens under.</summary>
+    [Parameter] public string? AnchorId { get; set; }
+    [Parameter] public InboxCustomerTask? Item { get; set; }
+    /// <summary>The steps beyond the API's five (On its way, Ready for pickup, Confirmed), where the board keeps them.</summary>
+    [Parameter] public bool Extended { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+    private bool Expired => Item is { } task && TaskBoardWords.IsExpired(task, DateOnly.FromDateTime(DateTime.Now));
+}

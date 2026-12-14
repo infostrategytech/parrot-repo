@@ -1,0 +1,452 @@
+@attribute [Route(MobileRoutes.Wallet)]
+@layout MainLayout
+@implements IDisposable
+@using System.Globalization
+@inject IMobileWallet Wallet
+@inject IMobileShellData Shell
+@inject IMobileHaptics Haptics
+@inject ToastService Toasts
+@inject MobileHostState Host
+
+@* The wallet on the phone (designer, 9 December 2026: "bring wallet from the web into the app"), the web's Wallet for a
+   phone: the balance on the bold brand card (hidden at a tap of the eye), today and this month under it, the last seven
+   days as bars, then one list of every movement by day, with Money in, Money out and the links still waiting to be paid
+   as views of it. A row opens its details in a sheet, as a receipt. Payments confirm themselves, so "Check payment" is a
+   quiet way out on a waiting link, for the rare customer who says they paid. Under More, it keeps the whole screen. *@
+<PageTitle>@MobileBrand.PageTitle("Wallet")</PageTitle>
+
+<section class="mobile-wallet" aria-label="Wallet">
+    <header class="mobile-wallet__intro">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Wallet</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-wallet__muted">Money your customers paid through checkout links, confirmed automatically.</Typography>
+    </header>
+
+    @if (!Wallet.Available)
+    {
+        <EmptyState Glyph="IconName.RiBankCardFill" Title="The wallet isn’t available" Description="Open the wallet on the web for now." />
+    }
+    else if (_forbidden)
+    {
+        <EmptyState Glyph="IconName.RiLock2Fill" Title="Only the business owner can see the wallet" Description="Ask them if you need to know about a payment." />
+    }
+    else if (_balance is null && _error is not null)
+    {
+        <EmptyState Glyph="IconName.RiAlertFill" Title="Your wallet couldn’t be loaded" Description="Check your connection and try again.">
+            <Action><Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="() => LoadAsync()">Try again</Button></Action>
+        </EmptyState>
+    }
+    else if (_balance is not { } balance)
+    {
+        <div class="mobile-wallet__loading" aria-busy="true" aria-label="Getting your wallet">
+            <Skeleton Shape="SkeletonShape.Block" Height="220px" />
+            <Skeleton Shape="SkeletonShape.Block" Height="180px" Order="1" />
+            <Skeleton Shape="SkeletonShape.Block" Height="280px" Order="2" />
+        </div>
+    }
+    else
+    {
+        var today = Sum(day => day == Today);
+        var month = Sum(day => day.Year == Today.Year && day.Month == Today.Month);
+        var days = LastSevenDays();
+        var most = Math.Max(1m, days.Max(day => day.Sum));
+
+        @* The balance, bold, with the eye beside it; today and this month under a line. *@
+        <section class="mobile-wallet__card" aria-labelledby="mobile-wallet-balance">
+            <Typography TextStyle="TextStyle.Small12Semibold" As="p" Id="mobile-wallet-balance" Class="mobile-wallet__card-muted">Available balance</Typography>
+            <div class="mobile-wallet__balance-row">
+                <Typography TextStyle="TextStyle.HeadingH1Bold" As="p" Class="mobile-wallet__balance">@Shown(balance.Balance)</Typography>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="mobile-wallet__eye" aria-label="@(_hidden ? "Show balance" : "Hide balance")" aria-pressed="@(_hidden ? "true" : "false")" @onclick="ToggleHidden">
+                    <IconLeft><Icon Name="@(_hidden ? IconName.RiEyeOffFill : IconName.RiEyeFill)" Size="IconSize.Sm" /></IconLeft>
+                </Button>
+            </div>
+            @if (balance.UpdatedAt is { } moved)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="mobile-wallet__card-muted">@($"Last payment {MobileWalletWords.Ago(moved, DateTime.Now).ToLowerInvariant()}")</Typography>
+            }
+            <dl class="mobile-wallet__card-stats">
+                <div>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="mobile-wallet__card-muted">Today</Typography>
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dd">@($"+{Shown(today.Sum)}")</Typography>
+                </div>
+                <div>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="mobile-wallet__card-muted">@Today.ToString("MMMM", CultureInfo.InvariantCulture)</Typography>
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dd">@($"+{Shown(month.Sum)}")</Typography>
+                </div>
+                <div>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="mobile-wallet__card-muted">Payments</Typography>
+                    <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dd">@month.Count</Typography>
+                </div>
+            </dl>
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Class="mobile-wallet__card-note">
+                <Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /> Withdrawals to your bank are coming soon.
+            </Typography>
+        </section>
+
+        @* The last seven days, a bar a day, today's in the brand colour. *@
+        <section class="mobile-wallet__panel" aria-labelledby="mobile-wallet-week">
+            <div class="mobile-wallet__week-head">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="mobile-wallet-week">Money in, last 7 days</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="p" Class="mobile-wallet__figure">@Shown(days.Sum(day => day.Sum))</Typography>
+            </div>
+            <ol class="mobile-wallet__bars" aria-label="Money in each day">
+                @foreach (var day in days)
+                {
+                    <li class="@($"mobile-wallet__bar{(day.Day == Today ? " is-today" : null)}")">
+                        <span class="mobile-wallet__bar-fill" style="@($"--ds-wallet-bar: {(_hidden || day.Sum == 0 ? 0.04m : day.Sum / most).ToString("0.###", CultureInfo.InvariantCulture)}")"></span>
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-wallet__muted">@(day.Day == Today ? "Today" : day.Day.ToString("ddd", CultureInfo.InvariantCulture))</Typography>
+                        <span class="sr-only">@(_hidden ? "Amount hidden" : Money(day.Sum))</span>
+                    </li>
+                }
+            </ol>
+        </section>
+
+        @* Every movement, and the links still waiting to be paid, in one list. *@
+        <section class="mobile-wallet__panel" aria-labelledby="mobile-wallet-activity">
+            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="mobile-wallet-activity">Transactions</Typography>
+            <MobileScopeTabs Label="Show">
+                <Tab Selected="@(_view == "")" OnClick="@(() => ShowAsync(""))"><Typography TextStyle="TextStyle.BodySmallMedium">All</Typography></Tab>
+                <Tab Selected="@(_view == "Credit")" OnClick="@(() => ShowAsync("Credit"))"><Typography TextStyle="TextStyle.BodySmallMedium">Money in</Typography></Tab>
+                <Tab Selected="@(_view == "Debit")" OnClick="@(() => ShowAsync("Debit"))"><Typography TextStyle="TextStyle.BodySmallMedium">Money out</Typography></Tab>
+                <Tab Selected="@(_view == WaitingView)" OnClick="@(() => ShowAsync(WaitingView))"><Typography TextStyle="TextStyle.BodySmallMedium">@(Waiting.Count == 0 ? "Waiting" : $"Waiting · {Waiting.Count}")</Typography></Tab>
+            </MobileScopeTabs>
+
+            @if (_view == WaitingView)
+            {
+                @if (_linksError is not null)
+                {
+                    <InlineError Message="@_linksError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="LoadLinksAsync">Try again</Button></Action></InlineError>
+                }
+                else if (Waiting.Count == 0)
+                {
+                    <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiTimeFill" Title="No links waiting to be paid" Description="Checkout links your agents send show here until the customer pays." />
+                }
+                else
+                {
+                    <ul class="mobile-wallet__rows" aria-label="Checkout links waiting to be paid">
+                        @foreach (var link in Waiting)
+                        {
+                            var current = link;
+                            var who = WhoOf(link);
+                            <li @key="link.OrderId">
+                                <RowButton Class="mobile-wallet__row" OnClick="() => Open(current)" aria-label="@($"{who}, {Money(link.Total, link.Currency)}, waiting to be paid. Open details")">
+                                    <span class="mobile-wallet__mark is-waiting" aria-hidden="true"><Icon Name="IconName.RiTimeFill" Size="IconSize.Sm" /></span>
+                                    <span class="mobile-wallet__row-words">
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@who</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-wallet__muted">@link.Items</Typography>
+                                    </span>
+                                    <span class="mobile-wallet__row-end">
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@Money(link.Total, link.Currency)</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-wallet__waiting">@(link.PaymentStartedAt is { } started ? $"Started paying {MobileWalletWords.Ago(started, DateTime.Now).ToLowerInvariant()}" : $"Sent {MobileWalletWords.Ago(link.CreatedAt, DateTime.Now).ToLowerInvariant()}")</Typography>
+                                    </span>
+                                </RowButton>
+                            </li>
+                        }
+                    </ul>
+                }
+            }
+            else if (_entriesError is not null && _entries is null)
+            {
+                <InlineError Message="@_entriesError"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => LoadEntriesAsync()">Try again</Button></Action></InlineError>
+            }
+            else if (_entries is null)
+            {
+                <MobileRowSkeleton Label="Getting your transactions" Count="4" Lines="2" />
+            }
+            else if (_entries.Count == 0)
+            {
+                <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiBankCardFill" Title="@(_view == "Debit" ? "No money out yet" : "No money has come in yet")"
+                            Description="When a customer pays through a checkout link your agent sent, it shows here." />
+            }
+            else
+            {
+                @* A day's name in small plain words, then its movements: a bank statement, as Wise and Revolut. *@
+                <div class="@($"mobile-wallet__list{(_refreshing ? " is-busy" : null)}")">
+                    @foreach (var group in _entries.GroupBy(entry => MobileWalletWords.Day(entry.CreatedAt)))
+                    {
+                        <Typography TextStyle="TextStyle.Small12Semibold" As="h3" Class="mobile-wallet__day">@MobileWalletWords.DayName(group.Key, Today)</Typography>
+                        <ul class="mobile-wallet__rows">
+                            @foreach (var entry in group)
+                            {
+                                var current = entry;
+                                var (who, what) = MobileWalletWords.Split(entry.Description);
+                                <li @key="entry.Id">
+                                    <RowButton Class="mobile-wallet__row" OnClick="() => Open(current)" aria-label="@($"{who}, {Signed(entry)}{(entry.Failed ? ", payment failed" : null)}. Open details")">
+                                        <span class="@($"mobile-wallet__mark {Mark(entry)}")" aria-hidden="true"><Icon Name="IconName.RiArrowRightLine" Size="IconSize.Sm" /></span>
+                                        <span class="mobile-wallet__row-words">
+                                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@who</Typography>
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-wallet__muted">@what</Typography>
+                                        </span>
+                                        <span class="mobile-wallet__row-end">
+                                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="@AmountClass(entry)">@Signed(entry)</Typography>
+                                            @if (entry.Failed)
+                                            {
+                                                <StatusBadge Tone="StatusTone.Danger">Failed</StatusBadge>
+                                            }
+                                            else
+                                            {
+                                                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="mobile-wallet__muted">@MobileWalletWords.Time(entry.CreatedAt)</Typography>
+                                            }
+                                        </span>
+                                    </RowButton>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+                @if (_entries.Count < _total)
+                {
+                    <div class="mobile-wallet__more">
+                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_more" @onclick="MoreAsync">Show more</Button>
+                    </div>
+                }
+            }
+        </section>
+    }
+</section>
+
+<SectionContent SectionName="mobile-overlay">
+    @* A movement's details, as a receipt; a waiting link's, with the quiet way to check it. One sheet, reshaped. *@
+    <MobileSheet Open="@(_open is not null || _openLink is not null)" Title="@(_openLink is not null ? "Waiting to be paid" : "Transaction details")"
+                 View="@(_openLink is not null ? "link" : "entry")" OnClose="CloseSheet" Footer="@(_openLink is not null ? LinkFooter : null)">
+        @if (_openLink is { } link)
+        {
+            var who = WhoOf(link);
+            <div class="mobile-wallet-detail">
+                <div class="mobile-wallet-detail__hero">
+                    <span class="mobile-wallet__mark is-large is-waiting" aria-hidden="true"><Icon Name="IconName.RiTimeFill" Size="IconSize.Md" /></span>
+                    <Typography TextStyle="TextStyle.HeadingH2Bold" As="p">@Money(link.Total, link.Currency)</Typography>
+                    <StatusBadge Tone="StatusTone.Warning">Waiting to be paid</StatusBadge>
+                </div>
+                <dl class="mobile-wallet-detail__facts">
+                    @Fact("Customer", who)
+                    @Fact("For", link.Items)
+                    @Fact("Link sent", MobileWalletWords.When(link.CreatedAt))
+                    @if (link.PaymentStartedAt is { } started) { @Fact("Started paying", MobileWalletWords.When(started)) }
+                    @Fact("Reference", link.Reference, mono: true)
+                </dl>
+                @if (_checkError is not null) { <InlineError Message="@_checkError" /> }
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-wallet__muted">@($"Payments are confirmed automatically. If {who} says they’ve paid and it isn’t here, check it.")</Typography>
+            </div>
+        }
+        else if (_open is { } entry)
+        {
+            var (who, what) = MobileWalletWords.Split(entry.Description);
+            <div class="mobile-wallet-detail">
+                <div class="mobile-wallet-detail__hero">
+                    <span class="@($"mobile-wallet__mark is-large {Mark(entry)}")" aria-hidden="true"><Icon Name="IconName.RiArrowRightLine" Size="IconSize.Md" /></span>
+                    <Typography TextStyle="TextStyle.HeadingH2Bold" As="p" Class="@AmountClass(entry)">@Signed(entry)</Typography>
+                    <StatusBadge Tone="@(entry.Failed ? StatusTone.Danger : StatusTone.Success)">@(entry.Failed ? "Failed" : "Successful")</StatusBadge>
+                    @if (entry.Failed)
+                    {
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-wallet__muted">This payment didn’t go through, so your balance didn’t change.</Typography>
+                    }
+                </div>
+                <dl class="mobile-wallet-detail__facts">
+                    @Fact(entry.IsCredit ? "From" : "To", who)
+                    @Fact("For", what)
+                    @Fact("Type", MobileWalletWords.Kind(entry.Kind))
+                    @Fact("Date", MobileWalletWords.When(entry.CreatedAt))
+                    @Fact("Reference", entry.Reference, mono: true)
+                    @Fact("Accelerate reference", entry.ProviderTransactionId, mono: true)
+                    @Fact("Confirmed by", entry.ByName)
+                    @if (!entry.Failed) { @Fact("Balance after", Money(entry.BalanceAfter, entry.Currency)) }
+                </dl>
+            </div>
+        }
+    </MobileSheet>
+</SectionContent>
+
+@code {
+    private const string WaitingView = "waiting";
+    private const int PageSize = 20;
+
+    private MobileWalletBalance? _balance;
+    private IReadOnlyList<MobileWalletEntry> _credits = [];
+    private List<MobileWalletEntry>? _entries;
+    private IReadOnlyList<MobileWalletLink> _links = [];
+    private int _total, _page = 1;
+    private string _view = "";
+    private bool _forbidden, _refreshing, _more, _checking, _disposed;
+    private string? _error, _entriesError, _linksError, _checkError;
+    private MobileWalletEntry? _open;
+    private MobileWalletLink? _openLink;
+    private string _workspace = "";
+    private readonly CancellationTokenSource _life = new();
+
+    // Hidden at a tap, as banking apps do, for an owner checking it with someone beside them; kept while the app is open.
+    private static bool _hidden;
+
+    // The last read, per workspace, for this run of the app: coming back shows it at once while a fresh one runs.
+    private sealed record Kept(MobileWalletBalance Balance, IReadOnlyList<MobileWalletEntry> Credits, List<MobileWalletEntry> Entries, int Total, IReadOnlyList<MobileWalletLink> Links);
+    private static (string Workspace, Kept Wallet)? _kept;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
+    private IReadOnlyList<MobileWalletLink> Waiting => _links.Where(link => link.Waiting).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Host.BackRequested += BackRequested;
+        if (!Wallet.Available) return;
+        try { _workspace = (await Shell.ReadWorkspaceIdentityAsync(_life.Token)).WorkspaceId; }
+        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException or HttpRequestException) { }
+        if (_kept is { } kept && kept.Workspace == _workspace)
+        {
+            (_balance, _credits, _entries, _total, _links) = (kept.Wallet.Balance, kept.Wallet.Credits, kept.Wallet.Entries.ToList(), kept.Wallet.Total, kept.Wallet.Links);
+        }
+        await LoadAsync();
+    }
+
+    // Everything side by side: the balance, the month's payments (for today, the month and the week), the first page of
+    // the list and the links waiting. A list or the links failing never hides the balance.
+    private async Task LoadAsync()
+    {
+        _error = null; _forbidden = false;
+        var token = _life.Token;
+        try
+        {
+            var balanceRead = Wallet.ReadAsync(token);
+            var creditsRead = Wallet.EntriesAsync(1, 100, "Credit", "Success", token);
+            var entriesRead = Wallet.EntriesAsync(1, PageSize, null, null, token);
+            var linksRead = ReadLinksAsync(token);
+            await Task.WhenAll(balanceRead, creditsRead);
+            _balance = await balanceRead;
+            _credits = (await creditsRead).Items;
+            try
+            {
+                var entries = await entriesRead;
+                if (_view is "" or WaitingView) { _entries = entries.Items.ToList(); _total = entries.Total; _page = 1; }
+                _entriesError = null;
+            }
+            catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException) { _entriesError = "Your transactions couldn’t be loaded."; }
+            await linksRead;
+            if (_entries is not null && _view == "") _kept = (_workspace, new(_balance, _credits, _entries.ToList(), _total, _links));
+        }
+        catch (MobileWalletForbiddenException) { _forbidden = true; }
+        catch (OperationCanceledException) when (_disposed) { return; }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            if (_balance is null) _error = "Your wallet couldn’t be loaded.";
+        }
+        if (!_disposed) StateHasChanged();
+    }
+
+    private async Task ReadLinksAsync(CancellationToken token)
+    {
+        try { _links = await Wallet.LinksAsync(token); _linksError = null; }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or MobileWalletForbiddenException) { _linksError = "Checkout links couldn’t be loaded."; }
+    }
+
+    private async Task LoadLinksAsync() { await ReadLinksAsync(_life.Token); StateHasChanged(); }
+
+    private async Task LoadEntriesAsync(bool append = false)
+    {
+        if (_view == WaitingView) return;
+        _entriesError = null;
+        if (!append) _refreshing = true;
+        try
+        {
+            var page = await Wallet.EntriesAsync(append ? _page + 1 : 1, PageSize, _view.Length == 0 ? null : _view, null, _life.Token);
+            if (append) { _entries?.AddRange(page.Items.Where(item => _entries.All(seen => seen.Id != item.Id))); _page++; }
+            else { _entries = page.Items.ToList(); _page = 1; }
+            _total = page.Total;
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException && !_disposed)
+        {
+            if (append) Toasts.ShowError("More transactions couldn’t be loaded. Try again.");
+            else _entriesError = "Your transactions couldn’t be loaded.";
+        }
+        finally { _refreshing = false; }
+    }
+
+    private async Task ShowAsync(string view)
+    {
+        if (view == _view) return;
+        Haptics.Play(MobileHaptic.Tick);
+        _view = view;
+        await LoadEntriesAsync();
+    }
+
+    private async Task MoreAsync()
+    {
+        if (_more) return;
+        _more = true;
+        try { await LoadEntriesAsync(append: true); }
+        finally { _more = false; }
+    }
+
+    private void ToggleHidden()
+    {
+        Haptics.Play(MobileHaptic.Tick);
+        _hidden = !_hidden;
+    }
+
+    private void Open(MobileWalletEntry entry) { _openLink = null; _checkError = null; _open = entry; }
+    private void Open(MobileWalletLink link) { _open = null; _checkError = null; _openLink = link; }
+    private void CloseSheet() { if (_checking) return; _open = null; _openLink = null; }
+
+    // Android Back closes an open sheet first, as everywhere else in the app.
+    private bool BackRequested()
+    {
+        if (_open is null && _openLink is null) return false;
+        _ = InvokeAsync(() => { CloseSheet(); StateHasChanged(); });
+        return true;
+    }
+
+    private RenderFragment LinkFooter => @<Button Variant="ButtonVariant.Secondary" FullWidth Busy="_checking" @onclick="CheckAsync">Check payment</Button>;
+
+    // Asks the payment provider whether the customer paid; if they did, it joins the balance and the list.
+    private async Task CheckAsync()
+    {
+        if (_openLink is not { } link || _checking) return;
+        _checking = true; _checkError = null;
+        try
+        {
+            var answer = await Wallet.CheckAsync(link.OrderId, _life.Token);
+            _openLink = null;
+            Haptics.Play(answer.Paid ? MobileHaptic.Success : MobileHaptic.Tick);
+            Toasts.Show(answer.Message, answer.Paid ? ToastStatus.Success : ToastStatus.Info);
+            if (answer.Paid)
+            {
+                if (Waiting.Count <= 1 && _view == WaitingView) _view = "";
+                await LoadAsync();
+            }
+        }
+        catch (MobileWalletRefusedException error) { _checkError = error.Message; }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException && !_disposed)
+        { _checkError = "The payment couldn’t be checked. Try again."; }
+        finally { _checking = false; }
+    }
+
+    private RenderFragment Fact(string label, string? value, bool mono = false) => __builder =>
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        <div class="mobile-wallet-detail__fact">
+            <Typography TextStyle="TextStyle.Small12Medium" As="dt" Class="mobile-wallet__muted">@label</Typography>
+            <Typography TextStyle="TextStyle.BodySmallSemibold" As="dd" Class="@(mono ? "mobile-wallet-detail__ref" : null)">@value</Typography>
+        </div>
+    };
+
+    private string Money(decimal amount, string? currency = null) => MobileWalletWords.Money(amount, currency ?? _balance?.Currency);
+    private string Shown(decimal amount) => _hidden ? $"{CurrencyAmount.Symbol(_balance?.Currency)} •••••" : Money(amount);
+    private string Signed(MobileWalletEntry entry) => (entry.IsCredit ? "+" : "−") + Money(entry.Amount, entry.Currency);
+    private static string? AmountClass(MobileWalletEntry entry) => entry.Failed ? "mobile-wallet__void" : entry.IsCredit ? "mobile-wallet__in" : null;
+    private static string Mark(MobileWalletEntry entry) => entry.Failed ? "is-failed" : entry.IsCredit ? "is-in" : "is-out";
+    private static string WhoOf(MobileWalletLink link) => string.IsNullOrWhiteSpace(link.CustomerName) ? "A customer" : link.CustomerName;
+
+    private (decimal Sum, int Count) Sum(Func<DateOnly, bool> on)
+    {
+        var picked = _credits.Where(entry => on(MobileWalletWords.Day(entry.CreatedAt))).ToList();
+        return (picked.Sum(entry => entry.Amount), picked.Count);
+    }
+
+    private IReadOnlyList<(DateOnly Day, decimal Sum)> LastSevenDays() =>
+        Enumerable.Range(0, 7).Select(back => Today.AddDays(back - 6)).Select(day => (day, Sum(on => on == day).Sum)).ToList();
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Host.BackRequested -= BackRequested;
+        _life.Cancel();
+        _life.Dispose();
+    }
+}

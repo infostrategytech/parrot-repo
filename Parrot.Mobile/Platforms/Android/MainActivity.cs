@@ -86,6 +86,9 @@ namespace Parrot.Mobile
             public override void HandleOnBackPressed()
             {
                 if (host.TryHandleBack()) return;
+                // The first screen: close the app as Android does for every app's home (kept in memory, so it reopens
+                // at once). The web view's history would step back into old pages instead (designer, 13 December 2026).
+                if (host.ExitsOnBack) { activity.MoveTaskToBack(true); return; }
                 // Fall through to the framework only when the shell has no
                 // action. Temporarily disable ourselves to avoid recursion.
                 Enabled = false;

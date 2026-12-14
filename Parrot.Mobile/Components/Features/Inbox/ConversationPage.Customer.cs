@@ -80,7 +80,9 @@ public partial class ConversationPage
     private InboxPlatformLink? WindowLink => _customer?.PlatformLink is { IsSafe: true } known ? known
         : _thread is { } thread && InboxPlatformLink.For(thread.Conversation.Channel, thread.Conversation.Key.Sender) is { IsSafe: true } link ? link : null;
     private string WindowPlatform => WindowLink?.Platform ?? _thread?.Conversation.Channel switch { "whatsapp" => "WhatsApp", "facebook" => "Messenger", "instagram" => "Instagram", "tiktok" => "TikTok", _ => "the channel" };
-    private void ReplyWindowJustClosed() { _takeoverOpen = false; _returnOpen = false; _toolsOpen = false; }
+    private void ReplyWindowJustClosed() { _takeoverOpen = false; _returnOpen = false; _toolsOpen = false; StateHasChanged(); }
+    // "Open task" in the header (as the web's): any task of this customer's that isn't done or cancelled, at any stage.
+    private bool HasOpenTask => _customer?.Tasks.Any(task => task.Status is not ("Done" or "Cancelled") && task.Kind != "Question") == true;
     private async Task OpenWindowLinkAsync()
     {
         if (WindowLink is not { } link) return;
@@ -124,6 +126,8 @@ public partial class ConversationPage
         StateHasChanged();
     }
     private void CancelReply() { if (_draft is { Sending: false }) _draft.ReplyTo = null; }
+    /// <summary>The message a search result opened the chat at, jumped to once the thread is drawn.</summary>
+    private string? _searchJump;
     private async Task JumpToQuoteAsync(string id)
     {
         if (_binding is null || _jumpLoading) return;

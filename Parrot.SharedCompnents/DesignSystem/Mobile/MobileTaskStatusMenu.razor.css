@@ -1,0 +1,7 @@
+/* Gaps in the token set: a menu as narrow as its short choices (as MobileSelectRow's), and room for a status dot. */
+.mobile-task-status-menu { --ds-task-status-menu: 224px; --ds-task-status-mark: 16px; }
+.mobile-task-status-menu ::deep .ds-popover { --ds-popover-panel: var(--ds-task-status-menu); }
+/* The dot alone, as on the task page: no grey well around it. */
+.mobile-task-status-menu ::deep .popover-option__leading { width: var(--ds-task-status-mark); background: transparent; }
+/* An order's steps of In progress, indented under it. */
+.mobile-task-status-menu__step { padding-inline-start: var(--spacing-lg); }

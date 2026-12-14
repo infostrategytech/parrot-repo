@@ -5,6 +5,8 @@
     display: grid; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-xl) calc(var(--spacing-3xl) * 3); align-content: start;
 }
 .agents__intro { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
+/* The title with Create agent opposite it, as Products has Select. */
+.agents__title { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); min-height: var(--spacing-4xl); }
 ::deep .agents__muted { color: var(--colors-text-muted); }
 .agents ::deep .agents__chevron { flex: none; color: var(--colors-icon-muted); }
 

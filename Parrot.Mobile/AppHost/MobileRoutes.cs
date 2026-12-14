@@ -26,6 +26,9 @@ public static class MobileRoutes
     public const string InboxThread = "/dashboard/inbox/thread";
     public static string Thread(Guid connectionId, string sender) =>
         $"{InboxThread}?connection={connectionId:D}&sender={Uri.EscapeDataString(sender)}";
+    /// <summary>A chat opened at one of its messages (a search result, as the web's, 13 December 2026).</summary>
+    public static string Thread(Guid connectionId, string sender, string? messageId) => messageId is { Length: > 0 }
+        ? $"{Thread(connectionId, sender)}&message={Uri.EscapeDataString(messageId)}" : Thread(connectionId, sender);
     public const string Tasks = "/dashboard/tasks";
     /// <summary>One task, as its own page one level under Tasks (designer, 19 November 2026).</summary>
     public const string TaskDetail = "/dashboard/tasks/task";
@@ -46,6 +49,10 @@ public static class MobileRoutes
     public static string AgentSetting(string page, string id) => $"{page}?id={Uri.EscapeDataString(id)}";
     /// <summary>Creating an agent (the web's address): its main job, then its name, look and where it answers; saved as a draft.</summary>
     public const string AgentCreate = Agents + "/new-agent";
+    /// <summary>One of the settings every agent shares, a page of its own one level under Agents (designer, 13 December
+    /// 2026, as the web's Settings tab): "voice", "first-message", "avoid" or "fallback".</summary>
+    public const string AgentsSetting = Agents + "/settings";
+    public static string SharedSetting(string key) => $"{AgentsSetting}?setting={Uri.EscapeDataString(key)}";
     public const string Knowledge = "/dashboard/knowledge";
     /// <summary>Checking what was found, one card at a time (the web's review deck), one level under Knowledge.</summary>
     public const string KnowledgeCheck = "/dashboard/knowledge/check";
@@ -78,6 +85,8 @@ public static class MobileRoutes
     public const string CustomerImport = "/dashboard/customers/import";
     public static string ImportCustomersFrom(string from) => $"{CustomerImport}?from={Uri.EscapeDataString(from)}";
     public const string Insights = "/dashboard/insights";
+    /// <summary>The business's money (the web's address): balance, the week, every movement and the links waiting to be paid.</summary>
+    public const string Wallet = "/dashboard/wallet";
     public const string Settings = "/dashboard/settings";
     public const string Profile = Settings + "/profile";
     public const string ProfileEmail = Profile + "/email";

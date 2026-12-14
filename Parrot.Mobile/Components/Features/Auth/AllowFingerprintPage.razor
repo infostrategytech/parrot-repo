@@ -13,15 +13,22 @@
    work before it's needed. Not now goes straight in; Sign-in & security can turn it on later. *@
 <PageTitle>@MobileBrand.PageTitle("Log in with your fingerprint")</PageTitle>
 
+@* Laid out as a setup screen in the big apps (designer, 9 December 2026, after Grey's two-step setup): a picture, a large
+   title and one line, what it gives you, then the action at the foot. The picture is one of our characters wearing a
+   fingerprint, which scans while the phone asks and cheers when it matches. *@
 <AuthScreen Busy="_busy">
+    <Hero><FingerprintFriend Phase="_phase" /></Hero>
     <Title>Log in with your fingerprint</Title>
-    <Description>Next time, skip typing your password.</Description>
+    <Description>Next time, one touch instead of your password.</Description>
     <ChildContent>
-        <AuthReasons Items="Reasons" Label="With fingerprint log-in" Note="Your fingerprint stays on this phone. yára never sees it." />
+        <AuthReasons Items="Reasons" Label="With fingerprint log-in" Note="Turn it off anytime in Sign-in & security." />
         @if (_message is not null) { <InlineError Message="@_message" /> }
     </ChildContent>
     <Footer>
-        <Button Size="ButtonSize.Large" Busy="_busy" disabled="@_busy" @onclick="TurnOnAsync">Turn on</Button>
+        <Button Size="ButtonSize.Large" Busy="_busy" disabled="@_busy" @onclick="TurnOnAsync">
+            <IconLeft><Icon Name="IconName.RiFingerprintFill" Size="IconSize.Md" /></IconLeft>
+            <ChildContent>Use my fingerprint</ChildContent>
+        </Button>
         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Large" disabled="@_busy" @onclick="NotNow">Not now</Button>
     </Footer>
 </AuthScreen>
@@ -29,13 +36,14 @@
 @code {
     private static readonly (IconName Glyph, string Words)[] Reasons =
     [
-        (IconName.RiFingerprintFill, "Touch the sensor to log in"),
+        (IconName.RiFlashlightFill, "Logged in with one touch"),
+        (IconName.RiShieldCheckFill, "Your fingerprint never leaves this phone"),
         (IconName.RiLock2Fill, "Your password still works too"),
-        (IconName.RiShieldCheckFill, "Turn it off in Sign-in & security"),
     ];
 
     private readonly CancellationTokenSource _life = new();
     private bool _busy;
+    private FingerprintPhase _phase;
     private string? _message;
 
     protected override void OnInitialized()
@@ -49,25 +57,32 @@
         if (Returning.Account is not { } account) { Continue(); return; }
         _busy = true;
         _message = null;
+        _phase = FingerprintPhase.Scanning;
         try
         {
             var result = await Biometrics.AuthenticateAsync("Turn on fingerprint log-in", "Touch the sensor to confirm it’s you", _life.Token);
-            if (result is MobileBiometricResult.Cancelled or MobileBiometricResult.UsePassword) return;
+            if (result is MobileBiometricResult.Cancelled or MobileBiometricResult.UsePassword) { _phase = FingerprintPhase.Waiting; return; }
             if (result != MobileBiometricResult.Passed)
             {
+                _phase = FingerprintPhase.Failed;
                 _message = result == MobileBiometricResult.Locked ? "Too many tries. Try again later from Sign-in & security." : "Your fingerprint couldn’t be checked. Try again.";
                 return;
             }
             if (!await DeviceSignIn.RegisterAsync(account.Email, _life.Token))
             {
+                _phase = FingerprintPhase.Waiting;
                 _message = "We couldn’t turn it on. Check your connection and try again.";
                 return;
             }
             Returning.SetFingerprint(true);
+            // A moment to see it match before going in.
+            _phase = FingerprintPhase.Passed;
+            StateHasChanged();
+            await Task.Delay(900, _life.Token);
             Continue();
         }
         catch (OperationCanceledException) { }
-        catch (HttpRequestException) { _message = "We couldn’t turn it on. Check your connection and try again."; }
+        catch (HttpRequestException) { _phase = FingerprintPhase.Waiting; _message = "We couldn’t turn it on. Check your connection and try again."; }
         finally { _busy = false; }
     }
 

@@ -28,7 +28,7 @@
                 <MobileMenuRow Label="Choose from gallery" Glyph="IconName.RiImageFill" OnClick="@(() => PickAsync(InboxFileSource.Photos))" />
                 @if (_logo is not null)
                 {
-                    <MobileMenuRow Label="Remove logo" Glyph="IconName.RiDeleteBin6Fill" OnClick="RemoveLogo" />
+                    <MobileMenuRow Label="Remove logo" Glyph="IconName.RiDeleteBin6Fill" Destructive OnClick="RemoveLogo" />
                 }
             </div>
         }
@@ -95,7 +95,7 @@
             }
             else if (Session.NeedsWorkspaceSetup)
             {
-                <Button Variant="ButtonVariant.Ghost" FullWidth disabled="@_busy" @onclick="SignOut">Sign out</Button>
+                <Button Variant="ButtonVariant.Ghost" Destructive FullWidth disabled="@_busy" @onclick="SignOut">Sign out</Button>
             }
         }
     </Footer>

@@ -53,7 +53,7 @@
                         <span class="mobile-channels__copy">
                             <span class="mobile-channels__name">
                                 <Typography TextStyle="TextStyle.BodyDefaultSemibold">@current.Name</Typography>
-                                @if (!Connections.CanSetUp)
+                                @if (!Connections.CanSetUp || current.Status is ChannelStatus.Disconnected or ChannelStatus.NeedsAttention)
                                 {
                                     <StatusBadge Tone="@LiveTone(current)">@LiveStatus(current)</StatusBadge>
                                 }
@@ -172,7 +172,13 @@
         if (!Connections.Available) { _loading = false; return; }
         _error = false;
         _loading = true;
-        try { _channels = await Connections.ListAsync(_life.Token); }
+        try
+        {
+            _channels = await Connections.ListAsync(_life.Token);
+            if (MobileOverviewPreview.Enabled && Host.ShowOverviewConcept && Host.OverviewScenario == "reconnect"
+                && Host.OverviewBackFor(MobileRoutes.Channels) is not null)
+                _channels = _channels.Select(MobileOverviewPreview.PreviewConnection).ToArray();
+        }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or UnauthorizedAccessException) { _error = true; }
         finally { _loading = false; }
@@ -184,6 +190,7 @@
     /// <summary>The one most useful line: which account is live, what's left, or what the channel does.</summary>
     private string Line(BusinessChannel channel) =>
         !Connections.CanSetUp ? channel.AccountName ?? channel.Description
+        : channel.Status == ChannelStatus.Disconnected ? "Reconnect to resume replies."
         : channel.Status == ChannelStatus.Connected ? ChannelRoutes.KeepTogether(channel.AccountName ?? "Connected")
         : Waiting(channel) ? "Only the test message is left"
         // Not connected: what it does, in the web card's words (designer, 24 November 2026). What it needs is said on
@@ -240,7 +247,7 @@
             <Button @onclick="Resume">Continue setup</Button>
         </div>,
         "manage" when _sheet is { } managing && Connections.CanDisconnect(managing) =>
-            @<Button Variant="ButtonVariant.Secondary" FullWidth @onclick="AskToDisconnect">Disconnect</Button>,
+            @<Button Variant="ButtonVariant.Secondary" Destructive FullWidth @onclick="AskToDisconnect">Disconnect</Button>,
         "disconnect" when _disconnectError is not null =>
             @<Button Variant="ButtonVariant.Secondary" FullWidth @onclick="RefreshAfterDisconnect">Check status</Button>,
         "disconnect" => @<div class="mobile-channels__footer">

@@ -1,0 +1,91 @@
+/* The Overview, to-do first: the page canvas with white cards, as Agents (48/16/20 rhythm). */
+.overview-home {
+    --ds-overview-out: cubic-bezier(0.23, 1, 0.32, 1);
+    /* Gaps in the token set: the step mark and its ring; the loading shapes' heights. */
+    --ds-overview-mark: 28px; --ds-overview-ring: 2px; --ds-overview-needs: 248px; --ds-overview-today: 196px;
+    min-height: 100%; display: grid; align-content: start; gap: var(--spacing-xl);
+    padding: var(--spacing-xs) var(--spacing-xl) calc(var(--spacing-3xl) * 3);
+}
+::deep .overview-home__muted { color: var(--colors-text-muted); }
+.overview-home__amber { color: var(--colors-feedback-warning-text); }
+::deep .overview-home__clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.overview-home__intro { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
+.overview-home__loading { display: grid; gap: var(--spacing-xl); }
+.overview-home__words { flex: 1; min-width: 0; display: grid; gap: var(--spacing-2xs); }
+
+/* Icon tiles, one colour per meaning; the muted tints, since the subtle ones vanish on white in light mode. */
+.overview-home__icon { flex: none; display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-lg); }
+.overview-home__icon.is-amber { color: var(--colors-feedback-warning-text); background: var(--colors-accent-amber-muted); }
+.overview-home__icon.is-violet { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-muted); }
+.overview-home__icon.is-green { color: var(--colors-accent-emerald-text); background: var(--colors-accent-emerald-muted); }
+.overview-home__icon.is-brand { color: var(--colors-icon-brand); background: var(--colors-accent-brand-muted); }
+.overview-home__icon.is-red { color: var(--colors-icon-destructive); background: var(--colors-feedback-destructive-subtle); }
+
+/* ── What needs you: a row to act on; how long it has waited; the one action on the right. ── */
+.overview-home ::deep .overview-home__need {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--spacing-md);
+    width: 100%; padding: var(--spacing-md); border-radius: var(--radius-radius-lg); color: var(--colors-text-primary); text-align: start;
+}
+.overview-home__waited { display: inline-flex; align-items: center; gap: var(--spacing-xs); margin-block-start: var(--spacing-2xs); }
+.overview-home ::deep .overview-home__action {
+    align-self: center; padding: var(--spacing-xs) var(--spacing-md); border-radius: var(--radius-radius-full);
+    color: var(--colors-text-primary); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+
+/* ── Today: money first and louder (the figure is a heading), then the plan and the AI as rows. ── */
+.overview-home ::deep .overview-home__money {
+    display: flex; align-items: center; gap: var(--spacing-md); width: 100%; padding: var(--spacing-md);
+    border-radius: var(--radius-radius-lg); color: var(--colors-text-primary); text-align: start;
+}
+.overview-home ::deep .overview-home__chevron { flex: none; color: var(--colors-icon-muted); }
+
+/* ── Setting up: three steps, the one to do now says more. ── */
+.overview-home__steps { display: grid; gap: var(--spacing-xl); margin: 0; padding: 0; list-style: none; }
+.overview-home__step { display: grid; grid-template-columns: var(--ds-overview-mark) minmax(0, 1fr); align-items: center; gap: var(--spacing-sm) var(--spacing-md); }
+.overview-home__step ::deep .overview-home__step-detail, .overview-home__step ::deep .overview-home__step-action { grid-column: 2; }
+.overview-home__step ::deep .overview-home__step-action { justify-self: start; }
+.overview-home__step.is-later ::deep .overview-home__step-title { color: var(--colors-text-muted); }
+.overview-home__step.is-done ::deep .overview-home__step-title { color: var(--colors-text-secondary); }
+.overview-home__step-mark {
+    display: grid; place-items: center; width: var(--ds-overview-mark); height: var(--ds-overview-mark); border-radius: var(--radius-radius-full);
+    color: var(--colors-text-muted); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.overview-home__step.is-now .overview-home__step-mark { color: var(--colors-accent-brand-text); background: var(--colors-accent-brand-subtle); box-shadow: inset 0 0 0 var(--ds-overview-ring) var(--colors-accent-brand-text); }
+.overview-home__step.is-done .overview-home__step-mark { color: var(--colors-surface-card); background: var(--colors-accent-brand-text); box-shadow: none; }
+
+/* The first day: the four things to come, quiet (no card surface, a dashed edge), never mistaken for real figures. */
+.overview-home__preview { display: grid; gap: var(--spacing-sm); }
+.overview-home__preview ::deep h2 { padding-inline: var(--spacing-xs); }
+.overview-home__preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); margin: 0; padding: 0; list-style: none; }
+.overview-home__preview-card {
+    display: grid; align-content: start; justify-items: start; gap: var(--spacing-xs); padding: var(--spacing-md);
+    border-radius: var(--radius-radius-xl); border: var(--ds-hairline) dashed var(--colors-surface-border);
+}
+.overview-home__preview-card .overview-home__icon { margin-block-end: var(--spacing-xs); }
+
+/* Single objects: broken (red edge), all caught up (calm). */
+.overview-home__problem, .overview-home__calm {
+    display: flex; align-items: center; gap: var(--spacing-md); padding: var(--spacing-lg); border-radius: var(--radius-radius-xl);
+    background: var(--colors-surface-card); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
+}
+.overview-home__problem { flex-wrap: wrap; box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-feedback-destructive-border); }
+
+/* Press feedback on touch-down. */
+.overview-home ::deep .overview-home__need, .overview-home ::deep .overview-home__money {
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform 160ms var(--ds-overview-out);
+}
+.overview-home ::deep .overview-home__need:active, .overview-home ::deep .overview-home__money:active { transform: scale(.98); }
+
+/* The money sheet. */
+.overview-home__sheet { display: grid; gap: var(--spacing-lg); }
+.overview-home__sheet-sum { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-md); }
+.overview-home__sheet-sum > span { display: grid; gap: var(--spacing-2xs); padding: var(--spacing-md); border-radius: var(--radius-radius-lg); background: var(--colors-surface-muted); }
+.overview-home__payments { display: grid; gap: var(--spacing-2xs); margin: 0; padding: 0; list-style: none; }
+.overview-home__sheet ::deep .overview-home__payment {
+    display: flex; align-items: center; gap: var(--spacing-md); width: 100%; padding: var(--spacing-sm) 0; color: var(--colors-text-primary); text-align: start;
+}
+.overview-home__payment-amount { display: grid; justify-items: end; gap: var(--spacing-2xs); }
+
+@media (prefers-reduced-motion: reduce) {
+    .overview-home ::deep .overview-home__need:active, .overview-home ::deep .overview-home__money:active { transform: none; }
+}

@@ -32,7 +32,7 @@
     <footer class="mobile-more__account">
         @if (Auth.SignedIn)
         {
-            <Button Variant="ButtonVariant.Secondary" FullWidth @onclick="SignOut">Sign out</Button>
+            <Button Variant="ButtonVariant.Secondary" Destructive FullWidth @onclick="SignOut">Sign out</Button>
         }
         <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="mobile-more__subtle">Version @AppVersion.Version (@AppVersion.Build)</Typography>
     </footer>

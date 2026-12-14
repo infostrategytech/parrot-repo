@@ -215,9 +215,44 @@ public sealed class MobileApiSession
         }
 
         var response = await Http.SafeSendAsync(request, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.Unauthorized &&
-            (expectedSession is null || ReferenceEquals(Current, expectedSession))) Refused?.Invoke();
+        var ours = expectedSession is null || ReferenceEquals(Current, expectedSession);
+        if (response.StatusCode == HttpStatusCode.Unauthorized && ours) Refused?.Invoke();
+        else if (ours && await TokenTurnedAwayAsync(request, response, cancellationToken))
+        {
+            // The API no longer takes this token (it ran out, or the session was renewed or ended elsewhere): renew it
+            // and ask again; only a session that can't be renewed signs the person out, as a 401 does.
+            // A request with a body isn't sent twice: it fails once, and the next one goes with the new token.
+            if (!await RenewAsync(cancellationToken)) Refused?.Invoke();
+            else if (request.Content is null && Current is { } renewed)
+            {
+                using var again = new HttpRequestMessage(request.Method, request.RequestUri);
+                foreach (var header in request.Headers) again.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                again.Headers.Authorization = new AuthenticationHeaderValue("Bearer", renewed.Token);
+                var retried = await Http.SafeSendAsync(again, cancellationToken);
+                if (!await TokenTurnedAwayAsync(again, retried, cancellationToken)) { response.Dispose(); return retried; }
+                retried.Dispose();
+                Refused?.Invoke();
+            }
+        }
         return response;
+    }
+
+    /// <summary>
+    /// The API answers a signed-in request whose token it doesn't accept with 404 {"message":"Not found."} rather than
+    /// 401, so an endpoint's existence isn't revealed (Parrot.Api Program.cs, OnChallenge). Only that exact answer to a
+    /// request that carried a token counts; a real "not found" says what wasn't found.
+    /// </summary>
+    private static async Task<bool> TokenTurnedAwayAsync(HttpRequestMessage request, HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode != HttpStatusCode.NotFound || request.Headers.Authorization is not { Scheme: "Bearer" }) return false;
+        try
+        {
+            await response.Content.LoadIntoBufferAsync(cancellationToken);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.EnumerateObject().Count() == 1
+                && json.RootElement.TryGetProperty("message", out var message) && message.GetString() == "Not found.";
+        }
+        catch (JsonException) { return false; }
     }
 
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web)

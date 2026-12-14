@@ -5,8 +5,9 @@
     <ChildContent>
         @if (CanReply) { <ActionMenuItem Label="Reply" Glyph="IconName.RiReplyFill" OnClick="OnReply" /> }
         @if (CanCopy) { <ActionMenuItem Label="Copy text" Glyph="IconName.RiFileCopyFill" OnClick="OnCopy" /> }
-        @* The agent's own replies (designer, 16 November 2026, as the web): a better answer it uses next time. *@
-        @if (CanCorrect) { <ActionMenuItem Label="Correct for next time" Glyph="IconName.RiFeedbackFill" OnClick="OnCorrect" /> }
+        @* The agent's own replies (designer, 16 November 2026, as the web): a better answer it uses next time. "Improve this reply"
+           (designer, 9 December 2026) reads right however many agents made it. *@
+        @if (CanCorrect) { <ActionMenuItem Label="Improve this reply" Glyph="IconName.RiFeedbackFill" OnClick="OnCorrect" /> }
     </ChildContent>
 </Popover></div>
 @code {

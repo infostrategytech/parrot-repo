@@ -208,6 +208,8 @@ export function bindQueue(list, dotnet, method = 'ConversationHeld') {
     const start = event => {
         cancel();
         const row = event.target.closest?.('[data-queue-key]');
+        // A control of its own inside the row (a task's status) keeps its press; no long-press menu from it.
+        if (event.target.closest?.('[data-queue-ignore]')) return;
         if (!row || event.isPrimary === false || event.button > 0) return;
         startX = event.clientX; startY = event.clientY; held = row;
         hold = setTimeout(() => {

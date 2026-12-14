@@ -33,7 +33,10 @@ public partial class AgentTellPage
     private bool InOrientation => Orientation.Available && Agents.IsLive;
 
     // Something already said to it: coming back reads "Shall we carry on?" (it keeps what it learned).
-    private bool OrientationStarted => _orientation is { } progress && (progress.Percent > 0 || progress.ReviewedCount > 0);
+    // Until its own read comes, what the agents list already knows (the agent page said Continue from it), so the page
+    // doesn't open with "Hi, I'm …" and then turn into "Shall we carry on?" (designer, 8 December 2026).
+    private bool OrientationStarted => _orientation is { } progress ? progress.Percent > 0 || progress.ReviewedCount > 0
+        : _agent is { } agent && Agents.Started(agent);
 
     private OrientationAsk? OrientationAsking => _orientationAsks.FirstOrDefault();
 
@@ -251,7 +254,7 @@ public partial class AgentTellPage
     private void StopOrientation()
     {
         // Its page reads again what it now knows (Turn on may be ready).
-        if (_agent is { } agent) Agents.ForgetOrientation(agent.Id);
+        if (_agent is { } agent) Agents.RefreshOrientation(agent.Id);
         _orientationFollow?.Cancel();
         _orientationFollow?.Dispose();
         _orientationFollow = null;

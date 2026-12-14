@@ -1,0 +1,357 @@
+/* Focus on Mist sheet (designer, 8 December 2026): the light mist at the top (the frame's, app.css top-mist, so it runs
+   behind the status bar and the top bar), the greeting on it in dark words, and everything else on a rounded sheet that
+   rises over it: today, then the one thing that needs you, at the bottom in thumb reach. Primitives and semantic tokens
+   only. Motion (Emil Kowalski's rules): ease-out cubic-bezier(0.23, 1, 0.32, 1), entrances 280–300ms from 8px, a stagger
+   of 0/50/90ms, exits faster than entrances, transform and opacity only; reduced motion keeps the fades, drops the moves. */
+.ov-focus {
+  /* Gap in the token set: how far the sheet rises over the mist; the ease-out curve; the entrance offset; a half-pixel
+     edge so white cards read on the light page. */
+  --ds-ov-sheet-rise: 24px;
+  --ds-ov-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ds-ov-rise: 8px;
+  --ds-ov-hairline: 0.5px;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.ov-focus__top {
+  display: grid;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-xs) var(--spacing-lg) var(--spacing-3xl);
+  color: var(--colors-text-primary);
+}
+.ov-focus__words { display: grid; gap: var(--spacing-2xs); }
+.ov-focus__words ::deep h1 { letter-spacing: -0.02em; }
+.ov-focus__words ::deep .ov-focus__line { color: var(--colors-text-secondary); }
+.ov-focus__lower {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  margin-top: calc(var(--ds-ov-sheet-rise) * -1);
+  /* The frame already keeps clear of the floating tabs: only a breath at the bottom, so the card sits just above them. */
+  padding: var(--spacing-xl) var(--spacing-lg) var(--spacing-lg);
+  background: var(--colors-surface-background);
+  border-radius: var(--radius-radius-2xl) var(--radius-radius-2xl) 0 0;
+  box-shadow: 0 calc(var(--spacing-xs) * -1) var(--spacing-xl) color-mix(in srgb, var(--p-color-primary-900) 6%, transparent);
+}
+
+/* What you act on: pushed to the bottom of the screen, above the tabs, when there's room. */
+.ov-focus__reach { margin-top: auto; display: grid; gap: var(--spacing-md); }
+
+/* ── The featured card. More waiting shows as the edges of cards underneath, one or two. ── */
+.ov-hero {
+  /* Gap in the token set: how much of each card underneath shows, and how far in it sits. */
+  --ds-ov-edge: 10px;
+  --ds-ov-edge-inset: 14px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+}
+.ov-hero.more-1 { --ds-ov-under: var(--ds-ov-edge); }
+.ov-hero.more-2 { --ds-ov-under: calc(var(--ds-ov-edge) * 2); }
+.ov-hero { padding-bottom: var(--ds-ov-under, 0px); }
+.ov-hero::before,
+.ov-hero::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  height: calc(var(--spacing-3xl) * 2);
+  border-radius: var(--radius-radius-3xl);
+  border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+  opacity: 0;
+  transform: translateY(calc(var(--ds-ov-edge) * -1));
+  transition: opacity 240ms ease, transform 300ms var(--ds-ov-ease);
+}
+.ov-hero::before { inset-inline: var(--ds-ov-edge-inset); background: color-mix(in srgb, var(--colors-surface-card) 94%, var(--colors-text-primary)); }
+.ov-hero::after { inset-inline: calc(var(--ds-ov-edge-inset) * 2); background: color-mix(in srgb, var(--colors-surface-card) 86%, var(--colors-text-primary)); z-index: -1; }
+.ov-hero.more-1::before,
+.ov-hero.more-2::before { opacity: 1; transform: none; }
+.ov-hero.more-2::before { bottom: var(--ds-ov-edge); }
+.ov-hero.more-2::after { opacity: 1; transform: none; }
+
+.ov-hero__card {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: var(--spacing-lg);
+  padding: var(--spacing-xl);
+  border-radius: var(--radius-radius-3xl);
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-card);
+  border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+  box-shadow: 0 var(--spacing-md) var(--spacing-3xl) color-mix(in srgb, var(--p-color-primary-900) 12%, transparent);
+  touch-action: pan-y;
+  transform-origin: bottom center;
+  animation: ov-hero-in 300ms var(--ds-ov-ease) both;
+}
+/* The next one is the card underneath: it rises from where its edge showed and grows into place. */
+@keyframes ov-hero-in {
+  from { opacity: 0; transform: translateY(var(--ds-ov-edge)) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+.ov-hero__body { display: contents; }
+/* The one just handled: over the next one, shrinking away (faster than the rise beneath it). */
+.ov-hero__card.is-done {
+  position: absolute;
+  inset: auto 0 var(--ds-ov-under, 0px) 0;
+  z-index: 2;
+  pointer-events: none;
+  transform-origin: center;
+  animation: ov-done 260ms var(--ds-ov-ease) 60ms both;
+}
+.ov-hero__card.is-done.is-alone { position: relative; inset: auto; }
+@keyframes ov-done {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.9); }
+}
+.ov-hero__head { display: flex; align-items: center; gap: var(--spacing-md); }
+.ov-hero__face { flex: none; display: grid; }
+/* The conversation's face, at the size of the icon tile it stands in for. */
+.ov-hero__face ::deep .mobile-message-author__avatar { width: var(--spacing-4xl); height: var(--spacing-4xl); }
+.ov-hero__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--spacing-4xl);
+  height: var(--spacing-4xl);
+  border-radius: var(--radius-radius-full);
+}
+.ov-hero__card.is-amber .ov-hero__mark { color: var(--colors-feedback-warning-text); background: var(--colors-accent-amber-muted); }
+.ov-hero__card.is-violet .ov-hero__mark { color: var(--colors-accent-violet-text); background: var(--colors-accent-violet-muted); }
+.ov-hero__card.is-brand .ov-hero__mark { color: var(--colors-icon-brand); background: var(--colors-accent-brand-muted); }
+.ov-hero__titles { min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.ov-hero__meta { display: flex; align-items: center; gap: var(--spacing-xs); color: var(--colors-text-muted); }
+
+/* The words themselves, in the phone Inbox's bubble (shared MobileChatBubble): the agent's on its tint, a customer's
+   message in the customer's bubble, here on grey, since the card itself is white. The bubble takes the card's width. */
+.ov-hero__card ::deep .mobile-message.ov-hero__chat { max-width: none; justify-self: stretch; }
+.ov-hero__card ::deep .mobile-message.ov-hero__chat.is-customer { --bubble-bg: var(--colors-surface-muted); }
+.ov-hero__card ::deep .ov-hero__words {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  animation: ov-words-in 220ms ease both;
+}
+@keyframes ov-words-in { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
+.ov-hero__reading { display: grid; gap: var(--spacing-xs); padding-block: var(--spacing-2xs); }
+.ov-hero__card ::deep .ov-hero__plain { color: var(--colors-text-secondary); }
+.ov-hero__actions { display: flex; align-items: center; gap: var(--spacing-sm); }
+.ov-hero__actions ::deep .ov-hero__count { flex: none; padding-inline: var(--spacing-2xs); color: var(--colors-text-muted); font-variant-numeric: tabular-nums; }
+.ov-hero__actions ::deep .ov-hero__next { flex: none; border-radius: var(--radius-radius-full); }
+
+/* ── All caught up: the agents and the day lead. ── */
+.ov-calm {
+  display: grid;
+  justify-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-2xl) var(--spacing-xl) var(--spacing-xl);
+  text-align: center;
+  border-radius: var(--radius-radius-3xl);
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-card);
+  border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+  animation: ov-rise 300ms var(--ds-ov-ease) both;
+}
+.ov-calm__agents { display: flex; justify-content: center; margin-block-end: var(--spacing-sm); }
+.ov-calm__agents ::deep .agent-greeting {
+  /* Gap in the token set: the agents sized for the calm card. */
+  --ds-agent-greeting-lg: 64px;
+  --ds-agent-greeting-md: 48px;
+  --ds-agent-greeting-sm: 36px;
+  --ds-agent-greeting-drop: 10px;
+}
+
+/* Rows (business details to check, teach your AI) as quiet white cards. */
+.ov-focus__lower ::deep .ov-focus__row {
+  border-radius: var(--radius-radius-2xl);
+  background: var(--colors-surface-card);
+  border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+  overflow: hidden;
+  animation: ov-rise 300ms var(--ds-ov-ease) 50ms both;
+}
+
+/* ── Today: every figure in view, no swiping. The AI's day across the top when something needs you. ── */
+.ov-today { display: grid; gap: var(--spacing-sm); margin-block-start: var(--spacing-xs); color: var(--colors-text-primary); }
+.ov-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-sm); }
+.ov-tiles ::deep .ov-tile {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-lg);
+  text-align: start;
+  border-radius: var(--radius-radius-2xl);
+  color: var(--colors-text-primary);
+  background: var(--colors-surface-card);
+  border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 160ms var(--ds-ov-ease);
+  animation: ov-rise 300ms var(--ds-ov-ease) both;
+}
+.ov-tiles ::deep .ov-tile:active { transform: scale(0.97); }
+.ov-tiles ::deep .ov-tile:nth-child(2) { animation-delay: 50ms; }
+.ov-tiles ::deep .ov-tile:nth-child(3) { animation-delay: 90ms; }
+.ov-tiles ::deep .ov-tile.is-wide { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--spacing-md); }
+/* The agents' day on its way: the same height as the tile it holds the place of. */
+.ov-tiles .ov-tile.is-reading {
+  /* Gap in the token set: the agents' tile's height (two lines and its padding). */
+  --ds-ov-ai-tile: 76px;
+  min-height: var(--ds-ov-ai-tile);
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--spacing-xs);
+}
+.ov-tile__faces { flex: none; display: flex; }
+.ov-tile__faces > ::deep * + * { margin-inline-start: calc(var(--spacing-xs) * -1); }
+.ov-tiles ::deep .ov-tile__copy { min-width: 0; display: grid; gap: var(--spacing-2xs); }
+.ov-tiles ::deep .ov-tile__mark {
+  display: grid;
+  place-items: center;
+  width: var(--spacing-2xl);
+  height: var(--spacing-2xl);
+  margin-block-end: var(--spacing-sm);
+  border-radius: var(--radius-radius-full);
+}
+.ov-tiles ::deep .ov-tile__mark.is-money { color: var(--colors-accent-emerald-text); background: var(--colors-accent-emerald-muted); }
+.ov-tiles ::deep .ov-tile__mark.is-tasks { color: var(--colors-icon-brand); background: var(--colors-accent-brand-muted); }
+.ov-tiles ::deep .ov-tile__figure { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -0.01em; }
+.ov-tiles ::deep .ov-tile__label { color: var(--colors-text-muted); }
+
+@keyframes ov-rise {
+  from { opacity: 0; transform: translateY(var(--ds-ov-rise)); }
+  to { opacity: 1; transform: none; }
+}
+
+.ov-focus__lower ::deep .ov-focus__muted { color: var(--colors-text-muted); }
+.ov-focus__step { display: grid; justify-items: start; gap: var(--spacing-sm); }
+.ov-focus__loading { display: grid; gap: var(--spacing-md); }
+
+/* Reduced motion: the fades stay, the movement goes. */
+@media (prefers-reduced-motion: reduce) {
+  .ov-focus { --ds-ov-rise: 0px; }
+  .ov-hero__card { animation-name: ov-fade; }
+  .ov-hero__card.is-done { animation-name: ov-fade-out; }
+  .ov-hero::before, .ov-hero::after { transition: opacity 240ms ease; }
+  .ov-tiles ::deep .ov-tile { transition: none; }
+  .ov-tiles ::deep .ov-tile:active { transform: none; }
+}
+@keyframes ov-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ov-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* Concept B: a short briefing, one decision, then knowledge and business totals. */
+.ov-brief .ov-focus__lower { gap: var(--spacing-lg); padding-top: var(--spacing-lg); }
+.ov-brief .ov-focus__reach { margin-top: 0; }
+.brief-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--spacing-xs); margin-block: calc(-1 * var(--spacing-sm)); }
+.ov-brief .ov-hero__head { gap: var(--spacing-sm); }
+.ov-brief .ov-hero__titles { overflow-wrap: anywhere; }
+.ov-brief .ov-hero__head ::deep .brief-next {
+    flex: none; min-height: 48px; margin-inline-start: auto; margin-inline-end: calc(-1 * var(--spacing-sm));
+    padding-inline: var(--spacing-sm); gap: var(--spacing-xs); font-variant-numeric: tabular-nums;
+}
+.ov-brief ::deep .brief-question { color: var(--colors-text-secondary); overflow-wrap: anywhere; }
+.ov-brief .ov-hero__meta { overflow-wrap: anywhere; }
+.brief-heading ::deep .ds-button { min-height: 48px; }
+.brief-section, .brief-setup { display: grid; gap: var(--spacing-md); min-width: 0; }
+.brief-setup { gap: var(--spacing-xl); }
+.brief-section:empty { display: none; }
+.brief-group, .brief-start {
+    background: var(--colors-surface-card);
+    border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+    border-radius: var(--radius-radius-2xl);
+    overflow: hidden;
+}
+.brief-copy { display: grid; gap: var(--spacing-2xs); min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.brief-group ::deep .mobile-menu-row + .mobile-menu-row { border-top: var(--ds-ov-hairline) solid var(--colors-surface-border); }
+.brief-alert {
+    border-radius: var(--radius-radius-2xl); overflow: hidden;
+    background: var(--colors-feedback-destructive-subtle); border: var(--ds-ov-hairline) solid var(--colors-feedback-destructive-border);
+}
+/* Red (designer, 13 December 2026): a disconnected channel stops customers reaching the business, so it earns it. */
+.brief-alert ::deep .mobile-menu-row__icon { color: var(--colors-feedback-destructive-text); background: var(--colors-accent-red-muted); }
+.brief-alert ::deep .mobile-menu-row__control:not(:active) { background: transparent; }
+.ov-brief .ov-hero__card { padding: var(--spacing-lg); gap: var(--spacing-lg); animation-duration: 250ms; animation-fill-mode: backwards; }
+.ov-brief .ov-hero__body { gap: var(--spacing-md); }
+.ov-brief .ov-hero__card ::deep .ov-hero__words { animation: none; }
+.ov-brief .ov-hero__card ::deep .ds-button { min-height: 48px; }
+.ov-brief .ov-hero__actions { flex-wrap: wrap; }
+.ov-brief .ov-hero__actions ::deep .ds-button:first-child { flex: 1 1 auto; width: auto; white-space: normal; }
+.ov-brief .ov-hero__actions ::deep .ov-hero__next { min-width: 48px; }
+.brief-start {
+    grid-template-columns: minmax(0, 1fr);
+    display: grid; text-align: center; gap: var(--spacing-sm);
+    padding: var(--spacing-xl);
+    background: radial-gradient(ellipse at 50% 0%, var(--colors-accent-brand-muted), transparent 65%), var(--colors-surface-card);
+}
+.brief-start ::deep .ds-button { margin-top: var(--spacing-lg); }
+.brief-art { min-height: 94px; display: flex; justify-content: center; align-items: center; gap: var(--spacing-sm); }
+.brief-art > span {
+    display: grid; place-items: center; width: 58px; height: 58px; border-radius: var(--radius-radius-full);
+    background: var(--colors-surface-card); border: var(--ds-ov-hairline) solid var(--colors-surface-border);
+    box-shadow: 0 var(--spacing-xs) var(--spacing-lg) color-mix(in srgb, var(--colors-text-primary) 8%, transparent);
+}
+.brief-art > span:nth-child(2) { margin-top: calc(-1 * var(--spacing-2xl)); }
+.brief-art ::deep .agent-greeting, .ov-brief .ov-calm__agents ::deep .agent-greeting {
+    --ds-agent-greeting-lg: min(16vw, 64px);
+    --ds-agent-greeting-md: min(12vw, 48px);
+    --ds-agent-greeting-sm: min(9vw, 36px);
+    --ds-agent-greeting-drop: 10px;
+}
+.brief-future { margin: 0; padding: var(--spacing-lg); list-style: none; }
+.brief-future li { position: relative; display: flex; align-items: flex-start; gap: var(--spacing-md); }
+.brief-future li + li { margin-top: var(--spacing-xl); }
+.brief-marker {
+    display: grid; place-items: center; width: 40px; height: 40px; flex: none;
+    border-radius: var(--radius-radius-full); color: var(--colors-icon-secondary); background: var(--colors-surface-muted);
+}
+.brief-future li:not(:last-child)::before {
+    content: ""; position: absolute; inset-inline-start: 20px; top: calc(40px + var(--spacing-xs));
+    bottom: calc(var(--spacing-xs) - var(--spacing-xl)); border-inline-start: 1px solid var(--colors-surface-border);
+}
+@media (prefers-reduced-motion: no-preference) {
+}
+
+/* B's figures (designer, 13 December 2026): money stays green with a wallet; tasks in blue, a colour of their own (teal
+   is the brand's, amber means waiting, violet a hand-over). */
+.ov-brief .ov-tiles ::deep .ov-tile__mark.is-tasks { color: var(--colors-accent-blue-text); background: var(--colors-accent-blue-muted); }
+
+/* B's motion (designer, 13 December 2026, Emil Kowalski's choreography): nothing replays when you come back. On the
+   first appearance, one wave from top to bottom: the notice and the figures rise 6px (0/40/70/90ms, gaps shrinking),
+   the card leads (10px and 97% to full, at 100ms), headings and knowledge only fade; all done by about 360ms. One
+   entrance per container: what sits inside a card comes with it. All caught up rises where the card was, just after
+   the handled card starts shrinking. */
+.ov-brief { --ds-ov-rise: 6px; --ds-ov-lead: 10px; }
+.ov-brief .ov-tiles ::deep .ov-tile, .ov-brief .ov-calm, .ov-brief .ov-hero__card:not(.is-done) { animation: none; }
+.brief-slot { position: relative; display: grid; }
+.brief-slot .ov-hero__card.is-done { position: absolute; inset: 0 0 auto 0; }
+@keyframes ov-lead {
+  from { opacity: 0; transform: translateY(var(--ds-ov-lead)) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ov-brief .ov-hero__card.is-next { animation: ov-hero-in 300ms var(--ds-ov-ease) both; }
+  .ov-brief .ov-calm.is-next { animation: ov-hero-in 300ms var(--ds-ov-ease) 120ms both; }
+  .ov-brief.is-entering .brief-alert { animation: ov-rise 220ms var(--ds-ov-ease) both; }
+  .ov-brief.is-entering .ov-tiles ::deep .ov-tile { animation: ov-rise 220ms var(--ds-ov-ease) 40ms both; }
+  .ov-brief.is-entering .ov-tiles ::deep .ov-tile:nth-child(2) { animation-delay: 70ms; }
+  .ov-brief.is-entering .ov-tiles ::deep .ov-tile:nth-child(3) { animation-delay: 90ms; }
+  .ov-brief.is-entering .ov-hero__card:not(.is-done):not(.is-next),
+  .ov-brief.is-entering .ov-calm:not(.is-next),
+  .ov-brief.is-entering .brief-start { animation: ov-lead 260ms var(--ds-ov-ease) 100ms both; }
+  .ov-brief.is-entering .brief-start { animation-delay: 0ms; }
+  .ov-brief.is-entering .ov-today > h2, .ov-brief.is-entering .brief-heading { animation: ov-fade 200ms ease 60ms both; }
+  .ov-brief.is-entering .ov-focus__reach ~ .brief-section,
+  .ov-brief.is-entering .brief-setup > :not(.brief-start) { animation: ov-fade 200ms ease 120ms both; }
+}
+/* Reduced motion: the same moments, as fades only. */
+@media (prefers-reduced-motion: reduce) {
+  .ov-brief .ov-hero__card.is-next, .ov-brief .ov-calm.is-next { animation: ov-fade 200ms ease both; }
+  .ov-brief.is-entering .brief-alert, .ov-brief.is-entering .ov-tiles ::deep .ov-tile,
+  .ov-brief.is-entering .ov-hero__card:not(.is-done):not(.is-next), .ov-brief.is-entering .ov-calm:not(.is-next),
+  .ov-brief.is-entering .brief-start, .ov-brief.is-entering .ov-today > h2, .ov-brief.is-entering .brief-heading,
+  .ov-brief.is-entering .ov-focus__reach ~ .brief-section, .ov-brief.is-entering .brief-setup > :not(.brief-start) { animation: ov-fade 200ms ease both; }
+}

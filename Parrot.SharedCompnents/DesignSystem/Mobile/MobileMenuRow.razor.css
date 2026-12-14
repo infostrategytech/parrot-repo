@@ -35,3 +35,7 @@
 @media (hover: hover) and (pointer: fine) { .mobile-menu-row ::deep .mobile-menu-row__control:hover { background: var(--colors-surface-muted); } }
 @media (prefers-reduced-motion: reduce) { .mobile-menu-row ::deep .mobile-menu-row__control { transition: none; } }
 .mobile-menu-row__description-content { display: flex; align-items: center; min-height: var(--spacing-xl); }
+
+/* A row whose action deletes, removes or signs out: its words and icon in red, on a red tint. */
+.mobile-menu-row.is-destructive ::deep .mobile-menu-row__copy .ds-typography, .mobile-menu-row.is-destructive ::deep .mobile-menu-row__copy > * { color: var(--colors-text-destructive); }
+.mobile-menu-row.is-destructive .mobile-menu-row__icon { color: var(--colors-text-destructive); background: var(--colors-feedback-destructive-subtle); }

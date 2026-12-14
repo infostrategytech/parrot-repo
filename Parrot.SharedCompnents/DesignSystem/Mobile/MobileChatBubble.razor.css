@@ -1,0 +1,224 @@
+/* The phone Inbox's bubble (designer, 9 December 2026), shared by every chat on the phone (designer, 11 December 2026).
+   Moved here from the phone Inbox's message, unchanged: its surface, point, colours, run, time corner, face and the parts
+   drawn inside it (photo, file, voice note, links). The Inbox keeps the styles of its own parts (ticks, Not sent). */
+
+.mobile-message {
+  position: relative;
+  /* Phone bubble width has no Figma component token. Text retains the shared 16px Medium style. */
+  --ds-mobile-bubble-max: 88%;
+  display: grid;
+  justify-items: start;
+  align-self: flex-start;
+  max-width: var(--ds-mobile-bubble-max);
+  gap: var(--spacing-xs);
+}
+.mobile-message__bubble { touch-action: pan-y; }
+.mobile-message ::deep .mobile-message__accessible-reply:focus-visible { position: static; width: auto; height: auto; clip: auto; clip-path: none; overflow: visible; white-space: normal; min-height: var(--spacing-4xl); margin: 0; }
+/* ==== One bubble per message, as the web's thread (designer, 9 December 2026: Telegram's bubble, its point at the top).
+   The bubble's colours are set once, per sender, and everything inside it (the quote, the time, links) uses them. ==== */
+.mobile-message {
+  /* Missing from the token set: the size of a bubble's point (Telegram's, 7 by 17) and the room its corner time needs
+     on the last line of words. */
+  --ds-bubble-tail: 7px;
+  --ds-bubble-tail-height: 17px;
+  --ds-bubble-meta-space: 60px;
+  --bubble-bg: var(--colors-surface-card);
+  --bubble-ink: var(--colors-text-primary);
+  --bubble-meta: var(--colors-text-subtle);
+  --bubble-inset: var(--colors-surface-muted);
+  --bubble-lift: drop-shadow(0 var(--ds-hairline) var(--spacing-2xs) var(--colors-surface-shadow-diffuse));
+}
+.mobile-message--own {
+  /* Missing from the token set: the corner time's room with its ticks. */
+  --ds-bubble-meta-space: 80px;
+  --bubble-bg: var(--colors-brand-primary);
+  --bubble-ink: var(--colors-brand-primary-foreground);
+  --bubble-meta: color-mix(in srgb, var(--colors-brand-primary-foreground) 72%, transparent);
+  --bubble-inset: color-mix(in srgb, var(--colors-brand-primary-foreground) 14%, transparent);
+}
+/* Same semantic pair as the web Inbox's is-ai bubble. */
+.mobile-message--agent {
+  --bubble-bg: var(--colors-accent-brand-subtle);
+  --bubble-ink: var(--colors-text-secondary);
+  --bubble-meta: var(--colors-text-subtle);
+  --bubble-inset: var(--colors-surface-card);
+}
+.mobile-message__bubble {
+  position: relative;
+  display: grid;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  padding: var(--spacing-md) var(--spacing-lg);
+  color: var(--bubble-ink);
+  background: var(--bubble-bg);
+  border: 0;
+  border-radius: var(--radius-radius-2xl);
+  /* A shadow that follows the bubble's shape, its point too, so it floats on the chat's background. */
+  filter: var(--bubble-lift);
+}
+/* The web bubble's brand outline, at half a pixel (designer, 15 November 2026), so Kora's pale bubble still shows on the
+   conversation's muted canvas in light mode; drawn as a shadow now, so it runs round the point as well. Missing from
+   Figma: a sub-pixel hairline. */
+.mobile-message--agent { --ds-mobile-agent-outline: 0.5px; }
+.mobile-message--agent .mobile-message__bubble { filter: drop-shadow(0 0 var(--ds-mobile-agent-outline) var(--colors-accent-brand-muted)) var(--bubble-lift); }
+/* The point: Telegram's shape (the side curving out to a small rounded tip), turned to the top, in the bubble's own
+   colour, on the first bubble of a run. It overlaps the bubble by a hairline so no seam shows. */
+.mobile-message:not(.is-continued) .mobile-message__bubble::before {
+  position: absolute;
+  top: 0;
+  width: var(--ds-bubble-tail);
+  height: var(--ds-bubble-tail-height);
+  content: "";
+  background: var(--bubble-bg);
+  clip-path: path("M6 17H0V0c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 0 1 6 17z");
+}
+.mobile-message--own:not(.is-continued) .mobile-message__bubble::before { inset-inline-end: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scaleY(-1); }
+.mobile-message:not(.mobile-message--own, .is-continued) .mobile-message__bubble::before { inset-inline-start: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scale(-1, -1); }
+.mobile-message:not(.mobile-message--own, .is-continued) .mobile-message__bubble { border-start-start-radius: 0; }
+.mobile-message--own:not(.is-continued) .mobile-message__bubble { border-start-end-radius: 0; }
+/* A run reads as one (as Telegram draws it): the sender's side tightens where its bubbles meet, the far side stays
+   round, and they sit close together. */
+.mobile-message:not(.mobile-message--own).is-continued .mobile-message__bubble { border-start-start-radius: var(--radius-radius-sm); }
+.mobile-message:not(.mobile-message--own, .is-group-end) .mobile-message__bubble { border-end-start-radius: var(--radius-radius-sm); }
+.mobile-message--own.is-continued .mobile-message__bubble { border-start-end-radius: var(--radius-radius-sm); }
+.mobile-message--own:not(.is-group-end) .mobile-message__bubble { border-end-end-radius: var(--radius-radius-sm); }
+.mobile-message.is-continued { margin-top: calc(var(--spacing-xs) - var(--ds-mobile-thread-gap, var(--spacing-xl))); }
+/* The time and ticks in the corner. The last line of words keeps room for them, so a short message has its time
+   beside the words, as WhatsApp does. */
+.mobile-message__stamp { position: absolute; inset-inline-end: var(--spacing-md); bottom: var(--spacing-sm); display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--bubble-meta); white-space: nowrap; pointer-events: none; }
+/* Read: the two ticks turn blue, as WhatsApp's do (designer, 9 December 2026); on our own teal bubble a pale blue. */
+.mobile-message {
+  --bubble-read: var(--colors-accent-blue-solid);
+  /* Missing from the token set: a read tick that shows on the brand's teal, and on a photo's dark time pill. */
+  --ds-bubble-read-on-brand: var(--p-color-sky-200);
+  --ds-bubble-read-on-photo: var(--p-color-sky-300);
+  --ds-bubble-pill-ink: var(--p-color-zinc-50);
+}
+.mobile-message--own:not(.mobile-message--agent) { --bubble-read: var(--ds-bubble-read-on-brand); }
+.mobile-message__bubble.has-text.has-corner ::deep .mobile-message__text::after { display: inline-block; width: var(--ds-bubble-meta-space); content: ""; }
+/* No words: the time on its own line at the foot; over a photo alone, on a dark pill. */
+.mobile-message__bubble:not(.has-text) .mobile-message__stamp { position: static; justify-self: end; margin-top: calc(var(--spacing-xs) - var(--spacing-sm)); }
+.mobile-message__bubble.is-media-only .mobile-message__stamp { position: absolute; inset-inline-end: var(--spacing-sm); bottom: var(--spacing-sm); margin: 0; padding: var(--spacing-2xs) var(--spacing-xs); color: var(--ds-bubble-pill-ink); background: var(--colors-surface-overlay); border-radius: var(--radius-radius-full); }
+/* Links: underlined, in the link colour; on our own teal bubbles, in the bubble's ink. */
+.mobile-message ::deep .mobile-message__link { color: var(--colors-text-link); text-decoration: underline; text-underline-offset: var(--spacing-2xs); overflow-wrap: anywhere; -webkit-touch-callout: default; }
+.mobile-message--own:not(.mobile-message--agent) ::deep .mobile-message__link { color: inherit; }
+/* The quote, inside the bubble at its top, on the bubble's inset colour. */
+.mobile-message__bubble ::deep .mobile-quote { color: var(--bubble-ink); background: var(--bubble-inset); border: 0; border-radius: var(--radius-radius-md); }
+.mobile-message--own:not(.mobile-message--agent) .mobile-message__bubble ::deep .mobile-quote :is(.mobile-quote__copy strong, .mobile-quote__preview, .mobile-quote__glyph) { color: var(--bubble-ink); }
+.mobile-message--own:not(.mobile-message--agent) .mobile-message__bubble ::deep .mobile-quote__glyph { background: var(--bubble-inset); }
+/* Thumbnail geometry has no Figma component token yet. */
+.mobile-message { --ds-mobile-chat-photo-max: 240px; }
+/* A photo keeps its square from the start (designer, 7 December 2026: nothing jumps while a picture loads), filled and
+   cropped like WhatsApp's; tapping it shows the whole picture. */
+.mobile-message ::deep .mobile-message__photo { padding: var(--spacing-none); display: block; width: min(100%, var(--ds-mobile-chat-photo-max)); min-width: var(--spacing-4xl); aspect-ratio: 1; border-radius: var(--radius-radius-lg); overflow: hidden; background: var(--colors-surface-muted); }
+.mobile-message ::deep .mobile-message__photo .ds-button__label { display: block; width: 100%; height: 100%; padding: var(--spacing-none); }
+.mobile-message ::deep .mobile-message__photo img { height: 100%; max-height: none; }
+.mobile-message ::deep .mobile-message__file { min-height: var(--spacing-4xl); max-width: 100%; color: inherit; white-space: normal; overflow-wrap: anywhere; padding: var(--spacing-sm); background: var(--bubble-inset); border-radius: var(--radius-radius-md); }
+/* Long-press opens the message's actions (Copy text among them), as iMessage does, so bubbles don't start a text
+   selection or a browser menu (designer, 13 November 2026). The bubble dips a little while held. */
+.mobile-message ::deep .mobile-message__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mobile-message__bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform var(--ds-mobile-motion-fast, var(--ds-motion-fast)) var(--ds-motion-enter); }
+.mobile-message__bubble.is-held { transform: scale(var(--ds-mobile-press-scale, .97)); }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-message__bubble { transition: none; }
+  .mobile-message__bubble.is-held { transform: none; }
+}
+.mobile-message ::deep .mobile-message__meta { color: var(--colors-text-muted); padding-inline: var(--spacing-xs); }
+.mobile-message--own { align-self: flex-end; justify-items: end; }
+/* Room for the point between the reply and its agent's face; only when there is a face, so a faceless agent reply
+   (Test as a customer, the voice sample) reaches the edge as every other reply does. */
+.mobile-message.has-face { grid-template-columns: minmax(0, 1fr) var(--spacing-3xl); column-gap: calc(var(--spacing-sm) + var(--ds-bubble-tail)); align-items: start; }
+.mobile-message__body { display: grid; gap: var(--spacing-xs); justify-items: stretch; min-width: 0; }
+.mobile-message.has-face .mobile-message__body { grid-column: 1; grid-row: 1; }
+.mobile-message ::deep .mobile-message__agent-avatar { grid-column: 2; grid-row: 1; align-self: start; display: inline-flex; }
+/* A person's face, the agent's size. A later bubble of a run keeps the face's room, empty. */
+.mobile-message ::deep .mobile-message__team-face { display: inline-flex; inline-size: var(--spacing-3xl); block-size: var(--spacing-3xl); }
+.mobile-message ::deep .mobile-message__team-face .petal-avatar { inline-size: 100%; block-size: 100%; }
+.mobile-message ::deep .mobile-message__agent-avatar.is-room { inline-size: var(--spacing-3xl); }
+/* Several agents: the group is a button that lists them. Exactly the avatar's square, so the reply doesn't move; the
+   touch area reaches past it to a comfortable size without taking room. */
+.mobile-message ::deep .ds-button.mobile-message__agents {
+  grid-column: 2; grid-row: 1; align-self: start;
+  position: relative; inline-size: var(--spacing-3xl); block-size: var(--spacing-3xl); min-width: 0; min-height: 0;
+  padding: 0; border-radius: var(--radius-radius-full);
+}
+.mobile-message ::deep .ds-button.mobile-message__agents::after { content: ""; position: absolute; inset: calc(-1 * var(--spacing-sm)); }
+.mobile-message.has-face ::deep .mobile-message__meta { grid-column: 1; grid-row: 2; }
+.mobile-message__agent-heading { display: flex; align-items: center; justify-content: flex-start; min-width: 0; }
+.mobile-message__agent-heading ::deep .mobile-message-author { color: var(--colors-text-secondary); }
+/* Photo messages hug their thumbnail; captions wrap to the image, never widen it. */
+.mobile-message--image { width: min(var(--ds-mobile-bubble-max), var(--ds-mobile-chat-photo-max)); }
+.mobile-message--image .mobile-message__body { width: 100%; }
+.mobile-message--image .mobile-message__bubble { width: 100%; box-sizing: border-box; padding: var(--spacing-xs); }
+.mobile-message--image ::deep .mobile-message__text { padding: var(--spacing-xs) var(--spacing-sm); }
+.mobile-message--image .mobile-message__agent-heading { padding: var(--spacing-xs) var(--spacing-sm); }
+.mobile-message--image ::deep .mobile-message__photo { width: 100%; }
+.mobile-message--image .mobile-message__bubble:not(.has-text, .is-media-only) .mobile-message__stamp { padding: 0 var(--spacing-sm) var(--spacing-xs); }
+.mobile-message ::deep .ds-voice-note { --ds-voice-note-ink: currentColor; --ds-voice-note-rest: color-mix(in srgb, currentColor 35%, transparent); max-width: 100%; }
+/* A voice note's bubble has a set width, as WhatsApp's, so its bars have room (the bars fill it, not size it).
+   Missing token: the phone's voice-note bubble width. */
+.mobile-message { --ds-mobile-voice-note-width: 232px; }
+.mobile-message ::deep .ds-voice-note.is-fill { width: var(--ds-mobile-voice-note-width); max-width: 100%; }
+.mobile-message ::deep .ds-voice-note__play { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }
+/* Try again sits in the status line as a word, not a button shape; its touch area still reaches past the line. */
+.mobile-message ::deep .mobile-message__meta .ds-button.mobile-message__retry {
+  min-height: 0; min-width: 0; height: auto; padding: var(--spacing-none); vertical-align: baseline;
+  font: inherit; color: var(--colors-text-primary); text-decoration: underline; text-underline-offset: var(--spacing-2xs); background: transparent;
+}
+.mobile-message ::deep .mobile-message__meta .ds-button.mobile-message__retry::before { inset: calc(var(--spacing-md) * -1) calc(var(--spacing-sm) * -1); }
+/* A photo on its own (designer, 9 December 2026, as the web): the photo is the bubble, as Telegram draws it: no frame,
+   no point, rounded as the bubble, the time and ticks on a dark pill that reads in both themes. */
+.mobile-message .mobile-message__bubble.is-media-only { overflow: clip; padding: 0; background: transparent; }
+.mobile-message .mobile-message__bubble.is-media-only::before { display: none; }
+.mobile-message:not(.mobile-message--own, .is-continued) .mobile-message__bubble.is-media-only { border-start-start-radius: var(--radius-radius-2xl); }
+.mobile-message--own:not(.is-continued) .mobile-message__bubble.is-media-only { border-start-end-radius: var(--radius-radius-2xl); }
+.mobile-message__bubble.is-media-only ::deep .mobile-message__photo { border-radius: 0; }
+/* Photos keep a set shape from the start, so nothing jumps while they load (designer, 7 December 2026), now 4:5, the
+   shape sellers post in, rather than square, so a person in a photo isn't cut off. */
+.mobile-message ::deep .mobile-message__photo { aspect-ratio: 4 / 5; }
+.mobile-message { --ds-mobile-chat-photo-height: calc(var(--ds-mobile-chat-photo-max) * 1.25); }
+
+/* ==== Shared by every chat (designer, 11 December 2026): who speaks sets the colours, Side sets where it sits. ====
+   In the Inbox a reply is always on the right; elsewhere a customer may be on the right (you, testing as one) and an
+   agent on the left, so a customer's colours hold whichever side it is on. */
+.mobile-message.is-customer {
+  --bubble-bg: var(--colors-surface-card);
+  --bubble-ink: var(--colors-text-primary);
+  --bubble-meta: var(--colors-text-subtle);
+  --bubble-inset: var(--colors-surface-muted);
+}
+/* An agent on the left: its face before the bubble, what's under it lined up with the bubble. */
+.mobile-message.has-face:not(.mobile-message--own) { grid-template-columns: var(--spacing-3xl) minmax(0, 1fr); }
+.mobile-message.has-face:not(.mobile-message--own) .mobile-message__body { grid-column: 2; }
+.mobile-message:not(.mobile-message--own) ::deep .mobile-message__agent-avatar { grid-column: 1; }
+.mobile-message ::deep .mobile-message__under { display: grid; gap: var(--spacing-xs); justify-items: start; min-width: 0; }
+.mobile-message.has-face ::deep .mobile-message__under { grid-column: 1; grid-row: 2; }
+.mobile-message.has-face:not(.mobile-message--own) ::deep .mobile-message__under { grid-column: 2; }
+/* The agent's name at the top inside its bubble, as the Inbox shows it. */
+.mobile-message__agent-heading ::deep .mobile-message__author { color: var(--colors-text-secondary); }
+
+/* Writing: three dots in the bubble, pulsing in turn (an opacity pulse only, so it stays calm). */
+.mobile-message__typing {
+  /* Gaps in the token set: the dots' size and the pulse's length. */
+  --ds-chat-dot: 6px;
+  --ds-chat-pulse: 1.2s;
+  display: inline-flex;
+  gap: var(--spacing-2xs);
+  align-items: center;
+  min-height: var(--spacing-xl);
+}
+.mobile-message__typing i {
+  width: var(--ds-chat-dot);
+  height: var(--ds-chat-dot);
+  background: var(--colors-icon-brand);
+  border-radius: var(--radius-radius-full);
+  animation: mobile-chat-typing var(--ds-chat-pulse) ease-in-out infinite;
+}
+.mobile-message__typing i:nth-child(2) { animation-delay: calc(var(--ds-chat-pulse) / 6); }
+.mobile-message__typing i:nth-child(3) { animation-delay: calc(var(--ds-chat-pulse) / 3); }
+@keyframes mobile-chat-typing {
+  0%, 60%, 100% { opacity: 0.3; }
+  30% { opacity: 1; }
+}
+/* A person's name in their solid teal reply: the bubble's own quiet ink, so it reads on teal as the time does. */
+.mobile-message.is-team .mobile-message__agent-heading ::deep .mobile-message-author { color: var(--bubble-meta); }

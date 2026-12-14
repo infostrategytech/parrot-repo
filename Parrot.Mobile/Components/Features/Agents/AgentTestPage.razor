@@ -50,25 +50,26 @@
         </header>
 
         <ol class="agent-test__thread" aria-label="Test conversation" aria-live="polite">
-            <li class="agent-test__msg is-agent">
-                <span class="agent-test__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" /></span>
-                <div class="agent-test__reply">
-                    <div class="agent-test__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@Greeting(agent)</Typography></div>
-                </div>
+            @* The phone Inbox's bubbles (designer, 11 December 2026): the agent on the left, you, as the customer, on the right. *@
+            <li>
+                <MobileChatBubble Tone="ChatBubbleTone.Agent" Author="@agent.Name" Text="@Greeting(agent)">
+                    <Face><span class="mobile-message__agent-avatar"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" /></span></Face>
+                </MobileChatBubble>
             </li>
             @foreach (var turn in _chat)
             {
                 var current = turn;
                 @if (current.Reply is null)
                 {
-                    <li class="agent-test__msg is-customer" @key="current.Key"><div class="agent-test__bubble"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Text</Typography></div></li>
+                    <li @key="current.Key"><MobileChatBubble Tone="ChatBubbleTone.Customer" Side="ChatBubbleSide.End" Text="@current.Text" /></li>
                 }
                 else
                 {
-                    <li class="agent-test__msg is-agent" @key="current.Key">
-                        <span class="agent-test__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" /></span>
-                        <div class="agent-test__reply">
-                            <div class="@($"agent-test__bubble{(current.Reply.Basis == AgentTryBasis.Unknown ? " is-unknown" : null)}")"><Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@current.Reply.Reply</Typography></div>
+                    <li @key="current.Key">
+                        <MobileChatBubble Tone="ChatBubbleTone.Agent" Author="@agent.Name" Text="@current.Reply.Reply" BubbleClass="@(current.Reply.Basis == AgentTryBasis.Unknown ? "is-unknown" : null)">
+                        <Face><span class="mobile-message__agent-avatar"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway Reactive="false" Travels="false" /></span></Face>
+                        <Below>
+                        <div class="mobile-message__under agent-test__reply">
                             @* What it went on, so a wrong reply can be traced to where it came from. *@
                             <span class="@($"agent-test__why is-{current.Reply.Basis.ToString().ToLowerInvariant()}")">
                                 <Icon Name="@WhyIcon(current.Reply.Basis)" Size="IconSize.Sm" />
@@ -115,14 +116,17 @@
                                 }
                             }
                         </div>
+                        </Below>
+                        </MobileChatBubble>
                     </li>
                 }
             }
             @if (_waiting)
             {
-                <li class="agent-test__msg is-agent">
-                    <span class="agent-test__face"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway State="PresenceAvatarState.Thinking" Travels="false" /></span>
-                    <div class="agent-test__bubble" aria-label="@($"{agent.Name} is replying")"><span class="agent-test__dots"><i></i><i></i><i></i></span></div>
+                <li>
+                    <MobileChatBubble Tone="ChatBubbleTone.Agent" Author="@agent.Name" Typing TypingLabel="@($"{agent.Name} is replying")">
+                        <Face><span class="mobile-message__agent-avatar"><AgentLiveFace Agent="agent" Size="xs" AwakeAnyway State="PresenceAvatarState.Thinking" Travels="false" /></span></Face>
+                    </MobileChatBubble>
                 </li>
             }
         </ol>
@@ -181,6 +185,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // The agent as already read, at once, so the first draw never says "Agent not found" while the rest is read.
+        _agent = Agents.Find(Id);
         await Agents.LoadAsync();
         try { _business = (await Shell.ReadAsync(_life.Token)).WorkspaceName is { Length: > 0 } name ? name : _business; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException) { }
@@ -248,7 +254,7 @@
             var history = _chat.Select(turn => new AgentTryTurn(turn.Reply is null, turn.Reply?.Reply ?? turn.Text)).ToList();
             var brief = agent.Settings.Brief ?? new AgentBrief { Summary = agent.Description };
             var reply = await Briefing.TryAsync(new(brief, agent.Name, agent.Settings.UseCase, agent.Settings.Industry, _business, history, text,
-                agent.Settings.CanAccessProductsAndServices, agent.Settings.CanRecommend), _life.Token);
+                agent.Settings.CanAccessProductsAndServices, agent.Settings.CanRecommend, agent.Id), _life.Token);
             _chat.Add(new Turn(++_key, text, reply));
             _hop++;
             // The first reply: tested, in Get ready.

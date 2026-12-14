@@ -32,9 +32,19 @@ public sealed class ApiMobileChannelConnections(MobileApiSession api) : IChannel
         var tikTokRequest = visible.Any(row => row.Channel == ChannelId.TikTok)
             ? ReadProviderAsync<TikTokRow>("api/tiktok/setup", session, cancellationToken)
             : Task.FromResult<TikTokRow?>(null);
-        await Task.WhenAll(whatsAppRequest, tikTokRequest);
+        // Instagram and Facebook's setup reads create a connection when the workspace has none, so they're asked only
+        // when the directory already lists one (the web asks every time its Channels page opens).
+        var instagramRequest = visible.Any(row => row.Channel == ChannelId.Instagram)
+            ? ReadProviderAsync<InstagramRow>("api/instagram/setup", session, cancellationToken)
+            : Task.FromResult<InstagramRow?>(null);
+        var facebookRequest = visible.Any(row => row.Channel == ChannelId.Facebook)
+            ? ReadProviderAsync<FacebookRow>("api/facebook/setup", session, cancellationToken)
+            : Task.FromResult<FacebookRow?>(null);
+        await Task.WhenAll(whatsAppRequest, tikTokRequest, instagramRequest, facebookRequest);
         var whatsApp = await whatsAppRequest;
         var tikTok = await tikTokRequest;
+        var instagram = await instagramRequest;
+        var facebook = await facebookRequest;
         EnsureSameSession(session, cancellationToken);
 
         var channels = visible.Select(row =>
@@ -75,7 +85,29 @@ public sealed class ApiMobileChannelConnections(MobileApiSession api) : IChannel
                 };
             }
 
-            // Facebook and Instagram's web setup GETs can create drafts. Don't call them.
+            // Instagram and Facebook as the web decides (ChannelsState): connected once the account is saved and Meta
+            // verified the webhook; Instagram needs attention when its token lapsed. The setup read only returns the
+            // active connection; other saved ids are old, disabled ones.
+            if (platform == ChannelId.Instagram && instagram is not null)
+            {
+                if (instagram.ConnectionId != row.Id) return model with { Status = ChannelStatus.Disconnected };
+                var connected = instagram.WebhookVerified && instagram.HasAccessToken && !string.IsNullOrEmpty(instagram.AccountId);
+                return model with
+                {
+                    AccountName = string.IsNullOrEmpty(instagram.Username) ? null : "@" + instagram.Username,
+                    Status = connected && instagram.NeedsNewToken ? ChannelStatus.NeedsAttention : connected ? ChannelStatus.Connected : ChannelStatus.NotConnected,
+                };
+            }
+            if (platform == ChannelId.Facebook && facebook is not null)
+            {
+                if (facebook.ConnectionId != row.Id) return model with { Status = ChannelStatus.Disconnected };
+                var connected = facebook.WebhookVerified && facebook.HasAccessToken && !string.IsNullOrEmpty(facebook.PageId);
+                return model with
+                {
+                    AccountName = AccountLabel(facebook.PageName),
+                    Status = connected ? ChannelStatus.Connected : ChannelStatus.NotConnected,
+                };
+            }
             return model;
         }).ToList();
         _listed = new(session, channels);
@@ -207,6 +239,8 @@ public sealed class ApiMobileChannelConnections(MobileApiSession api) : IChannel
     private sealed record ConnectionRow(Guid Id, string? Channel);
     private sealed record WhatsAppRow(Guid Id, string? Name, string? DisplayPhoneNumber, string? SetupStatus, DateTimeOffset? FirstMessageReceivedAt, DateTimeOffset? DisabledAt);
     private sealed record TikTokRow(Guid? ConnectionId, bool? Authorized, string? DisplayName, bool NeedsReauthorization);
+    private sealed record InstagramRow(Guid ConnectionId, bool WebhookVerified, string? AccountId, string? Username, bool HasAccessToken, bool NeedsNewToken);
+    private sealed record FacebookRow(Guid ConnectionId, bool WebhookVerified, string? PageId, string? PageName, bool HasAccessToken);
 
     public Task<BusinessChannel> ConnectAsync(ChannelId channel, ChannelPath path, CancellationToken cancellationToken = default) => throw WebOnly();
     public Task<bool> CheckTestMessageAsync(ChannelId channel, CancellationToken cancellationToken = default) => throw WebOnly();

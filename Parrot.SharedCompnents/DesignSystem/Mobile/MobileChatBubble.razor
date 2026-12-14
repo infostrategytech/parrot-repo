@@ -1,0 +1,99 @@
+@namespace Parrot.SharedComponents.DesignSystem.Mobile
+
+@* One message in a chat on the phone: the phone Inbox's bubble (designer, 9 December 2026: one surface per message, the
+   time in its corner, Telegram's point at the top of a run's first bubble), shared by every chat on the phone (designer,
+   11 December 2026): the Inbox, Test as a customer, an agent's job conversation, the Overview's preview. Each chat keeps
+   its own sides; the bubble is the same everywhere.
+
+   Who speaks sets its colours (a customer white, an agent light teal, the business solid teal); Side sets where it sits.
+   A run (Continued, GroupEnd) draws its bubbles close, the point on the first. Header goes at the top inside the bubble
+   (an agent's name); the words in Text or ChildContent; the time and ticks in Corner; the face beside it in Face; what
+   goes above and below the bubble in Above and Below. *@
+
+<article class="@ArticleClass" @attributes="AdditionalAttributes">
+    @Above
+    <div class="mobile-message__body">
+    <div class="@BubbleClassName">
+        @if (Header is not null)
+        { <header class="mobile-message__agent-heading">@Header</header> }
+        else if (!string.IsNullOrEmpty(Author))
+        { <header class="mobile-message__agent-heading"><Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="mobile-message__author">@Author</Typography></header> }
+        @if (Typing)
+        { <span class="mobile-message__typing" role="status" aria-label="@TypingLabel"><i></i><i></i><i></i></span> }
+        else if (!string.IsNullOrEmpty(Text))
+        { <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-message__text">@Text</Typography> }
+        @ChildContent
+        @if (Corner is not null)
+        { <span class="mobile-message__stamp" aria-hidden="true">@Corner</span> }
+    </div>
+    </div>
+    @Face
+    @Below
+</article>
+
+@code {
+    /// <summary>Who is speaking: a customer (white), an agent (light teal) or the business (solid teal).</summary>
+    [Parameter] public ChatBubbleTone Tone { get; set; } = ChatBubbleTone.Customer;
+
+    /// <summary>Where it sits: Start (left) or End (right); its point and face are on that side.</summary>
+    [Parameter] public ChatBubbleSide Side { get; set; } = ChatBubbleSide.Start;
+
+    /// <summary>Follows a message from the same speaker: no point, and closer to it.</summary>
+    [Parameter] public bool Continued { get; set; }
+
+    /// <summary>The last of its speaker's run: its corner towards the speaker stays round.</summary>
+    [Parameter] public bool GroupEnd { get; set; } = true;
+
+    /// <summary>At the top inside the bubble: an agent's name.</summary>
+    [Parameter] public RenderFragment? Header { get; set; }
+
+    /// <summary>The speaker's name at the top inside the bubble, when that's all the header is.</summary>
+    [Parameter] public string? Author { get; set; }
+
+    /// <summary>The words, when they're plain text.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>The speaker is writing: three dots in the bubble instead of words.</summary>
+    [Parameter] public bool Typing { get; set; }
+
+    [Parameter] public string TypingLabel { get; set; } = "Typing";
+
+    /// <summary>Anything else in the bubble: a quote, a photo, a file, a voice note, words with links.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The time and ticks, in the bubble's corner.</summary>
+    [Parameter] public RenderFragment? Corner { get; set; }
+
+    /// <summary>The speaker's face beside the bubble (wrap it in mobile-message__agent-avatar).</summary>
+    [Parameter] public RenderFragment? Face { get; set; }
+
+    /// <summary>Above the bubble (a teammate's name, the swipe-to-reply cue).</summary>
+    [Parameter] public RenderFragment? Above { get; set; }
+
+    /// <summary>Below the bubble (Not sent, Try again; what it came from).</summary>
+    [Parameter] public RenderFragment? Below { get; set; }
+
+    /// <summary>More classes on the bubble's surface (has-text, is-media-only).</summary>
+    [Parameter] public string? BubbleClass { get; set; }
+
+    /// <summary>More classes on the message (mobile-message--image).</summary>
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string ToneClass => Tone switch { ChatBubbleTone.Agent => "mobile-message--agent", ChatBubbleTone.Team => "is-team", _ => "is-customer" };
+
+    private string ArticleClass => "mobile-message"
+        + (Side == ChatBubbleSide.End ? " mobile-message--own" : null)
+        + " " + ToneClass
+        + (Face is not null ? " has-face" : null)
+        + (Class is null ? null : " " + Class)
+        + (Continued ? " is-continued" : null)
+        + (GroupEnd ? " is-group-end" : null);
+
+    private string BubbleClassName => "mobile-message__bubble"
+        + (!Typing && !string.IsNullOrEmpty(Text) ? " has-text" : null)
+        + (Corner is not null ? " has-corner" : null)
+        + (Typing ? " is-typing" : null)
+        + (BubbleClass is null ? null : " " + BubbleClass);
+}

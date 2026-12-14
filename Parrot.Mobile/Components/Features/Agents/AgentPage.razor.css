@@ -57,11 +57,13 @@
 /* Mark, name and button on one line, every step alike; the step you're on says more underneath, the full width. */
 .agent-ready__step {
     --ds-agent-mark: 28px;
-    display: grid; grid-template-columns: var(--ds-agent-mark) minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-sm) var(--spacing-md);
+    display: grid; grid-template-columns: var(--ds-agent-mark) minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-2xs) var(--spacing-md);
 }
-.agent-ready__step ::deep .agent-ready__title { grid-column: 2; grid-row: 1; }
-.agent-ready__step ::deep .agent-ready__action { grid-column: 3; grid-row: 1; }
-.agent-ready__step ::deep .agent-ready__detail { grid-column: 2 / -1; }
+/* The name and what it means read as one block (a hair apart); the button sits beside it, so a long description wraps
+   beside the button and the button's height never pushes the two apart. */
+.agent-ready__mark { grid-column: 1; }
+.agent-ready__copy { grid-column: 2; display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.agent-ready__step ::deep .agent-ready__action { grid-column: 3; align-self: center; }
 .agent-ready__step.is-later ::deep .agent-ready__title { color: var(--colors-text-muted); }
 .agent-ready__step.is-done ::deep .agent-ready__title { color: var(--colors-text-secondary); }
 /* List: a short line between steps, starting where the words start, as the web's Get ready. */

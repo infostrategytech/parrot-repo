@@ -1,37 +1,52 @@
 @namespace Parrot.SharedComponents.DesignSystem.Mobile
 
-@* One task in the phone's Tasks list (designer, 19 November 2026: the web's Tasks on the phone). The type's tinted mark,
-   then the title, which says the action. Under it, who it's for, who's on it and when it's due, said as the web says
-   them; only Urgent and a late date are red, and due today is amber. A teammate's question that's your move is its
-   own line. Long-press for the quick changes the web makes from its columns. *@
-<div class="mobile-task-entry @(Held ? "is-selected" : null)" data-queue-key="@Item.Id">
-<RowButton Class="@($"mobile-task-row {(Closed ? "is-closed" : null)}")" aria-label="@AccessibleLabel" OnClick="OnOpen">
-    <MobileTaskKindMark Kind="@Item.Kind" />
-    <span class="mobile-task-row__copy" id="@AnchorId">
-        <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="mobile-task-row__title">@Item.Title</Typography>
-        <span class="mobile-task-row__meta">
-            @if (Item.Urgent && !Closed) { <Typography TextStyle="TextStyle.Small12Semibold" Class="mobile-task-row__urgent">Urgent</Typography><span aria-hidden="true">·</span> }
-            <Typography TextStyle="TextStyle.Small12Medium" Class="@(Expired ? "mobile-task-row__today" : null)">@StateLabel</Typography><span aria-hidden="true">·</span>
-            @* Payment, apart from the status (designer, 2 December 2026, as the web). *@
-            @if (PaymentWord is { } paid) { <Typography TextStyle="TextStyle.Small12Medium" Class="@paid.Class">@paid.Text</Typography><span aria-hidden="true">·</span> }
-            @if (Customer is { } customer)
-            {
-                <span class="mobile-task-row__customer">
-                    @if (customer.Conversation is not null) { <ChannelGlyph Channel="@customer.Channel" Compact ShowTitle="false" /> }
-                    <Typography TextStyle="TextStyle.Small12Medium">@customer.Name</Typography>
+@* One task in the phone's Tasks list (designer, 13 December 2026, chosen from three directions on the Pixel). Every
+   row has the same three lines beside the type's tinted mark. The title, which says the action, with when it was
+   created on the right. Then when it's due (or "No due date"), with Urgent, Paid and a teammate's question on that
+   line, as the web's detail line, and the status badge beside it, under the created time: a tap opens the statuses
+   for someone who can change the task. Then who it's for and who's on it. Only Urgent and a late date are red, and
+   due today is amber. The whole row opens the task: its button lies under the content, so the status can be a
+   button of its own beside it, never one inside another. Long-press for the quick changes the web makes from its
+   columns. *@
+<div class="mobile-task-entry is-layered @(Held ? "is-selected" : null)" data-queue-key="@Item.Id">
+    <RowButton Class="mobile-task-row__hit" aria-label="@AccessibleLabel" OnClick="OnOpen" />
+    <div class="@($"mobile-task-row is-layout {(Closed ? "is-closed" : null)}")">
+        <MobileTaskKindMark Kind="@Item.Kind" />
+        <span class="mobile-task-row__aside" id="@AnchorId">
+            @* Each line takes only the room it needs on the right (designer, 13 December 2026: a long title wrapped early
+               beside a wide status like "Waiting on customer", whose column it shared). *@
+            <span class="mobile-task-row__line">
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" Prose Class="mobile-task-row__title mobile-task-row__a-title" aria-hidden="true">@Item.Title</Typography>
+                @if (Item.RaisedAt is { } raised) { <Typography TextStyle="TextStyle.Small12Medium" Class="mobile-task-row__time mobile-task-row__a-time" aria-hidden="true"><time datetime="@raised.ToString("O")">@TaskBoardWords.Ago(raised, DateTime.Now)</time></Typography> }
+            </span>
+            <span class="mobile-task-row__line is-facts">
+                <span class="mobile-task-row__meta mobile-task-row__a-facts" aria-hidden="true">
+                    @if (Item.Urgent && !Closed) { <Typography TextStyle="TextStyle.Small12Semibold" Class="mobile-task-row__urgent">Urgent</Typography><span>·</span> }
+                    @if (!Closed) { <Typography TextStyle="TextStyle.Small12Medium" Class="@DueClass">@(Item.DueDate is null ? "No due date" : DueWords)</Typography> }
+                    else { <Typography TextStyle="TextStyle.Small12Medium">@ClosedWords</Typography> }
+                    @if (PaymentWord is { } paid) { <span>·</span><Typography TextStyle="TextStyle.Small12Medium" Class="@paid.Class">@paid.Text</Typography> }
+                    @if (Note is not null) { <span>·</span><Typography TextStyle="TextStyle.Small12Semibold" Class="mobile-task-row__note">@Note</Typography> }
                 </span>
-            }
-            else { <Typography TextStyle="TextStyle.Small12Medium">No customer</Typography> }
-            @if (ShowAssignee && !Closed) { <span aria-hidden="true">·</span><Typography TextStyle="TextStyle.Small12Medium">@Owner</Typography> }
-            @if (!Closed && Item.DueDate is not null)
-            {
-                <span aria-hidden="true">·</span>
-                <Typography TextStyle="TextStyle.Small12Medium" Class="@DueClass">@Due.Text</Typography>
-            }
+                @if (CanChangeStatus)
+                {
+                    <RowButton Class="mobile-task-row__status mobile-task-row__a-status is-badge" id="@StatusId" data-queue-ignore aria-haspopup="menu"
+                               aria-label="@($"Status: {StateLabel}. Change status")" OnClick="OnStatus">@StatusFace</RowButton>
+                }
+                else { <span class="mobile-task-row__status mobile-task-row__a-status is-static is-badge">@StatusFace</span> }
+            </span>
+            <span class="mobile-task-row__meta mobile-task-row__a-people" aria-hidden="true">
+                @if (Customer is { } customer)
+                {
+                    <span class="mobile-task-row__customer">
+                        @if (customer.Conversation is not null) { <ChannelGlyph Channel="@customer.Channel" Compact ShowTitle="false" /> }
+                        <Typography TextStyle="TextStyle.Small12Medium">@customer.Name</Typography>
+                    </span>
+                }
+                else { <Typography TextStyle="TextStyle.Small12Medium">No customer</Typography> }
+                @if (ShowAssignee && !Closed) { <span>·</span><Typography TextStyle="TextStyle.Small12Medium">@Owner</Typography> }
+            </span>
         </span>
-        @if (Note is not null) { <Typography TextStyle="TextStyle.Small12Semibold" Prose Class="mobile-task-row__note">@Note</Typography> }
-    </span>
-</RowButton>
+    </div>
 </div>
 
 @code {
@@ -49,6 +64,25 @@
     /// <summary>Where the long-press menu opens from.</summary>
     [Parameter] public string? AnchorId { get; set; }
     [Parameter] public EventCallback OnOpen { get; set; }
+    /// <summary>A tap on the status: its menu opens under it (StatusId). Only for someone who can change the task.</summary>
+    [Parameter] public EventCallback OnStatus { get; set; }
+    [Parameter] public string? StatusId { get; set; }
+    private bool CanChangeStatus => Item.CanManage && OnStatus.HasDelegate;
+    private StatusTone Tone => Expired ? StatusTone.Warning : TaskBoardWords.Tone(Item.Kind, Item.Status);
+    private RenderFragment StatusFace => @<StatusBadge Tone="Tone">
+        @StateLabel
+        @if (CanChangeStatus) { <Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" Class="mobile-task-row__chevron" /> }
+    </StatusBadge>;
+    // "Due today, 5pm", "Due tomorrow", "Due Tuesday": said as a due date, so it can't be read as when it was created.
+    private string DueWords => Due.Text.EndsWith(" late", StringComparison.Ordinal) ? Due.Text
+        : "Due " + (Due.Text.StartsWith("Today", StringComparison.Ordinal) || Due.Text.StartsWith("Tomorrow", StringComparison.Ordinal) ? char.ToLowerInvariant(Due.Text[0]) + Due.Text[1..] : Due.Text);
+    // A closed task says when it closed (its last change), so the line under the title is never empty.
+    private string ClosedWords => Item.Updates.Where(update => !update.Note).Select(update => update.At).DefaultIfEmpty(Item.RaisedAt ?? DateTimeOffset.MinValue).Max() is var at
+        && at > DateTimeOffset.MinValue ? (DateOnly.FromDateTime(DateTime.Now).DayNumber - DateOnly.FromDateTime(at.LocalDateTime).DayNumber) switch
+        {
+            0 => "Closed today", 1 => "Closed yesterday",
+            _ => "Closed " + at.ToLocalTime().ToString(at.Year == DateTime.Now.Year ? "d MMM" : "d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture),
+        } : "Closed";
     private bool Closed => TaskBoardWords.IsClosed(Item.Status);
     private bool Expired => TaskBoardWords.IsExpired(Item, DateOnly.FromDateTime(DateTime.Now));
     private string StateLabel => TaskBoardWords.State(Item, DateOnly.FromDateTime(DateTime.Now));
@@ -64,5 +98,7 @@
     private string? DueClass => Due.Tone switch { StatusTone.Danger => "mobile-task-row__late", StatusTone.Warning => "mobile-task-row__today", _ => null };
     private string AccessibleLabel => $"{Item.Title}, {TaskBoardWords.Kind(Item.Kind)}, {StateLabel}, {Customer?.Name ?? "no customer"}"
         + (ShowAssignee && !Closed ? $", {Owner}" : "") + (Item.Urgent && !Closed ? ", urgent" : "")
-        + (!Closed && Item.DueDate is not null ? $", due {Due.Text}" : "") + (Note is null ? "" : $", {Note}");
+        + (!Closed && Item.DueDate is not null ? $", due {Due.Text}" : "") + (Closed ? $", {ClosedWords}" : "") + (Note is null ? "" : $", {Note}")
+        + (PaymentWord is { } paidWord ? $", {paidWord.Text}" : "")
+        + (Item.RaisedAt is { } created ? $", created {TaskBoardWords.Ago(created, DateTime.Now)}" : "");
 }

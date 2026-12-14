@@ -13,7 +13,7 @@
         <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@(_pending is null ? "Change email address" : "Check your new inbox")</Typography>
         @if (Change.Available && !_loading && !_loadFailed)
         {
-            <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="profile-email__secondary">
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="profile-email__secondary">
                 @if (_pending is not null) { <text>Enter the 6-digit code sent to <strong>@_pending</strong>.</text> }
                 else { <text>Keep using @_current until you verify your new address.</text> }
             </Typography>

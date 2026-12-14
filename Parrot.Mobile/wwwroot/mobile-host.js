@@ -13,6 +13,14 @@ export function setMobileAppearance(dark) {
         try { localStorage.setItem('aurora-theme-preview', dark ? 'aurora-dark' : 'aurora-light'); } catch { }
     }
 }
+// The theme: aurora-light, aurora-dark or system (Match my device), as the web keeps it (index.html, yaraTheme).
+export function themeChoice() {
+    return window.yaraTheme?.get() ?? (document.documentElement.dataset.theme || 'system');
+}
+export function setThemeChoice(value) {
+    if (window.yaraTheme) window.yaraTheme.set(value);
+    else document.documentElement.dataset.theme = value === 'aurora-dark' ? 'aurora-dark' : 'aurora-light';
+}
 // Frosted glass on the tab bar, or the clearer glass (Settings, Appearance). Kept on this phone only.
 export function glassFrosted() {
     return document.documentElement.dataset.mobileGlass !== 'clear';
@@ -21,6 +29,14 @@ export function setGlassFrosted(frosted) {
     const root = document.documentElement;
     if (frosted) delete root.dataset.mobileGlass; else root.dataset.mobileGlass = 'clear';
     try { localStorage.setItem('yara-mobile-glass', frosted ? 'frost' : 'clear'); } catch { }
+}
+// The chat's background (the chat's options menu): mist, dots, doodles or plain. Kept on this phone only.
+export function chatBackground() {
+    return document.documentElement.dataset.chatBackground || 'mist';
+}
+export function setChatBackground(value) {
+    document.documentElement.dataset.chatBackground = value;
+    try { localStorage.setItem('yara-chat-background', value); } catch { }
 }
 export function bindMobileHost(dotnet) {
     const root = document.documentElement;

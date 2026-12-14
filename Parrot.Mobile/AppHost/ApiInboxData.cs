@@ -509,8 +509,8 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
         var hint = InboxAgentQueueHint.From(control) is { } known ? known with { Agent = control!.Agent } : null;
         if (HasPermission("conversations.take-over") && (row.NeedsAnswer || row.PendingApproval is not null))
             hint = new InboxAgentQueueHint(control?.AgentName ?? "Your agent", row.PendingApproval is not null ? InboxAgentQueueState.NeedsApproval : InboxAgentQueueState.NeedsAnswer, Agent: control?.Agent);
-        return new InboxQueueItem(KeyOf(row), row.Name, row.Channel, row.Preview, Utc(row.UpdatedAt), row.UnreadCount, hint)
-        { Pinned = row.Pinned, MarkedUnread = row.MarkedUnread };
+        return new InboxQueueItem(KeyOf(row), Parrot.SharedComponents.DesignSystem.CustomerName.Shown(row.Name, row.Sender, row.Channel), row.Channel, row.Preview, Utc(row.UpdatedAt), row.UnreadCount, hint)
+        { Pinned = row.Pinned, MarkedUnread = row.MarkedUnread, HandoverTaskId = row.Attention?.HandoverTaskId, ResponsiblePersonId = row.Attention?.ResponsiblePersonId, CanTakeOver = HasPermission("conversations.take-over") };
     }
 
     // Who replies, as the web reads it: the agent while it's active; you (anyone on the team) once it's handed over or
@@ -678,7 +678,9 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
         public List<PersonDto>? Agents { get; init; }
         public bool NeedsAnswer { get; init; }
         public ApprovalDto? PendingApproval { get; init; }
+        public AttentionDto? Attention { get; init; }
     }
+    private sealed record AttentionDto(string? ResponsiblePersonId, bool ReplyNeeded = false, string? HandoverTaskId = null);
     private sealed record PersonDto(string Id, string Name) { public bool IsMe { get; init; } }
     private sealed record ApprovalDto(string ApprovalId, string? Tool, string? Reason);
     private sealed record AnswerDto(bool AgentReplies);

@@ -1,6 +1,8 @@
 @namespace Parrot.Mobile.Components.Features.Auth
 @inject MobileAuthSession Session
 @inject NavigationManager Nav
+@inject MobileHostState Host
+@inject MobileReturningSignIn Returning
 @implements IDisposable
 
 @if (Session.RequiresSignIn && !Session.SignedIn && !IsPublic)
@@ -18,6 +20,12 @@ else
     private bool IsPublic => Route.PageType == typeof(WelcomePage) || Route.PageType == typeof(ConfirmSignInPage) || Route.PageType == typeof(SignInPage) || Route.PageType == typeof(RegisterPage) ||
         Route.PageType == typeof(VerifyEmailPage) || Route.PageType == typeof(ForgotPasswordPage) ||
         Route.PageType == typeof(ResetPasswordPage) || Route.PageType == typeof(PasswordUpdatedPage);
+    // Back on the first screen closes the app (MainActivity). Log in is first only when it's where the app opens; reached
+    // from Welcome, Back goes to Welcome.
+    protected override void OnParametersSet() => Host.ExitsOnBack =
+        !(Session.RequiresSignIn && !Session.SignedIn && !IsPublic) &&
+        (Route.PageType == typeof(Parrot.Mobile.Components.Features.Overview.OverviewPage) || Route.PageType == typeof(WelcomePage) ||
+         Route.PageType == typeof(SignInPage) && Returning.EntryRoute == MobileRoutes.SignIn);
     protected override void OnInitialized() => Session.Changed += SessionChanged;
     private void SessionChanged() => _ = InvokeAsync(StateHasChanged);
     public void Dispose() => Session.Changed -= SessionChanged;

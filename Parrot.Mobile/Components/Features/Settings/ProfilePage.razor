@@ -13,7 +13,10 @@
 
 <PageTitle>@MobileBrand.PageTitle("Profile")</PageTitle>
 <div class="mobile-profile">
-    <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Profile</Typography>
+    <header class="mobile-profile__head">
+        <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>Profile</Typography>
+        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-profile__lede">How your team sees you.</Typography>
+    </header>
     @if (_loading)
     {
         <Skeleton Shape="SkeletonShape.Line" />
@@ -43,12 +46,12 @@
             <div class="mobile-profile__photo-actions">
                 @if (Profile.CanChangePhoto && _person.ImageUrl is not null)
                 {
-                    <Button Variant="ButtonVariant.Ghost" disabled="@(_photoBusy || _saving)" @onclick="RemovePhotoAsync">Remove photo</Button>
+                    <Button Variant="ButtonVariant.Ghost" Destructive disabled="@(_photoBusy || _saving)" @onclick="RemovePhotoAsync">Remove photo</Button>
                 }
             </div>
             @if (_photoError is not null) { <InlineError Message="@_photoError" /> }
         </div>
-        <form class="mobile-profile__fields" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <form id="profile-form" class="mobile-profile__fields" @onsubmit="SaveAsync" @onsubmit:preventDefault>
             <Input Id="profile-first" FloatingLabel="First name" Value="@_first" ValueChanged="x => { _first = x; Edited(); }" Disabled="_saving" maxlength="80" autocomplete="given-name" />
             <Input Id="profile-last" FloatingLabel="Last name" Value="@_last" ValueChanged="x => { _last = x; Edited(); }" Disabled="_saving" maxlength="80" autocomplete="family-name" />
             <div class="mobile-profile__phone">
@@ -68,13 +71,6 @@
                        HelperText="@(_phoneError ?? (_country == PhoneCountries.Unlisted ? "Your saved number is kept. Choose a country to change it." : null))" />
             </div>
             @if (_error is not null) { <InlineError Message="@_error" /> }
-            @if (Changed)
-            {
-                <div class="mobile-profile__edit-actions">
-                    <Button Variant="ButtonVariant.Secondary" disabled="_saving" @onclick="ResetFields">Discard</Button>
-                    <Button Type="ButtonType.Submit" Busy="_saving" disabled="@(_saving || _photoBusy)">Save changes</Button>
-                </div>
-            }
         </form>
         @if (_person.Email is { Length: > 0 } email)
         {
@@ -94,12 +90,22 @@
     }
 </div>
 <NavigationLock OnBeforeInternalNavigation="GoingAway" />
+@* Save and Discard take the foot of the screen while something has changed, as on Business profile. *@
+<SectionContent SectionName="mobile-footer">
+    @if (_person is not null && Changed)
+    {
+        <MobileActionBar Label="Profile changes">
+            <Button Variant="ButtonVariant.Secondary" disabled="_saving" @onclick="ResetFields">Discard</Button>
+            <Button Type="ButtonType.Submit" form="profile-form" Busy="_saving" disabled="@(_saving || _photoBusy)">Save changes</Button>
+        </MobileActionBar>
+    }
+</SectionContent>
 <SectionContent SectionName="mobile-overlay">
 <MobileSheet Open="@(_next is not null)" Title="Leave without saving?" OnClose="KeepEditing">
     <div class="mobile-profile__confirm">
         <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Your profile changes haven’t been saved.</Typography>
         <Button FullWidth @onclick="KeepEditing">Keep editing</Button>
-        <Button FullWidth Variant="ButtonVariant.Secondary" @onclick="Discard">Discard changes</Button>
+        <Button FullWidth Variant="ButtonVariant.Secondary" Destructive @onclick="Discard">Discard changes</Button>
     </div>
 </MobileSheet>
 </SectionContent>

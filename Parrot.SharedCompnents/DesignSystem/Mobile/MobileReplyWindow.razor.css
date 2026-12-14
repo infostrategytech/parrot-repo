@@ -8,3 +8,7 @@
 .mobile-reply-window ::deep .mobile-reply-window__open { min-height: var(--ds-mobile-touch-target); }
 /* Closing soon: one amber line, centred above the reply control. */
 .mobile-reply-window__closing { display: flex; align-items: center; justify-content: center; gap: var(--spacing-xs); margin: var(--spacing-xs) var(--spacing-md) 0; color: var(--colors-feedback-warning-text); }
+/* Even-width digits, so the line doesn't shuffle as the seconds change. */
+.mobile-reply-window__closing ::deep .mobile-reply-window__time { font-variant-numeric: tabular-nums; }
+/* What to do in their app when the link opens a profile or the inbox rather than the chat (as the web's). */
+.mobile-reply-window ::deep .mobile-reply-window__hint { text-align: center; }

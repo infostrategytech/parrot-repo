@@ -63,7 +63,8 @@
             {
                 <MobileTaskRow @key="item.Task.Id" Item="item.Task" Customer="item.Customer" Viewer="@_viewer" AnchorId="@AnchorFor(item.Task.Id)"
                                ShowAssignee="@(HasTeam && _view is not (TaskView.Mine or TaskView.Unassigned))" Note="@QuestionNote(item.Task)"
-                               Held="@(_held == item.Task.Id)" OnOpen="@(() => OpenTask(item))" />
+                               Held="@(_held == item.Task.Id || _statusFor == item.Task.Id)" OnOpen="@(() => OpenTask(item))"
+                               StatusId="@StatusAnchor(item.Task.Id)" OnStatus="@(() => OpenStatus(item))" />
             }
         </div>
         }
@@ -73,6 +74,8 @@
 
 <MobileTaskActions Open="@(_held is not null)" AnchorId="@(_held is { } heldId ? AnchorFor(heldId) : null)" Item="HeldTask?.Task" HasTeam="HasTeam" Viewer="@_viewer"
                    OnClose="@(() => _held = null)" OnState="SetStateFromMenuAsync" OnTake="TakeFromMenuAsync" OnAssign="OpenAssign" />
+<MobileTaskStatusMenu Open="@(_statusFor is not null)" AnchorId="@(_statusFor is { } statusId ? StatusAnchor(statusId) : null)" Item="StatusTask?.Task"
+                      Extended="Board.HasNewStates" OnClose="@(() => _statusFor = null)" OnPick="PickStatusAsync" />
 
 <SectionContent SectionName="mobile-overlay">
 <MobileSheet Open="_filtersOpen" Title="Filter tasks" OnClose="@(() => _filtersOpen = false)" Footer="FiltersFooter">

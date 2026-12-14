@@ -182,7 +182,7 @@
             @if (_error is not null) { <InlineError Message="@_error" /> }
             @if (!editor.IsNew && !Reviewing)
             {
-                <Button Variant="ButtonVariant.Ghost" Class="product-page__delete" disabled="@Busy" @onclick="() => _sheet = PageSheet.Delete">
+                <Button Variant="ButtonVariant.Ghost" Destructive Class="product-page__delete" disabled="@Busy" @onclick="() => _sheet = PageSheet.Delete">
                     <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft><ChildContent>Delete item</ChildContent>
                 </Button>
             }
@@ -278,7 +278,7 @@
                         {
                             <MobileMenuRow Label="Make it the cover" Description="Customers see it first" Glyph="IconName.RiImageFill" OnClick="@(() => MakeCover(tile.Key))" />
                         }
-                        <MobileMenuRow Label="Remove photo" Glyph="IconName.RiDeleteBin6Fill" OnClick="@(() => RemovePhoto(tile.Key))" />
+                        <MobileMenuRow Label="Remove photo" Glyph="IconName.RiDeleteBin6Fill" Destructive OnClick="@(() => RemovePhoto(tile.Key))" />
                     </div>
                 </div>
                 break;
@@ -288,7 +288,7 @@
                     <MobileMenuRow Label="@(row.SoldOut ? "Mark available" : "Mark sold out")" Glyph="@(row.SoldOut ? IconName.RiCheckFill : IconName.RiCloseFill)" OnClick="@(() => { row.SoldOut = !row.SoldOut; CloseSheet(); })" />
                     @if (open.Versions.Count > 1)
                     {
-                        <MobileMenuRow Label="Remove" Glyph="IconName.RiDeleteBin6Fill" OnClick="@(() => { open.Remove(row); CloseSheet(); })" />
+                        <MobileMenuRow Label="Remove" Glyph="IconName.RiDeleteBin6Fill" Destructive OnClick="@(() => { open.Remove(row); CloseSheet(); })" />
                     }
                 </div>
                 break;

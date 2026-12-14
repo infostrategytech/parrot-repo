@@ -350,8 +350,8 @@
 
     private void GoAgain() { _skipped.Clear(); _last = null; Reset(); }
 
-    private void Done() => Nav.NavigateTo(MobileOverviewPreview.Enabled && Host.ShowOverviewConcept && MobileOverviewPreview.IsOrigin(Nav.Uri)
-        ? MobileOverviewPreview.Route : MobileRoutes.Knowledge);
+    private void Done() => Nav.NavigateTo(Host.ShowOverviewConcept && MobileOverviewPreview.IsOrigin(Nav.Uri)
+        ? Host.OverviewBackFor(MobileRoutes.KnowledgeCheck) ?? MobileOverviewPreview.Route : MobileRoutes.Knowledge);
 
     private void Touched(string label) { if (!_sections.Contains(label, StringComparer.CurrentCultureIgnoreCase)) _sections.Add(label); }
 

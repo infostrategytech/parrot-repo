@@ -23,7 +23,7 @@
 @inject IMobileProfile Profile
 
 <PageTitle>@MobileBrand.PageTitle(_thread?.Conversation.Name ?? "Conversation")</PageTitle>
-<SectionContent SectionName="mobile-header"><MobileConversationHeader Conversation="@(_thread?.Conversation ?? _row)" Loading="@(_thread is null && _row is null && _error is null)" OnBack="BackAsync" BackLabel="@(FromOverviewConcept ? "Back to Overview" : "Back to Inbox")" OnDetails="@(() => OpenDetails())" NoteCount="_notes.Count" /></SectionContent>
+<SectionContent SectionName="mobile-header"><MobileConversationHeader Conversation="@(_thread?.Conversation ?? _row)" Loading="@(_thread is null && _row is null && _error is null)" OnBack="BackAsync" BackLabel="@(FromOverviewConcept || Host.OverviewBackFor(MobileRoutes.InboxThread) is not null ? "Back to Overview" : "Back to Inbox")" OnDetails="@(() => OpenDetails())" NoteCount="_notes.Count" OnOptions="OpenOptionsAsync" OpenTask="HasOpenTask" /></SectionContent>
 <SectionContent SectionName="mobile-footer">
     @if (_thread is not null && _draft is not null)
     {
@@ -34,7 +34,7 @@
         }
         @if (_workError is not null) { <div class="mobile-thread__action-error"><InlineError Message="@_workError"><Action><Button Variant="ButtonVariant.Ghost" @onclick="ReadWorkAsync">Refresh tasks</Button></Action></InlineError></div> }
         @if (_thread.ReplyWindowEndsAt is { } windowEnds)
-        { <MobileReplyWindow EndsAt="windowEnds" Platform="@WindowPlatform" CustomerName="@CustomerName" LinkLabel="@WindowLink?.Label" OnOpen="OpenWindowLinkAsync" OnClosed="ReplyWindowJustClosed" /> }
+        { <MobileReplyWindow EndsAt="windowEnds" Platform="@WindowPlatform" CustomerName="@CustomerName" LinkLabel="@WindowLink?.Label" LinkHint="@WindowLink?.Hint(CustomerName)" OnOpen="OpenWindowLinkAsync" OnClosed="ReplyWindowJustClosed" /> }
         @if (!ReplyWindowClosed)
         {
         @if (_agent?.Control is { } control)
@@ -94,11 +94,16 @@ else
         {
             <ConversationDateDivider Label="@DateLabel(group.Key)" Date="@DateOnly.FromDateTime(group.Key)" />
             InboxChatMessage? previousMessage = null;
-            @foreach (var item in group)
+            var items = group.ToList();
+            @for (var at = 0; at < items.Count; at++)
             {
+                var item = items[at];
                 @if (item.Message is { } message)
                 {
-                    <MobileMessageBubble @key="message.Id" Message="message" CurrentUserId="@_userId" ShowAuthor="@InboxMessageAuthors.StartsGroup(previousMessage, message)" CustomerName="@_thread.Conversation.Name" OnOpen="@(file => OpenAttachmentAsync(message, file))" OnJump="JumpToQuoteAsync" OnReply="SelectReplyAsync" CanReply="@(_thread.CanReply && _thread.CanQuote && !ReplyWindowClosed && _draft?.Sending != true)" OnAgents="ShowAgents" />
+                    @* A sender's run is drawn as one (the web's thread): the point on its first bubble, its corners tighter where they meet. *@
+                    var continued = InboxMessageAuthors.Continues(previousMessage, message);
+                    var runEnds = at + 1 >= items.Count || items[at + 1].Message is not { } following || !InboxMessageAuthors.Continues(message, following);
+                    <MobileMessageBubble @key="message.Id" Message="message" CurrentUserId="@_userId" ShowAuthor="@InboxMessageAuthors.StartsGroup(previousMessage, message)" CustomerName="@_thread.Conversation.Name" OnOpen="@(file => OpenAttachmentAsync(message, file))" OnJump="JumpToQuoteAsync" OnReply="SelectReplyAsync" CanReply="@(_thread.CanReply && _thread.CanQuote && !ReplyWindowClosed && _draft?.Sending != true)" OnAgents="ShowAgents" ShowRetry="@(_thread.CanReply && !ReplyWindowClosed)" CanRetry="@CanRetry(message)" OnRetry="RetryAsync" Continued="continued" GroupEnd="runEnds" />
                     previousMessage = message;
                 }
                 else if (item.Note is { } note)
@@ -115,6 +120,7 @@ else
 }
 
 <SectionContent SectionName="mobile-overlay">
+<MobileChatOptions Open="_optionsOpen" AnchorId="@MobileConversationHeader.OptionsId" Background="@_background" OnClose="@(() => _optionsOpen = false)" OnBackground="ChooseBackgroundAsync" />
 <MediaViewer Item="_viewer" Mobile OnClose="CloseViewer" OnSave="SaveViewedAttachmentAsync" />
 <MobileMessageActions Open="_messageActionsOpen" MessageId="@_held?.Id" CanReply="@(_thread is { CanReply: true, CanQuote: true } && !ReplyWindowClosed && _draft?.Sending != true)" CanCopy="@(!string.IsNullOrWhiteSpace(_held?.Text))"
     CanCorrect="@CanCorrectHeld" OnCorrect="OpenCorrection"
@@ -376,7 +382,7 @@ else
                             <Anchor><span aria-hidden="true"></span></Anchor>
                             <ChildContent>
                                 <ActionMenuItem Label="Edit" Glyph="IconName.RiPencilFill" OnClick="@(() => SavedMenu(OpenSavedEdit))" />
-                                <ActionMenuItem Label="Delete" Glyph="IconName.RiDeleteBin6Fill" OnClick="@(() => SavedMenu(OpenSavedDelete))" />
+                                <ActionMenuItem Label="Delete" Glyph="IconName.RiDeleteBin6Fill" Destructive OnClick="@(() => SavedMenu(OpenSavedDelete))" />
                             </ChildContent>
                         </Popover>
                     </div>
@@ -434,10 +440,12 @@ else
     [SupplyParameterFromQuery(Name = "connection")] public string? Connection { get; set; }
     [SupplyParameterFromQuery(Name = "sender")] public string? Sender { get; set; }
     [SupplyParameterFromQuery(Name = "task")] public string? TaskId { get; set; }
+    /// <summary>Opened from a search result: the chat opens at the message that matched (as the web's).</summary>
+    [SupplyParameterFromQuery(Name = "message")] public string? MessageId { get; set; }
     [SupplyParameterFromQuery(Name = "from")] public string? PreviewOrigin { get; set; }
     [SupplyParameterFromQuery(Name = "answer")] public string? PreviewQuestionId { get; set; }
     [SupplyParameterFromQuery(Name = "approval")] public string? PreviewApprovalId { get; set; }
-    private bool FromOverviewConcept => MobileOverviewPreview.Enabled && Host.ShowOverviewConcept && PreviewOrigin == MobileOverviewPreview.Origin;
+    private bool FromOverviewConcept => Host.ShowOverviewConcept && PreviewOrigin == MobileOverviewPreview.Origin;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _read;
     private IJSObjectReference? _module, _binding;
@@ -485,7 +493,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        var signature = FromOverviewConcept ? $"{Connection}:{Sender}:{TaskId}:overview:{PreviewQuestionId}:{PreviewApprovalId}" : $"{Connection}:{Sender}:{TaskId}";
+        var signature = FromOverviewConcept ? $"{Connection}:{Sender}:{TaskId}:overview:{PreviewQuestionId}:{PreviewApprovalId}" : $"{Connection}:{Sender}:{TaskId}:{MessageId}";
         if (signature == _signature) return;
         _signature = signature;
         await LoadAsync();
@@ -543,6 +551,8 @@ else
             // Customer details and shared media, ready before the header is tapped (designer, 7 December 2026).
             _ = LoadCustomerAsync(); _ = LoadCustomerMediaAsync(true);
             if (!string.IsNullOrEmpty(TaskId) && _work.For(_key).FirstOrDefault(item => item.Task.Id == TaskId) is { } linked) OpenCustomerTask(linked.Task);
+            // From a search result: scrolled to the message that matched, and marked for a moment so the eye finds it.
+            else if (!string.IsNullOrEmpty(MessageId)) { _searchJump = MessageId; _latest = false; }
             _markRead = !FromOverviewConcept && thread.Conversation.UnreadCount > 0;
             if (FromOverviewConcept)
             {
@@ -599,6 +609,7 @@ else
             _binding = await _module.InvokeAsync<IJSObjectReference>("bindThread", _timeline, _self ??= DotNetObjectReference.Create(this));
         }
         if (_binding is null) return;
+        if (_searchJump is { } found) { _searchJump = null; _ = InvokeAsync(() => JumpToQuoteAsync(found)); }
         if (_prependAnchor) { _prependAnchor = false; await _binding.InvokeVoidAsync("restoreAnchor"); }
         if (_latest) { _latest = false; await _binding.InvokeVoidAsync("latest"); }
         if (_jumpTo is { } target) { _jumpTo = null; await _binding.InvokeAsync<bool>("jumpTo", target); }
@@ -666,7 +677,7 @@ else
     private string AgentSheetTitle => _sheetMode switch {
         "involved" => "Agents involved",
         "return" => _agent?.Control?.Shared == true ? "Return to your agents?" : $"Return to {_agent?.Control?.AgentName}?",
-        "answer" => _preparedReply is null ? $"Answer {_agent?.Control?.AgentName}" : "Answer saved", "correct" => "Correct for next time", _ => "Review action"
+        "answer" => _preparedReply is null ? $"Answer {_agent?.Control?.AgentName}" : "Answer saved", "correct" => "Improve this reply", _ => "Review action"
     };
     private bool _saveForNextTime;
     private string AnswerCommitment(InboxAgentControl control) => control.CanSaveAnswer is null
@@ -743,6 +754,7 @@ else
     private bool CloseSheetOnBack()
     {
         if (_naming) { _ = InvokeAsync(() => { _naming = false; StateHasChanged(); }); return true; }
+        if (_optionsOpen) { _ = InvokeAsync(() => { _optionsOpen = false; StateHasChanged(); }); return true; }
         if (_messageActionsOpen) { _ = InvokeAsync(() => { _messageActionsOpen = false; StateHasChanged(); }); return true; }
         if (_savedMenuOpen) { _ = InvokeAsync(() => { _savedMenuOpen = false; StateHasChanged(); }); return true; }
         if (_viewer is not null) { _ = InvokeAsync(() => { CloseViewer(); StateHasChanged(); }); return true; }
@@ -752,7 +764,7 @@ else
         if (!_agentSheetOpen && !_takeoverOpen && !_returnOpen)
         {
             if (!FromOverviewConcept) return false;
-            _ = InvokeAsync(() => Nav.NavigateTo(MobileOverviewPreview.Route, replace: true));
+            _ = InvokeAsync(() => Nav.NavigateTo(Host.OverviewBackFor(MobileRoutes.InboxThread) ?? MobileOverviewPreview.Route, replace: true));
             return true;
         }
         _ = InvokeAsync(() => { if (_takeoverOpen || _returnOpen) { if (_agent?.Busy != true) { _takeoverOpen = false; _returnOpen = false; } } else CloseAgentSheet(); StateHasChanged(); });
@@ -824,7 +836,7 @@ else
         }
         _agentSheetOpen = false;
         Toasts.Show(action switch {
-            InboxAgentAction.TakeOver => "You’re in control of replies.", InboxAgentAction.ReturnToAgent => $"{result.Control.Who} can reply again. Your draft is safe.",
+            InboxAgentAction.TakeOver => "You’re in control of replies.", InboxAgentAction.ReturnToAgent => $"{result.Control.Who} can reply again." + (!string.IsNullOrWhiteSpace(_draft?.Text) || _draft?.Attachment is not null ? " Your draft is safe." : ""),
             InboxAgentAction.Answer => "Answer saved. Review your reply before sending.", InboxAgentAction.Approve => "Approval recorded.", InboxAgentAction.MarkDone => "Marked as done.", _ => "Action not allowed. Decision recorded."
         }, ToastStatus.Success);
     }

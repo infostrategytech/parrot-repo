@@ -96,6 +96,10 @@ html[data-mobile-host] .ds-text-area { line-height: calc(var(--typography-leadin
 .invalid { outline: var(--ds-hairline) solid var(--colors-feedback-destructive); }
 .validation-message { color: var(--colors-feedback-destructive-text); }
 
+/* The shared Button's own press is for the web (designer, 11 December 2026): the phone presses its controls with
+   --ds-mobile-press-scale, often on Buttons, so the Button's is off here and nothing is pressed twice. */
+html[data-mobile-host] { --ds-button-press: 1; }
+
 /* OS preferences affect phone-specific feedback, not the web app's defaults. */
 @media (prefers-reduced-motion: reduce) {
   html[data-mobile-host] { --ds-mobile-motion-fast: 0ms; --ds-mobile-motion-base: 0ms; --ds-mobile-press-scale: 1; }
@@ -128,4 +132,20 @@ html[data-mobile-glass="clear"]:not([data-mobile-reduced-transparency="true"]) .
   background: color-mix(in srgb, var(--colors-surface-card) var(--ds-mobile-tint-clear), transparent);
   -webkit-backdrop-filter: blur(var(--ds-mobile-blur-clear)) saturate(1.8);
   backdrop-filter: blur(var(--ds-mobile-blur-clear)) saturate(1.8);
+}
+
+/* The Overview's mist (designer, 8 December 2026: Focus on Mist sheet): the frame shows a light progressive gradient,
+   pale teal and sky fading into the page, behind the status bar, the top bar and the page's top; the page's sheet rises
+   over it. Primitives only; no new values. */
+.mobile-shell.top-mist .mobile-frame {
+  background:
+    radial-gradient(75% 40% at 0% 0%, color-mix(in srgb, var(--p-color-teal-200) 55%, transparent), transparent 70%),
+    radial-gradient(70% 38% at 100% 6%, color-mix(in srgb, var(--p-color-sky-200) 65%, transparent), transparent 70%),
+    linear-gradient(to bottom, var(--p-color-primary-100), var(--colors-surface-background) 55%);
+}
+html[data-theme="aurora-dark"] .mobile-shell.top-mist .mobile-frame {
+  background:
+    radial-gradient(75% 40% at 0% 0%, color-mix(in srgb, var(--p-color-teal-800) 45%, transparent), transparent 70%),
+    radial-gradient(70% 38% at 100% 6%, color-mix(in srgb, var(--p-color-sky-900) 55%, transparent), transparent 70%),
+    linear-gradient(to bottom, var(--p-color-primary-900), var(--colors-surface-background) 55%);
 }
