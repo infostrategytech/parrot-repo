@@ -15,6 +15,12 @@
   color: var(--ds-voice-note-ink);
 }
 .ds-voice-note ::deep .ds-voice-note__play { flex: none; color: var(--ds-voice-note-ink); }
+/* Hover and press tint the button in the note's own ink, so the icon stays visible on any bubble
+   (the ghost button's grey hover is near-white, the same as the icon on your own teal bubble). */
+@media (hover: hover) {
+  .ds-voice-note ::deep .ds-voice-note__play:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-voice-note-ink) 14%, transparent); }
+}
+.ds-voice-note ::deep .ds-voice-note__play:active:not(:disabled) { background: color-mix(in srgb, var(--ds-voice-note-ink) 22%, transparent); }
 .ds-voice-note__icon { display: grid; flex: none; place-items: center; width: var(--spacing-3xl); }
 .ds-voice-note__wave { position: relative; display: grid; flex: 1; min-width: 0; }
 .ds-voice-note__bars {
