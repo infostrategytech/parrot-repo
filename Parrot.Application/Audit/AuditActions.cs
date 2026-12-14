@@ -55,6 +55,21 @@ public static class AuditActions
     public const string AgentQuestionAnswered = "agents.question_answered";
     public const string AgentQuestionDismissed = "agents.question_dismissed";
 
+    // What agents do that never reaches Parrot's API, from Omni-AI's activity.events (as the agent, or yára).
+    /// <summary>Policy refused a tool call. Subject: the tool; detail: the policy's reason.</summary>
+    public const string AgentToolDenied = "agents.tool_denied";
+    /// <summary>
+    /// The agent needs a person: approval for a tool (as the agent; subject: the tool) or a question the business's
+    /// knowledge doesn't answer (as yára; subject: the topic).
+    /// </summary>
+    public const string AgentQuestionAsked = "agents.question_asked";
+    /// <summary>The conversation changed hands. Detail: Omni's sentence ("Handed the conversation to the team").</summary>
+    public const string AgentHandoff = "agents.handoff";
+    /// <summary>A change made inside Omni-AI (a customer note, a refund). Subject: the tool.</summary>
+    public const string AgentToolExecuted = "agents.tool_executed";
+    /// <summary>Detail: the tool's error.</summary>
+    public const string AgentToolFailed = "agents.tool_failed";
+
     // Inbox: what the team does in a conversation (the subject is the customer).
     public const string InboxTakenOver = "inbox.taken_over";
     public const string InboxAiResumed = "inbox.ai_resumed";
