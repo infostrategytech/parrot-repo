@@ -38,6 +38,9 @@
   color: inherit;
   background: transparent;
   border: 0;
+  /* Clicks always land here, even when the trigger's container hides it until hover (an inbox row's ⋮):
+     otherwise the click-away layer inherits "pointer-events: none" and the menu cannot be dismissed. */
+  pointer-events: auto;
 }
 
 /* Placed by floatMenu; "right: 0" tells it to line up with the trigger's end edge. */
