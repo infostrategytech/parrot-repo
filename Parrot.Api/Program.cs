@@ -613,9 +613,9 @@ builder.Services.AddOptions<GoogleCalendarSettings>()
         settings.ClientSecret = builder.Configuration["GoogleOAuth:ClientSecret"];
         settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
     });
-// Google calls are retried when Google is busy (GoogleRetryHandler) and measured on the Parrot.Tools meter.
+// Google calls are retried when Google is busy (GoogleRetryPolicy) and measured on the Parrot.Tools meter.
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
-    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+    .AddHttpMessageHandler(() => new ToolRetryHandler(new GoogleRetryPolicy()));
 builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
 builder.Services.AddScoped<ICalComAccessTokens, CalComAccessTokens>();
 // Events the team adds from conversations to the workspace's Google Calendar.
@@ -623,7 +623,7 @@ builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepositor
 builder.Services.AddScoped<CalendarEventService>();
 builder.Services.AddScoped<IAgentSchedulingProvider, WorkspaceSchedulingProvider>();
 builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
-    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+    .AddHttpMessageHandler(() => new ToolRetryHandler(new GoogleRetryPolicy()));
 // Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.
 // Nothing here stops the API starting: a missing value leaves Calendly off, and the startup line says why.
 builder.Services.AddOptions<CalendlySettings>()
@@ -651,14 +651,14 @@ builder.Services.AddOptions<CalComSettings>()
         settings.ClientSecret = builder.Configuration[$"{CalComSettings.SectionName}:ClientSecret"];
         settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
     });
-// Cal.com calls are retried only where that's safe (CalComRetryHandler) and measured on the Parrot.Tools meter.
+// Cal.com calls are retried only where that's safe (CalComRetryPolicy) and measured on the Parrot.Tools meter.
 builder.Services.AddHttpClient<ICalComOAuthClient, CalComOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
-    .AddHttpMessageHandler(() => new CalComRetryHandler());
+    .AddHttpMessageHandler(() => new ToolRetryHandler(new CalComRetryPolicy()));
 builder.Services.AddHttpClient<ICalComClient, CalComClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
     client.DefaultRequestHeaders.Add("Accept", "application/json");
-}).AddHttpMessageHandler(() => new CalComRetryHandler());
+}).AddHttpMessageHandler(() => new ToolRetryHandler(new CalComRetryPolicy()));
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();

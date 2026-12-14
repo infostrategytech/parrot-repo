@@ -8,7 +8,7 @@ namespace Test.Parrot.Api.Tests.Services.Tools;
 // A Cal.com call is tried again only when sending it twice can't do anything twice: a rate limit (Cal.com did
 // nothing), or a busy answer to a read or a cancel. A booking, a move or a token call that may have gone through
 // comes straight back, so the booking service's own recovery (or the owner) decides.
-public sealed class CalComRetryHandlerTests
+public sealed class CalComRetryPolicyTests
 {
     private static readonly TimeSpan[] NoWaits = [TimeSpan.Zero, TimeSpan.Zero];
 
@@ -89,7 +89,7 @@ public sealed class CalComRetryHandlerTests
         Assert.Equal((HttpStatusCode.TooManyRequests, 3), (response.StatusCode, calCom.Calls));
     }
 
-    private static HttpClient Client(CalCom calCom) => new(new CalComRetryHandler(NoWaits) { InnerHandler = calCom });
+    private static HttpClient Client(CalCom calCom) => new(new ToolRetryHandler(new CalComRetryPolicy(), NoWaits) { InnerHandler = calCom });
 
     // Answers in order, repeating the last; a null status means it can't be reached.
     private sealed class CalCom(params HttpStatusCode?[] answers) : HttpMessageHandler
