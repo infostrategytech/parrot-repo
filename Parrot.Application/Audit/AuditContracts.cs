@@ -36,6 +36,8 @@ public sealed record AuditPageResponse(IReadOnlyList<AuditEventResponse> Items, 
 /// <param name="Id">The other service's id for it, so a second delivery isn't logged twice.</param>
 /// <param name="OwnerId">The business, when the workspace isn't known here.</param>
 /// <param name="Client">web, mobile or unknown, as the request to the other service said.</param>
+/// <param name="AgentId">When an AI agent did it (Omni-AI's events): its id, logged as the agent, not a person.</param>
+/// <param name="AgentName">The agent's name then; with or without <paramref name="AgentId"/>, it's logged as an agent.</param>
 public sealed record AuditImport(
     Guid Id,
     DateTime OccurredAt,
@@ -47,4 +49,6 @@ public sealed record AuditImport(
     string? Detail = null,
     IReadOnlyList<AuditChange>? Changes = null,
     string? Client = null,
-    string? Device = null);
+    string? Device = null,
+    string? AgentId = null,
+    string? AgentName = null);

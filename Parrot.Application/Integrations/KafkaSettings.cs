@@ -77,6 +77,12 @@ public class KafkaSettings
     /// <summary>The API's own group on <see cref="CatalogEventsTopic"/>, so it reads every event whatever else reads the topic.</summary>
     public string CatalogActivityConsumerGroupId { get; set; } = "parrot-catalog-activity";
 
+    /// <summary>Omni-AI's agent activity (refused tools, questions, hand-overs), keyed by workspace id, for the activity log.</summary>
+    public string ActivityEventsTopic { get; set; } = "activity.events";
+
+    /// <summary>The API's own group on <see cref="ActivityEventsTopic"/>.</summary>
+    public string ActivityEventsConsumerGroupId { get; set; } = "parrot-agent-activity";
+
     /// <summary>Where Parrot publishes BusinessSourcesUpdated events, keyed by workspace id.</summary>
     public string BusinessKnowledgeSources { get; set; } = "business.knowledge.sources";
 
