@@ -421,6 +421,9 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<bool>("DeviceVerified")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 

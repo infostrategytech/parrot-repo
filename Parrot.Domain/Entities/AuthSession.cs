@@ -45,5 +45,12 @@ public class AuthSession
     /// <summary>signed_out, revoked, others_revoked, password_changed, password_reset, reused, locked.</summary>
     public string? RevokedReason { get; set; }
 
+    /// <summary>
+    /// The sign-in that started it proved this device, not only the password: an emailed code (two-factor, or a new
+    /// phone's check), Google or Facebook, fingerprint log-in, or a new account's own sign-up. Only such a session can
+    /// turn fingerprint log-in on. A password alone (the web, or a phone that already has fingerprint log-in) can't.
+    /// </summary>
+    public bool DeviceVerified { get; set; }
+
     public bool IsActive(DateTime now) => RevokedAt is null && ExpiresAt > now;
 }

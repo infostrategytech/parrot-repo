@@ -78,6 +78,9 @@ public sealed class ApiMobileDeviceSignIn(MobileApiSession api, MobileReturningS
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
     }
 
+    /// <summary>This phone's fingerprint log-in token for <paramref name="email"/>, if it has one: sent with a password log-in, it says the phone isn't new.</summary>
+    internal static Task<string?> TokenForAsync(string email) => ReadAsync(email);
+
     private static async Task<string?> ReadAsync(string email)
     {
         try { return await SecureStorage.Default.GetAsync(Key(email)) is { Length: > 0 } token ? token : null; }

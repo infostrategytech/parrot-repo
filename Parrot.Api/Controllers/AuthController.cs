@@ -240,15 +240,16 @@ public class AuthController : ControllerBase
     [HttpPost("devices")]
     [Monitor("auth.devices.register")]
     [EndpointSummary("Turn on fingerprint log-in for this phone")]
-    [EndpointDescription("Needs a session. Answers with a deviceToken the phone keeps behind its own fingerprint check and trades at POST /api/auth/device-login. Setting up the same phone (X-Yara-Device) again ends its earlier token. The token ends when turned off (POST /api/auth/devices/forget), when the password changes or is reset, or after 90 days unused.")]
+    [EndpointDescription("Needs a session whose sign-in verified this phone: an emailed code (two-factor, or a new phone's check), Google or Facebook, or fingerprint log-in. A session from a password alone is a 403 (DEVICE_NOT_VERIFIED), logged in the activity log. Answers with a deviceToken the phone keeps behind its own fingerprint check and trades at POST /api/auth/device-login. Setting up the same phone (X-Yara-Device) again ends its earlier token. The token ends when turned off (POST /api/auth/devices/forget), when the password changes or is reset, or after 90 days unused.")]
     [EnableRateLimiting(RateLimitPolicies.TwoFactorSettings)]
     [ProducesResponseType(typeof(TrustedDeviceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
-    public async Task<ActionResult<TrustedDeviceResponse>> RegisterDeviceAsync([FromServices] TrustedDevices devices)
+    public async Task<ActionResult<TrustedDeviceResponse>> RegisterDeviceAsync([FromServices] TrustedDevices devices, [FromServices] AuthSessions sessions)
     {
         string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
-        (Guid id, string token) = await devices.RegisterAsync(userId);
+        (Guid id, string token) = await devices.RegisterFromSessionAsync(userId, User.SessionId(), sessions);
         return Ok(new TrustedDeviceResponse(id, token, DateTime.UtcNow + TrustedDevices.IdleLifetime));
     }
 

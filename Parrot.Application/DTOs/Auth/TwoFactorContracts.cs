@@ -16,7 +16,9 @@ public sealed record TwoFactorChallengeResponse(
     [property: Description("Always false: there are no recovery codes.")]
     bool CanUseRecoveryCode,
     [property: Description("Every way a code can come: [\"email\"].")]
-    IReadOnlyList<string> Methods);
+    IReadOnlyList<string> Methods,
+    [property: Description("Why a code is needed: \"two_factor\" (the account has it on) or \"new_device\" (a password log-in in the app from a phone that hasn't set up fingerprint log-in). A new device's resend sends a new code, and the earlier one stops working.")]
+    string Reason = "two_factor");
 
 /// <summary>The 200 a sign-in answers with instead of a session when two-factor is on.</summary>
 public sealed record TwoFactorRequiredResponse(TwoFactorChallengeResponse TwoFactor);

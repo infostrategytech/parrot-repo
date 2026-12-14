@@ -63,7 +63,7 @@ public sealed class FakeAuthSessionRepository : IAuthSessionRepository
     {
         Id = s.Id, UserId = s.UserId, WorkspaceId = s.WorkspaceId, Client = s.Client, DeviceName = s.DeviceName, IpAddress = s.IpAddress,
         RefreshTokenHash = s.RefreshTokenHash, PreviousTokenHash = s.PreviousTokenHash, RotatedAt = s.RotatedAt, CreatedAt = s.CreatedAt,
-        LastUsedAt = s.LastUsedAt, ExpiresAt = s.ExpiresAt, RevokedAt = s.RevokedAt, RevokedReason = s.RevokedReason,
+        LastUsedAt = s.LastUsedAt, ExpiresAt = s.ExpiresAt, RevokedAt = s.RevokedAt, RevokedReason = s.RevokedReason, DeviceVerified = s.DeviceVerified,
     };
 }
 

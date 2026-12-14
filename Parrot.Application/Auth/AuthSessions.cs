@@ -46,7 +46,8 @@ public sealed class AuthSessions(
     public TimeSpan RefreshLifetime => TimeSpan.FromDays(Math.Max(1, jwt.Value.RefreshTokenDays));
 
     /// <summary>Starts a session for a sign-in. <paramref name="handoff"/>: its first refresh token is short-lived (see <see cref="HandoffLifetime"/>).</summary>
-    public async Task<(AuthSession Session, string RefreshToken)> StartAsync(string userId, string workspaceId, bool handoff = false)
+    /// <param name="deviceVerified">The sign-in proved the device as well as the password (see <see cref="AuthSession.DeviceVerified"/>).</param>
+    public async Task<(AuthSession Session, string RefreshToken)> StartAsync(string userId, string workspaceId, bool handoff = false, bool deviceVerified = true)
     {
         string token = NewToken();
         DateTime now = Now;
@@ -61,6 +62,7 @@ public sealed class AuthSessions(
             CreatedAt = now,
             LastUsedAt = now,
             ExpiresAt = now + (handoff ? HandoffLifetime : RefreshLifetime),
+            DeviceVerified = deviceVerified,
         };
         await sessions.AddAsync(session);
         return (session, token);
@@ -141,6 +143,13 @@ public sealed class AuthSessions(
     /// Whether an access token's session still stands. Answered from a short cache, so a revoked session's access
     /// token stops working within <see cref="ActiveCheckCache"/> on every server, and at once on the one that revoked it.
     /// </summary>
+    /// <summary>The request comes from the app (X-Yara-Client: mobile).</summary>
+    public bool FromApp => Normalize(client.Client) == MobileClient;
+
+    /// <summary>Whether the session is still going and its sign-in proved the device (it may turn on fingerprint log-in).</summary>
+    public async Task<bool> IsDeviceVerifiedAsync(Guid id) =>
+        await sessions.FindAsync(id) is { } session && session.IsActive(Now) && session.DeviceVerified;
+
     public async Task<bool> IsActiveAsync(Guid id)
     {
         if (cache.TryGetValue(CacheKey(id), out bool active))

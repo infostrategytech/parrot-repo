@@ -82,8 +82,14 @@ public sealed class MobileApiSession
     public event Action? Refused;
     public event Action? Changed;
 
-    /// <summary>A sign-in waiting for its emailed code: the challenge to finish it with, and where the code went.</summary>
-    public sealed record TwoFactorChallenge(string Id, string Email);
+    /// <summary>
+    /// A sign-in waiting for its emailed code: the challenge to finish it with, where the code went, and why: the
+    /// account has two-factor on, or this phone is new to it (<see cref="NewDevice"/>).
+    /// </summary>
+    public sealed record TwoFactorChallenge(string Id, string Email, string Reason = "two_factor")
+    {
+        public bool NewDevice => Reason == "new_device";
+    }
 
     private TwoFactorChallenge? _pendingTwoFactor;
 
@@ -108,8 +114,9 @@ public sealed class MobileApiSession
         {
             var id = challenge.TryGetProperty("id", out var idValue) && idValue.ValueKind == JsonValueKind.String ? idValue.GetString() : null;
             var email = challenge.TryGetProperty("email", out var emailValue) && emailValue.ValueKind == JsonValueKind.String ? emailValue.GetString() : null;
+            var reason = challenge.TryGetProperty("reason", out var reasonValue) && reasonValue.ValueKind == JsonValueKind.String ? reasonValue.GetString() : null;
             if (string.IsNullOrEmpty(id)) return new(null, MobileSignInProblem.Unexpected);
-            lock (_gate) _pendingTwoFactor = new(id, email ?? "");
+            lock (_gate) _pendingTwoFactor = new(id, email ?? "", reason ?? "two_factor");
             return new(null, MobileSignInProblem.TwoFactorRequired, Email: email);
         }
         if (session?.TwoFactor is { ValueKind: not JsonValueKind.Null })
