@@ -118,7 +118,11 @@
     private bool HasPicture => Message.Attachments?.Any(file => file.CanPreview && !_failed.Contains(file.Id)) == true;
     // No words: the time sits on its own line at the foot; over a photo alone, on a dark pill.
     private string BubbleExtra => (HasText ? "has-text" : "")
-        + (HasPicture && !HasText && Message.ReplyTo is null && Heading is null ? " is-media-only" : null);
+        + (HasPicture && !HasText && Message.ReplyTo is null && Heading is null ? " is-media-only" : null)
+        + (VoiceOnly ? " is-voice-only" : null);
+    // A voice note without words (a name or quote above it is fine): its length and the time share one small line
+    // under the bars, as WhatsApp's (designer, 14 December 2026).
+    private bool VoiceOnly => !HasText && Message.Attachments is [{ IsVoice: true, CanPlay: true }];
     private string Time => Message.ReceivedAt.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
     private string Status => Message.Status switch { "read" => "Read", "delivered" => "Delivered", "accepted" or "sent" => "Sent", "pending" => "Sending", "failed" => "Not sent", _ => "Status unknown" };
     // As the web: a clock while sending, one tick once sent, two once delivered, two in blue once read, a warning when it wasn't sent.

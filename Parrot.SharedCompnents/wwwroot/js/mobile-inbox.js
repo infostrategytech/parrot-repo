@@ -83,12 +83,15 @@ export function bindThread(timeline, dotnet = null) {
         const bubble = dotnet && event.target.closest?.('.mobile-message__bubble');
         const message = bubble?.closest('[data-message-id]');
         if (!message) return;
+        // A voice note's bars are its slider: a drag along them moves through the note, not the bubble (designer,
+        // 14 December 2026, as WhatsApp's); holding them still opens the message's actions.
+        const onSlider = !!event.target.closest('[role="slider"]');
         // A swipe can start anywhere on the bubble, its play button or photo too, as WhatsApp's (designer, 7 December
         // 2026: a voice message couldn't be swiped from its play button). Holding a button stays the button's.
         const onControl = !!event.target.closest('button, a');
         startX = event.clientX; startY = event.clientY;
         // Leave the OS edge-back area alone. Scroll retains ownership until horizontal intent is clear.
-        if (message.dataset.canReply !== 'false' && event.isPrimary !== false && startX > 24 && startX < (globalThis.innerWidth ?? Infinity) - 24) swipe = { bubble, message, id: event.pointerId, at: event.timeStamp || Date.now(), dx: 0, active: false };
+        if (!onSlider && message.dataset.canReply !== 'false' && event.isPrimary !== false && startX > 24 && startX < (globalThis.innerWidth ?? Infinity) - 24) swipe = { bubble, message, id: event.pointerId, at: event.timeStamp || Date.now(), dx: 0, active: false };
         if (onControl) return;
         held = bubble;
         hold = setTimeout(() => { swipe = null; guardGhostClick(); bubble.classList.add('is-held'); navigator.vibrate?.(10); dotnet.invokeMethodAsync('MessageHeld', message.dataset.messageId); setTimeout(holdCancel, 200); }, 450);

@@ -399,6 +399,15 @@ function peaksOf(levels, bars = 32) {
   return out.map((p) => Math.round(Math.max(0.15, p / top) * 100) / 100);
 }
 
+// A voice note's speed, chosen once for every note on this device.
+const rateKey = "yara.voiceNoteRate";
+const rates = [1, 1.5, 2];
+const savedRate = () => {
+  let kept = 1;
+  try { kept = Number(localStorage.getItem(rateKey)) || 1; } catch { }
+  return rates.includes(kept) ? kept : 1;
+};
+
 /**
  * Plays a voice note: host gets --progress (0 to 1) as it plays, and
  * dotnet[changed](playing) on play, pause and end. seconds is the note's
@@ -429,24 +438,98 @@ export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
   // shows the note's length again. The host is marked data-elapsed while it counts, for the styles.
   const elapsed = host?.querySelector(".ds-voice-note__elapsed");
   const clock = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+  // The bars are a slider (designer, 14 December 2026); its position is read out as "0:12 of 0:30".
+  const wave = host?.querySelector('.ds-voice-note__wave[role="slider"]');
   const update = () => {
     host?.style.setProperty("--progress", Math.min(1, audio.currentTime / length()).toFixed(3));
+    if (wave) {
+      wave.setAttribute("aria-valuemax", String(Math.round(length())));
+      wave.setAttribute("aria-valuenow", String(Math.floor(audio.currentTime)));
+      wave.setAttribute("aria-valuetext", clock(audio.currentTime) + " of " + clock(Math.round(length())));
+    }
     if (!host || !elapsed) return;
     if (audio.currentTime > 0 && !audio.ended) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; }
     else delete host.dataset.elapsed;
   };
   const tell = (playing) => dotnet.invokeMethodAsync(changed, playing).catch(() => {});
-  const onPlay = () => { if (host && elapsed) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; } tell(true); };
+  // Its speed, 1×, 1.5× or 2×, kept on this device for every note, as WhatsApp's and Telegram's (designer, 14 December
+  // 2026). The pill shows it while the note plays or sits paused part-way.
+  const rateLabel = host?.querySelector(".ds-voice-note__rate-label");
+  const showRate = () => {
+    audio.playbackRate = savedRate();
+    if (!rateLabel) return;
+    rateLabel.textContent = audio.playbackRate + "×";
+    rateLabel.closest("button")?.setAttribute("aria-label", "Playback speed, " + audio.playbackRate + " times");
+  };
+  showRate();
+  const onPlay = () => { showRate(); if (host && elapsed) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; } tell(true); };
   const onPause = () => tell(false);
   const onEnded = () => { audio.currentTime = 0; update(); tell(false); };
   audio.addEventListener("timeupdate", update);
   audio.addEventListener("play", onPlay);
   audio.addEventListener("pause", onPause);
   audio.addEventListener("ended", onEnded);
+  // Tap anywhere on the bars to jump there, or drag along them, the dot and the clock following (designer, 14 December
+  // 2026). It doesn't start or stop the note. Arrow keys skip five seconds; Home and End go to the ends.
+  const seekTo = (s) => {
+    const to = Math.max(0, Math.min(length() - 0.05, s));
+    audio.currentTime = to;
+    host?.style.setProperty("--progress", Math.min(1, to / length()).toFixed(3));
+    if (host && elapsed && to > 0) { elapsed.textContent = clock(to); host.dataset.elapsed = ""; }
+    if (wave) {
+      wave.setAttribute("aria-valuenow", String(Math.floor(to)));
+      wave.setAttribute("aria-valuetext", clock(to) + " of " + clock(Math.round(length())));
+    }
+  };
+  const seekAt = (event) => {
+    const box = (wave.querySelector(".ds-voice-note__bars") ?? wave).getBoundingClientRect();
+    if (box.width > 0) seekTo(((event.clientX - box.left) / box.width) * length());
+  };
+  let dragging = null;
+  const onDown = (event) => {
+    if (event.button > 0 || dragging !== null) return;
+    dragging = event.pointerId;
+    try { wave.setPointerCapture(event.pointerId); } catch { }
+    host.classList.add("is-seeking");
+    seekAt(event);
+  };
+  const onMove = (event) => { if (dragging === event.pointerId) seekAt(event); };
+  const onUp = (event) => {
+    if (dragging !== event.pointerId) return;
+    dragging = null;
+    host.classList.remove("is-seeking");
+  };
+  const onKey = (event) => {
+    const now = audio.currentTime;
+    const to = { ArrowLeft: now - 5, ArrowDown: now - 5, ArrowRight: now + 5, ArrowUp: now + 5, Home: 0, End: length() }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    seekTo(to);
+  };
+  if (wave) {
+    wave.addEventListener("pointerdown", onDown);
+    wave.addEventListener("pointermove", onMove);
+    wave.addEventListener("pointerup", onUp);
+    wave.addEventListener("pointercancel", onUp);
+    wave.addEventListener("keydown", onKey);
+    update();
+  }
   return {
     toggle() { if (audio.paused) audio.play().catch(() => tell(false)); else audio.pause(); },
+    cycleRate() {
+      const next = rates[(rates.indexOf(savedRate()) + 1) % rates.length];
+      try { localStorage.setItem(rateKey, String(next)); } catch { }
+      showRate();
+    },
     dispose() {
       audio.pause();
+      if (wave) {
+        wave.removeEventListener("pointerdown", onDown);
+        wave.removeEventListener("pointermove", onMove);
+        wave.removeEventListener("pointerup", onUp);
+        wave.removeEventListener("pointercancel", onUp);
+        wave.removeEventListener("keydown", onKey);
+      }
       audio.removeEventListener("emptied", onEmptied);
       audio.removeEventListener("loadedmetadata", onLength);
       audio.removeEventListener("durationchange", onLength);
@@ -507,8 +590,12 @@ export function drawNote(host, key, given) {
   const layers = [...host.querySelectorAll(".ds-voice-note__bars")];
   const kept = key ? keptNotes().get(key) : null;
   let peaks = given?.length ? given : kept?.peaks ?? null, seconds = kept?.seconds ?? 0;
+  // The speed pill grows in beside the bars while it plays (designer, 14 December 2026): count the bars from the room
+  // the two share, so the count holds and the bars only draw closer together as the pill arrives, never reshuffle.
+  const rate = host.querySelector(".ds-voice-note__rate");
   const draw = () => {
-    const width = wave.getBoundingClientRect().width;
+    const width = wave.getBoundingClientRect().width
+      + (rate ? rate.offsetWidth + (parseFloat(getComputedStyle(rate).marginInlineStart) || 0) : 0);
     const count = Math.max(8, Math.floor((width + NOTE_SLOT / 2) / NOTE_SLOT));
     for (const layer of layers) {
       while (layer.children.length < count) layer.appendChild(document.createElement("i"));

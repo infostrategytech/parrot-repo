@@ -20,7 +20,11 @@
     {
         <span class="ds-voice-note__icon"><Icon Name="IconName.RiMicFill" /></span>
     }
-    <span class="ds-voice-note__wave" aria-hidden="true">
+    @* With audio, the bars are its position: tap or drag to jump, arrow keys to skip (voice.js keeps the value). *@
+    <span class="ds-voice-note__wave" aria-hidden="@(Url is null ? "true" : null)" role="@(Url is null ? null : "slider")"
+          tabindex="@(Url is null ? null : "0")" aria-label="@(Url is null ? null : "Voice note position")"
+          aria-valuemin="@(Url is null ? null : "0")" aria-valuemax="@(Url is null ? null : Length.ToString())"
+          aria-valuenow="@(Url is null ? null : "0")">
         @if (Fill)
         {
             @* Drawn by the voice module to fill the width (it owns these two layers' bars). *@
@@ -36,6 +40,15 @@
     @* Its length; while it plays (or sits paused part-way) the time counts up instead (designer, 9 December 2026), the
        elapsed part kept by the page so it moves every second without redrawing the chat. *@
     <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ds-voice-note__time"><span class="ds-voice-note__total">@Clock</span><span class="ds-voice-note__elapsed" aria-hidden="true"></span></Typography>
+    @if (Url is not null && Fill)
+    {
+        @* Its speed, in a chat's note (designer, 14 December 2026): shown while it plays or sits paused part-way, its
+           place kept the rest of the time so the bars never move. voice.js writes the label (1×, 1.5×, 2×). *@
+        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="ds-voice-note__rate" aria-label="Playback speed"
+                @onclick="CycleRateAsync">
+            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="ds-voice-note__rate-label" aria-hidden="true">@string.Empty</Typography>
+        </Button>
+    }
     @if (Url is not null)
     {
         <audio @ref="_audio" src="@Url" preload="metadata"></audio>
@@ -116,6 +129,11 @@
     private async Task ToggleAsync()
     {
         if (_player is not null) await _player.ToggleAsync();
+    }
+
+    private async Task CycleRateAsync()
+    {
+        if (_player is not null) await _player.CycleRateAsync();
     }
 
     [JSInvokable]

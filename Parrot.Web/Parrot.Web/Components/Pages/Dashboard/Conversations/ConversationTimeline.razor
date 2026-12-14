@@ -437,9 +437,14 @@
     private string KeyOf(ConvMessage message) => _keys.GetValueOrDefault(message.Id, message.Id);
     private ThreadView? _liveView;
 
+    // One sender's run, as the phone's (InboxMessageAuthors.StartsGroup): the same person, or the same agent or agents
+    // (replies from different agents would sit under the first one's faces, and their hidden faces, of different widths,
+    // put the bubbles out of line); a reply that quotes starts its own run, so its sender shows above the quote.
     private bool SameRun(ConvMessage before, ConvMessage after) =>
         before.Kind == after.Kind && before.Kind is MessageKind.Customer or MessageKind.Human or MessageKind.Ai
         && before.Author?.Id == after.Author?.Id
+        && after.ReplyTo is null
+        && before.Agents.Select(agent => agent.Id).SequenceEqual(after.Agents.Select(agent => agent.Id))
         && after.ReceivedAt - before.ReceivedAt < TimeSpan.FromMinutes(5)
         && Clock.ToLocal(before.ReceivedAt).Date == Clock.ToLocal(after.ReceivedAt).Date;
 
