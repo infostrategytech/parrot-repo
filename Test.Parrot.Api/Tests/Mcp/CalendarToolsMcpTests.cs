@@ -378,6 +378,41 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
         Assert.Empty(_calendlyClient.LinksCreated);
     }
 
+    [Theory]
+    [InlineData("agent-google")] // its own tool books directly, so it has no booking options
+    [InlineData("agent-without-tools")] // no tool of its own while the workspace has several
+    [InlineData(null)] // no agent in the token while the workspace has several
+    public async Task An_agent_gets_booking_options_and_links_only_from_its_own_booking_tool(string? agentId)
+    {
+        ConnectCalendar(Workspace);
+        ConnectCalendly(Workspace);
+        _orchestrator.Specialists["agent-google"] = [ToolCatalog.GoogleCalendar];
+        await using McpClient client = await ConnectAsync(Workspace, agentId);
+
+        CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
+        CallToolResult link = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = CalendlyEventTypeUri });
+
+        Assert.True(options.IsError);
+        Assert.True(link.IsError);
+        Assert.Empty(_calendlyClient.LinksCreated);
+    }
+
+    [Fact]
+    public async Task An_agent_using_calendly_still_gets_its_options_and_links_when_several_tools_are_connected()
+    {
+        ConnectCalendar(Workspace);
+        ConnectCalendly(Workspace);
+        _orchestrator.Specialists["agent-calendly"] = [ToolCatalog.Calendly];
+        await using McpClient client = await ConnectAsync(Workspace, "agent-calendly");
+
+        CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
+        CallToolResult link = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = CalendlyEventTypeUri });
+
+        Assert.NotEqual(true, options.IsError);
+        Assert.NotEqual(true, link.IsError);
+        Assert.Equal([CalendlyEventTypeUri], _calendlyClient.LinksCreated);
+    }
+
     [Fact]
     public async Task With_several_booking_tools_and_none_of_its_own_an_agent_is_not_connected()
     {

@@ -91,7 +91,8 @@ public sealed class SchedulingTools(
     public async Task<JsonElement> GetBookingOptions(CancellationToken ct = default)
     {
         string workspace = Workspace();
-        if (await provider.GetAsync(workspace, AgentId(), ct) == ToolCatalog.CalCom)
+        string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
+        if (schedulingProvider == ToolCatalog.CalCom)
         {
             CalComStatusResponse calComStatus = await calCom.GetStatusAsync(workspace, ct);
             if (calComStatus.Status != CalendarStatus.Connected)
@@ -103,10 +104,16 @@ public sealed class SchedulingTools(
             return JsonSerializer.SerializeToElement(new { booking_options = calComOptions }, Json);
         }
 
+        // Only the agent's own booking tool: a workspace's Calendly isn't offered by an agent that books elsewhere.
+        if (schedulingProvider != ToolCatalog.Calendly)
+        {
+            throw new McpException(NotLinkBased(schedulingProvider));
+        }
+
         CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(workspace, ct);
         if (!response.Connected)
         {
-            throw new McpException("No scheduling tool is connected. The owner can connect one on the Tools page.");
+            throw new McpException(NoSchedulingTool);
         }
 
         var options = response.EventTypes
@@ -129,9 +136,13 @@ public sealed class SchedulingTools(
         try
         {
             string workspace = Workspace();
-            BookingLinkResponse link = await provider.GetAsync(workspace, AgentId(), ct) == ToolCatalog.CalCom
-                ? await calCom.CreateLinkAsync(workspace, option_uri, ct)
-                : await bookingLinks.CreateAsync(workspace, option_uri, ct);
+            string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
+            BookingLinkResponse link = schedulingProvider switch
+            {
+                ToolCatalog.CalCom => await calCom.CreateLinkAsync(workspace, option_uri, ct),
+                ToolCatalog.Calendly => await bookingLinks.CreateAsync(workspace, option_uri, ct),
+                _ => throw new McpException(NotLinkBased(schedulingProvider)),
+            };
             return JsonSerializer.SerializeToElement(
                 new { booking_url = link.Url, option_name = link.EventTypeName, is_one_time_link = link.IsOneTimeLink },
                 Json);
@@ -336,6 +347,13 @@ public sealed class SchedulingTools(
             throw new McpException(ex.Message);
         }
     }
+
+    private const string NoSchedulingTool = "No scheduling tool is connected. The owner can connect one on the Tools page.";
+
+    // Google Calendar books directly; with no tool of its own there's nothing to offer.
+    private static string NotLinkBased(string? schedulingProvider) => schedulingProvider is null
+        ? NoSchedulingTool
+        : "Booking options and links are only available when booking_type is \"link\" or booking_options_required is true. Use check_availability and create_appointment.";
 
     private static long Unix(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds();
 
