@@ -1,0 +1,65 @@
+@page "/dashboard/tools/cal-com/callback"
+@attribute [RequiresAccess(AccessRules.Business)]
+@layout DashboardLayout
+@namespace Parrot.Web.Components.Pages.Dashboard.Tools
+@using Parrot.Web.Features.Dashboard.Tools
+@inject IWorkspaceTools Store
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject ILogger<CalComCallback> Logger
+@implements IDisposable
+
+@* Where Cal.com sends the person back. The sign-in is finished here, with their own session, so only the person who
+   started it can finish it; then they're on the Tools page, which says how it went. The address bar is replaced, so
+   Cal.com's code isn't kept in the browser's history. *@
+<PageTitle>Connecting Cal.com · yára</PageTitle>
+
+<LoadingState Title="Connecting Cal.com" Description="Finishing up with Cal.com." />
+
+@code {
+    [SupplyParameterFromQuery(Name = "code")] public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "state")] public string? State { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+
+    private bool _started, _disposed;
+
+    protected override void OnInitialized() => Auth.OnChange += AuthChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Auth.IsAuthenticated) await FinishAsync();
+    }
+
+    private void AuthChanged() => _ = InvokeAsync(async () => { if (Auth.IsAuthenticated) await FinishAsync(); });
+
+    private async Task FinishAsync()
+    {
+        if (_started || _disposed) return;
+        _started = true;
+        ToolSignInResult result = new(Guid.Empty, "expired");
+        try
+        {
+            if (Store.Available) result = await Store.FinishSignInAsync(Code, State, Error);
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogWarning("tools.cal_com.callback_failed Status={Status} HasCode={HasCode} HasError={HasError}",
+                (int?)exception.StatusCode, !string.IsNullOrEmpty(Code), !string.IsNullOrEmpty(Error));
+            result = new(Guid.Empty, "refused");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Logger.LogWarning("tools.cal_com.callback_unreadable The API's answer couldn't be read.");
+            result = new(Guid.Empty, "refused");
+        }
+        if (!Store.Available) Logger.LogWarning("tools.cal_com.callback_while_off Cal.com sent someone back but Tools:Enabled is not true on the web app.");
+        if (_disposed) return;
+        Nav.NavigateTo($"/dashboard/tools?tool=cal-com&setup={result.SetupId}&result={Uri.EscapeDataString(result.Result)}", replace: true);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Auth.OnChange -= AuthChanged;
+    }
+}

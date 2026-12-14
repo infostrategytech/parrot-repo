@@ -9,7 +9,7 @@ using Parrot.Domain.Exceptions;
 namespace Parrot.Application.Tools;
 
 /// <summary>
-/// Connecting a workspace's tools (Google Calendar and Calendly). Nothing is kept between starting and the provider's
+/// Connecting a workspace's tools (Google Calendar, Calendly and Cal.com). Nothing is kept between starting and the provider's
 /// answer: the sign-in's state is sealed (connection, workspace, the person who started it and a PKCE verifier for Google)
 /// and travels through the provider, so any API instance can finish it. A sign-in finished by anyone else, in any other
 /// workspace, is refused before the provider's code is used. Tokens are encrypted before they're stored. Nothing is
@@ -21,8 +21,11 @@ public sealed class ToolSetupService(
     IGoogleOAuthClient google,
     ICalendlyOAuthClient calendlyOAuth,
     ICalendlyClient calendlyApi,
+    ICalComOAuthClient calComOAuth,
+    ICalComClient calComApi,
     IOptions<GoogleCalendarSettings> googleSettings,
     IOptions<CalendlySettings> calendlySettings,
+    IOptions<CalComSettings> calComSettings,
     TimeProvider clock,
     IAppLogger<ToolSetupService> logger,
     Parrot.Application.Audit.IAuditTrail? audit = null)
@@ -32,6 +35,7 @@ public sealed class ToolSetupService(
     public const string SignInFirst = "Sign in with Google first, then save.";
     public const string CalendlySignInFirst = "Sign in with Calendly first, then save.";
     public const string CalendlyChooseService = "Choose at least one service your agent can book.";
+    public const string CalComSignInFirst = "Sign in with Cal.com first, then save.";
 
     public const string Allowed = "allowed";
     public const string Refused = "refused";
@@ -41,6 +45,7 @@ public sealed class ToolSetupService(
 
     private const string GoogleAuthorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth";
     private const string CalendlyAuthorizeUrl = "https://auth.calendly.com/oauth/authorize";
+    private const string CalComAuthorizeUrl = "https://app.cal.com/auth/oauth2/authorize";
 
     private static readonly ToolResourceResponse MainCalendar = new("primary", "Main calendar", true);
 
@@ -52,6 +57,7 @@ public sealed class ToolSetupService(
         {
             ToolCatalog.GoogleCalendar => await BeginGoogleCalendarAsync(workspaceId, userId, request, ct),
             ToolCatalog.Calendly => await BeginCalendlyAsync(workspaceId, userId, request, ct),
+            ToolCatalog.CalCom => await BeginCalComAsync(workspaceId, userId, request, ct),
             _ => throw new ValidationException(NotAvailable),
         };
     }
@@ -67,6 +73,7 @@ public sealed class ToolSetupService(
         {
             ToolCatalog.GoogleCalendar => await CompleteGoogleCalendarAsync(workspaceId, userId, signIn, request, ct),
             ToolCatalog.Calendly => await CompleteCalendlyAsync(workspaceId, userId, signIn, request, ct),
+            ToolCatalog.CalCom => await CompleteCalComAsync(workspaceId, userId, signIn, request, ct),
             _ => new ToolSignInResponse(signIn.ConnectionId, Refused),
         };
     }
@@ -115,6 +122,38 @@ public sealed class ToolSetupService(
             }
 
             // Re-read with the bumped revision before connecting.
+            connection = await FindAsync(workspaceId, setupId, ct);
+            request = request with { ExpectedRevision = connection.Revision };
+        }
+        else if (connection.ToolId == ToolCatalog.CalCom)
+        {
+            CalComConnectionSettings? pending = CalComConnectionSettings.TryParse(connection.SettingsJson);
+            if (pending is null || connection.RefreshTokenEncrypted is null)
+            {
+                throw new ValidationException(CalComSignInFirst);
+            }
+
+            // SelectedServiceUris carries Cal.com's event type ids here.
+            HashSet<string> selected = [.. (request.SelectedServiceUris ?? [])];
+            List<CalComStoredEventType> kept = [.. pending.EventTypes.Where(eventType => selected.Contains(eventType.Id))];
+            if (kept.Count == 0)
+            {
+                throw new ValidationException(CalendlyChooseService);
+            }
+
+            CalComConnectionSettings confirmed = new()
+            {
+                Username = pending.Username,
+                TimeZone = pending.TimeZone,
+                EventTypes = kept,
+                Pending = false,
+            };
+
+            if (!await connections.TrySaveSettingsAsync(workspaceId, setupId, confirmed.ToJson(), request.ExpectedRevision, Now, ct))
+            {
+                throw new ConflictException(WorkspaceToolsService.ConnectionChanged);
+            }
+
             connection = await FindAsync(workspaceId, setupId, ct);
             request = request with { ExpectedRevision = connection.Revision };
         }
@@ -355,6 +394,116 @@ public sealed class ToolSetupService(
         }
     }
 
+    // ── Cal.com ──────────────────────────────────────────────────────────────
+
+    private async Task<ToolSetupResponse> BeginCalComAsync(string workspaceId, string? userId, BeginToolSetupRequest request, CancellationToken ct)
+    {
+        if (!calComSettings.Value.IsConfigured)
+        {
+            logger.LogInformation("Tool sign-in not started: it can't be connected on this server. WorkspaceId={WorkspaceId} ToolId={ToolId} Reason={Reason}",
+                workspaceId, request.ToolId, calComSettings.Value.Missing());
+            throw new ValidationException(NotAvailable);
+        }
+
+        ToolConnection connection = await connections.GetOrAddAsync(workspaceId, ToolCatalog.CalCom, Now, ct);
+        if (request.ConnectionId is { } asked && asked != connection.Id)
+        {
+            throw new NotFoundException(WorkspaceToolsService.ConnectionNotFound);
+        }
+
+        if (!request.SignInAgain && connection.Status == ToolConnectionStatus.Connected && connection.RefreshTokenEncrypted is not null)
+        {
+            return ToSetup(connection, null);
+        }
+
+        // No PKCE: Cal.com refuses a code_verifier from a client that sends its secret (checked against its token
+        // endpoint, 14 December 2026). The sealed state still binds the sign-in to this person and workspace.
+        string state = protector.ProtectState(string.Join('|', ToolCatalog.CalCom, connection.Id.ToString("N"), workspaceId, userId ?? string.Empty, string.Empty), SignInLifetime);
+        CalComSettings cs = calComSettings.Value;
+        string url = CalComAuthorizeUrl + "?" + string.Join('&', new (string Key, string Value)[]
+        {
+            ("client_id", cs.ClientId!),
+            ("redirect_uri", cs.RedirectUri),
+            ("response_type", "code"),
+            ("scope", CalComSettings.Scopes),
+            ("state", state),
+        }.Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}"));
+
+        logger.LogInformation("Cal.com sign-in started. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connection.Id);
+        return ToSetup(connection, url);
+    }
+
+    private async Task<ToolSignInResponse> CompleteCalComAsync(string workspaceId, string? userId, SignIn signIn, CompleteToolSignInRequest request, CancellationToken ct)
+    {
+        if (signIn.WorkspaceId != workspaceId || signIn.UserId != (userId ?? string.Empty))
+        {
+            logger.LogWarning("Cal.com sign-in finished by someone other than who started it; refused. WorkspaceId={WorkspaceId} StartedInWorkspaceId={StartedInWorkspaceId}",
+                workspaceId, signIn.WorkspaceId);
+            return new ToolSignInResponse(Guid.Empty, Refused);
+        }
+
+        Guid connectionId = signIn.ConnectionId;
+        if (!string.IsNullOrEmpty(request.Error) || string.IsNullOrEmpty(request.Code))
+        {
+            logger.LogInformation("Cal.com sign-in declined. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Error={Error}", workspaceId, connectionId, request.Error?.Length > 64 ? request.Error[..64] : request.Error);
+            return new ToolSignInResponse(connectionId, Refused);
+        }
+
+        CalComGrant grant;
+        try
+        {
+            grant = await calComOAuth.ExchangeCodeAsync(request.Code, calComSettings.Value.RedirectUri, ct);
+        }
+        catch (CalComOAuthException ex)
+        {
+            logger.LogWarning(ex, "Cal.com sign-in not completed: Cal.com refused the code. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId}", workspaceId, connectionId);
+            return new ToolSignInResponse(connectionId, Refused);
+        }
+
+        // Read the account and its services now, so the connect window can show them to choose from.
+        CalComUser user;
+        IReadOnlyList<CalComEventType> eventTypes;
+        try
+        {
+            user = await calComApi.GetCurrentUserAsync(grant.AccessToken, ct);
+            eventTypes = await calComApi.GetEventTypesAsync(grant.AccessToken, user.Username, ct);
+        }
+        catch (CalComException ex)
+        {
+            logger.LogWarning(ex, "Cal.com sign-in not completed: couldn't read account details. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} Failure={Failure} Scopes={Scopes}",
+                workspaceId, connectionId, ex.Failure, string.Join(' ', grant.Scopes));
+            return new ToolSignInResponse(connectionId, Refused);
+        }
+
+        CalComConnectionSettings settings = new()
+        {
+            Username = user.Username,
+            TimeZone = user.TimeZone,
+            EventTypes = [.. eventTypes.Select(eventType => new CalComStoredEventType
+            {
+                Id = eventType.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Slug = eventType.Slug,
+                Name = eventType.Name,
+                BookingUrl = eventType.BookingUrl,
+                DurationMinutes = eventType.DurationMinutes,
+                Hidden = eventType.Hidden,
+            })],
+            Pending = true,
+        };
+
+        string accountName = string.IsNullOrWhiteSpace(user.Email) ? user.Username : user.Email;
+        ToolConnection? connection = await connections.FindAsync(workspaceId, connectionId, ct);
+        if (connection is null
+            || !await connections.TrySaveGrantAsync(workspaceId, connectionId, accountName, ["check-availability", "create-bookings"], protector.Protect(grant.RefreshToken), settings.ToJson(), Now, ct))
+        {
+            return new ToolSignInResponse(connectionId, Expired);
+        }
+
+        logger.LogInformation("Cal.com signed in. WorkspaceId={WorkspaceId} ConnectionId={ConnectionId} EventTypes={EventTypeCount} Scopes={Scopes}",
+            workspaceId, connectionId, eventTypes.Count, string.Join(' ', grant.Scopes));
+        return new ToolSignInResponse(connectionId, Allowed);
+    }
+
     // ── Shared helpers ───────────────────────────────────────────────────────
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -377,6 +526,16 @@ public sealed class ToolSetupService(
                 connection.GrantedActions, resources, Now.Add(SignInLifetime), connection.Revision, booksInChat);
         }
 
+        if (connection.ToolId == ToolCatalog.CalCom)
+        {
+            CalComConnectionSettings? settings = CalComConnectionSettings.TryParse(connection.SettingsJson);
+            IReadOnlyList<ToolResourceResponse> resources = settings is not null
+                ? [.. settings.EventTypes.Select(eventType => new ToolResourceResponse(eventType.Id, eventType.Name, false, eventType.Hidden, false, $"{eventType.DurationMinutes} min"))]
+                : [];
+            return new ToolSetupResponse(connection.Id, connection.Id, connection.ToolId, authorizationUrl, connection.AccountName, authorized,
+                connection.GrantedActions, resources, Now.Add(SignInLifetime), connection.Revision);
+        }
+
         // Google Calendar: main calendar, no special flags.
         return new ToolSetupResponse(connection.Id, connection.Id, connection.ToolId, authorizationUrl, connection.AccountName, authorized,
             connection.GrantedActions, authorized ? [MainCalendar] : [], Now.Add(SignInLifetime), connection.Revision);
@@ -389,7 +548,7 @@ public sealed class ToolSetupService(
         try
         {
             string[] parts = protector.UnprotectState(state).Split('|');
-            // Format: toolId|connectionId|workspaceId|userId|verifier (verifier empty for Calendly)
+            // Format: toolId|connectionId|workspaceId|userId|verifier (verifier empty for Calendly and Cal.com)
             if (parts.Length != 5 || !Guid.TryParseExact(parts[1], "N", out Guid connectionId)) return false;
             signIn = new SignIn(parts[0], connectionId, parts[2], parts[3], parts[4]);
             return true;

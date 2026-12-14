@@ -7,6 +7,7 @@ using Parrot.Application.Teams;
 using Parrot.Domain.Enums;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
+using Parrot.Domain.Exceptions;
 
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
@@ -444,14 +445,72 @@ internal sealed class FakeAgentOrchestratorClient : IAgentOrchestratorClient
     public Task<IReadOnlyList<ConversationAgentRef>> ListAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<ConversationAgentRef>>([]);
 
+    /// <summary>Each agent's specialists (tool ids), in the order they were connected.</summary>
+    public Dictionary<string, List<string>> Specialists { get; } = [];
+
+    /// <summary>Every disconnect, in order: (agent, tool id).</summary>
+    public List<(string AgentId, string ToolId)> Disconnected { get; } = [];
+
+    /// <summary>When set, listing specialists fails as if the orchestrator were down.</summary>
+    public bool Unavailable { get; set; }
+
     public Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<string>>([]);
+        Unavailable
+            ? Task.FromException<IReadOnlyList<string>>(new ServiceUnavailableException("The orchestrator is unavailable.", new HttpRequestException("down")))
+            : Task.FromResult<IReadOnlyList<string>>(Specialists.TryGetValue(agentId, out List<string>? list) ? [.. list] : []);
 
-    public Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+    public Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
+    {
+        List<string> list = Specialists.TryGetValue(agentId, out List<string>? found) ? found : Specialists[agentId] = [];
+        if (!list.Contains(specialistId)) list.Add(specialistId);
+        return Task.CompletedTask;
+    }
 
-    public Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+    public Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
+    {
+        Disconnected.Add((agentId, specialistId));
+        if (Specialists.TryGetValue(agentId, out List<string>? list)) list.Remove(specialistId);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeCalComOAuthClient : ICalComOAuthClient
+{
+    public CalComGrant Grant { get; set; } = new("access-new", "refresh-new", TimeSpan.FromMinutes(30), [.. CalComSettings.Scopes.Split(' ')]);
+
+    public bool Refuses { get; set; }
+
+    public List<(string Code, string RedirectUri)> Exchanges { get; } = [];
+
+    public Task<CalComGrant> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct)
+    {
+        Exchanges.Add((code, redirectUri));
+        return Refuses ? Task.FromException<CalComGrant>(new CalComOAuthException("Cal.com answered 400 invalid_grant.")) : Task.FromResult(Grant);
+    }
+}
+
+internal sealed class FakeCalComClient : ICalComClient
+{
+    public CalComUser User { get; set; } = new("ada-shop", "owner@business.test", "Africa/Lagos");
+
+    public List<CalComEventType> EventTypes { get; set; } =
+    [
+        new(101, "consultation", "Consultation", 30, "https://cal.com/ada-shop/consultation", false),
+        new(102, "fitting", "Fitting", 60, "https://cal.com/ada-shop/fitting", true),
+    ];
+
+    public CalComFailure? Fails { get; set; }
+
+    public List<(string AccessToken, string Username)> EventTypeReads { get; } = [];
+
+    public Task<CalComUser> GetCurrentUserAsync(string accessToken, CancellationToken ct) =>
+        Fails is { } failure ? Task.FromException<CalComUser>(new CalComException(failure, "Cal.com answered 403.")) : Task.FromResult(User);
+
+    public Task<IReadOnlyList<CalComEventType>> GetEventTypesAsync(string accessToken, string username, CancellationToken ct)
+    {
+        EventTypeReads.Add((accessToken, username));
+        return Task.FromResult<IReadOnlyList<CalComEventType>>(EventTypes);
+    }
 }
 
 internal sealed class NullAppLogger<T> : IAppLogger<T>

@@ -64,6 +64,19 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
             }
             catch (JsonException) { }
         }
+        else if (api.ToolId == "cal-com" && api.SettingsJson is { } calComJson)
+        {
+            try
+            {
+                ApiCalComSettings? parsed = JsonSerializer.Deserialize<ApiCalComSettings>(calComJson, Json);
+                if (parsed?.EventTypes is { } types)
+                {
+                    settings = new ToolSettings(Services: [.. types.Select(et =>
+                        new ToolResource(et.Id ?? "", et.Name ?? "", $"{et.DurationMinutes} min", Hidden: et.Hidden))]);
+                }
+            }
+            catch (JsonException) { }
+        }
         return new ToolConnection(api.Id, api.ToolId, api.AccountName, null, settings, api.Granted, api.BooksInChat, api.Status, api.ConnectedAt, api.Revision, api.AllowDoubleBooking);
     }
 
@@ -113,7 +126,7 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
 
     public Task<SheetDetails> ReadSheetAsync(Guid setupId, string spreadsheetId, CancellationToken ct = default) => throw NotBuilt();
 
-    /// <summary>Sends the revision and, for Calendly, the selected service URIs.</summary>
+    /// <summary>Sends the revision and, for Calendly and Cal.com, the selected services' ids.</summary>
     public async Task<ToolConnection> ConfigureAsync(Guid setupId, ConfigureToolRequest request, CancellationToken ct = default)
     {
         using HttpRequestMessage message = Authorized(HttpMethod.Post, $"api/tools/setups/{setupId}/configure");
@@ -166,4 +179,8 @@ public sealed class ApiWorkspaceTools(HttpClient http, AuthState auth) : IWorksp
     // Minimal structure for deserialising the Calendly SettingsJson stored on the connection.
     private sealed record ApiCalendlySettings(IReadOnlyList<ApiCalendlyEventType>? EventTypes);
     private sealed record ApiCalendlyEventType(string? Uri, string? Name, int DurationMinutes, bool Hidden, bool Paid);
+
+    // The same for Cal.com: its event types are known by Cal.com's id.
+    private sealed record ApiCalComSettings(IReadOnlyList<ApiCalComEventType>? EventTypes);
+    private sealed record ApiCalComEventType(string? Id, string? Name, int DurationMinutes, bool Hidden);
 }

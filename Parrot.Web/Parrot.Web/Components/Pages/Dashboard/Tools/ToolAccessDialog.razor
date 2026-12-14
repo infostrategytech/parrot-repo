@@ -87,7 +87,7 @@
     private IReadOnlyList<ToolAction> Allowed => [.. Definition.Actions.Where(action => Connection.Granted.Contains(action.Id))];
     private string WhatTheyDo => Connection.ToolId switch
     {
-        "calendly" or "google-calendar" => "They check open times and book appointments for customers.",
+        "calendly" or "cal-com" or "google-calendar" => "They check open times and book appointments for customers.",
         "accelerate" => "They send payment links for the agreed amount, and see when they're paid.",
         "google-sheets" => "They check your sheets for answers, like delivery fees or wholesale prices.",
         _ => $"They can {string.Join(" and ", Allowed.Select(action => char.ToLowerInvariant(action.Name[0]) + action.Name[1..]))}.",
@@ -95,7 +95,7 @@
     private bool Changed => !_chosen.SetEquals(_saved) || (_chosen.Count > 0 && _mode != _savedMode && Definition.Actions.Any(action => action.CanAskFirst));
     private string? BooksElsewhere(string agentId) => ToolAccessCopy.BooksThrough(agentId, Connection, Snapshot);
     private string Note(ToolAgentOption agent) => BooksElsewhere(agent.Id) is { } other
-        ? $"Already books through {other}, so here it only checks times." : agent.Job;
+        ? $"Books through {other} now. Choosing this replaces it." : agent.Job;
 
     protected override void OnParametersSet()
     {
@@ -114,8 +114,8 @@
     private void Choose(string id, bool on) { if (on) _chosen.Add(id); else _chosen.Remove(id); _error = null; }
     private void SetMode(ToolActionMode mode) { _mode = mode; _modeOpen = false; }
 
-    // Each agent ticked gets everything the provider allowed (only checking times where it already books elsewhere);
-    // each one unticked loses access. Only what changed is sent.
+    // Each agent ticked gets everything the provider allowed (a booking tool replaces the agent's other one, on the
+    // server); each one unticked loses access. Only what changed is sent.
     private async Task SaveAsync()
     {
         if (_discard) { await OnClose.InvokeAsync(); return; }

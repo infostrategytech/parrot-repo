@@ -217,6 +217,10 @@ services:
       GoogleOAuth__ClientSecret: ${GOOGLE_CLIENT_SECRET:-not-configured}
       # Google Calendar on the Tools page (uses the Google client above; Google returns people to the web app).
       Tools__GoogleCalendar__Enabled: ${TOOLS_GOOGLE_CALENDAR_ENABLED:-false}
+      # Cal.com on the Tools page: Parrot's own Cal.com OAuth client (app.cal.com/settings/developer/oauth). Off by default.
+      Tools__CalCom__Enabled: ${TOOLS_CAL_COM_ENABLED:-false}
+      Tools__CalCom__ClientId: ${CAL_COM_CLIENT_ID:-}
+      Tools__CalCom__ClientSecret: ${CAL_COM_CLIENT_SECRET:-}
       # Facebook sign-in: off until a Facebook app is set (FACEBOOK_APP_ID and FACEBOOK_APP_SECRET).
       FacebookOAuth__AppId: ${FACEBOOK_APP_ID:-}
       FacebookOAuth__AppSecret: ${FACEBOOK_APP_SECRET:-}

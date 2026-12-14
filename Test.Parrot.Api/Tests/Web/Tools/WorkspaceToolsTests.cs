@@ -29,9 +29,9 @@ public class WorkspaceToolsTests
     }
 
     [Fact]
-    public void OnlyTheFourApprovedToolsAreListedAndMeetIsNotASecondConnection()
+    public void OnlyTheApprovedToolsAreListedAndMeetIsNotASecondConnection()
     {
-        Assert.Equal(new[] { "accelerate", "calendly", "google-calendar", "google-sheets" }, ToolCatalog.All.Select(tool => tool.Id));
+        Assert.Equal(new[] { "accelerate", "calendly", "cal-com", "google-calendar", "google-sheets" }, ToolCatalog.All.Select(tool => tool.Id));
         Assert.Null(ToolCatalog.Find("google-meet"));
         Assert.Equal(ToolCatalog.All.Count, ToolCatalog.All.Select(tool => tool.Id).Distinct().Count());
     }
@@ -53,7 +53,7 @@ public class WorkspaceToolsTests
 
     [Fact]
     public void PaymentsAndBookingsCanWaitForTheOwnersApproval() =>
-        Assert.Equal(new[] { "send-payment-links", "create-bookings", "create-events" }, ToolCatalog.All.SelectMany(tool => tool.Actions).Where(action => action.CanAskFirst).Select(action => action.Id));
+        Assert.Equal(new[] { "send-payment-links", "create-bookings", "create-bookings", "create-events" }, ToolCatalog.All.SelectMany(tool => tool.Actions).Where(action => action.CanAskFirst).Select(action => action.Id));
 
     [Fact]
     public void SheetsOnlyLooksThingsUp()
@@ -108,14 +108,67 @@ public class WorkspaceToolsTests
         Assert.NotNull(ToolAccessRules.Problem(Access("send-payment-links"), Snapshot(Connection()) with { CanManage = false }));
 
     [Fact]
-    public void OneAgentCannotCreateBookingsThroughTwoDifferentTools()
+    public void ASecondBookingToolForTheSameAgentIsAllowedBecauseItReplacesTheFirst()
     {
         var calendar = Connection("google-calendar");
         var calendly = Connection("calendly") with { Id = Guid.NewGuid() };
         var snapshot = new WorkspaceToolsSnapshot([calendar, calendly], [new("agent-under-test", calendly.Id, ["create-bookings"], ToolActionMode.Automatic, 1)], true);
-        Assert.NotNull(ToolAccessRules.Problem(Access("create-events"), snapshot));
-        Assert.Null(ToolAccessRules.Problem(Access("check-availability"), snapshot));
-        Assert.Null(ToolAccessRules.Problem(Access("create-events") with { AgentId = "a-different-agent" }, snapshot));
+        Assert.Null(ToolAccessRules.Problem(Access("create-events"), snapshot));
+        Assert.Equal("Calendly", ToolAccessCopy.BooksThrough("agent-under-test", calendar, snapshot));
+        Assert.Null(ToolAccessCopy.BooksThrough("a-different-agent", calendar, snapshot));
+    }
+
+    [Fact]
+    public void TurningOnABookingToolGivesEverythingAllowedEvenWhenTheAgentBooksElsewhere()
+    {
+        var calendly = Connection("calendly");
+        var calCom = Connection("cal-com") with { Id = Guid.NewGuid() };
+        var snapshot = new WorkspaceToolsSnapshot([calendly, calCom], [new("agent-under-test", calendly.Id, ["create-bookings"], ToolActionMode.AskFirst, 1)], true);
+
+        Assert.Equal(["check-availability", "create-bookings"], ToolAccessCopy.ActionsToGrant("agent-under-test", calCom, snapshot));
+        Assert.Equal("Books appointments", ToolAccessCopy.Ability("cal-com", ToolAccessCopy.ActionsToGrant("agent-under-test", calCom, snapshot)));
+    }
+
+    [Fact]
+    public void PickingASecondBookingToolForANewAgentReplacesTheFirstPick()
+    {
+        var calendar = Connection("google-calendar");
+        var calCom = Connection("cal-com") with { Id = Guid.NewGuid() };
+        var sheets = Connection("google-sheets") with { Id = Guid.NewGuid() };
+        var picks = new ToolPicks();
+
+        picks.Set(calendar, true);
+        picks.Set(sheets, true);
+        picks.Set(calCom, true);
+
+        Assert.Null(picks.For(calendar.Id));
+        Assert.Equal(["check-availability", "create-bookings"], picks.For(calCom.Id)!.Actions);
+        Assert.NotNull(picks.For(sheets.Id));
+    }
+
+    [Fact]
+    public void ABookingsAgentIsSuggestedOnlyTheFirstBookingTool()
+    {
+        var calCom = Connection("cal-com");
+        var calendar = Connection("google-calendar") with { Id = Guid.NewGuid() };
+        var picks = new ToolPicks();
+
+        picks.Suggest("bookings", [calCom, calendar]);
+
+        Assert.NotNull(picks.For(calCom.Id));
+        Assert.Null(picks.For(calendar.Id));
+    }
+
+    [Fact]
+    public void CalComIsABookingToolSignedInAtCalCom()
+    {
+        var calCom = ToolCatalog.Find("cal-com")!;
+        Assert.Equal(("Cal.com", ToolSignIn.Provider), (calCom.Name, calCom.SignIn));
+        Assert.Equal(["check-availability", "create-bookings"], calCom.Actions.Select(action => action.Id));
+        Assert.True(ToolAccessCopy.IsScheduling("cal-com"));
+        Assert.True(ToolPicks.Fits("cal-com", "bookings"));
+        Assert.Equal("Cal.com", ToolSetupCopy.For("cal-com").Provider);
+        Assert.NotNull(ToolAccessCopy.AskWords("cal-com"));
     }
 
     [Fact]

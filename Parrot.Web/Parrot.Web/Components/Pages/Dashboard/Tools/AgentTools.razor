@@ -175,11 +175,11 @@ else if (Store.SupportsAgentAccess && !SummaryOnly)
     private ElementReference _list;
 
     // Under the tool's name (designer, 2 November 2026: the name stays the title, as what a tool does may grow): what
-    // it does, and what's worth knowing, such as the sheets it reads or that it only checks times here.
+    // it does, and what's worth knowing, such as the sheets it reads or the booking tool turning it on replaces.
     private string Detail(ToolConnection connection, string ability, WorkspaceToolsSnapshot snapshot)
     {
         if (connection.Status == ToolConnectionStatus.NeedsAttention) return "Needs reconnecting in Tools.";
-        if (ToolAccessCopy.BooksThrough(AgentId, connection, snapshot) is { } other) return $"{ability} · {AgentName} books through {other}";
+        if (ToolAccessCopy.BooksThrough(AgentId, connection, snapshot) is { } other) return $"{ability} · Replaces {other} for {AgentName}";
         return connection.ToolId == "google-sheets" && connection.Summary is { } sheets ? $"{ability} · {sheets}" : ability;
     }
 

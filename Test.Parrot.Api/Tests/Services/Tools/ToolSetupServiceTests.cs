@@ -308,6 +308,181 @@ public sealed class ToolSetupServiceTests
         Assert.Equal(ToolConnectionStatus.SetupIncomplete, theirs.Status);
     }
 
+    // ── Cal.com ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task BeginAsync_WhenCalComIsNotSetUp_ThrowsNotAvailableAndMakesNothing()
+    {
+        _calComSettings.Enabled = false;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().BeginAsync(Mine, "owner", BeginCalCom(), default));
+
+        Assert.Equal(ToolSetupService.NotAvailable, error.Message);
+        Assert.Empty(_repository.Connections);
+    }
+
+    [Fact]
+    public async Task BeginAsync_ForCalCom_AsksCalComForItsScopesAndSealsWhoStartedItWithoutPkce()
+    {
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", BeginCalCom(), default);
+
+        ToolConnection connection = Assert.Single(_repository.Connections);
+        Assert.Equal((ToolCatalog.CalCom, ToolConnectionStatus.SetupIncomplete), (connection.ToolId, connection.Status));
+        Uri url = new(setup.AuthorizationUrl!);
+        Dictionary<string, string> query = Query(url);
+        Assert.Equal(("app.cal.com", "/auth/oauth2/authorize"), (url.Host, url.AbsolutePath));
+        Assert.Equal(("cal-client-1", "code"), (query["client_id"], query["response_type"]));
+        Assert.False(query.ContainsKey("code_challenge"));
+        Assert.Equal("https://app.example.test/dashboard/tools/cal-com/callback", query["redirect_uri"]);
+        Assert.Equal(CalComSettings.Scopes, query["scope"]);
+
+        string[] sealedParts = query["state"]["sealed:".Length..].Split('|');
+        Assert.Equal((ToolCatalog.CalCom, connection.Id.ToString("N"), Mine, "owner", string.Empty),
+            (sealedParts[0], sealedParts[1], sealedParts[2], sealedParts[3], sealedParts[4]));
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ForCalCom_StoresTheEncryptedTokenAndTheServicesToChooseFrom()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal((connectionId, ToolSetupService.Allowed), (to.SetupId, to.Result));
+        Assert.Equal(("code-1", "https://app.example.test/dashboard/tools/cal-com/callback"), Assert.Single(_calComOAuth.Exchanges));
+        Assert.Equal(("access-new", "ada-shop"), Assert.Single(_calComApi.EventTypeReads));
+
+        ToolConnection connection = Assert.Single(_repository.Connections);
+        Assert.Equal(("enc:refresh-new", "owner@business.test", ToolConnectionStatus.SetupIncomplete),
+            (connection.RefreshTokenEncrypted, connection.AccountName, connection.Status));
+        Assert.Equal(["check-availability", "create-bookings"], connection.GrantedActions);
+        CalComConnectionSettings settings = CalComConnectionSettings.TryParse(connection.SettingsJson)!;
+        Assert.True(settings.Pending);
+        Assert.Equal(("ada-shop", "Africa/Lagos"), (settings.Username, settings.TimeZone));
+        Assert.Equal(["101", "102"], settings.EventTypes.Select(eventType => eventType.Id));
+        Assert.DoesNotContain("refresh", connection.SettingsJson, StringComparison.OrdinalIgnoreCase);
+
+        ToolSetupResponse setup = await Service().GetAsync(Mine, connectionId, default);
+        Assert.True(setup.Authorized);
+        Assert.Equal([("101", "Consultation", "30 min", false), ("102", "Fitting", "60 min", true)],
+            setup.Resources.Select(resource => (resource.Id, resource.Name, resource.Detail!, resource.Hidden)));
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ForCalComFinishedInAnotherWorkspace_IsRefusedAndTheCodeIsNeverUsed()
+    {
+        (_, string state) = await StartCalComAsync();
+
+        ToolSignInResponse to = await Service().CompleteAsync(Theirs, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+        ToolSignInResponse byAnother = await Service().CompleteAsync(Mine, "someone-else", new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal((Guid.Empty, ToolSetupService.Refused), (to.SetupId, to.Result));
+        Assert.Equal((Guid.Empty, ToolSetupService.Refused), (byAnother.SetupId, byAnother.Result));
+        Assert.Empty(_calComOAuth.Exchanges);
+        Assert.Null(Assert.Single(_repository.Connections).RefreshTokenEncrypted);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenCalComRefusesTheCode_IsRefusedAndStoresNothing()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+        _calComOAuth.Refuses = true;
+
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal((connectionId, ToolSetupService.Refused), (to.SetupId, to.Result));
+        Assert.Null(Assert.Single(_repository.Connections).RefreshTokenEncrypted);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenTheCalComAccountCantBeRead_IsRefusedAndStoresNoToken()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+        _calComApi.Fails = CalComFailure.AccessLost;
+
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal((connectionId, ToolSetupService.Refused), (to.SetupId, to.Result));
+        Assert.Null(Assert.Single(_repository.Connections).RefreshTokenEncrypted);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenThePersonDeclinesAtCalCom_IsRefusedWithoutUsingACode()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest(null, state, "access_denied"), default);
+
+        Assert.Equal((connectionId, ToolSetupService.Refused), (to.SetupId, to.Result));
+        Assert.Empty(_calComOAuth.Exchanges);
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForCalCom_KeepsOnlyTheChosenServicesAndConnects()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+        int revision = _repository.Connections[0].Revision;
+
+        ToolConnectionResponse connected = await Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(revision, ["102", "999"]), default);
+
+        Assert.Equal(ToolConnectionStatus.Connected, connected.Status);
+        CalComConnectionSettings settings = CalComConnectionSettings.TryParse(_repository.Connections[0].SettingsJson)!;
+        Assert.False(settings.Pending);
+        Assert.Equal(["102"], settings.EventTypes.Select(eventType => eventType.Id));
+        Assert.Equal("ada-shop", settings.Username);
+        Assert.NotNull(connected.SettingsJson);
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForCalComWithNoServicesChosen_ThrowsAndStaysUnfinished()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+        int revision = _repository.Connections[0].Revision;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(revision, []), default));
+
+        Assert.Equal(ToolSetupService.CalendlyChooseService, error.Message);
+        Assert.Equal(ToolConnectionStatus.SetupIncomplete, _repository.Connections[0].Status);
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForCalComBeforeSigningIn_ThrowsSignInFirst()
+    {
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", BeginCalCom(), default);
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().ConfigureAsync(Mine, "owner", setup.ConnectionId, new ConfigureToolRequest(setup.ConnectionRevision, ["101"]), default));
+
+        Assert.Equal(ToolSetupService.CalComSignInFirst, error.Message);
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForAnotherWorkspacesCalCom_ThrowsTheSameNotFoundAsARandomId()
+    {
+        (Guid connectionId, string state) = await StartCalComAsync();
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+        int revision = _repository.Connections[0].Revision;
+
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().ConfigureAsync(Theirs, "owner", connectionId, new ConfigureToolRequest(revision, ["101"]), default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().ConfigureAsync(Theirs, "owner", Guid.NewGuid(), new ConfigureToolRequest(revision, ["101"]), default));
+
+        Assert.Equal(random.Message, foreign.Message);
+        Assert.Equal(ToolConnectionStatus.SetupIncomplete, _repository.Connections[0].Status);
+    }
+
+    private static BeginToolSetupRequest BeginCalCom() => new(ToolCatalog.CalCom, null, false);
+
+    private async Task<(Guid ConnectionId, string State)> StartCalComAsync()
+    {
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", BeginCalCom(), default);
+        return (setup.ConnectionId, Query(new Uri(setup.AuthorizationUrl!))["state"]);
+    }
+
     private static BeginToolSetupRequest Begin(Guid? connectionId = null, bool signInAgain = false) =>
         new(ToolCatalog.GoogleCalendar, connectionId, signInAgain);
 
@@ -318,11 +493,20 @@ public sealed class ToolSetupServiceTests
     private readonly FakeCalendlyOAuthClient _calendlyOAuth = new();
     private readonly FakeCalendlyClient _calendlyApi = new();
     private readonly CalendlySettings _calendlySettings = new(); // Enabled = false by default
+    private readonly FakeCalComOAuthClient _calComOAuth = new();
+    private readonly FakeCalComClient _calComApi = new();
+    private readonly CalComSettings _calComSettings = new()
+    {
+        Enabled = true,
+        WebBaseUrl = "https://app.example.test",
+        ClientId = "cal-client-1",
+        ClientSecret = "controlled-cal-secret",
+    };
 
     private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
-    private ToolSetupService Service() => new(_repository, _protector, _google, _calendlyOAuth, _calendlyApi,
-        Options.Create(_settings), Options.Create(_calendlySettings), TimeProvider.System, new NullAppLogger<ToolSetupService>(), _audit);
+    private ToolSetupService Service() => new(_repository, _protector, _google, _calendlyOAuth, _calendlyApi, _calComOAuth, _calComApi,
+        Options.Create(_settings), Options.Create(_calendlySettings), Options.Create(_calComSettings), TimeProvider.System, new NullAppLogger<ToolSetupService>(), _audit);
 
     private async Task<(Guid ConnectionId, string State)> StartAsync()
     {

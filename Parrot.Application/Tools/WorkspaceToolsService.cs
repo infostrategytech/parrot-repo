@@ -16,6 +16,7 @@ public sealed class WorkspaceToolsService(
     IAgentOrchestratorClient orchestrator,
     IOptions<GoogleCalendarSettings> googleCalendar,
     IOptions<CalendlySettings> calendly,
+    IOptions<CalComSettings> calCom,
     IAppLogger<WorkspaceToolsService> logger,
     Parrot.Application.Audit.IAuditTrail? audit = null)
 {
@@ -32,6 +33,7 @@ public sealed class WorkspaceToolsService(
         List<string> connectable = [];
         if (googleCalendar.Value.IsConfigured) connectable.Add(ToolCatalog.GoogleCalendar);
         if (calendly.Value.IsConfigured) connectable.Add(ToolCatalog.Calendly);
+        if (calCom.Value.IsConfigured) connectable.Add(ToolCatalog.CalCom);
 
         IReadOnlyList<AgentAccessResponse>? agentAccess = null;
         if (agentId is not null && ownerUserId is not null)
@@ -56,10 +58,11 @@ public sealed class WorkspaceToolsService(
         return new WorkspaceToolsResponse([.. found.Select(ToResponse)], true, connectable, agentAccess);
     }
 
-    private static bool IsScheduling(string toolId) => toolId is ToolCatalog.GoogleCalendar or ToolCatalog.Calendly;
+    private static bool IsScheduling(string toolId) => ToolCatalog.Scheduling.Contains(toolId);
 
-    /// <summary>Connects or disconnects a scheduling specialist for an agent via the orchestrator.
-    /// Empty actions disconnect the specialist; any actions connect it.</summary>
+    /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator.
+    /// Empty actions disconnect the specialist; any actions connect it. An agent books through one scheduling tool:
+    /// connecting one replaces any other scheduling tool the agent had.</summary>
     public async Task SetAgentAccessAsync(string workspaceId, string ownerUserId, string agentId,
         Guid connectionId, SetAgentAccessRequest request, CancellationToken ct)
     {
@@ -67,14 +70,34 @@ public sealed class WorkspaceToolsService(
             ?? throw new NotFoundException(ConnectionNotFound);
 
         bool connect = request.Actions.Count > 0;
-        if (connect)
-            await orchestrator.ConnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
-        else
+        if (!connect)
+        {
             await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
+            logger.LogInformation(
+                "agent.specialist.disconnected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
+                workspaceId, agentId, connection.ToolId);
+            return;
+        }
 
+        // Connect the new one first, so the agent is never left with no scheduling tool if a later call fails.
+        await orchestrator.ConnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
         logger.LogInformation(
-            "agent.specialist.{Action} WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
-            connect ? "connected" : "disconnected", workspaceId, agentId, connection.ToolId);
+            "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
+            workspaceId, agentId, connection.ToolId);
+
+        if (!IsScheduling(connection.ToolId))
+        {
+            return;
+        }
+
+        IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(ownerUserId, agentId, ct);
+        foreach (string replaced in specialists.Where(id => id != connection.ToolId && IsScheduling(id)).Distinct())
+        {
+            await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, replaced, ct);
+            logger.LogInformation(
+                "agent.specialist.replaced WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} ReplacedToolId={ReplacedToolId}",
+                workspaceId, agentId, connection.ToolId, replaced);
+        }
     }
 
     /// <summary>Removes the connection and its token, so Parrot can't use the account any more. Events already made
@@ -140,6 +163,11 @@ public sealed class WorkspaceToolsService(
         if (connection.ToolId == ToolCatalog.Calendly && CalendlyConnectionSettings.TryParse(connection.SettingsJson) is { Pending: false } calendly)
         {
             booksInChat = calendly.BooksInChat;
+            settingsJson = connection.SettingsJson;
+        }
+
+        if (connection.ToolId == ToolCatalog.CalCom && CalComConnectionSettings.TryParse(connection.SettingsJson) is { Pending: false })
+        {
             settingsJson = connection.SettingsJson;
         }
 

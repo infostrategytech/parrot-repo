@@ -639,6 +639,22 @@ builder.Services.AddHttpClient<ICalendlyClient, CalendlyClient>(client =>
     client.DefaultRequestHeaders.Add("Accept", "application/json");
 });
 builder.Services.AddScoped<ICalendlyAccessTokens, CalendlyAccessTokens>();
+// Cal.com: the workspace signs in with Parrot's own Cal.com OAuth client. Off unless turned on, and like Calendly,
+// nothing here stops the API starting: a missing value leaves Cal.com off, and the startup line says why.
+builder.Services.AddOptions<CalComSettings>()
+    .Configure(settings =>
+    {
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{CalComSettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration[$"{CalComSettings.SectionName}:ClientId"];
+        settings.ClientSecret = builder.Configuration[$"{CalComSettings.SectionName}:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
+builder.Services.AddHttpClient<ICalComOAuthClient, CalComOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient<ICalComClient, CalComClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+});
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();
@@ -938,6 +954,13 @@ app.Logger.LogInformation(
     calendlyConfig.IsConfigured,
     calendlyConfig.Missing() ?? "ready",
     string.IsNullOrWhiteSpace(calendlyConfig.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : calendlyConfig.RedirectUri);
+// Cal.com: the redirect URI must be one of the OAuth client's redirect URIs at Cal.com. No secret is logged.
+CalComSettings calComConfig = app.Services.GetRequiredService<IOptions<CalComSettings>>().Value;
+app.Logger.LogInformation(
+    "tools.cal_com Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    calComConfig.IsConfigured,
+    calComConfig.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(calComConfig.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : calComConfig.RedirectUri);
 
 bool googlePlaceholder = string.IsNullOrWhiteSpace(googleClientId)
     || googleClientId.Contains("your-google", StringComparison.OrdinalIgnoreCase);

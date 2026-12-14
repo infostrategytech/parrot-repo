@@ -6,7 +6,7 @@ namespace Parrot.Web.Features.Dashboard.Tools;
 // The choices being made in the connect window before they're saved. Each knows what still stops it finishing,
 // so the window can say so instead of failing on save.
 
-/// <summary>Calendly: which event types (services) the agent may offer. Everything found is on to start: the business
+/// <summary>Calendly and Cal.com: which event types (services) the agent may offer. Everything found is on to start: the business
 /// only switches off what the agent shouldn't offer (designer, 2 November 2026).</summary>
 public sealed class CalendlyDraft
 {
