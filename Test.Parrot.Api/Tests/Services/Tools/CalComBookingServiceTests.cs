@@ -55,6 +55,18 @@ public sealed class CalComBookingServiceTests
         Assert.Equal(CalendarStatus.NotConnected, (await Service().GetStatusAsync(Mine, default)).Status);
     }
 
+    [Theory]
+    [InlineData(ToolConnectionStatus.NeedsAttention, CalComBookingService.Reconnect)]
+    [InlineData(ToolConnectionStatus.SetupIncomplete, CalComBookingService.NotConnected)]
+    public async Task GetOptionsAsync_WhenCalComCantBeUsed_SaysWhatTheOwnerShouldDo(ToolConnectionStatus status, string message)
+    {
+        Add(Mine, status);
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => ((IBookingLinks)Service()).GetOptionsAsync(Mine, default));
+
+        Assert.Equal(message, error.Message);
+    }
+
     [Fact]
     public async Task CreateLinkAsync_ReturnsTheServicesPublicBookingPage()
     {

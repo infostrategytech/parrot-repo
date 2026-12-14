@@ -82,7 +82,7 @@ public sealed partial class CalComBookingService(
         CalComStatusResponse status = await GetStatusAsync(workspaceId, ct);
         if (status.Status != CalendarStatus.Connected)
         {
-            throw new ValidationException(NotConnected);
+            throw new ValidationException(status.Status == CalendarStatus.NeedsAttention ? Reconnect : NotConnected);
         }
 
         return [.. status.Services.Select(service => new BookingOption(service.Id, service.Name, service.DurationMinutes))];
