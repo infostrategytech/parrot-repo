@@ -21,6 +21,7 @@ namespace Parrot.Api.Mcp;
 public sealed class SchedulingTools(
     CalendarEventService calendarEvents,
     BookingLinkService bookingLinks,
+    CalComBookingService calCom,
     IAgentSchedulingProvider provider,
     IHttpContextAccessor http)
 {
@@ -64,6 +65,17 @@ public sealed class SchedulingTools(
                 : JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json);
         }
 
+        if (schedulingProvider == ToolCatalog.CalCom)
+        {
+            CalComStatusResponse response = await calCom.GetStatusAsync(workspace, ct);
+            return response.Status switch
+            {
+                CalendarStatus.Connected => JsonSerializer.SerializeToElement(new { status = "connected", booking_type = "link" }, Json),
+                CalendarStatus.NeedsAttention => JsonSerializer.SerializeToElement(new { status = "needs_attention" }, Json),
+                _ => JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json),
+            };
+        }
+
         return JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json);
     }
 
@@ -75,7 +87,20 @@ public sealed class SchedulingTools(
         + "Returns booking_options, each with uri, name, and duration_minutes.")]
     public async Task<JsonElement> GetBookingOptions(CancellationToken ct = default)
     {
-        CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(Workspace(), ct);
+        string workspace = Workspace();
+        if (await provider.GetAsync(workspace, AgentId(), ct) == ToolCatalog.CalCom)
+        {
+            CalComStatusResponse calComStatus = await calCom.GetStatusAsync(workspace, ct);
+            if (calComStatus.Status != CalendarStatus.Connected)
+            {
+                throw new McpException(CalComBookingService.NotConnected);
+            }
+
+            var calComOptions = calComStatus.Services.Select(service => new { uri = service.Id, name = service.Name, duration_minutes = service.DurationMinutes });
+            return JsonSerializer.SerializeToElement(new { booking_options = calComOptions }, Json);
+        }
+
+        CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(workspace, ct);
         if (!response.Connected)
         {
             throw new McpException("No scheduling tool is connected. The owner can connect one on the Tools page.");
@@ -100,7 +125,10 @@ public sealed class SchedulingTools(
     {
         try
         {
-            BookingLinkResponse link = await bookingLinks.CreateAsync(Workspace(), option_uri, ct);
+            string workspace = Workspace();
+            BookingLinkResponse link = await provider.GetAsync(workspace, AgentId(), ct) == ToolCatalog.CalCom
+                ? await calCom.CreateLinkAsync(workspace, option_uri, ct)
+                : await bookingLinks.CreateAsync(workspace, option_uri, ct);
             return JsonSerializer.SerializeToElement(
                 new { booking_url = link.Url, option_name = link.EventTypeName, is_one_time_link = link.IsOneTimeLink },
                 Json);

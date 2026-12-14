@@ -42,6 +42,7 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
     private readonly FakeGoogleCalendarClient _calendar = new();
     private readonly FakeCalendlyAccessTokens _calendlyTokens = new();
     private readonly FakeCalendlyClient _calendlyClient = new();
+    private readonly FakeAgentOrchestratorClient _orchestrator = new();
     private readonly FakeGoogleAccessTokens _tokens;
     private Guid _connection;
     private WebApplication _app = null!;
@@ -62,8 +63,9 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
             TimeProvider.System, new NullAppLogger<CalendarEventService>());
         BookingLinkService bookingService = new(
             _toolConnections, _calendlyTokens, _calendlyClient, new NullAppLogger<BookingLinkService>());
+        CalComBookingService calComService = new(_toolConnections, new NullAppLogger<CalComBookingService>());
         WorkspaceSchedulingProvider schedulingProvider = new(
-            _toolConnections, new FakeAgentOrchestratorClient(), new NullAppLogger<WorkspaceSchedulingProvider>());
+            _toolConnections, _orchestrator, new NullAppLogger<WorkspaceSchedulingProvider>());
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -81,6 +83,7 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
         builder.Services.AddServiceScopePolicy();
         builder.Services.AddSingleton(calendarService);
         builder.Services.AddSingleton(bookingService);
+        builder.Services.AddSingleton(calComService);
         builder.Services.AddSingleton<IAgentSchedulingProvider>(schedulingProvider);
         builder.Services.AddAgentTools();
 
@@ -236,6 +239,99 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
         Assert.True(result.IsError);
         Assert.Contains("not found", Text(result), StringComparison.OrdinalIgnoreCase);
         Assert.Empty(_calendlyClient.LinksCreated);
+    }
+
+    [Fact]
+    public async Task Get_scheduling_status_returns_connected_with_link_booking_type_for_cal_com()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
+
+        Assert.Equal(("connected", "link"), (Status(result), BookingType(result)));
+    }
+
+    [Fact]
+    public async Task Get_scheduling_status_returns_needs_attention_for_a_cal_com_that_stopped_working()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace, ToolConnectionStatus.NeedsAttention));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
+
+        Assert.Equal("needs_attention", Status(result));
+    }
+
+    [Fact]
+    public async Task Cal_com_booking_options_and_link_come_from_the_services_the_owner_chose()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
+        CallToolResult link = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = "101" });
+
+        JsonElement option = Assert.Single(JsonDocument.Parse(Text(options)).RootElement.GetProperty("booking_options").EnumerateArray());
+        Assert.Equal(("101", "Consultation", 30), (option.GetProperty("uri").GetString(), option.GetProperty("name").GetString(), option.GetProperty("duration_minutes").GetInt32()));
+        JsonElement answer = JsonDocument.Parse(Text(link)).RootElement;
+        Assert.Equal("https://cal.com/ada-shop/consultation", answer.GetProperty("booking_url").GetString());
+        Assert.False(answer.GetProperty("is_one_time_link").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Cal_com_link_for_a_hidden_or_unknown_service_is_an_error()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult hidden = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = "102" });
+        CallToolResult unknown = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = "999" });
+
+        Assert.True(hidden.IsError);
+        Assert.True(unknown.IsError);
+        Assert.Equal(Text(unknown), Text(hidden));
+    }
+
+    [Fact]
+    public async Task With_calendly_and_cal_com_connected_an_agent_offers_only_its_own_tools_options()
+    {
+        ConnectCalendly(Workspace);
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        _orchestrator.Specialists["agent-cal"] = [ToolCatalog.CalCom];
+        await using McpClient client = await ConnectAsync(Workspace, "agent-cal");
+
+        CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
+        CallToolResult calendlyLink = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = CalendlyEventTypeUri });
+
+        Assert.Equal("101", Assert.Single(JsonDocument.Parse(Text(options)).RootElement.GetProperty("booking_options").EnumerateArray()).GetProperty("uri").GetString());
+        Assert.True(calendlyLink.IsError);
+        Assert.Empty(_calendlyClient.LinksCreated);
+    }
+
+    [Fact]
+    public async Task With_several_booking_tools_and_none_of_its_own_an_agent_is_not_connected()
+    {
+        ConnectCalendar(Workspace);
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        await using McpClient client = await ConnectAsync(Workspace, "agent-without-tools");
+
+        CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
+
+        Assert.Equal("not_connected", Status(result));
+    }
+
+    [Fact]
+    public async Task Another_workspaces_token_sees_no_cal_com_options()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        await using McpClient client = await ConnectAsync(Other);
+
+        CallToolResult status = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
+        CallToolResult link = await client.CallToolAsync("create_scheduling_link", new Dictionary<string, object?> { ["option_uri"] = "101" });
+
+        Assert.Equal("not_connected", Status(status));
+        Assert.True(link.IsError);
     }
 
     [Fact]
@@ -647,17 +743,19 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
     private static string Text(CallToolResult result) =>
         string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text));
 
-    private async Task<McpClient> ConnectAsync(string workspace)
+    private async Task<McpClient> ConnectAsync(string workspace, string? agentId = null)
     {
         SigningCredentials credentials = new(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(Secret)), SecurityAlgorithms.HmacSha256);
+        List<Claim> claims =
+        [
+            new Claim("sub", workspace),
+            new Claim(ServiceScopes.TenantClaim, workspace),
+            new Claim(ServiceScopes.ScopeClaim, ServiceScopes.AgentService),
+            new Claim(ServiceScopes.ServiceClaim, "omni"),
+        ];
+        if (agentId is not null) claims.Add(new Claim(ServiceScopes.AgentIdClaim, agentId));
         string token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
-            claims:
-            [
-                new Claim("sub", workspace),
-                new Claim(ServiceScopes.TenantClaim, workspace),
-                new Claim(ServiceScopes.ScopeClaim, ServiceScopes.AgentService),
-                new Claim(ServiceScopes.ServiceClaim, "omni"),
-            ],
+            claims: claims,
             expires: DateTime.UtcNow.AddMinutes(5),
             signingCredentials: credentials));
         HttpClientTransportOptions options = new() { Endpoint = _endpoint, AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {token}" } };
