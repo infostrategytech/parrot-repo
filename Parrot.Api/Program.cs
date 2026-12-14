@@ -620,6 +620,7 @@ builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
 builder.Services.AddScoped<ICalComAccessTokens, CalComAccessTokens>();
 // Events the team adds from conversations to the workspace's Google Calendar.
 builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
+builder.Services.AddScoped<BookingJournal>();
 builder.Services.AddScoped<CalendarEventService>();
 builder.Services.AddScoped<IAgentSchedulingProvider, WorkspaceSchedulingProvider>();
 // The booking tools an agent can use; a new one is its service plus a line here.

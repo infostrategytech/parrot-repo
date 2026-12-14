@@ -85,6 +85,6 @@ public sealed class SchedulingService(
         string toolId = booked?.ToolId ?? ToolCatalog.GoogleCalendar;
         return booked is not null && providers.OfType<IDirectBooking>().FirstOrDefault(provider => provider.ToolId == toolId) is { } direct
             ? direct
-            : throw new NotFoundException(CalendarEventService.EventNotFound);
+            : throw new NotFoundException(BookingJournal.EventNotFound);
     }
 }

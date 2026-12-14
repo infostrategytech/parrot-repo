@@ -1,12 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using Parrot.Application.Audit;
 using Parrot.Application.Contracts.CalendarEvents;
 using Parrot.Application.Contracts.Tools;
-using Parrot.Application.Conversations;
 using Parrot.Application.Logging;
-using Parrot.Application.Teams;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Exceptions;
 
@@ -24,13 +21,11 @@ namespace Parrot.Application.Tools;
 public sealed partial class CalComBookingService(
     IToolConnectionRepository connections,
     ICalendarEventRepository events,
-    IWorkspaceConnectionDirectory channels,
-    IConversationNoteStore notes,
+    BookingJournal journal,
     ICalComAccessTokens tokens,
     ICalComClient calCom,
     TimeProvider clock,
-    IAppLogger<CalComBookingService> logger,
-    IAuditTrail? audit = null) : IDirectBooking, IBookingLinks
+    IAppLogger<CalComBookingService> logger) : IDirectBooking, IBookingLinks
 {
     public const string NotConnected = "Cal.com is not connected for this workspace. The owner can connect it on the Tools page.";
     public const string Reconnect = "Cal.com needs reconnecting. The owner can reconnect it on the Tools page.";
@@ -43,10 +38,9 @@ public sealed partial class CalComBookingService(
     public const string UpdateRefused = "Cal.com couldn't move this booking. Check the new time and try again.";
     public const string StillBooking = "This appointment is still being booked. Try again in a moment.";
 
-    // Same words as the Google path's, so the two can't be told apart by a caller guessing ids.
-    public const string ConversationNotFound = CalendarEventService.ConversationNotFound;
-    public const string EventNotFound = CalendarEventService.EventNotFound;
-    public const string AlreadyCancelled = CalendarEventService.AlreadyCancelled;
+    public const string ConversationNotFound = BookingJournal.ConversationNotFound;
+    public const string EventNotFound = BookingJournal.EventNotFound;
+    public const string AlreadyCancelled = BookingJournal.AlreadyCancelled;
 
     public const int MaxName = 100;
     public const int MaxEmail = 254;
@@ -128,11 +122,7 @@ public sealed partial class CalComBookingService(
     public async Task<CalendarEventResponse> BookAsync(
         string workspaceId, string authorName, Guid channelConnectionId, string? sender, BookAppointmentRequest request, CancellationToken ct)
     {
-        string customer = sender?.Trim() ?? string.Empty;
-        if (customer.Length is 0 or > CalendarEventService.MaxSender || !(await channels.ListAsync(workspaceId)).Any(channel => channel.Id == channelConnectionId))
-        {
-            throw new NotFoundException(ConversationNotFound);
-        }
+        string customer = await journal.GetCustomerAsync(workspaceId, channelConnectionId, sender);
 
         if (string.IsNullOrWhiteSpace(request.OptionId))
         {
@@ -217,19 +207,14 @@ public sealed partial class CalComBookingService(
         ToolMetrics.CalendarEvent("cal_com_booked");
         logger.LogInformation("Cal.com booking made. WorkspaceId={WorkspaceId} EventId={EventId} EventTypeId={EventTypeId} ChannelConnectionId={ChannelConnectionId}",
             workspaceId, row.Id, eventType.Id, channelConnectionId);
-        string when = $"{FormatWhen(row)} ({row.TimeZone})";
-        await AddNoteAsync(workspaceId, row, $"Booked on Cal.com: {row.Title}, {when}\n{link}", authorName, ct);
-        if (audit is not null)
-        {
-            await audit.RecordInWorkspaceAsync(workspaceId, null, AuditActions.BookingCreated, row.Title, when, ct: ct);
-        }
+        await journal.BookedAsync(workspaceId, row, null, authorName, "Booked on Cal.com", ct);
 
         return ToResponse(row);
     }
 
     public async Task CancelAsync(string workspaceId, string authorName, Guid eventId, CancellationToken ct)
     {
-        CalendarEvent row = await FindCalComEventAsync(workspaceId, eventId, ct) ?? throw new NotFoundException(EventNotFound);
+        CalendarEvent row = await journal.FindAsync(workspaceId, eventId, ToolId, ct) ?? throw new NotFoundException(EventNotFound);
         if (row.CancelledAt is not null)
         {
             return;
@@ -263,12 +248,7 @@ public sealed partial class CalComBookingService(
         await events.TryCancelAsync(workspaceId, eventId, Now, ct);
         ToolMetrics.CalendarEvent("cal_com_cancelled");
         logger.LogInformation("Cal.com booking cancelled. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
-        string when = $"{FormatWhen(row)} ({row.TimeZone})";
-        await AddNoteAsync(workspaceId, row, $"Cancelled appointment: {row.Title}, {when}", authorName, ct);
-        if (audit is not null)
-        {
-            await audit.RecordInWorkspaceAsync(workspaceId, null, AuditActions.BookingCancelled, row.Title, when, ct: ct);
-        }
+        await journal.CancelledAsync(workspaceId, row, null, authorName, ct);
     }
 
     Task<CalendarEventResponse> IDirectBooking.RescheduleAsync(
@@ -278,7 +258,7 @@ public sealed partial class CalComBookingService(
     /// <summary>Moves the booking. Cal.com sets the length from the service, so only the start is asked for.</summary>
     public async Task<CalendarEventResponse> RescheduleAsync(string workspaceId, string authorName, Guid eventId, DateTime newStartUtc, CancellationToken ct)
     {
-        CalendarEvent row = await FindCalComEventAsync(workspaceId, eventId, ct) ?? throw new NotFoundException(EventNotFound);
+        CalendarEvent row = await journal.FindAsync(workspaceId, eventId, ToolId, ct) ?? throw new NotFoundException(EventNotFound);
         if (row.CancelledAt is not null)
         {
             throw new ValidationException(AlreadyCancelled);
@@ -294,7 +274,7 @@ public sealed partial class CalComBookingService(
 
         // The owner moves it, so Cal.com doesn't hold it for the owner to confirm.
         string? owner = connection.AccountName is { } account && account.Contains('@') ? account : null;
-        string was = $"{FormatWhen(row)} ({row.TimeZone})";
+        string was = BookingJournal.When(row);
         CalComBooking moved;
         try
         {
@@ -318,12 +298,7 @@ public sealed partial class CalComBookingService(
 
         ToolMetrics.CalendarEvent("cal_com_rescheduled");
         logger.LogInformation("Cal.com booking rescheduled. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, eventId);
-        string now = $"{FormatWhen(row)} ({row.TimeZone})";
-        await AddNoteAsync(workspaceId, row, $"Rescheduled on Cal.com: {row.Title}, moved to {now}\n{link}", authorName, ct);
-        if (audit is not null)
-        {
-            await audit.RecordInWorkspaceAsync(workspaceId, null, AuditActions.BookingRescheduled, row.Title, now, [new AuditChange("Time", was, now)], ct);
-        }
+        await journal.RescheduledAsync(workspaceId, row, was, null, authorName, "Rescheduled on Cal.com", link, ct);
 
         return ToResponse(row);
     }
@@ -418,19 +393,6 @@ public sealed partial class CalComBookingService(
         }
     }
 
-    // Best effort: the booking is made and recorded, so a missing note only means the team doesn't see the line.
-    private async Task AddNoteAsync(string workspaceId, CalendarEvent row, string text, string authorName, CancellationToken ct)
-    {
-        try
-        {
-            await notes.AddAsync(workspaceId, row.ChannelConnectionId, row.CustomerSender, text, string.Empty, authorName, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Cal.com booking changed but its note wasn't added. WorkspaceId={WorkspaceId} EventId={EventId}", workspaceId, row.Id);
-        }
-    }
-
     /// <summary>A service the owner offers, on a connected Cal.com. Throws ValidationException when Cal.com can't be
     /// used and NotFoundException for an option it doesn't offer.</summary>
     private async Task<(ToolConnection Connection, CalComStoredEventType EventType)> FindOptionAsync(string workspaceId, string? optionId, CancellationToken ct)
@@ -471,10 +433,6 @@ public sealed partial class CalComBookingService(
         ToolConnection? connection = all.FirstOrDefault(c => c.ToolId == ToolCatalog.CalCom);
         return (connection, connection is null ? null : CalComConnectionSettings.TryParse(connection.SettingsJson));
     }
-
-    // Another tool's appointment, or another workspace's, reads like one that doesn't exist.
-    private async Task<CalendarEvent?> FindCalComEventAsync(string workspaceId, Guid id, CancellationToken ct) =>
-        await events.FindAsync(workspaceId, id, ct) is { ToolId: ToolCatalog.CalCom } found ? found : null;
 
     private Booking Validate(BookAppointmentRequest request, string? accountTimeZone)
     {
@@ -553,21 +511,6 @@ public sealed partial class CalComBookingService(
     }
 
     private static string BookingUrl(string uid) => $"https://app.cal.com/booking/{Uri.EscapeDataString(uid)}";
-
-    private static string FormatWhen(CalendarEvent row)
-    {
-        try
-        {
-            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(row.TimeZone);
-            DateTime start = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(row.StartsAt, DateTimeKind.Utc), zone);
-            DateTime end = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(row.EndsAt, DateTimeKind.Utc), zone);
-            return string.Create(CultureInfo.InvariantCulture, $"{start:ddd d MMM yyyy, HH:mm}–{end:HH:mm}");
-        }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{row.StartsAt:ddd d MMM yyyy, HH:mm}–{row.EndsAt:HH:mm} UTC");
-        }
-    }
 
     private static CalendarEventResponse ToResponse(CalendarEvent row) =>
         new(row.Id, row.Title, row.StartsAt, row.EndsAt, row.TimeZone, row.Link);

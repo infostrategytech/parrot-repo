@@ -60,12 +60,12 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
         _connections.Channels[Workspace] = [_connection];
 
         CalendarEventService calendarService = new(
-            _toolConnections, _events, _connections, _notes, _tokens, _calendar,
+            _toolConnections, _events, new BookingJournal(_events, _connections, _notes, new NullAppLogger<BookingJournal>()), _tokens, _calendar,
             TimeProvider.System, new NullAppLogger<CalendarEventService>());
         BookingLinkService bookingService = new(
             _toolConnections, _calendlyTokens, _calendlyClient, new NullAppLogger<BookingLinkService>());
         CalComBookingService calComService = new(
-            _toolConnections, _events, _connections, _notes, new FakeCalComAccessTokens(), _calCom,
+            _toolConnections, _events, new BookingJournal(_events, _connections, _notes, new NullAppLogger<BookingJournal>()), new FakeCalComAccessTokens(), _calCom,
             TimeProvider.System, new NullAppLogger<CalComBookingService>());
         WorkspaceSchedulingProvider schedulingProvider = new(
             _toolConnections, _orchestrator, new NullAppLogger<WorkspaceSchedulingProvider>());

@@ -111,8 +111,12 @@ public sealed class CalComBookingServiceTests
     private void Add(string workspace, ToolConnectionStatus status = ToolConnectionStatus.Connected, bool pending = false) =>
         _repository.Connections.Add(Connection(workspace, status, pending));
 
-    private CalComBookingService Service() => new(_repository, new FakeCalendarEventRepository(), new FakeConnectionDirectory(), new FakeNoteStore(),
-        new FakeCalComAccessTokens(), new FakeCalComClient(), TimeProvider.System, new NullAppLogger<CalComBookingService>());
+    private CalComBookingService Service()
+    {
+        FakeCalendarEventRepository events = new();
+        return new(_repository, events, new BookingJournal(events, new FakeConnectionDirectory(), new FakeNoteStore(), new NullAppLogger<BookingJournal>()),
+            new FakeCalComAccessTokens(), new FakeCalComClient(), TimeProvider.System, new NullAppLogger<CalComBookingService>());
+    }
 }
 
 // Booking, cancelling and moving a Cal.com booking from a conversation. Cal.com has no idempotency key, so a retry
@@ -384,7 +388,7 @@ public sealed class CalComDirectBookingTests
     private static BookAppointmentRequest Request() =>
         new(Guid.NewGuid(), "Consultation with Amaka", Ten, Notes: "First visit", OptionId: "101", CustomerName: "Amaka Obi", CustomerEmail: "amaka@example.test");
 
-    private CalComBookingService Service() => new(_connections, _events, _channels, _notes, _tokens, _calCom,
+    private CalComBookingService Service() => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>()), _tokens, _calCom,
         new FixedClock(Now), new NullAppLogger<CalComBookingService>());
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
