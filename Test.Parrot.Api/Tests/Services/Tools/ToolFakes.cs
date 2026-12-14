@@ -144,7 +144,7 @@ internal sealed class FakeToolCredentialProtector : IToolCredentialProtector
 
 internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
 {
-    public GoogleGrant Grant { get; set; } = new("refresh-new", ["openid", "email", ToolSetupService.EventsScope], "owner@business.test");
+    public GoogleGrant Grant { get; set; } = new("refresh-new", ["openid", "email", GoogleCalendarConnector.EventsScope], "owner@business.test");
 
     public bool Refuses { get; set; }
 
@@ -697,4 +697,18 @@ internal sealed class NullAppLogger<T> : IAppLogger<T>
     {
         public void Dispose() { }
     }
+}
+
+internal static class ToolConnectors
+{
+    /// <summary>The three tools' connectors over fakes, as the API registers them.</summary>
+    public static IToolConnector[] For(
+        GoogleCalendarSettings google, CalendlySettings calendly, CalComSettings calCom,
+        FakeGoogleOAuthClient? googleOAuth = null, FakeCalendlyOAuthClient? calendlyOAuth = null, FakeCalendlyClient? calendlyApi = null,
+        FakeCalComOAuthClient? calComOAuth = null, FakeCalComClient? calComApi = null) =>
+    [
+        new GoogleCalendarConnector(googleOAuth ?? new(), Microsoft.Extensions.Options.Options.Create(google), new NullAppLogger<GoogleCalendarConnector>()),
+        new CalendlyConnector(calendlyOAuth ?? new(), calendlyApi ?? new(), Microsoft.Extensions.Options.Options.Create(calendly), new NullAppLogger<CalendlyConnector>()),
+        new CalComConnector(calComOAuth ?? new(), calComApi ?? new(), Microsoft.Extensions.Options.Options.Create(calCom), new NullAppLogger<CalComConnector>()),
+    ];
 }

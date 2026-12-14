@@ -599,6 +599,10 @@ builder.Services.AddScoped<WorkspacePaymentSettingsService>();
 builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
 builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddScoped<ToolSetupService>();
+// Each tool's own part of connecting; a new tool is its connector plus a line here.
+builder.Services.AddScoped<IToolConnector, GoogleCalendarConnector>();
+builder.Services.AddScoped<IToolConnector, CalendlyConnector>();
+builder.Services.AddScoped<IToolConnector, CalComConnector>();
 builder.Services.AddScoped<BookingLinkService>();
 builder.Services.AddScoped<CalComBookingService>();
 builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();

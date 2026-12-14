@@ -3,6 +3,7 @@ using Parrot.SharedComponents.DesignSystem;
 using Parrot.SharedComponents.Layout;
 using Parrot.Web.Features.Dashboard.Catalog;
 using Parrot.Web.Features.Dashboard.Tools;
+using Test.Parrot.Api.Tests.Services.Tools;
 
 namespace Test.Parrot.Api.Tests.Web.Tools;
 
@@ -266,6 +267,19 @@ public class WorkspaceToolsTests
             Assert.True(web is not null, $"{server.Id} is missing from the web catalog.");
             Assert.Equal(server.Kind.ToString(), web.Kind.ToString());
             Assert.Equal(global::Parrot.Application.Tools.ToolCatalog.IsOnePerAgent(server.Id), ToolCatalog.IsOnePerAgent(server.Id));
+        }
+    }
+
+    [Fact]
+    public void EveryToolTheServerConnectsHasAConnectorAndTheConnectWindowKnowsWhatToAsk()
+    {
+        IReadOnlyList<string> connected = [.. ToolConnectors.For(new(), new(), new()).Select(connector => connector.ToolId)];
+
+        Assert.Equal(global::Parrot.Application.Tools.ToolCatalog.All.Select(tool => tool.Id).Order(), connected.Order());
+        foreach (string toolId in connected)
+        {
+            ToolDefinition web = ToolCatalog.Find(toolId)!;
+            Assert.True(web.Choice != ToolChoice.Nothing || web.SignIn == ToolSignIn.Keys, $"{toolId} signs in but the connect window has nothing to show after.");
         }
     }
 

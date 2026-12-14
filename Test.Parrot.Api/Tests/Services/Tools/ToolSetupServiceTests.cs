@@ -69,7 +69,7 @@ public sealed class ToolSetupServiceTests
         Uri url = new(setup.AuthorizationUrl!);
         Dictionary<string, string> query = Query(url);
         Assert.Equal("accounts.google.com", url.Host);
-        Assert.Equal($"openid email {ToolSetupService.EventsScope}", query["scope"]);
+        Assert.Equal($"openid email {GoogleCalendarConnector.EventsScope}", query["scope"]);
         Assert.Equal((Redirect, "code", "offline", "S256"), (query["redirect_uri"], query["response_type"], query["access_type"], query["code_challenge_method"]));
         Assert.Equal("123-abc.apps.googleusercontent.com", query["client_id"]);
         Assert.Equal(ToolSetupService.SignInLifetime, _protector.LastLifetime);
@@ -279,7 +279,7 @@ public sealed class ToolSetupServiceTests
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
             Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(1), default));
 
-        Assert.Equal(ToolSetupService.SignInFirst, error.Message);
+        Assert.Equal(GoogleCalendarConnector.SignInFirst, error.Message);
     }
 
     [Fact]
@@ -444,7 +444,7 @@ public sealed class ToolSetupServiceTests
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
             Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(revision, []), default));
 
-        Assert.Equal(ToolSetupService.CalendlyChooseService, error.Message);
+        Assert.Equal(ToolSetupService.ChooseService, error.Message);
         Assert.Equal(ToolConnectionStatus.SetupIncomplete, _repository.Connections[0].Status);
     }
 
@@ -456,7 +456,7 @@ public sealed class ToolSetupServiceTests
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
             Service().ConfigureAsync(Mine, "owner", setup.ConnectionId, new ConfigureToolRequest(setup.ConnectionRevision, ["101"]), default));
 
-        Assert.Equal(ToolSetupService.CalComSignInFirst, error.Message);
+        Assert.Equal(CalComConnector.SignInFirst, error.Message);
     }
 
     [Fact]
@@ -473,6 +473,85 @@ public sealed class ToolSetupServiceTests
 
         Assert.Equal(random.Message, foreign.Message);
         Assert.Equal(ToolConnectionStatus.SetupIncomplete, _repository.Connections[0].Status);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ForCalendly_StoresTheEncryptedTokenAndTheServicesToChooseFrom()
+    {
+        (Guid connectionId, string state) = await StartCalendlyAsync();
+
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal((connectionId, ToolSetupService.Allowed), (to.SetupId, to.Result));
+        ToolConnection connection = Assert.Single(_repository.Connections);
+        Assert.Equal(("enc:refresh-new", "owner@business.test", ToolConnectionStatus.SetupIncomplete),
+            (connection.RefreshTokenEncrypted, connection.AccountName, connection.Status));
+        CalendlyConnectionSettings settings = CalendlyConnectionSettings.TryParse(connection.SettingsJson)!;
+        Assert.Equal((true, true), (settings.Pending, settings.BooksInChat));
+        Assert.DoesNotContain("refresh", connection.SettingsJson, StringComparison.OrdinalIgnoreCase);
+
+        ToolSetupResponse setup = await Service().GetAsync(Mine, connectionId, default);
+        Assert.True(setup.BooksInChat);
+        Assert.Equal(["30 Minute Meeting", "60 Minute Meeting"], setup.Resources.Select(resource => resource.Name));
+    }
+
+    [Fact]
+    public async Task BeginAsync_ForCalendly_SealsWhoStartedItWithoutPkce()
+    {
+        (_, string state) = await StartCalendlyAsync();
+
+        Assert.Equal(string.Empty, state["sealed:".Length..].Split('|')[4]);
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForCalendly_KeepsOnlyTheChosenServicesAndConnects()
+    {
+        (Guid connectionId, string state) = await StartCalendlyAsync();
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+        int revision = _repository.Connections[0].Revision;
+
+        ToolConnectionResponse connected = await Service().ConfigureAsync(Mine, "owner", connectionId,
+            new ConfigureToolRequest(revision, ["https://api.calendly.com/event_types/et2"]), default);
+
+        Assert.Equal(ToolConnectionStatus.Connected, connected.Status);
+        CalendlyConnectionSettings settings = CalendlyConnectionSettings.TryParse(_repository.Connections[0].SettingsJson)!;
+        Assert.False(settings.Pending);
+        Assert.Equal(["60 Minute Meeting"], settings.EventTypes.Select(eventType => eventType.Name));
+    }
+
+    [Fact]
+    public async Task ConfigureAsync_ForCalendlyWithNoServicesChosen_ThrowsAndStaysUnfinished()
+    {
+        (Guid connectionId, string state) = await StartCalendlyAsync();
+        await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+        int revision = _repository.Connections[0].Revision;
+
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() =>
+            Service().ConfigureAsync(Mine, "owner", connectionId, new ConfigureToolRequest(revision, ["not-one-of-theirs"]), default));
+
+        Assert.Equal(ToolSetupService.ChooseService, error.Message);
+        Assert.Equal(ToolConnectionStatus.SetupIncomplete, _repository.Connections[0].Status);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ForAToolThisServerDoesntConnect_IsRefusedAndStoresNothing()
+    {
+        string state = _protector.ProtectState(string.Join('|', "google-sheets", Guid.NewGuid().ToString("N"), Mine, "owner", string.Empty), ToolSetupService.SignInLifetime);
+
+        ToolSignInResponse to = await Service().CompleteAsync(Mine, "owner", new CompleteToolSignInRequest("code-1", state, null), default);
+
+        Assert.Equal(ToolSetupService.Refused, to.Result);
+        Assert.Empty(_repository.Connections);
+    }
+
+    private async Task<(Guid ConnectionId, string State)> StartCalendlyAsync()
+    {
+        _calendlySettings.Enabled = true;
+        _calendlySettings.WebBaseUrl = "https://app.example.test";
+        _calendlySettings.ClientId = "calendly-client-1";
+        _calendlySettings.ClientSecret = "controlled-calendly-secret";
+        ToolSetupResponse setup = await Service().BeginAsync(Mine, "owner", new BeginToolSetupRequest(ToolCatalog.Calendly, null, false), default);
+        return (setup.ConnectionId, Query(new Uri(setup.AuthorizationUrl!))["state"]);
     }
 
     private static BeginToolSetupRequest BeginCalCom() => new(ToolCatalog.CalCom, null, false);
@@ -505,8 +584,9 @@ public sealed class ToolSetupServiceTests
 
     private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
-    private ToolSetupService Service() => new(_repository, _protector, _google, _calendlyOAuth, _calendlyApi, _calComOAuth, _calComApi,
-        Options.Create(_settings), Options.Create(_calendlySettings), Options.Create(_calComSettings), TimeProvider.System, new NullAppLogger<ToolSetupService>(), _audit);
+    private ToolSetupService Service() => new(_repository, _protector,
+        ToolConnectors.For(_settings, _calendlySettings, _calComSettings, _google, _calendlyOAuth, _calendlyApi, _calComOAuth, _calComApi),
+        TimeProvider.System, new NullAppLogger<ToolSetupService>(), _audit);
 
     private async Task<(Guid ConnectionId, string State)> StartAsync()
     {

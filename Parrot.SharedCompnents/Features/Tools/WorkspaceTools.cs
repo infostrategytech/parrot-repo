@@ -14,8 +14,12 @@ public enum ToolSignIn { Provider, Keys }
 /// tool at a time; the server's catalog says the same, and a test keeps the two in step.</summary>
 public enum ToolKind { Payments, Bookings, Information }
 
+/// <summary>What the business chooses after signing in, which the connect window shows: nothing more (Accelerate's
+/// keys say it all), the services an agent may offer, the calendar bookings go to, or the sheets to look things up in.</summary>
+public enum ToolChoice { Nothing, Services, Calendar, Sheets }
+
 public sealed record ToolDefinition(string Id, string Name, string Category, ToolKind Kind, string Headline, string Description,
-    ToolSignIn SignIn, IReadOnlyList<ToolAction> Actions);
+    ToolSignIn SignIn, ToolChoice Choice, IReadOnlyList<ToolAction> Actions);
 
 /// <summary>Product capabilities, not sample accounts or live provider promises. Integration is pending.
 /// What each provider really allows was researched on 1 November 2026 (integrations-backend-requests).</summary>
@@ -24,23 +28,23 @@ public static class ToolCatalog
     public static IReadOnlyList<ToolDefinition> All { get; } =
     [
         new("accelerate", "Accelerate", "Payments", ToolKind.Payments, "Get paid in the conversation",
-            "Your agent sends a payment link for the agreed amount and tells you when it's paid.", ToolSignIn.Keys,
+            "Your agent sends a payment link for the agreed amount and tells you when it's paid.", ToolSignIn.Keys, ToolChoice.Nothing,
             [new("send-payment-links", "Send payment links", "Create a link for the agreed amount, and see when it's paid.", true, CanAskFirst: true)]),
         new("calendly", "Calendly", "Bookings", ToolKind.Bookings, "Make room for your next customer",
-            "Your agent offers your Calendly services and times, and gets customers booked.", ToolSignIn.Provider,
+            "Your agent offers your Calendly services and times, and gets customers booked.", ToolSignIn.Provider, ToolChoice.Services,
             [new("check-availability", "Offer available times", "Share open times for the services you chose.", false),
              new("create-bookings", "Book appointments", "Book the time a customer picks, or send the booking link.", true, CanAskFirst: true)]),
         new("cal-com", "Cal.com", "Bookings", ToolKind.Bookings, "Book your Cal.com services",
-            "Your agent offers your Cal.com services and open times, and books customers in or shares the booking link.", ToolSignIn.Provider,
+            "Your agent offers your Cal.com services and open times, and books customers in or shares the booking link.", ToolSignIn.Provider, ToolChoice.Services,
             [new("check-availability", "Offer available times", "Share open times for the services you chose.", false),
              new("create-bookings", "Book appointments", "Book the time a customer picks, or send the booking link.", true, CanAskFirst: true)]),
         new("google-calendar", "Google Calendar", "Appointments", ToolKind.Bookings, "Keep appointments in the right place",
-            "Add appointments to your calendar straight from your conversations.", ToolSignIn.Provider,
+            "Add appointments to your calendar straight from your conversations.", ToolSignIn.Provider, ToolChoice.Calendar,
             [new("check-availability", "Offer available times", "Share times you're free, within your opening hours.", false),
              new("create-events", "Book appointments", "Add the agreed appointment to your calendar.", true, CanAskFirst: true)]),
         // A place to look things up, never a record of the work: Tasks already is that (designer, 2 November 2026).
         new("google-sheets", "Google Sheets", "Information", ToolKind.Information, "Look things up in your sheets",
-            "Your agent checks your sheets for answers, like delivery fees, wholesale prices or anything else you keep there.", ToolSignIn.Provider,
+            "Your agent checks your sheets for answers, like delivery fees, wholesale prices or anything else you keep there.", ToolSignIn.Provider, ToolChoice.Sheets,
             [new("find-information", "Look things up", "Read the sheets you chose for answers.", false)]),
     ];
     public static ToolDefinition? Find(string id) => All.FirstOrDefault(tool => tool.Id == id);

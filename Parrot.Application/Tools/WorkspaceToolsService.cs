@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Parrot.Application.Agents;
 using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Logging;
@@ -14,9 +13,7 @@ namespace Parrot.Application.Tools;
 public sealed class WorkspaceToolsService(
     IToolConnectionRepository connections,
     IAgentOrchestratorClient orchestrator,
-    IOptions<GoogleCalendarSettings> googleCalendar,
-    IOptions<CalendlySettings> calendly,
-    IOptions<CalComSettings> calCom,
+    IEnumerable<IToolConnector> connectors,
     IAppLogger<WorkspaceToolsService> logger,
     Parrot.Application.Audit.IAuditTrail? audit = null)
 {
@@ -30,10 +27,7 @@ public sealed class WorkspaceToolsService(
         string? ownerUserId = null, string? agentId = null)
     {
         IReadOnlyList<ToolConnection> found = await connections.GetByWorkspaceAsync(workspaceId, ct);
-        List<string> connectable = [];
-        if (googleCalendar.Value.IsConfigured) connectable.Add(ToolCatalog.GoogleCalendar);
-        if (calendly.Value.IsConfigured) connectable.Add(ToolCatalog.Calendly);
-        if (calCom.Value.IsConfigured) connectable.Add(ToolCatalog.CalCom);
+        List<string> connectable = [.. connectors.Where(connector => connector.Missing() is null).Select(connector => connector.ToolId)];
 
         IReadOnlyList<AgentAccessResponse>? agentAccess = null;
         if (agentId is not null && ownerUserId is not null)

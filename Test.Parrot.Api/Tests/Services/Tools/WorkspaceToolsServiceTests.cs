@@ -220,5 +220,5 @@ public sealed class WorkspaceToolsServiceTests
     private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
     private WorkspaceToolsService Service() =>
-        new(_repository, _orchestrator, Options.Create(_settings), Options.Create(new CalendlySettings()), Options.Create(_calComSettings), new NullAppLogger<WorkspaceToolsService>(), _audit);
+        new(_repository, _orchestrator, ToolConnectors.For(_settings, new CalendlySettings(), _calComSettings), new NullAppLogger<WorkspaceToolsService>(), _audit);
 }
