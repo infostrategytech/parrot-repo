@@ -298,7 +298,7 @@
                     </Button>
                 </span>
                 <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="inbox-customer-trigger"
-                        aria-label="View customer details" title="View customer details"
+                        aria-label="@($"View customer details{NotesLabel(_selected)}")" title="View customer details"
                         aria-controls="customer-details-panel" aria-expanded="@_customerOpen.ToString().ToLowerInvariant()"
                         @onclick="OpenCustomerDetailsAsync">
                     <ChildContent>
@@ -308,6 +308,16 @@
                             <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="inbox-conversation__meta">
                                 <ChannelGlyph Channel="@_selected.Channel" Tile Compact />
                                 @ChannelName(_selected.Channel)
+                                @* The team's notes, in their amber, in the phone header's place and order (designer,
+                                   14 December 2026); the header opens customer details, where they are listed. *@
+                                @if (NoteCountOf(_selected) is > 0 and var notes)
+                                {
+                                    <span aria-hidden="true">·</span>
+                                    <span class="inbox-conversation__notes">
+                                        <Icon Name="IconName.RiStickyNoteFill" Size="IconSize.Sm" />
+                                        <strong>@(notes == 1 ? "1 note" : $"{notes} notes")</strong>
+                                    </span>
+                                }
                                 @if (HasOpenTask(_selected))
                                 {
                                     <span aria-hidden="true">·</span>
@@ -374,7 +384,7 @@
                 <div class="inbox-conversation__body">
                     <ConversationTimeline @ref="_timeline" @key="_selected.Id" Conversation="@_selected"
                                           AuthorName="@AuthorName" AuthorSeed="@AuthorSeed" Busy="@_busy"
-                                          OnLoadOlder="LoadOlderAsync" OnSent="RefreshAsync" OnChanged="RefreshAsync"
+                                          OnLoadOlder="LoadOlderAsync" OnSent="RefreshAsync" OnChanged="RefreshAsync" OnNotesChanged="() => { }"
                                           OnCustomerDetails="OpenCustomerDetailsAsync" FocusMessageId="@FocusMessage"
                                           AgentLook="@AgentLookup.Look(_selected.AiAgent?.Id, _selected.AiAgent?.Name, AgentSetup.Agents)"
                                           TeamLooks="@TeamLooks(_selected)"
@@ -573,6 +583,8 @@
 
     private int ActiveFilterCount => (_onlyAiQuestions ? 1 : 0) + (_filters.Channel is not null ? 1 : 0) + (_filters.OnlyWithOpenTasks ? 1 : 0) +
                                      (_filters.AgentId is not null ? 1 : 0) + (_filters.Sort != ConversationSort.Newest ? 1 : 0);
+    private static int NoteCountOf(ConversationItem conversation) => conversation.Messages.Count(message => message.Kind == MessageKind.Note);
+    private static string NotesLabel(ConversationItem conversation) => NoteCountOf(conversation) switch { 0 => "", 1 => ", 1 note", var n => $", {n} notes" };
     private string ChannelLabel => ChannelOptions.First(option => option.Value == _filters.Channel).Label;
     private string AgentLabel => Agents.FirstOrDefault(agent => agent.Id == _filters.AgentId)?.Name ?? "All AI agents";
     private string SortLabel => SortOptions.FirstOrDefault(option => option.Value == _filters.Sort).Label ?? "Newest first";

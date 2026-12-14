@@ -58,17 +58,9 @@
 
         <section class="conversation-timeline__scroll" aria-live="polite" @ref="_scrollElement">
             <div class="conversation-timeline__messages @(_view == ThreadView.Messages ? "is-chat" : null) @(_liveView == _view ? "is-live" : null)">
-                @if (_view == ThreadView.Notes)
-                {
-                    <div class="conversation-timeline__notes-heading">
-                        <Icon Name="IconName.RiLock2Fill" Size="IconSize.Sm" />
-                        <span>
-                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Internal notes</Typography>
-                            <Typography TextStyle="TextStyle.Small12Regular" As="small">Private workspace for your team</Typography>
-                        </span>
-                    </div>
-                }
-                else if (Conversation.NextBefore is not null)
+                @* No heading over the notes (designer, 14 December 2026): the tab names them and the composer's amber strip
+                   says only the team sees them, so the notes stand alone in the centred column, as the messages do. *@
+                @if (_view == ThreadView.Messages && Conversation.NextBefore is not null)
                 {
                     <div class="conversation-timeline__older">
                         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@Busy" @onclick="OnLoadOlder">
@@ -108,7 +100,7 @@
 
                 @if (_view == ThreadView.Notes && NoteCount == 0)
                 {
-                    <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiLock2Fill"
+                    <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiStickyNoteFill"
                                 Title="No internal notes yet"
                                 Description="Add private context for teammates from the composer." />
                 }
@@ -348,6 +340,8 @@
     [Parameter] public EventCallback OnSent { get; set; }
     /// <summary>An inbox action changed the conversation; the page reads it again.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
+    /// <summary>A note was added or deleted here: the page redraws, so the header's note count follows (no reload).</summary>
+    [Parameter] public EventCallback OnNotesChanged { get; set; }
     [Parameter] public EventCallback OnCustomerDetails { get; set; }
 
     /// <summary>A line to open at, instead of the newest: brought into view with what came before it above, and lit, once.</summary>
@@ -935,6 +929,7 @@
                 m.Id, m.Text, m.Author?.Id ?? "", m.Author?.Name ?? "", m.ReceivedAt)).Append(note));
             item.Draft = "";
             _scrollPending = true;
+            await OnNotesChanged.InvokeAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
         { _actionError = ex is HttpRequestException ? ex.Message : "Could not save this note. Try again."; }
@@ -949,6 +944,7 @@
         {
             await Client.DeleteNoteAsync(item.ConnectionId, item.Sender, note.Id, CancellationToken.None);
             item.Messages = item.Messages.Where(m => m.Id != note.Id).ToList();
+            await OnNotesChanged.InvokeAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
         { _actionError = ex is HttpRequestException ? ex.Message : "Could not delete this note. Try again."; }

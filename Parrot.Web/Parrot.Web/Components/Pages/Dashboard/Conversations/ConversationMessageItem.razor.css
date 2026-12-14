@@ -73,16 +73,40 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 .message-file.is-pending { border-style: solid; opacity: 0.8; }
 .message-note {
   display: flex;
-  gap: var(--spacing-sm);
   align-self: center;
   width: min(var(--ds-note-measure), 92%);
 }
-/* A note is a plain card, as a team chat's message (designer, 14 December 2026): notes only show in the Internal notes
-   view, so amber on every card said "private" over and over; the heading's lock and the composer's strip say it once. */
-.message-note__card { flex: 1; min-width: 0; padding: var(--spacing-md) var(--spacing-lg); background: var(--colors-surface-card); border: var(--ds-hairline) solid var(--colors-surface-border); border-radius: var(--radius-radius-lg); }
-.message-note__card > header { display: flex; gap: var(--spacing-sm); align-items: center; color: var(--colors-text-muted); }
-.message-note__card > header ::deep strong { color: var(--colors-text-secondary); }
-.message-note__card > header ::deep time { margin-left: auto; color: var(--colors-text-subtle); }
+/* A sticky note (designer, 14 December 2026): amber paper, one corner folded over. The card is clipped across that
+   corner and the fold is a darker square inside it, clipped to the triangle left above the cut, so it sits on any
+   chat background. */
+.message-note__card {
+  /* Missing from the token set: the paper's amber strength and the fold's size. */
+  --ds-note-tint: 60%;
+  --ds-note-fold: 16px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg);
+  color: var(--colors-text-primary);
+  background: color-mix(in srgb, var(--colors-accent-amber-subtle) var(--ds-note-tint), var(--colors-surface-card));
+  border: var(--ds-hairline) solid color-mix(in srgb, var(--colors-accent-amber-border) var(--ds-note-tint), transparent);
+  border-radius: var(--radius-radius-lg) var(--radius-radius-lg) 0 var(--radius-radius-lg);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--ds-note-fold)), calc(100% - var(--ds-note-fold)) 100%, 0 100%);
+}
+.message-note__card::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--ds-note-fold);
+  height: var(--ds-note-fold);
+  content: "";
+  background: color-mix(in srgb, var(--colors-accent-amber-border) 80%, var(--colors-surface-card));
+  border-top-left-radius: var(--radius-radius-xs);
+}
+.message-note__card > header { display: flex; gap: var(--spacing-sm); align-items: center; color: var(--colors-accent-amber-text); }
+/* The name takes the room, so the time ends at the far right and delete shows just before it. */
+.message-note__card > header ::deep strong { margin-inline-end: auto; color: var(--colors-accent-amber-text); }
+.message-note__card > header ::deep time { flex: none; color: var(--colors-accent-amber-text); white-space: nowrap; }
 /* Long links (a calendar event's) wrap inside the card. */
 ::deep .message-note__body { margin-top: var(--spacing-sm); color: var(--colors-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-question {
@@ -189,7 +213,7 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 .message-system__words ::deep time { margin-left: var(--spacing-xs); color: var(--colors-text-subtle); white-space: nowrap; }
 .message-system__words ::deep time::before { content: "·"; margin-right: var(--spacing-xs); }
 /* Delete: a quiet bin, shown while the note is pointed at or reached by keyboard (always on a touch screen); red only to confirm. */
-.message-note__card > header ::deep .message-note__delete { flex: 0 0 auto; color: var(--colors-icon-secondary); }
+.message-note__card > header ::deep .message-note__delete { flex: 0 0 auto; height: auto; min-height: 0; color: var(--colors-accent-amber-text); }
 @media (hover: hover) {
   .message-note__card > header ::deep .message-note__delete:not(.is-confirming) { opacity: 0; transition: opacity var(--ds-motion-fast) ease; }
   .message-note__card:hover > header ::deep .message-note__delete,
