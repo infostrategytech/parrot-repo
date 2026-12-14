@@ -13,17 +13,11 @@ namespace Parrot.Api.Mcp;
 
 /// <summary>
 /// The agent's scheduling tools: check whether the workspace has a scheduling tool connected, and book,
-/// cancel or reschedule an appointment from a conversation. Routes to the right underlying provider based on
-/// what the workspace has connected — the agent never needs to know which one. The workspace always comes
-/// from the agent's service token.
+/// cancel or reschedule an appointment from a conversation. SchedulingService picks the tool; these only turn
+/// its answers into what the agent reads. The workspace always comes from the agent's service token.
 /// </summary>
 [McpServerToolType]
-public sealed class SchedulingTools(
-    CalendarEventService calendarEvents,
-    BookingLinkService bookingLinks,
-    CalComBookingService calCom,
-    IAgentSchedulingProvider provider,
-    IHttpContextAccessor http)
+public sealed class SchedulingTools(SchedulingService scheduling, IHttpContextAccessor http)
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
@@ -43,43 +37,30 @@ public sealed class SchedulingTools(
         + "When true, bookings are added regardless of what is already on the calendar.")]
     public async Task<JsonElement> GetSchedulingStatus(CancellationToken ct = default)
     {
-        string workspace = Workspace();
-        string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
-
-        if (schedulingProvider == ToolCatalog.GoogleCalendar)
+        AgentSchedulingStatus answer = await scheduling.GetStatusAsync(Workspace(), AgentId(), ct);
+        string status = answer.Status.Status switch
         {
-            CalendarStatusResponse response = await calendarEvents.GetStatusAsync(workspace, ct);
-            string status = response.Status switch
-            {
-                CalendarStatus.Connected => "connected",
-                CalendarStatus.NeedsAttention => "needs_attention",
-                _ => "not_connected",
-            };
-            return response.Status == CalendarStatus.Connected
-                ? JsonSerializer.SerializeToElement(new { status, booking_type = "direct", allow_overlapping_appointments = response.AllowDoubleBooking }, Json)
-                : JsonSerializer.SerializeToElement(new { status }, Json);
+            CalendarStatus.Connected => "connected",
+            CalendarStatus.NeedsAttention => "needs_attention",
+            _ => "not_connected",
+        };
+        if (answer.BookingType is null)
+        {
+            return JsonSerializer.SerializeToElement(new { status }, Json);
         }
 
-        if (schedulingProvider == ToolCatalog.Calendly)
+        Dictionary<string, object> connected = new() { ["status"] = status, ["booking_type"] = answer.BookingType };
+        if (answer.Status.AllowOverlappingAppointments is bool allow)
         {
-            CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(workspace, ct);
-            return response.Connected
-                ? JsonSerializer.SerializeToElement(new { status = "connected", booking_type = "link" }, Json)
-                : JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json);
+            connected["allow_overlapping_appointments"] = allow;
         }
 
-        if (schedulingProvider == ToolCatalog.CalCom)
+        if (answer.OptionsRequired)
         {
-            CalComStatusResponse response = await calCom.GetStatusAsync(workspace, ct);
-            return response.Status switch
-            {
-                CalendarStatus.Connected => JsonSerializer.SerializeToElement(new { status = "connected", booking_type = "direct", booking_options_required = true }, Json),
-                CalendarStatus.NeedsAttention => JsonSerializer.SerializeToElement(new { status = "needs_attention" }, Json),
-                _ => JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json),
-            };
+            connected["booking_options_required"] = true;
         }
 
-        return JsonSerializer.SerializeToElement(new { status = "not_connected" }, Json);
+        return JsonSerializer.SerializeToElement(connected, Json);
     }
 
     [McpServerTool(Name = "get_booking_options", Title = "Booking options", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -90,36 +71,13 @@ public sealed class SchedulingTools(
         + "Returns booking_options, each with uri, name, and duration_minutes.")]
     public async Task<JsonElement> GetBookingOptions(CancellationToken ct = default)
     {
-        string workspace = Workspace();
-        string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
-        if (schedulingProvider == ToolCatalog.CalCom)
+        return await AskAsync(async () =>
         {
-            CalComStatusResponse calComStatus = await calCom.GetStatusAsync(workspace, ct);
-            if (calComStatus.Status != CalendarStatus.Connected)
-            {
-                throw new McpException(CalComBookingService.NotConnected);
-            }
-
-            var calComOptions = calComStatus.Services.Select(service => new { uri = service.Id, name = service.Name, duration_minutes = service.DurationMinutes });
-            return JsonSerializer.SerializeToElement(new { booking_options = calComOptions }, Json);
-        }
-
-        // Only the agent's own booking tool: a workspace's Calendly isn't offered by an agent that books elsewhere.
-        if (schedulingProvider != ToolCatalog.Calendly)
-        {
-            throw new McpException(NotLinkBased(schedulingProvider));
-        }
-
-        CalendlyStatusResponse response = await bookingLinks.GetStatusAsync(workspace, ct);
-        if (!response.Connected)
-        {
-            throw new McpException(NoSchedulingTool);
-        }
-
-        var options = response.EventTypes
-            .Where(e => !e.Hidden)
-            .Select(e => new { uri = e.Uri, name = e.Name, duration_minutes = e.DurationMinutes });
-        return JsonSerializer.SerializeToElement(new { booking_options = options }, Json);
+            IReadOnlyList<BookingOption> options = await scheduling.GetOptionsAsync(Workspace(), AgentId(), ct);
+            return JsonSerializer.SerializeToElement(
+                new { booking_options = options.Select(option => new { uri = option.Id, name = option.Name, duration_minutes = option.DurationMinutes }) },
+                Json);
+        });
     }
 
     [McpServerTool(Name = "create_scheduling_link", Title = "Create scheduling link", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -133,24 +91,13 @@ public sealed class SchedulingTools(
         [Description("The uri of the booking option, from get_booking_options.")] string option_uri,
         CancellationToken ct = default)
     {
-        try
+        return await AskAsync(async () =>
         {
-            string workspace = Workspace();
-            string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
-            BookingLinkResponse link = schedulingProvider switch
-            {
-                ToolCatalog.CalCom => await calCom.CreateLinkAsync(workspace, option_uri, ct),
-                ToolCatalog.Calendly => await bookingLinks.CreateAsync(workspace, option_uri, ct),
-                _ => throw new McpException(NotLinkBased(schedulingProvider)),
-            };
+            BookingLinkResponse link = await scheduling.CreateLinkAsync(Workspace(), AgentId(), option_uri, ct);
             return JsonSerializer.SerializeToElement(
                 new { booking_url = link.Url, option_name = link.EventTypeName, is_one_time_link = link.IsOneTimeLink },
                 Json);
-        }
-        catch (Exception ex) when (ex is NotFoundException or ValidationException)
-        {
-            throw new McpException(ex.Message);
-        }
+        });
     }
 
     [McpServerTool(Name = "check_availability", Title = "Check availability", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -168,51 +115,15 @@ public sealed class SchedulingTools(
         [Description("The uri of the booking option, from get_booking_options. Needed when booking_options_required is true; leave out otherwise.")] string? option_uri = null,
         CancellationToken ct = default)
     {
-        string workspace = Workspace();
-        string? schedulingProvider = await provider.GetAsync(workspace, AgentId(), ct);
-        if (schedulingProvider == ToolCatalog.CalCom)
+        AvailabilityRequest request = new(DateTime.UnixEpoch.AddSeconds(start_unix), duration_minutes, option_uri);
+        return await AskAsync(async () =>
         {
-            return await AskAsync(async () =>
-            {
-                if (string.IsNullOrWhiteSpace(option_uri)) throw new ValidationException(CalComBookingService.ChooseOption);
-                CalComAvailabilityResponse answer = await calCom.CheckAvailabilityAsync(workspace, option_uri, DateTime.UnixEpoch.AddSeconds(start_unix), ct);
-                return JsonSerializer.SerializeToElement(new
-                {
-                    available = answer.Available,
-                    conflicts = Array.Empty<object>(),
-                    other_starts_unix = answer.OtherStarts.Select(Unix),
-                }, Json);
-            });
-        }
-
-        if (schedulingProvider != ToolCatalog.GoogleCalendar)
-        {
-            throw new McpException("check_availability is only available when booking_type is \"direct\". Use get_booking_options for link-based booking.");
-        }
-
-        DateTime fromUtc = DateTime.UnixEpoch.AddSeconds(start_unix);
-        DateTime toUtc = fromUtc.AddMinutes(duration_minutes > 0 ? duration_minutes : 60);
-        try
-        {
-            IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await calendarEvents.CheckAvailabilityAsync(workspace, fromUtc, toUtc, ct);
-            return JsonSerializer.SerializeToElement(new
-            {
-                available = busy.Count == 0,
-                conflicts = busy.Select(p => new
-                {
-                    starts_at_unix = new DateTimeOffset(p.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
-                    ends_at_unix = new DateTimeOffset(p.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds(),
-                }),
-            }, Json);
-        }
-        catch (Exception ex) when (ex is ValidationException or NotFoundException)
-        {
-            throw new McpException(ex.Message);
-        }
-        catch (ServiceUnavailableException ex)
-        {
-            throw new McpException(ex.Message);
-        }
+            SchedulingAvailability answer = await scheduling.CheckAvailabilityAsync(Workspace(), AgentId(), request, ct);
+            var conflicts = answer.Conflicts.Select(period => new { starts_at_unix = Unix(period.StartsAt), ends_at_unix = Unix(period.EndsAt) });
+            return answer.OtherStarts is { } otherStarts
+                ? JsonSerializer.SerializeToElement(new { available = answer.Available, conflicts, other_starts_unix = otherStarts.Select(Unix) }, Json)
+                : JsonSerializer.SerializeToElement(new { available = answer.Available, conflicts }, Json);
+        });
     }
 
     [McpServerTool(Name = "create_appointment", Title = "Book an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -242,33 +153,12 @@ public sealed class SchedulingTools(
         [Description("The customer's time zone, such as Africa/Lagos, when you know it. Leave out to use the business's.")] string? customer_time_zone = null,
         CancellationToken ct = default)
     {
-        DateTime startsAt = DateTime.UnixEpoch.AddSeconds(start_unix);
         Guid requestId = Guid.TryParse(request_id, out Guid parsed) ? parsed : Guid.NewGuid();
-        string workspace = Workspace();
-        if (await provider.GetAsync(workspace, AgentId(), ct) == ToolCatalog.CalCom)
-        {
-            CreateCalComBookingRequest booking = new(requestId, option_uri, title, startsAt, customer_name, customer_email, customer_phone, customer_time_zone, notes);
-            return await AskAsync(async () => ToJson(await calCom.CreateAsync(workspace, agent_name ?? "Agent", connection_id, sender, booking, ct)));
-        }
-
-        CreateCalendarEventRequest request = new(requestId, title, startsAt, duration_minutes, "UTC", notes);
-        try
-        {
-            CalendarEventResponse created = await calendarEvents.CreateAsync(workspace, null, agent_name ?? "Agent", connection_id, sender, request, ct);
-            long startsAtUnix = new DateTimeOffset(created.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds();
-            long endsAtUnix = new DateTimeOffset(created.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds();
-            return JsonSerializer.SerializeToElement(
-                new { event_id = created.Id, title = created.Title, starts_at_unix = startsAtUnix, ends_at_unix = endsAtUnix, link = created.Link },
-                Json);
-        }
-        catch (Exception ex) when (ex is NotFoundException or ValidationException)
-        {
-            throw new McpException(ex.Message);
-        }
-        catch (ServiceUnavailableException ex)
-        {
-            throw new McpException(ex.Message);
-        }
+        BookAppointmentRequest request = new(
+            requestId, title, DateTime.UnixEpoch.AddSeconds(start_unix), duration_minutes, notes,
+            option_uri, customer_name, customer_email, customer_phone, customer_time_zone);
+        return await AskAsync(async () =>
+            ToJson(await scheduling.BookAsync(Workspace(), AgentId(), agent_name ?? "Agent", connection_id, sender, request, ct)));
     }
 
     [McpServerTool(Name = "cancel_appointment", Title = "Cancel an appointment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -283,28 +173,11 @@ public sealed class SchedulingTools(
         [Description("Your name as the business sees it, for the team's note. Leave out if you don't have it.")] string? agent_name = null,
         CancellationToken ct = default)
     {
-        try
+        return await AskAsync(async () =>
         {
-            string workspace = Workspace();
-            if (await calCom.IsCalComEventAsync(workspace, event_id, ct))
-            {
-                await calCom.CancelAsync(workspace, agent_name ?? "Agent", event_id, ct);
-            }
-            else
-            {
-                await calendarEvents.CancelAsync(workspace, null, agent_name ?? "Agent", event_id, ct);
-            }
-
+            await scheduling.CancelAsync(Workspace(), agent_name ?? "Agent", event_id, ct);
             return JsonSerializer.SerializeToElement(new { cancelled = true, event_id }, Json);
-        }
-        catch (Exception ex) when (ex is NotFoundException or ValidationException)
-        {
-            throw new McpException(ex.Message);
-        }
-        catch (ServiceUnavailableException ex)
-        {
-            throw new McpException(ex.Message);
-        }
+        });
     }
 
     [McpServerTool(Name = "reschedule_appointment", Title = "Reschedule an appointment", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -325,35 +198,9 @@ public sealed class SchedulingTools(
         CancellationToken ct = default)
     {
         DateTime newStartsAt = DateTime.UnixEpoch.AddSeconds(new_start_unix);
-        RescheduleCalendarEventRequest request = new(newStartsAt, duration_minutes, "UTC");
-        try
-        {
-            string workspace = Workspace();
-            CalendarEventResponse updated = await calCom.IsCalComEventAsync(workspace, event_id, ct)
-                ? await calCom.RescheduleAsync(workspace, agent_name ?? "Agent", event_id, newStartsAt, ct)
-                : await calendarEvents.RescheduleAsync(workspace, null, agent_name ?? "Agent", event_id, request, ct);
-            long startsAtUnix = new DateTimeOffset(updated.StartsAt, TimeSpan.Zero).ToUnixTimeSeconds();
-            long endsAtUnix = new DateTimeOffset(updated.EndsAt, TimeSpan.Zero).ToUnixTimeSeconds();
-            return JsonSerializer.SerializeToElement(
-                new { event_id = updated.Id, title = updated.Title, starts_at_unix = startsAtUnix, ends_at_unix = endsAtUnix, link = updated.Link },
-                Json);
-        }
-        catch (Exception ex) when (ex is NotFoundException or ValidationException)
-        {
-            throw new McpException(ex.Message);
-        }
-        catch (ServiceUnavailableException ex)
-        {
-            throw new McpException(ex.Message);
-        }
+        return await AskAsync(async () =>
+            ToJson(await scheduling.RescheduleAsync(Workspace(), agent_name ?? "Agent", event_id, newStartsAt, duration_minutes, ct)));
     }
-
-    private const string NoSchedulingTool = "No scheduling tool is connected. The owner can connect one on the Tools page.";
-
-    // Google Calendar books directly; with no tool of its own there's nothing to offer.
-    private static string NotLinkBased(string? schedulingProvider) => schedulingProvider is null
-        ? NoSchedulingTool
-        : "Booking options and links are only available when booking_type is \"link\" or booking_options_required is true. Use check_availability and create_appointment.";
 
     private static long Unix(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds();
 

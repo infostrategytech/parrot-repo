@@ -144,11 +144,11 @@ public sealed class CalComDirectBookingTests
     }
 
     [Fact]
-    public async Task CreateAsync_BooksTheServiceForTheCustomerAndTellsTheTeam()
+    public async Task BookAsync_BooksTheServiceForTheCustomerAndTellsTheTeam()
     {
-        CreateCalComBookingRequest request = Request();
+        BookAppointmentRequest request = Request();
 
-        CalendarEventResponse booked = await Service().CreateAsync(Mine, "Ada's helper", Chat, "2348000000001", request, default);
+        CalendarEventResponse booked = await Service().BookAsync(Mine, "Ada's helper", Chat, "2348000000001", request, default);
 
         CalComNewBooking sent = Assert.Single(_calCom.Created);
         Assert.Equal((101L, Ten, "Amaka Obi", "amaka@example.test", "Africa/Lagos", request.RequestId),
@@ -160,27 +160,27 @@ public sealed class CalComDirectBookingTests
     }
 
     [Fact]
-    public async Task CreateAsync_SentAgain_ReturnsTheSameBookingWithoutBookingTwice()
+    public async Task BookAsync_SentAgain_ReturnsTheSameBookingWithoutBookingTwice()
     {
-        CreateCalComBookingRequest request = Request();
-        CalendarEventResponse first = await Service().CreateAsync(Mine, "Agent", Chat, "s", request, default);
+        BookAppointmentRequest request = Request();
+        CalendarEventResponse first = await Service().BookAsync(Mine, "Agent", Chat, "s", request, default);
 
-        CalendarEventResponse second = await Service().CreateAsync(Mine, "Agent", Chat, "s", request, default);
+        CalendarEventResponse second = await Service().BookAsync(Mine, "Agent", Chat, "s", request, default);
 
         Assert.Equal(first, second);
         Assert.Single(_calCom.Created);
     }
 
     [Fact]
-    public async Task CreateAsync_WhenCalComsAnswerWasLost_TheRetryFindsTheBookingInsteadOfBookingTwice()
+    public async Task BookAsync_WhenCalComsAnswerWasLost_TheRetryFindsTheBookingInsteadOfBookingTwice()
     {
-        CreateCalComBookingRequest request = Request();
+        BookAppointmentRequest request = Request();
         _calCom.LosesAnswer = CalComFailure.Busy;
 
-        await Assert.ThrowsAsync<ServiceUnavailableException>(() => Service().CreateAsync(Mine, "Agent", Chat, "s", request, default));
+        await Assert.ThrowsAsync<ServiceUnavailableException>(() => Service().BookAsync(Mine, "Agent", Chat, "s", request, default));
         Assert.Null(Assert.Single(_events.Events).ExternalId);
 
-        CalendarEventResponse booked = await Service().CreateAsync(Mine, "Agent", Chat, "s", request, default);
+        CalendarEventResponse booked = await Service().BookAsync(Mine, "Agent", Chat, "s", request, default);
 
         Assert.Single(_calCom.Created);
         Assert.Contains("find", _calCom.Calls);
@@ -189,13 +189,13 @@ public sealed class CalComDirectBookingTests
     }
 
     [Fact]
-    public async Task CreateAsync_WhenRetriedAndNothingWasBooked_BooksOnce()
+    public async Task BookAsync_WhenRetriedAndNothingWasBooked_BooksOnce()
     {
-        CreateCalComBookingRequest request = Request();
+        BookAppointmentRequest request = Request();
         _calCom.BookingFails.Enqueue(CalComFailure.Busy);
-        await Assert.ThrowsAsync<ServiceUnavailableException>(() => Service().CreateAsync(Mine, "Agent", Chat, "s", request, default));
+        await Assert.ThrowsAsync<ServiceUnavailableException>(() => Service().BookAsync(Mine, "Agent", Chat, "s", request, default));
 
-        await Service().CreateAsync(Mine, "Agent", Chat, "s", request, default);
+        await Service().BookAsync(Mine, "Agent", Chat, "s", request, default);
 
         Assert.Single(_calCom.Created);
         Assert.Equal(["create", "find", "create"], _calCom.Calls);
@@ -204,11 +204,11 @@ public sealed class CalComDirectBookingTests
     [Theory]
     [InlineData(CalComFailure.SlotTaken, CalComBookingService.SlotTaken)]
     [InlineData(CalComFailure.Failed, CalComBookingService.Refused)]
-    public async Task CreateAsync_WhenCalComRefusesTheBooking_SaysWhyAndLeavesNothingBehind(CalComFailure failure, string message)
+    public async Task BookAsync_WhenCalComRefusesTheBooking_SaysWhyAndLeavesNothingBehind(CalComFailure failure, string message)
     {
         _calCom.BookingFails.Enqueue(failure);
 
-        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default));
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default));
 
         Assert.Equal(message, error.Message);
         Assert.Empty(_events.Events);
@@ -216,11 +216,11 @@ public sealed class CalComDirectBookingTests
     }
 
     [Fact]
-    public async Task CreateAsync_WhenTheHeldTokenIsRefused_TriesOnceMoreWithAFreshOne()
+    public async Task BookAsync_WhenTheHeldTokenIsRefused_TriesOnceMoreWithAFreshOne()
     {
         _calCom.BookingFails.Enqueue(CalComFailure.TokenRejected);
 
-        await Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default);
+        await Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default);
 
         Assert.Equal(1, _tokens.Forgotten);
         Assert.Equal(["calcom-access-1", "calcom-access-2"], _calCom.TokensUsed);
@@ -228,11 +228,11 @@ public sealed class CalComDirectBookingTests
     }
 
     [Fact]
-    public async Task CreateAsync_WhenCalComNoLongerAllowsIt_AsksTheOwnerToReconnect()
+    public async Task BookAsync_WhenCalComNoLongerAllowsIt_AsksTheOwnerToReconnect()
     {
         _calCom.BookingFails.Enqueue(CalComFailure.AccessLost);
 
-        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default));
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default));
 
         Assert.Equal(CalComBookingService.Reconnect, error.Message);
         Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
@@ -240,21 +240,21 @@ public sealed class CalComDirectBookingTests
     }
 
     [Fact]
-    public async Task CreateAsync_WhenTheRefreshTokenWasRevoked_AsksTheOwnerToReconnect()
+    public async Task BookAsync_WhenTheRefreshTokenWasRevoked_AsksTheOwnerToReconnect()
     {
         _tokens.Fails = new CalComAccessRevokedException("invalid_grant");
 
-        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default));
+        ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default));
 
         Assert.Equal(CalComBookingService.Reconnect, error.Message);
         Assert.Equal(ToolConnectionStatus.NeedsAttention, _connection.Status);
     }
 
     [Fact]
-    public async Task CreateAsync_WithoutAnOption_AsksForOneBeforeCallingCalCom()
+    public async Task BookAsync_WithoutAnOption_AsksForOneBeforeCallingCalCom()
     {
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(
-            () => Service().CreateAsync(Mine, "Agent", Chat, "s", Request() with { OptionId = null }, default));
+            () => Service().BookAsync(Mine, "Agent", Chat, "s", Request() with { OptionId = null }, default));
 
         Assert.Equal(CalComBookingService.ChooseOption, error.Message);
         Assert.Empty(_calCom.Calls);
@@ -264,28 +264,28 @@ public sealed class CalComDirectBookingTests
     [InlineData(null, null, "Give the customer's email or phone number.")]
     [InlineData("not-an-email", null, "The customer's email doesn't look right. Check it and try again.")]
     [InlineData(null, "08012345678", "Give the customer's phone number in international format, such as +2348012345678.")]
-    public async Task CreateAsync_WithoutAWayToReachTheCustomer_SaysWhatsMissing(string? email, string? phone, string message)
+    public async Task BookAsync_WithoutAWayToReachTheCustomer_SaysWhatsMissing(string? email, string? phone, string message)
     {
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(
-            () => Service().CreateAsync(Mine, "Agent", Chat, "s", Request() with { CustomerEmail = email, CustomerPhone = phone }, default));
+            () => Service().BookAsync(Mine, "Agent", Chat, "s", Request() with { CustomerEmail = email, CustomerPhone = phone }, default));
 
         Assert.Equal(message, error.Message);
         Assert.Empty(_calCom.Calls);
     }
 
     [Fact]
-    public async Task CreateAsync_WithAPhoneOnly_SendsIt()
+    public async Task BookAsync_WithAPhoneOnly_SendsIt()
     {
-        await Service().CreateAsync(Mine, "Agent", Chat, "s", Request() with { CustomerEmail = null, CustomerPhone = "+234 801 234 5678" }, default);
+        await Service().BookAsync(Mine, "Agent", Chat, "s", Request() with { CustomerEmail = null, CustomerPhone = "+234 801 234 5678" }, default);
 
         Assert.Equal(("+2348012345678", (string?)null), (_calCom.Created[0].AttendeePhone, _calCom.Created[0].AttendeeEmail));
     }
 
     [Fact]
-    public async Task CreateAsync_InAnotherWorkspacesConversation_ReadsLikeAConversationThatDoesntExist()
+    public async Task BookAsync_InAnotherWorkspacesConversation_ReadsLikeAConversationThatDoesntExist()
     {
-        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() => Service().CreateAsync(Mine, "Agent", TheirChat, "s", Request(), default));
-        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() => Service().CreateAsync(Mine, "Agent", Guid.NewGuid(), "s", Request(), default));
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() => Service().BookAsync(Mine, "Agent", TheirChat, "s", Request(), default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() => Service().BookAsync(Mine, "Agent", Guid.NewGuid(), "s", Request(), default));
 
         Assert.Equal((CalComBookingService.ConversationNotFound, random.Message), (foreign.Message, CalComBookingService.ConversationNotFound));
         Assert.Empty(_calCom.Calls);
@@ -296,10 +296,10 @@ public sealed class CalComDirectBookingTests
     {
         _calCom.FreeStarts.AddRange([Ten.AddHours(1), Ten.AddHours(2)]);
 
-        CalComAvailabilityResponse taken = await Service().CheckAvailabilityAsync(Mine, "101", Ten, default);
-        CalComAvailabilityResponse free = await Service().CheckAvailabilityAsync(Mine, "101", Ten.AddHours(1), default);
+        SchedulingAvailability taken = await Service().CheckAvailabilityAsync(Mine, new AvailabilityRequest(Ten, 60, "101"), default);
+        SchedulingAvailability free = await Service().CheckAvailabilityAsync(Mine, new AvailabilityRequest(Ten.AddHours(1), 60, "101"), default);
 
-        Assert.Equal((false, 2), (taken.Available, taken.OtherStarts.Count));
+        Assert.Equal((false, 2), (taken.Available, taken.OtherStarts!.Count));
         Assert.True(free.Available);
         Assert.Equal([Ten.AddHours(2)], free.OtherStarts);
     }
@@ -307,7 +307,7 @@ public sealed class CalComDirectBookingTests
     [Fact]
     public async Task CancelAsync_CancelsAtCalComAndHereOnce()
     {
-        CalendarEventResponse booked = await Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default);
+        CalendarEventResponse booked = await Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default);
 
         await Service().CancelAsync(Mine, "Agent", booked.Id, default);
         await Service().CancelAsync(Mine, "Agent", booked.Id, default);
@@ -321,7 +321,7 @@ public sealed class CalComDirectBookingTests
     [Fact]
     public async Task CancelAsync_WhenTheCustomerAlreadyCancelledOnCalCom_RecordsItCancelled()
     {
-        CalendarEventResponse booked = await Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default);
+        CalendarEventResponse booked = await Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default);
         _calCom.Bookings["uid-1"] = _calCom.Bookings["uid-1"] with { Booking = _calCom.Bookings["uid-1"].Booking with { Status = "cancelled" } };
 
         await Service().CancelAsync(Mine, "Agent", booked.Id, default);
@@ -332,7 +332,7 @@ public sealed class CalComDirectBookingTests
     [Fact]
     public async Task RescheduleAsync_MovesTheBookingAsTheOwnerAndKeepsItsNewUid()
     {
-        CalendarEventResponse booked = await Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default);
+        CalendarEventResponse booked = await Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default);
 
         CalendarEventResponse moved = await Service().RescheduleAsync(Mine, "Agent", booked.Id, Ten.AddDays(1), default);
 
@@ -344,7 +344,7 @@ public sealed class CalComDirectBookingTests
     [Fact]
     public async Task RescheduleAsync_WhenCancelled_SaysSo()
     {
-        CalendarEventResponse booked = await Service().CreateAsync(Mine, "Agent", Chat, "s", Request(), default);
+        CalendarEventResponse booked = await Service().BookAsync(Mine, "Agent", Chat, "s", Request(), default);
         await Service().CancelAsync(Mine, "Agent", booked.Id, default);
 
         ValidationException error = await Assert.ThrowsAsync<ValidationException>(() => Service().RescheduleAsync(Mine, "Agent", booked.Id, Ten.AddDays(1), default));
@@ -355,7 +355,7 @@ public sealed class CalComDirectBookingTests
     [Fact]
     public async Task CancelAndReschedule_ForAnotherWorkspacesBooking_ReadLikeARandomId()
     {
-        CalendarEventResponse theirs = await Service().CreateAsync(Theirs, "Agent", TheirChat, "s", Request(), default);
+        CalendarEventResponse theirs = await Service().BookAsync(Theirs, "Agent", TheirChat, "s", Request(), default);
         int calls = _calCom.Calls.Count;
 
         foreach (Guid id in new[] { theirs.Id, Guid.NewGuid() })
@@ -363,7 +363,6 @@ public sealed class CalComDirectBookingTests
             NotFoundException cancel = await Assert.ThrowsAsync<NotFoundException>(() => Service().CancelAsync(Mine, "Agent", id, default));
             NotFoundException move = await Assert.ThrowsAsync<NotFoundException>(() => Service().RescheduleAsync(Mine, "Agent", id, Ten.AddDays(1), default));
             Assert.Equal((CalComBookingService.EventNotFound, CalComBookingService.EventNotFound), (cancel.Message, move.Message));
-            Assert.False(await Service().IsCalComEventAsync(Mine, id, default));
         }
 
         Assert.Equal(calls, _calCom.Calls.Count);
@@ -380,11 +379,10 @@ public sealed class CalComDirectBookingTests
         });
 
         await Assert.ThrowsAsync<NotFoundException>(() => Service().CancelAsync(Mine, "Agent", google, default));
-        Assert.False(await Service().IsCalComEventAsync(Mine, google, default));
     }
 
-    private static CreateCalComBookingRequest Request() =>
-        new(Guid.NewGuid(), "101", "Consultation with Amaka", Ten, "Amaka Obi", "amaka@example.test", null, null, "First visit");
+    private static BookAppointmentRequest Request() =>
+        new(Guid.NewGuid(), "Consultation with Amaka", Ten, Notes: "First visit", OptionId: "101", CustomerName: "Amaka Obi", CustomerEmail: "amaka@example.test");
 
     private CalComBookingService Service() => new(_connections, _events, _channels, _notes, _tokens, _calCom,
         new FixedClock(Now), new NullAppLogger<CalComBookingService>());

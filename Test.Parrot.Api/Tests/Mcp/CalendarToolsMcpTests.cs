@@ -84,10 +84,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
             };
         });
         builder.Services.AddServiceScopePolicy();
-        builder.Services.AddSingleton(calendarService);
-        builder.Services.AddSingleton(bookingService);
-        builder.Services.AddSingleton(calComService);
-        builder.Services.AddSingleton<IAgentSchedulingProvider>(schedulingProvider);
+        builder.Services.AddSingleton(new SchedulingService([calendarService, bookingService, calComService], schedulingProvider, _events));
         builder.Services.AddAgentTools();
 
         _app = builder.Build();

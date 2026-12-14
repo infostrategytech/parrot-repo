@@ -30,7 +30,7 @@ public sealed partial class CalComBookingService(
     ICalComClient calCom,
     TimeProvider clock,
     IAppLogger<CalComBookingService> logger,
-    IAuditTrail? audit = null)
+    IAuditTrail? audit = null) : IDirectBooking, IBookingLinks
 {
     public const string NotConnected = "Cal.com is not connected for this workspace. The owner can connect it on the Tools page.";
     public const string Reconnect = "Cal.com needs reconnecting. The owner can reconnect it on the Tools page.";
@@ -59,6 +59,11 @@ public sealed partial class CalComBookingService(
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
+    public string ToolId => ToolCatalog.CalCom;
+
+    // Cal.com books event types, so a booking is always for one of the services the owner chose.
+    public bool RequiresOption => true;
+
     public async Task<CalComStatusResponse> GetStatusAsync(string workspaceId, CancellationToken ct)
     {
         (ToolConnection? connection, CalComConnectionSettings? settings) = await FindAsync(workspaceId, ct);
@@ -75,6 +80,20 @@ public sealed partial class CalComBookingService(
         return new CalComStatusResponse(status, services);
     }
 
+    async Task<SchedulingStatus> ISchedulingProvider.GetStatusAsync(string workspaceId, CancellationToken ct) =>
+        new((await GetStatusAsync(workspaceId, ct)).Status);
+
+    async Task<IReadOnlyList<BookingOption>> IBookingLinks.GetOptionsAsync(string workspaceId, CancellationToken ct)
+    {
+        CalComStatusResponse status = await GetStatusAsync(workspaceId, ct);
+        if (status.Status != CalendarStatus.Connected)
+        {
+            throw new ValidationException(NotConnected);
+        }
+
+        return [.. status.Services.Select(service => new BookingOption(service.Id, service.Name, service.DurationMinutes))];
+    }
+
     /// <summary>The service's public booking page, where the customer picks their own time. Cal.com has no one-time
     /// links, so it's always the permanent page.</summary>
     public async Task<BookingLinkResponse> CreateLinkAsync(string workspaceId, string optionId, CancellationToken ct)
@@ -84,14 +103,17 @@ public sealed partial class CalComBookingService(
         return new BookingLinkResponse(eventType.BookingUrl, eventType.Name, false);
     }
 
-    /// <summary>True when the appointment is one this workspace booked through Cal.com.</summary>
-    public async Task<bool> IsCalComEventAsync(string workspaceId, Guid eventId, CancellationToken ct) =>
-        await FindCalComEventAsync(workspaceId, eventId, ct) is not null;
-
-    /// <summary>Whether the service can be booked at startUtc, and the next times it can within a week.</summary>
-    public async Task<CalComAvailabilityResponse> CheckAvailabilityAsync(string workspaceId, string? optionId, DateTime startUtc, CancellationToken ct)
+    /// <summary>Whether the service can be booked at the start asked, and the next times it can within a week. The
+    /// service sets the length, so the request's is ignored.</summary>
+    public async Task<SchedulingAvailability> CheckAvailabilityAsync(string workspaceId, AvailabilityRequest request, CancellationToken ct)
     {
-        (ToolConnection connection, CalComStoredEventType eventType) = await FindOptionAsync(workspaceId, optionId, ct);
+        if (string.IsNullOrWhiteSpace(request.OptionId))
+        {
+            throw new ValidationException(ChooseOption);
+        }
+
+        DateTime startUtc = request.StartUtc;
+        (ToolConnection connection, CalComStoredEventType eventType) = await FindOptionAsync(workspaceId, request.OptionId, ct);
         long eventTypeId = EventTypeId(eventType);
         DateTime from = startUtc < Now ? Now : startUtc;
 
@@ -100,11 +122,11 @@ public sealed partial class CalComBookingService(
         bool available = starts.Contains(startUtc);
         logger.LogInformation("Cal.com availability checked. WorkspaceId={WorkspaceId} EventTypeId={EventTypeId} Free={Free} OtherCount={OtherCount}",
             workspaceId, eventType.Id, available, starts.Count);
-        return new CalComAvailabilityResponse(available, [.. starts.Where(start => start != startUtc).Take(MaxOtherStarts)]);
+        return new SchedulingAvailability(available, [], [.. starts.Where(start => start != startUtc).Take(MaxOtherStarts)]);
     }
 
-    public async Task<CalendarEventResponse> CreateAsync(
-        string workspaceId, string authorName, Guid channelConnectionId, string? sender, CreateCalComBookingRequest request, CancellationToken ct)
+    public async Task<CalendarEventResponse> BookAsync(
+        string workspaceId, string authorName, Guid channelConnectionId, string? sender, BookAppointmentRequest request, CancellationToken ct)
     {
         string customer = sender?.Trim() ?? string.Empty;
         if (customer.Length is 0 or > CalendarEventService.MaxSender || !(await channels.ListAsync(workspaceId)).Any(channel => channel.Id == channelConnectionId))
@@ -248,6 +270,10 @@ public sealed partial class CalComBookingService(
             await audit.RecordInWorkspaceAsync(workspaceId, null, AuditActions.BookingCancelled, row.Title, when, ct: ct);
         }
     }
+
+    Task<CalendarEventResponse> IDirectBooking.RescheduleAsync(
+        string workspaceId, string authorName, Guid eventId, DateTime newStartUtc, int durationMinutes, CancellationToken ct) =>
+        RescheduleAsync(workspaceId, authorName, eventId, newStartUtc, ct);
 
     /// <summary>Moves the booking. Cal.com sets the length from the service, so only the start is asked for.</summary>
     public async Task<CalendarEventResponse> RescheduleAsync(string workspaceId, string authorName, Guid eventId, DateTime newStartUtc, CancellationToken ct)
@@ -450,7 +476,7 @@ public sealed partial class CalComBookingService(
     private async Task<CalendarEvent?> FindCalComEventAsync(string workspaceId, Guid id, CancellationToken ct) =>
         await events.FindAsync(workspaceId, id, ct) is { ToolId: ToolCatalog.CalCom } found ? found : null;
 
-    private Booking Validate(CreateCalComBookingRequest request, string? accountTimeZone)
+    private Booking Validate(BookAppointmentRequest request, string? accountTimeZone)
     {
         List<string> errors = [];
         if (request.RequestId == Guid.Empty)

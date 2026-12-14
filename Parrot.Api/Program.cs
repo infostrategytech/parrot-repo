@@ -622,6 +622,11 @@ builder.Services.AddScoped<ICalComAccessTokens, CalComAccessTokens>();
 builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
 builder.Services.AddScoped<CalendarEventService>();
 builder.Services.AddScoped<IAgentSchedulingProvider, WorkspaceSchedulingProvider>();
+// The booking tools an agent can use; a new one is its service plus a line here.
+builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<CalendarEventService>());
+builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<BookingLinkService>());
+builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<CalComBookingService>());
+builder.Services.AddScoped<SchedulingService>();
 builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .AddHttpMessageHandler(() => new ToolRetryHandler(new GoogleRetryPolicy()));
 // Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Parrot.Application.Audit;
 using Parrot.Application.Contracts.CalendarEvents;
+using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Conversations;
 using Parrot.Application.Logging;
 using Parrot.Application.Teams;
@@ -24,7 +25,7 @@ public sealed class CalendarEventService(
     IGoogleCalendarClient calendar,
     TimeProvider clock,
     IAppLogger<CalendarEventService> logger,
-    IAuditTrail? audit = null)
+    IAuditTrail? audit = null) : IDirectBooking
 {
     public const int MaxTitle = 200;
     public const int MaxNotes = 4000;
@@ -46,6 +47,11 @@ public sealed class CalendarEventService(
     public const string SlotTaken = "That time is already booked. Please choose another time.";
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    public string ToolId => ToolCatalog.GoogleCalendar;
+
+    // Any length the agent asks for; the time is the agent's to choose.
+    bool IDirectBooking.RequiresOption => false;
 
     public async Task<CalendarStatusResponse> GetStatusAsync(string workspaceId, CancellationToken ct)
     {
@@ -622,6 +628,32 @@ public sealed class CalendarEventService(
 
         return new Event(string.Empty, null, start, end, startUtc, endUtc, zone!);
     }
+
+    async Task<SchedulingStatus> ISchedulingProvider.GetStatusAsync(string workspaceId, CancellationToken ct)
+    {
+        CalendarStatusResponse response = await GetStatusAsync(workspaceId, ct);
+        return new SchedulingStatus(response.Status, response.Status == CalendarStatus.Connected ? response.AllowDoubleBooking : null);
+    }
+
+    async Task<SchedulingAvailability> IDirectBooking.CheckAvailabilityAsync(string workspaceId, AvailabilityRequest request, CancellationToken ct)
+    {
+        DateTime toUtc = request.StartUtc.AddMinutes(request.DurationMinutes > 0 ? request.DurationMinutes : 60);
+        IReadOnlyList<(DateTime StartsAt, DateTime EndsAt)> busy = await CheckAvailabilityAsync(workspaceId, request.StartUtc, toUtc, ct);
+        return new SchedulingAvailability(busy.Count == 0, [.. busy.Select(period => new BusyPeriod(period.StartsAt, period.EndsAt))]);
+    }
+
+    // The agent gives times in UTC, so the event is made in UTC.
+    Task<CalendarEventResponse> IDirectBooking.BookAsync(
+        string workspaceId, string authorName, Guid channelConnectionId, string? sender, BookAppointmentRequest request, CancellationToken ct) =>
+        CreateAsync(workspaceId, null, authorName, channelConnectionId, sender,
+            new CreateCalendarEventRequest(request.RequestId, request.Title, request.StartsAt, request.DurationMinutes, "UTC", request.Notes), ct);
+
+    Task IDirectBooking.CancelAsync(string workspaceId, string authorName, Guid eventId, CancellationToken ct) =>
+        CancelAsync(workspaceId, null, authorName, eventId, ct);
+
+    Task<CalendarEventResponse> IDirectBooking.RescheduleAsync(
+        string workspaceId, string authorName, Guid eventId, DateTime newStartUtc, int durationMinutes, CancellationToken ct) =>
+        RescheduleAsync(workspaceId, null, authorName, eventId, new RescheduleCalendarEventRequest(newStartUtc, durationMinutes, "UTC"), ct);
 
     // A booking made through another tool (Cal.com) isn't in Google: here it reads like one that doesn't exist.
     private async Task<CalendarEvent?> FindGoogleEventAsync(string workspaceId, Guid id, CancellationToken ct) =>

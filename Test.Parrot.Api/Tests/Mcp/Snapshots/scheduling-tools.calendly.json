@@ -72,7 +72,7 @@
       "title": "Appointment with Amaka"
     },
     "is_error": true,
-    "answer": "An error occurred invoking \u0027create_appointment\u0027: Google Calendar isn\u0027t connected. The owner can connect it on the Tools page."
+    "answer": "An error occurred invoking \u0027create_appointment\u0027: create_appointment is only available when booking_type is \u0022direct\u0022. Use get_booking_options and create_scheduling_link instead."
   },
   {
     "call": "cancel_appointment",
@@ -99,13 +99,13 @@
     "arguments": {},
     "is_error": false,
     "answer": {
-      "status": "not_connected"
+      "status": "needs_attention"
     }
   },
   {
     "call": "get_booking_options",
     "arguments": {},
     "is_error": true,
-    "answer": "An error occurred invoking \u0027get_booking_options\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: Calendly needs reconnecting. The owner can reconnect it on the Tools page."
   }
 ]
