@@ -1,24 +1,49 @@
 namespace Parrot.Application.Tools;
 
-/// <summary>A tool the server knows: its id, whose sign-in it uses (named in messages), and its action ids.</summary>
-public sealed record ToolDefinition(string Id, string Provider, IReadOnlyList<string> Actions);
+/// <summary>What a tool is for. An agent holds one tool of a kind that's one per agent (see ToolCatalog.ReplacedBy).</summary>
+public enum ToolKind
+{
+    /// <summary>Books appointments: one per agent (owner, 14 December 2026).</summary>
+    Bookings,
+}
+
+/// <summary>A tool the server knows: its id, whose sign-in it uses (named in messages), its action ids and its kind.</summary>
+public sealed record ToolDefinition(string Id, string Provider, IReadOnlyList<string> Actions, ToolKind Kind);
 
 /// <summary>
-/// The tools the server can hold connections for. The web app lists more (Accelerate, Calendly, Google Sheets);
+/// The tools the server can hold connections for. The web app lists more (Accelerate, Google Sheets);
 /// each is added here when its connection is built, so the server never accepts access to a tool it can't run.
 /// </summary>
 public static class ToolCatalog
 {
     public const string GoogleCalendar = "google-calendar";
     public const string Calendly = "calendly";
+    public const string CalCom = "cal-com";
+
+    // The kinds an agent holds only one tool of. The web app's catalog says the same (a test keeps them in step).
+    private static readonly ToolKind[] OnePerAgentKinds = [ToolKind.Bookings];
 
     public static IReadOnlyList<ToolDefinition> All { get; } =
     [
-        new (GoogleCalendar, "Google", ["create-events"]),
-        new (Calendly, "Calendly", ["check-availability", "create-bookings"]),
+        new (GoogleCalendar, "Google", ["create-events"], ToolKind.Bookings),
+        new (Calendly, "Calendly", ["check-availability", "create-bookings"], ToolKind.Bookings),
+        new (CalCom, "Cal.com", ["check-availability", "create-bookings"], ToolKind.Bookings),
     ];
 
+    /// <summary>The tools an agent books appointments through. An agent uses one of them at a time.</summary>
+    public static IReadOnlyList<string> Scheduling { get; } = [.. All.Where(tool => tool.Kind == ToolKind.Bookings).Select(tool => tool.Id)];
+
     public static ToolDefinition? Find(string toolId) => All.FirstOrDefault(tool => tool.Id == toolId);
+
+    /// <summary>Whether an agent holds only one tool of this one's kind.</summary>
+    public static bool IsOnePerAgent(string toolId) => Find(toolId) is { } tool && OnePerAgentKinds.Contains(tool.Kind);
+
+    /// <summary>The tools an agent loses when it's given this one: the others of its kind, when that kind is one per
+    /// agent. The one place the rule lives; giving an agent access applies it.</summary>
+    public static IReadOnlyList<string> ReplacedBy(string toolId, IEnumerable<string> agentToolIds) =>
+        IsOnePerAgent(toolId)
+            ? [.. agentToolIds.Where(other => other != toolId && Find(other)?.Kind == Find(toolId)!.Kind).Distinct()]
+            : [];
 
     /// <summary>The tool as people call it, with the account it's connected to: "Google Calendar (ada@shop.ng)".</summary>
     public static string DisplayName(string toolId, string? account)
@@ -27,6 +52,7 @@ public static class ToolCatalog
         {
             GoogleCalendar => "Google Calendar",
             Calendly => "Calendly",
+            CalCom => "Cal.com",
             _ => toolId,
         };
         return string.IsNullOrWhiteSpace(account) ? name : $"{name} ({account})";

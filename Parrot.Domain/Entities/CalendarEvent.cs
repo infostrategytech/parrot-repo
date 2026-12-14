@@ -1,9 +1,9 @@
 namespace Parrot.Domain.Entities;
 
 /// <summary>
-/// An event a team member added to the workspace's Google Calendar from a conversation. Parrot keeps when it is and
-/// where it came from; the notes went to Google only. The key is the id the browser chose for the request, which is
-/// also Google's event id, so a retry never makes a second event.
+/// An appointment added from a conversation, to the workspace's Google Calendar or its Cal.com. Parrot keeps when it
+/// is and where it came from; the notes went to the provider only. The key is the id the caller chose for the request
+/// (for Google, also Google's event id), so a retry never makes a second appointment.
 /// </summary>
 public class CalendarEvent
 {
@@ -11,8 +11,15 @@ public class CalendarEvent
 
     public required string WorkspaceId { get; set; }
 
-    /// <summary>The Google Calendar connection it went through. Kept when that connection is removed.</summary>
+    /// <summary>The tool connection it went through. Kept when that connection is removed.</summary>
     public Guid ToolConnectionId { get; set; }
+
+    /// <summary>Which tool it's in: "google-calendar" or "cal-com". Null on rows made before Cal.com, all Google.</summary>
+    public string? ToolId { get; set; }
+
+    /// <summary>The provider's own id when it differs from Id: Cal.com's booking uid. Null on a Cal.com booking still
+    /// being made, so a retry looks it up at Cal.com before booking again.</summary>
+    public string? ExternalId { get; set; }
 
     /// <summary>The conversation: its channel connection and the customer's sender id there.</summary>
     public Guid ChannelConnectionId { get; set; }
@@ -28,7 +35,7 @@ public class CalendarEvent
     /// <summary>The IANA zone it was made in ("Africa/Lagos"): the creator's, which is the business's.</summary>
     public required string TimeZone { get; set; }
 
-    /// <summary>Opens the event in Google Calendar.</summary>
+    /// <summary>Opens the event in Google Calendar, or the booking on Cal.com.</summary>
     public string? Link { get; set; }
 
     public string? CreatedBy { get; set; }

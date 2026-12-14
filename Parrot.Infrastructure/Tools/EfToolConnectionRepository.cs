@@ -96,6 +96,16 @@ public sealed class EfToolConnectionRepository(IDbContextFactory<ApplicationDbCo
                 .SetProperty(c => c.Revision, expectedRevision + 1), ct) == 1;
     }
 
+    public async Task<bool> TryReplaceRefreshTokenAsync(string workspaceId, Guid connectionId, string expectedEncrypted, string refreshTokenEncrypted, DateTime now, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.ToolConnections
+            .Where(c => c.WorkspaceId == workspaceId && c.Id == connectionId && c.RefreshTokenEncrypted == expectedEncrypted)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(c => c.RefreshTokenEncrypted, refreshTokenEncrypted)
+                .SetProperty(c => c.UpdatedAt, now), ct) == 1;
+    }
+
     public async Task<bool> TryMarkNeedsAttentionAsync(string workspaceId, Guid connectionId, DateTime now, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

@@ -2,7 +2,7 @@ using Parrot.Domain.Entities;
 
 namespace Parrot.Application.Tools;
 
-/// <summary>The events a workspace's team added to Google Calendar. Every lookup names the workspace.</summary>
+/// <summary>The appointments added to a workspace's Google Calendar or Cal.com. Every lookup names the workspace.</summary>
 public interface ICalendarEventRepository
 {
     Task<CalendarEvent?> FindAsync(string workspaceId, Guid id, CancellationToken ct);
@@ -16,7 +16,15 @@ public interface ICalendarEventRepository
     /// <summary>Updates start, end and time zone. False when the event wasn't found or is cancelled.</summary>
     Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct);
 
-    /// <summary>True when any active (non-cancelled) event in the workspace overlaps [startsAt, endsAt),
-    /// optionally excluding one event (e.g. the one being rescheduled).</summary>
+    /// <summary>Records the provider's booking (its id and times) on an active appointment: after a Cal.com booking is
+    /// made, or moved (Cal.com gives a moved booking a new id). False when it wasn't found or is cancelled.</summary>
+    Task<bool> TrySetBookingAsync(string workspaceId, Guid id, string externalId, DateTime startsAt, DateTime endsAt, string? link, CancellationToken ct);
+
+    /// <summary>Removes an appointment whose booking was never made (no provider id yet), after the provider refused
+    /// it, so a retry books afresh. False when nothing matched.</summary>
+    Task<bool> TryDeleteUnbookedAsync(string workspaceId, Guid id, CancellationToken ct);
+
+    /// <summary>True when any active (non-cancelled) Google Calendar event in the workspace overlaps [startsAt, endsAt),
+    /// optionally excluding one event (e.g. the one being rescheduled). Other tools' bookings are on other calendars.</summary>
     Task<bool> HasOverlapAsync(string workspaceId, DateTime startsAt, DateTime endsAt, Guid? excludeId, CancellationToken ct);
 }

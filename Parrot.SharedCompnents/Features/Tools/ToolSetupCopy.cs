@@ -22,6 +22,10 @@ public static class ToolSetupCopy
         "calendly" => new("Calendly", "Allow", false,
             [new("check-availability", "See your profile, event types and available times", true),
              new("create-bookings", "Book meetings and create booking links")]),
+        // Cal.com's consent screen lists the scopes Parrot asks for (CalComSettings.Scopes), allowed as a whole.
+        "cal-com" => new("Cal.com", "Allow", false,
+            [new("check-availability", "View your profile and event types", true),
+             new("create-bookings", "View and manage your bookings", true)]),
         "google-calendar" => new("Google", "Continue", true,
             // One permission: your team adds events from conversations, and nothing reads the calendar (30 November 2026).
             [new("create-events", "See, create, change and delete events on Google calendars you own", true)]),

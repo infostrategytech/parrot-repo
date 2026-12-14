@@ -7,7 +7,7 @@ namespace Test.Parrot.Api.Tests.Services.Tools;
 
 // Google calls are tried again when Google is busy or unreachable, and only then: a refusal or a bad request comes
 // straight back, and after the last try the client gets Google's own answer to read.
-public sealed class GoogleRetryHandlerTests
+public sealed class GoogleRetryPolicyTests
 {
     private static readonly TimeSpan[] NoWaits = [TimeSpan.Zero, TimeSpan.Zero];
 
@@ -83,7 +83,7 @@ public sealed class GoogleRetryHandlerTests
         Assert.Equal(3, google.Calls);
     }
 
-    private static HttpClient Client(Google google) => new(new GoogleRetryHandler(NoWaits) { InnerHandler = google });
+    private static HttpClient Client(Google google) => new(new ToolRetryHandler(new GoogleRetryPolicy(), NoWaits) { InnerHandler = google });
 
     // Answers in order, repeating the last; a null status means it can't be reached.
     private sealed class Google(params (HttpStatusCode? Status, string Body)[] answers) : HttpMessageHandler

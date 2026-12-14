@@ -51,11 +51,33 @@ public sealed class EfCalendarEventRepository(IDbContextFactory<ApplicationDbCon
         return rows > 0;
     }
 
+    public async Task<bool> TrySetBookingAsync(string workspaceId, Guid id, string externalId, DateTime startsAt, DateTime endsAt, string? link, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        int rows = await db.CalendarEvents
+            .Where(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.ExternalId, externalId)
+                .SetProperty(e => e.StartsAt, startsAt)
+                .SetProperty(e => e.EndsAt, endsAt)
+                .SetProperty(e => e.Link, link), ct);
+        return rows > 0;
+    }
+
+    public async Task<bool> TryDeleteUnbookedAsync(string workspaceId, Guid id, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.CalendarEvents
+            .Where(e => e.WorkspaceId == workspaceId && e.Id == id && e.ExternalId == null && e.ToolId == ToolCatalog.CalCom)
+            .ExecuteDeleteAsync(ct) > 0;
+    }
+
     public async Task<bool> HasOverlapAsync(string workspaceId, DateTime startsAt, DateTime endsAt, Guid? excludeId, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
         return await db.CalendarEvents
             .Where(e => e.WorkspaceId == workspaceId
+                && (e.ToolId == null || e.ToolId == ToolCatalog.GoogleCalendar)
                 && e.CancelledAt == null
                 && (excludeId == null || e.Id != excludeId)
                 && e.StartsAt < endsAt

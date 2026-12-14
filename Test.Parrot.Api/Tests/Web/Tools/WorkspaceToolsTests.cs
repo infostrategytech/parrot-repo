@@ -3,6 +3,7 @@ using Parrot.SharedComponents.DesignSystem;
 using Parrot.SharedComponents.Layout;
 using Parrot.Web.Features.Dashboard.Catalog;
 using Parrot.Web.Features.Dashboard.Tools;
+using Test.Parrot.Api.Tests.Services.Tools;
 
 namespace Test.Parrot.Api.Tests.Web.Tools;
 
@@ -29,9 +30,9 @@ public class WorkspaceToolsTests
     }
 
     [Fact]
-    public void OnlyTheFourApprovedToolsAreListedAndMeetIsNotASecondConnection()
+    public void OnlyTheApprovedToolsAreListedAndMeetIsNotASecondConnection()
     {
-        Assert.Equal(new[] { "accelerate", "calendly", "google-calendar", "google-sheets" }, ToolCatalog.All.Select(tool => tool.Id));
+        Assert.Equal(new[] { "accelerate", "calendly", "cal-com", "google-calendar", "google-sheets" }, ToolCatalog.All.Select(tool => tool.Id));
         Assert.Null(ToolCatalog.Find("google-meet"));
         Assert.Equal(ToolCatalog.All.Count, ToolCatalog.All.Select(tool => tool.Id).Distinct().Count());
     }
@@ -53,7 +54,7 @@ public class WorkspaceToolsTests
 
     [Fact]
     public void PaymentsAndBookingsCanWaitForTheOwnersApproval() =>
-        Assert.Equal(new[] { "send-payment-links", "create-bookings", "create-events" }, ToolCatalog.All.SelectMany(tool => tool.Actions).Where(action => action.CanAskFirst).Select(action => action.Id));
+        Assert.Equal(new[] { "send-payment-links", "create-bookings", "create-bookings", "create-events" }, ToolCatalog.All.SelectMany(tool => tool.Actions).Where(action => action.CanAskFirst).Select(action => action.Id));
 
     [Fact]
     public void SheetsOnlyLooksThingsUp()
@@ -108,14 +109,67 @@ public class WorkspaceToolsTests
         Assert.NotNull(ToolAccessRules.Problem(Access("send-payment-links"), Snapshot(Connection()) with { CanManage = false }));
 
     [Fact]
-    public void OneAgentCannotCreateBookingsThroughTwoDifferentTools()
+    public void ASecondBookingToolForTheSameAgentIsAllowedBecauseItReplacesTheFirst()
     {
         var calendar = Connection("google-calendar");
         var calendly = Connection("calendly") with { Id = Guid.NewGuid() };
         var snapshot = new WorkspaceToolsSnapshot([calendar, calendly], [new("agent-under-test", calendly.Id, ["create-bookings"], ToolActionMode.Automatic, 1)], true);
-        Assert.NotNull(ToolAccessRules.Problem(Access("create-events"), snapshot));
-        Assert.Null(ToolAccessRules.Problem(Access("check-availability"), snapshot));
-        Assert.Null(ToolAccessRules.Problem(Access("create-events") with { AgentId = "a-different-agent" }, snapshot));
+        Assert.Null(ToolAccessRules.Problem(Access("create-events"), snapshot));
+        Assert.Equal("Calendly", ToolAccessCopy.BooksThrough("agent-under-test", calendar, snapshot));
+        Assert.Null(ToolAccessCopy.BooksThrough("a-different-agent", calendar, snapshot));
+    }
+
+    [Fact]
+    public void TurningOnABookingToolGivesEverythingAllowedEvenWhenTheAgentBooksElsewhere()
+    {
+        var calendly = Connection("calendly");
+        var calCom = Connection("cal-com") with { Id = Guid.NewGuid() };
+        var snapshot = new WorkspaceToolsSnapshot([calendly, calCom], [new("agent-under-test", calendly.Id, ["create-bookings"], ToolActionMode.AskFirst, 1)], true);
+
+        Assert.Equal(["check-availability", "create-bookings"], ToolAccessCopy.ActionsToGrant("agent-under-test", calCom, snapshot));
+        Assert.Equal("Books appointments", ToolAccessCopy.Ability("cal-com", ToolAccessCopy.ActionsToGrant("agent-under-test", calCom, snapshot)));
+    }
+
+    [Fact]
+    public void PickingASecondBookingToolForANewAgentReplacesTheFirstPick()
+    {
+        var calendar = Connection("google-calendar");
+        var calCom = Connection("cal-com") with { Id = Guid.NewGuid() };
+        var sheets = Connection("google-sheets") with { Id = Guid.NewGuid() };
+        var picks = new ToolPicks();
+
+        picks.Set(calendar, true);
+        picks.Set(sheets, true);
+        picks.Set(calCom, true);
+
+        Assert.Null(picks.For(calendar.Id));
+        Assert.Equal(["check-availability", "create-bookings"], picks.For(calCom.Id)!.Actions);
+        Assert.NotNull(picks.For(sheets.Id));
+    }
+
+    [Fact]
+    public void ABookingsAgentIsSuggestedOnlyTheFirstBookingTool()
+    {
+        var calCom = Connection("cal-com");
+        var calendar = Connection("google-calendar") with { Id = Guid.NewGuid() };
+        var picks = new ToolPicks();
+
+        picks.Suggest("bookings", [calCom, calendar]);
+
+        Assert.NotNull(picks.For(calCom.Id));
+        Assert.Null(picks.For(calendar.Id));
+    }
+
+    [Fact]
+    public void CalComIsABookingToolSignedInAtCalCom()
+    {
+        var calCom = ToolCatalog.Find("cal-com")!;
+        Assert.Equal(("Cal.com", ToolSignIn.Provider), (calCom.Name, calCom.SignIn));
+        Assert.Equal(["check-availability", "create-bookings"], calCom.Actions.Select(action => action.Id));
+        Assert.True(ToolCatalog.IsOnePerAgent("cal-com"));
+        Assert.True(ToolPicks.Fits("cal-com", "bookings"));
+        Assert.Equal("Cal.com", ToolSetupCopy.For("cal-com").Provider);
+        Assert.NotNull(ToolAccessCopy.AskWords("cal-com"));
     }
 
     [Fact]
@@ -174,14 +228,59 @@ public class WorkspaceToolsTests
     }
 
     [Fact]
-    public void BookingConflictCanBeExplainedBeforeTheOwnerSelectsAnAction()
+    public void AnAgentWithABookingToolForCheckingTimesOnlyStillHasItReplaced()
     {
+        // The server replaces the agent's other booking tool whatever it was allowed to do, so the page says so too.
         var calendar = Connection("google-calendar");
         var calendly = Connection("calendly") with { Id = Guid.NewGuid() };
-        var snapshot = new WorkspaceToolsSnapshot([calendar, calendly], [new("agent-under-test", calendly.Id, ["create-bookings"], ToolActionMode.AskFirst, 1)], true);
-        Assert.Contains("Calendly", ToolAccessCopy.BookingConflict("agent-under-test", calendar.Id, snapshot));
-        Assert.Null(ToolAccessCopy.BookingConflict("another-agent", calendar.Id, snapshot));
-        Assert.Null(ToolAccessCopy.BookingConflict("agent-under-test", calendly.Id, snapshot));
+        var snapshot = new WorkspaceToolsSnapshot([calendar, calendly], [new("agent-under-test", calendly.Id, ["check-availability"], ToolActionMode.AskFirst, 1)], true);
+
+        Assert.Equal("Calendly", ToolAccessCopy.BooksThrough("agent-under-test", calendar, snapshot));
+        Assert.Null(ToolAccessCopy.BooksThrough("agent-under-test", calendly, snapshot));
+    }
+
+    [Fact]
+    public void ToolsOfOtherKindsNeverReplaceEachOther()
+    {
+        var sheets = Connection("google-sheets");
+        var accelerate = Connection("accelerate") with { Id = Guid.NewGuid() };
+        var calendly = Connection("calendly") with { Id = Guid.NewGuid() };
+        var snapshot = new WorkspaceToolsSnapshot([sheets, accelerate, calendly],
+            [new("agent-under-test", accelerate.Id, ["send-payment-links"], ToolActionMode.AskFirst, 1), new("agent-under-test", calendly.Id, ["create-bookings"], ToolActionMode.AskFirst, 1)], true);
+        var picks = new ToolPicks();
+
+        picks.Set(calendly, true);
+        picks.Set(sheets, true);
+        picks.Set(accelerate, true);
+
+        Assert.Null(ToolAccessCopy.BooksThrough("agent-under-test", sheets, snapshot));
+        Assert.False(ToolCatalog.Replaces("google-sheets", "accelerate"));
+        Assert.Equal(3, picks.All.Count);
+    }
+
+    [Fact]
+    public void EveryToolTheServerRunsIsInThisCatalogWithTheSameKind()
+    {
+        foreach (global::Parrot.Application.Tools.ToolDefinition server in global::Parrot.Application.Tools.ToolCatalog.All)
+        {
+            ToolDefinition? web = ToolCatalog.Find(server.Id);
+            Assert.True(web is not null, $"{server.Id} is missing from the web catalog.");
+            Assert.Equal(server.Kind.ToString(), web.Kind.ToString());
+            Assert.Equal(global::Parrot.Application.Tools.ToolCatalog.IsOnePerAgent(server.Id), ToolCatalog.IsOnePerAgent(server.Id));
+        }
+    }
+
+    [Fact]
+    public void EveryToolTheServerConnectsHasAConnectorAndTheConnectWindowKnowsWhatToAsk()
+    {
+        IReadOnlyList<string> connected = [.. ToolConnectors.For(new(), new(), new()).Select(connector => connector.ToolId)];
+
+        Assert.Equal(global::Parrot.Application.Tools.ToolCatalog.All.Select(tool => tool.Id).Order(), connected.Order());
+        foreach (string toolId in connected)
+        {
+            ToolDefinition web = ToolCatalog.Find(toolId)!;
+            Assert.True(web.Choice != ToolChoice.Nothing || web.SignIn == ToolSignIn.Keys, $"{toolId} signs in but the connect window has nothing to show after.");
+        }
     }
 
     [Fact]

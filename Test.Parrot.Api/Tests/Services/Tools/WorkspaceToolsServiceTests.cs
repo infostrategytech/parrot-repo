@@ -15,6 +15,8 @@ public sealed class WorkspaceToolsServiceTests
 
     private readonly FakeToolConnectionRepository _repository = new();
     private readonly GoogleCalendarSettings _settings = new();
+    private readonly CalComSettings _calComSettings = new();
+    private readonly FakeAgentOrchestratorClient _orchestrator = new();
     private readonly ToolConnection _calendar = Connection(Mine);
     private readonly ToolConnection _theirCalendar = Connection(Theirs);
 
@@ -85,6 +87,124 @@ public sealed class WorkspaceToolsServiceTests
         Assert.Contains(_calendar, _repository.Connections);
     }
 
+    [Fact]
+    public async Task GetAsync_WhenCalComIsSetUp_ListsCalComAsConnectable()
+    {
+        _calComSettings.Enabled = true;
+        _calComSettings.WebBaseUrl = "https://app.example.test";
+        _calComSettings.ClientId = "cal-client-1";
+        _calComSettings.ClientSecret = "controlled-cal-secret";
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
+
+        Assert.Equal([ToolCatalog.CalCom], tools.Connectable);
+    }
+
+    [Fact]
+    public async Task GetAsync_ForAConfirmedCalCom_ReturnsItsChosenServicesButNotItsToken()
+    {
+        ToolConnection calCom = CalCom(Mine, pending: false);
+        _repository.Connections.Add(calCom);
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
+
+        ToolConnectionResponse response = Assert.Single(tools.Connections, connection => connection.ToolId == ToolCatalog.CalCom);
+        Assert.Contains("Consultation", response.SettingsJson);
+        Assert.DoesNotContain("refresh", response.SettingsJson, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetAsync_ForACalComStillChoosingServices_ReturnsNoSettings()
+    {
+        _repository.Connections.Add(CalCom(Mine, pending: true));
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
+
+        Assert.Null(Assert.Single(tools.Connections, connection => connection.ToolId == ToolCatalog.CalCom).SettingsJson);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_WhenTheAgentBooksThroughAnotherTool_ReplacesItWithTheNewOne()
+    {
+        ToolConnection calCom = CalCom(Mine, pending: false);
+        _repository.Connections.Add(calCom);
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar, "google-sheets"];
+
+        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", calCom.Id, Grant("create-bookings"), default);
+
+        Assert.Equal(["google-sheets", ToolCatalog.CalCom], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal([("agent-1", ToolCatalog.GoogleCalendar)], _orchestrator.Disconnected);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_WhenTheAgentAlreadyBooksThroughThisTool_RemovesNothing()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar];
+
+        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", _calendar.Id, Grant("create-events"), default);
+
+        Assert.Equal([ToolCatalog.GoogleCalendar], _orchestrator.Specialists["agent-1"]);
+        Assert.Empty(_orchestrator.Disconnected);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_ForANonBookingTool_LeavesTheAgentsBookingToolAlone()
+    {
+        ToolConnection sheets = Connection(Mine);
+        sheets.ToolId = "google-sheets";
+        _repository.Connections.Add(sheets);
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
+
+        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", sheets.Id, Grant("find-information"), default);
+
+        Assert.Equal([ToolCatalog.Calendly, "google-sheets"], _orchestrator.Specialists["agent-1"]);
+        Assert.Empty(_orchestrator.Disconnected);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_WithNoActions_DisconnectsOnlyThatTool()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar, ToolCatalog.Calendly];
+
+        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", _calendar.Id, Grant(), default);
+
+        Assert.Equal([ToolCatalog.Calendly], _orchestrator.Specialists["agent-1"]);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_ForAnotherWorkspacesConnection_ThrowsTheSameNotFoundAsARandomIdAndChangesNothing()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
+
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().SetAgentAccessAsync(Mine, "owner", "agent-1", _theirCalendar.Id, Grant("create-events"), default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Service().SetAgentAccessAsync(Mine, "owner", "agent-1", Guid.NewGuid(), Grant("create-events"), default));
+
+        Assert.Equal(random.Message, foreign.Message);
+        Assert.Equal([ToolCatalog.Calendly], _orchestrator.Specialists["agent-1"]);
+        Assert.Empty(_orchestrator.Disconnected);
+    }
+
+    private static SetAgentAccessRequest Grant(params string[] actions) => new(actions, "AskFirst");
+
+    private static ToolConnection CalCom(string workspace, bool pending) => new()
+    {
+        WorkspaceId = workspace,
+        ToolId = ToolCatalog.CalCom,
+        Status = pending ? ToolConnectionStatus.SetupIncomplete : ToolConnectionStatus.Connected,
+        AccountName = "owner@business.test",
+        GrantedActions = ["check-availability", "create-bookings"],
+        RefreshTokenEncrypted = "enc:refresh-1",
+        Revision = 3,
+        SettingsJson = new CalComConnectionSettings
+        {
+            Username = "ada-shop",
+            EventTypes = [new() { Id = "101", Slug = "consultation", Name = "Consultation", BookingUrl = "https://cal.com/ada-shop/consultation", DurationMinutes = 30 }],
+            Pending = pending,
+        }.ToJson(),
+    };
+
     private static ToolConnection Connection(string workspace) => new()
     {
         WorkspaceId = workspace,
@@ -100,5 +220,5 @@ public sealed class WorkspaceToolsServiceTests
     private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
     private WorkspaceToolsService Service() =>
-        new(_repository, new FakeAgentOrchestratorClient(), Options.Create(_settings), Options.Create(new CalendlySettings()), new NullAppLogger<WorkspaceToolsService>(), _audit);
+        new(_repository, _orchestrator, ToolConnectors.For(_settings, new CalendlySettings(), _calComSettings), new NullAppLogger<WorkspaceToolsService>(), _audit);
 }

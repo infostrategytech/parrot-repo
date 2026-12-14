@@ -274,7 +274,7 @@
         try
         {
             var csv = await Log.ExportCsvAsync(Query(0, int.MaxValue));
-            var name = $"yára-activity-log-{DateTime.Now:yyyy-MM-dd}.csv";
+            var name = $"yára-activity-log-{Clock.Today:yyyy-MM-dd}.csv";
             if (await Interop.SaveTextFileAsync(csv, name)) Toasts.Show("Activity log downloaded");
             else Toasts.ShowError("The download couldn't start. Try again.");
         }

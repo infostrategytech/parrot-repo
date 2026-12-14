@@ -173,6 +173,30 @@ public sealed class ApiWorkspaceToolsTests
     }
 
     [Fact]
+    public async Task ReadAsync_ForCalComConnection_ParsesItsSavedServicesByCalComId()
+    {
+        // As the API stores it (CalComConnectionSettings), using Cal.com's id for each service.
+        string settingsJson = """{"username":"ada-shop","timeZone":"Africa/Lagos","eventTypes":[{"id":"101","slug":"consultation","name":"Consultation","bookingUrl":"https://cal.com/ada-shop/consultation","durationMinutes":30,"hidden":false}],"pending":false}""";
+        (ApiWorkspaceTools store, _) = Store(new
+        {
+            connections = new[]
+            {
+                new { id = ConnectionId, toolId = "cal-com", accountName = "owner@business.test", granted = new[] { "check-availability", "create-bookings" },
+                      status = "Connected", connectedAt = "2026-12-14T10:00:00Z", revision = 2, booksInChat = false, settingsJson },
+            },
+            canManage = true,
+            connectable = new[] { "cal-com" },
+        });
+
+        WorkspaceToolsSnapshot snapshot = await store.ReadAsync();
+
+        ToolConnection connection = Assert.Single(snapshot.Connections);
+        ToolResource service = Assert.Single(connection.Settings!.Services!);
+        Assert.Equal(("101", "Consultation", "30 min"), (service.Id, service.Name, service.Detail));
+        Assert.True(snapshot.CanConnect("cal-com"));
+    }
+
+    [Fact]
     public async Task ReadSheetAsync_ForAToolNotBuiltYet_FailsWithWordsTheWindowShowsAndSendsNothing()
     {
         (ApiWorkspaceTools store, ControlledHandler handler) = Store(new { });

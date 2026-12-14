@@ -1,5 +1,6 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.Conversations
 @using System.Globalization
+@inject Parrot.Web.Services.UserClock Clock
 
 @* The whole row is one control that opens the conversation. The wrapper
    takes no space; it lets this component's styles reach the RowButton. *@
@@ -101,9 +102,10 @@
     {
         get
         {
-            var local = Conversation.UpdatedAt.ToLocalTime();
+            // On the person's own device clock, not the server's.
+            var local = Clock.ToLocal(Conversation.UpdatedAt);
             var day = DateOnly.FromDateTime(local);
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = Clock.Today;
             if (day >= today) return local.ToString("h:mm tt", CultureInfo.InvariantCulture);
             if (day == today.AddDays(-1)) return "Yesterday";
             if (day > today.AddDays(-7)) return local.ToString("dddd", CultureInfo.InvariantCulture);
@@ -111,7 +113,7 @@
         }
     }
 
-    private string WhenInFull => Conversation.UpdatedAt.ToLocalTime().ToString("dddd, d MMMM yyyy 'at' h:mm tt", CultureInfo.InvariantCulture);
+    private string WhenInFull => Clock.ToLocal(Conversation.UpdatedAt).ToString("dddd, d MMMM yyyy 'at' h:mm tt", CultureInfo.InvariantCulture);
 
     // Without an AI agent (today's API) every conversation is answered by
     // hand, which is the design's human-has-control state.

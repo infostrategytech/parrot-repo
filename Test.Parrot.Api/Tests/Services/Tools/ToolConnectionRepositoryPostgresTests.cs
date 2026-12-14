@@ -163,6 +163,74 @@ public sealed class ToolConnectionRepositoryPostgresTests : IAsyncLifetime
         Assert.Null(await events.FindAsync("ws-3", requestId, default));
     }
 
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task TryReplaceRefreshTokenAsync_OnlyReplacesTheTokenItRead()
+    {
+        EfToolConnectionRepository repository = Repository();
+        await using (ApplicationDbContext db = new(_options!))
+        {
+            await db.ToolConnections.Where(c => c.Id == _calendar.Id || c.Id == _theirCalendar.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.RefreshTokenEncrypted, "enc:old"));
+        }
+
+        Assert.False(await repository.TryReplaceRefreshTokenAsync("ws-1", _theirCalendar.Id, "enc:old", "enc:new", DateTime.UtcNow, default));
+        Assert.False(await repository.TryReplaceRefreshTokenAsync("ws-1", _calendar.Id, "enc:stale", "enc:new", DateTime.UtcNow, default));
+        Assert.True(await repository.TryReplaceRefreshTokenAsync("ws-1", _calendar.Id, "enc:old", "enc:new", DateTime.UtcNow, default));
+
+        ToolConnection mine = (await repository.FindAsync("ws-1", _calendar.Id, default))!;
+        Assert.Equal(("enc:new", _calendar.Revision), (mine.RefreshTokenEncrypted, mine.Revision));
+        Assert.Equal("enc:old", (await repository.FindAsync("ws-2", _theirCalendar.Id, default))!.RefreshTokenEncrypted);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task CalComBookings_AreRecordedOnlyOnTheirWorkspacesActiveRowAndOnlyUnbookedOnesRemoved()
+    {
+        EfCalendarEventRepository events = new(new Contexts(_options!));
+        Guid id = Guid.NewGuid();
+        DateTime start = new(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc);
+        await events.TryAddAsync(Event("ws-1", id), default);
+        await events.TryAddAsync(CalCom("ws-2", id), default);
+        await using (ApplicationDbContext db = new(_options!))
+        {
+            await db.CalendarEvents.Where(e => e.Id == id && e.WorkspaceId == "ws-1")
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.ToolId, ToolCatalog.CalCom));
+        }
+
+        Assert.False(await events.TrySetBookingAsync("ws-3", id, "uid-x", start, start.AddMinutes(30), null, default));
+        Assert.True(await events.TrySetBookingAsync("ws-1", id, "uid-1", start, start.AddMinutes(30), "https://app.cal.com/booking/uid-1", default));
+        // Booked now, so it's never removed as unbooked; the other workspace's unbooked row is untouched by ws-1.
+        Assert.False(await events.TryDeleteUnbookedAsync("ws-1", id, default));
+        Assert.NotNull(await events.FindAsync("ws-2", id, default));
+        Assert.True(await events.TryDeleteUnbookedAsync("ws-2", id, default));
+        Assert.Null(await events.FindAsync("ws-2", id, default));
+
+        CalendarEvent mine = (await events.FindAsync("ws-1", id, default))!;
+        Assert.Equal(("uid-1", start.AddMinutes(30), "https://app.cal.com/booking/uid-1"), (mine.ExternalId, mine.EndsAt, mine.Link));
+        Assert.True(await events.TryCancelAsync("ws-1", id, DateTime.UtcNow, default));
+        Assert.False(await events.TrySetBookingAsync("ws-1", id, "uid-2", start, start.AddMinutes(30), null, default));
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task HasOverlapAsync_CountsOnlyGoogleCalendarEvents()
+    {
+        EfCalendarEventRepository events = new(new Contexts(_options!));
+        await events.TryAddAsync(CalCom("ws-1", Guid.NewGuid()), default);
+        DateTime start = new(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc);
+
+        Assert.False(await events.HasOverlapAsync("ws-1", start, start.AddHours(1), null, default));
+
+        await events.TryAddAsync(Event("ws-1", Guid.NewGuid()), default);
+        Assert.True(await events.HasOverlapAsync("ws-1", start, start.AddHours(1), null, default));
+    }
+
+    private static CalendarEvent CalCom(string workspace, Guid id)
+    {
+        CalendarEvent row = Event(workspace, id);
+        row.ToolId = ToolCatalog.CalCom;
+        row.Link = null;
+        return row;
+    }
+
     private static CalendarEvent Event(string workspace, Guid id) => new()
     {
         Id = id,

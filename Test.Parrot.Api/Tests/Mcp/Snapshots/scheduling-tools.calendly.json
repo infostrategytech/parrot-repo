@@ -1,0 +1,111 @@
+[
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "connected",
+      "booking_type": "link"
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "booking_options": [
+        {
+          "uri": "https://api.calendly.com/event_types/et1",
+          "name": "30 Minute Meeting",
+          "duration_minutes": 30
+        }
+      ]
+    }
+  },
+  {
+    "call": "create_scheduling_link",
+    "arguments": {
+      "option_uri": "https://api.calendly.com/event_types/et1"
+    },
+    "is_error": false,
+    "answer": {
+      "booking_url": "https://calendly.com/d/link/1",
+      "option_name": "30 Minute Meeting",
+      "is_one_time_link": true
+    }
+  },
+  {
+    "call": "create_scheduling_link",
+    "arguments": {
+      "option_uri": "https://api.calendly.com/event_types/et2"
+    },
+    "is_error": false,
+    "answer": {
+      "booking_url": "https://calendly.com/d/link/2",
+      "option_name": "60 Minute Meeting",
+      "is_one_time_link": true
+    }
+  },
+  {
+    "call": "create_scheduling_link",
+    "arguments": {
+      "option_uri": "https://api.calendly.com/event_types/unknown"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027create_scheduling_link\u0027: Event type not found."
+  },
+  {
+    "call": "check_availability",
+    "arguments": {
+      "start_unix": "{start}"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027check_availability\u0027: check_availability is only available when booking_type is \u0022direct\u0022. Use get_booking_options for link-based booking."
+  },
+  {
+    "call": "create_appointment",
+    "arguments": {
+      "connection_id": "{conversation}",
+      "request_id": "11111111-1111-1111-1111-111111111111",
+      "sender": "2348012345678",
+      "start_unix": "{start}",
+      "title": "Appointment with Amaka"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027create_appointment\u0027: create_appointment is only available when booking_type is \u0022direct\u0022. Use get_booking_options and create_scheduling_link instead."
+  },
+  {
+    "call": "cancel_appointment",
+    "arguments": {
+      "event_id": "99999999-9999-9999-9999-999999999999"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027cancel_appointment\u0027: Calendar event not found."
+  },
+  {
+    "call": "create_scheduling_link",
+    "arguments": {
+      "option_uri": "https://api.calendly.com/event_types/et1"
+    },
+    "is_error": false,
+    "answer": {
+      "booking_url": "https://calendly.com/owner/30min",
+      "option_name": "30 Minute Meeting",
+      "is_one_time_link": false
+    }
+  },
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "needs_attention"
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: Calendly needs reconnecting. The owner can reconnect it on the Tools page."
+  }
+]

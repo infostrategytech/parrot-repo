@@ -29,11 +29,25 @@ public static class ToolMetrics
     public static readonly Histogram<double> GoogleDuration = Meter.CreateHistogram<double>(
         "google_api_request_duration_seconds", unit: "s", description: "Time for a call to Google, retries included, by operation.", advice: Seconds);
 
+    // operation: token, me, event_types, slots, create_booking, list_bookings, get_booking, cancel_booking,
+    // reschedule_booking, other. outcome: ok, rate_limited, server_error, network_error, unauthorized, forbidden,
+    // not_found, conflict, bad_request.
+    public static readonly Counter<long> CalComRequests = Meter.CreateCounter<long>(
+        "cal_com_api_requests_total", description: "Calls to Cal.com, by operation and how the last try ended.");
+
+    public static readonly Counter<long> CalComRetries = Meter.CreateCounter<long>(
+        "cal_com_api_retries_total", description: "Tries made again after Cal.com was busy or unreachable, by operation.");
+
+    public static readonly Histogram<double> CalComDuration = Meter.CreateHistogram<double>(
+        "cal_com_api_request_duration_seconds", unit: "s", description: "Time for a call to Cal.com, retries included, by operation.", advice: Seconds);
+
     // source: cache, refreshed.
     public static readonly Counter<long> AccessTokens = Meter.CreateCounter<long>(
         "google_access_tokens_total", description: "Access tokens handed out, by whether they came from the cache or a refresh.");
 
-    // outcome: added, repeated, not_connected, needs_reconnect, google_busy, google_refused.
+    // outcome: added, repeated, not_connected, needs_reconnect, google_busy, google_refused, slot_taken, and for
+    // Cal.com cal_com_booked, cal_com_cancelled, cal_com_rescheduled, cal_com_refused, cal_com_token_busy, booking_busy,
+    // availability_busy, cancel_busy, reschedule_busy.
     public static readonly Counter<long> CalendarEvents = Meter.CreateCounter<long>(
         "calendar_events_total", description: "Requests to add an event from a conversation, by outcome.");
 

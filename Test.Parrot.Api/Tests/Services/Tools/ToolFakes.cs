@@ -7,6 +7,7 @@ using Parrot.Application.Teams;
 using Parrot.Domain.Enums;
 using Parrot.Application.Tools;
 using Parrot.Domain.Entities;
+using Parrot.Domain.Exceptions;
 
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
@@ -81,6 +82,19 @@ internal sealed class FakeToolConnectionRepository : IToolConnectionRepository
         return Task.FromResult(true);
     }
 
+    public Task<bool> TryReplaceRefreshTokenAsync(string workspaceId, Guid connectionId, string expectedEncrypted, string refreshTokenEncrypted, DateTime now, CancellationToken ct)
+    {
+        ToolConnection? found = Connections.FirstOrDefault(c => c.WorkspaceId == workspaceId && c.Id == connectionId && c.RefreshTokenEncrypted == expectedEncrypted);
+        if (found is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        found.RefreshTokenEncrypted = refreshTokenEncrypted;
+        found.UpdatedAt = now;
+        return Task.FromResult(true);
+    }
+
     public Task<bool> TryMarkNeedsAttentionAsync(string workspaceId, Guid connectionId, DateTime now, CancellationToken ct)
     {
         ToolConnection? row = Find(workspaceId, connectionId);
@@ -130,7 +144,7 @@ internal sealed class FakeToolCredentialProtector : IToolCredentialProtector
 
 internal sealed class FakeGoogleOAuthClient : IGoogleOAuthClient
 {
-    public GoogleGrant Grant { get; set; } = new("refresh-new", ["openid", "email", ToolSetupService.EventsScope], "owner@business.test");
+    public GoogleGrant Grant { get; set; } = new("refresh-new", ["openid", "email", GoogleCalendarConnector.EventsScope], "owner@business.test");
 
     public bool Refuses { get; set; }
 
@@ -374,10 +388,26 @@ internal sealed class FakeCalendarEventRepository : ICalendarEventRepository
         return Task.FromResult(true);
     }
 
+    public Task<bool> TrySetBookingAsync(string workspaceId, Guid id, string externalId, DateTime startsAt, DateTime endsAt, string? link, CancellationToken ct)
+    {
+        CalendarEvent? ev = Events.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null);
+        if (ev is null)
+        {
+            return Task.FromResult(false);
+        }
+
+        (ev.ExternalId, ev.StartsAt, ev.EndsAt, ev.Link) = (externalId, startsAt, endsAt, link);
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> TryDeleteUnbookedAsync(string workspaceId, Guid id, CancellationToken ct) =>
+        Task.FromResult(Events.RemoveAll(e => e.WorkspaceId == workspaceId && e.Id == id && e.ExternalId == null && e.ToolId == ToolCatalog.CalCom) > 0);
+
     public Task<bool> HasOverlapAsync(string workspaceId, DateTime startsAt, DateTime endsAt, Guid? excludeId, CancellationToken ct)
     {
         bool found = Events.Any(e =>
             e.WorkspaceId == workspaceId
+            && (e.ToolId == null || e.ToolId == ToolCatalog.GoogleCalendar)
             && e.CancelledAt == null
             && (excludeId == null || e.Id != excludeId)
             && e.StartsAt < endsAt
@@ -444,14 +474,207 @@ internal sealed class FakeAgentOrchestratorClient : IAgentOrchestratorClient
     public Task<IReadOnlyList<ConversationAgentRef>> ListAgentsAsync(string ownerUserId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<ConversationAgentRef>>([]);
 
+    /// <summary>Each agent's specialists (tool ids), in the order they were connected.</summary>
+    public Dictionary<string, List<string>> Specialists { get; } = [];
+
+    /// <summary>Every disconnect, in order: (agent, tool id).</summary>
+    public List<(string AgentId, string ToolId)> Disconnected { get; } = [];
+
+    /// <summary>When set, listing specialists fails as if the orchestrator were down.</summary>
+    public bool Unavailable { get; set; }
+
     public Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<string>>([]);
+        Unavailable
+            ? Task.FromException<IReadOnlyList<string>>(new ServiceUnavailableException("The orchestrator is unavailable.", new HttpRequestException("down")))
+            : Task.FromResult<IReadOnlyList<string>>(Specialists.TryGetValue(agentId, out List<string>? list) ? [.. list] : []);
 
-    public Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+    public Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
+    {
+        List<string> list = Specialists.TryGetValue(agentId, out List<string>? found) ? found : Specialists[agentId] = [];
+        if (!list.Contains(specialistId)) list.Add(specialistId);
+        return Task.CompletedTask;
+    }
 
-    public Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default) =>
-        Task.CompletedTask;
+    public Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
+    {
+        Disconnected.Add((agentId, specialistId));
+        if (Specialists.TryGetValue(agentId, out List<string>? list)) list.Remove(specialistId);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeCalComOAuthClient : ICalComOAuthClient
+{
+    public CalComGrant Grant { get; set; } = new("access-new", "refresh-new", TimeSpan.FromMinutes(30), [.. CalComSettings.Scopes.Split(' ')]);
+
+    public bool Refuses { get; set; }
+
+    public List<(string Code, string RedirectUri)> Exchanges { get; } = [];
+
+    public Task<CalComGrant> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct)
+    {
+        Exchanges.Add((code, redirectUri));
+        return Refuses ? Task.FromException<CalComGrant>(new CalComOAuthException("Cal.com answered 400 invalid_grant.")) : Task.FromResult(Grant);
+    }
+
+    /// <summary>Refresh tokens Cal.com has spent: refreshing with one again is refused as revoked, as Cal.com does.</summary>
+    public HashSet<string> Spent { get; } = [];
+
+    public List<string> Refreshed { get; } = [];
+
+    /// <summary>Thrown by the next refresh, if set.</summary>
+    public Exception? RefreshFails { get; set; }
+
+    /// <summary>Hands out "access-{n}" and rotates the refresh token to "refresh-{n}".</summary>
+    public Task<CalComGrant> RefreshAsync(string refreshToken, CancellationToken ct)
+    {
+        Refreshed.Add(refreshToken);
+        if (RefreshFails is { } failure)
+        {
+            RefreshFails = null;
+            return Task.FromException<CalComGrant>(failure);
+        }
+
+        if (!Spent.Add(refreshToken))
+        {
+            return Task.FromException<CalComGrant>(new CalComAccessRevokedException("Cal.com answered 400 invalid_grant."));
+        }
+
+        int n = Refreshed.Count;
+        return Task.FromResult(new CalComGrant($"access-{n}", $"refresh-{n + 1}", TimeSpan.FromMinutes(30), []));
+    }
+}
+
+internal sealed class FakeCalComClient : ICalComClient
+{
+    public CalComUser User { get; set; } = new("ada-shop", "owner@business.test", "Africa/Lagos");
+
+    public List<CalComEventType> EventTypes { get; set; } =
+    [
+        new(101, "consultation", "Consultation", 30, "https://cal.com/ada-shop/consultation", false),
+        new(102, "fitting", "Fitting", 60, "https://cal.com/ada-shop/fitting", true),
+    ];
+
+    public CalComFailure? Fails { get; set; }
+
+    public List<(string AccessToken, string Username)> EventTypeReads { get; } = [];
+
+    public Task<CalComUser> GetCurrentUserAsync(string accessToken, CancellationToken ct) =>
+        Fails is { } failure ? Task.FromException<CalComUser>(new CalComException(failure, "Cal.com answered 403.")) : Task.FromResult(User);
+
+    public Task<IReadOnlyList<CalComEventType>> GetEventTypesAsync(string accessToken, string username, CancellationToken ct)
+    {
+        EventTypeReads.Add((accessToken, username));
+        return Task.FromResult<IReadOnlyList<CalComEventType>>(EventTypes);
+    }
+
+    /// <summary>The bookings Cal.com holds, by uid, with the request id put in each one's metadata.</summary>
+    public Dictionary<string, (CalComBooking Booking, Guid RequestId, long EventTypeId)> Bookings { get; } = [];
+
+    /// <summary>Thrown by the next booking calls, one per call, in order; then they work.</summary>
+    public Queue<CalComFailure> BookingFails { get; } = new();
+
+    /// <summary>When set, a booking is made at Cal.com but its answer is "lost" with this failure.</summary>
+    public CalComFailure? LosesAnswer { get; set; }
+
+    public List<DateTime> FreeStarts { get; } = [];
+
+    public List<string> Calls { get; } = [];
+
+    public List<string> TokensUsed { get; } = [];
+
+    public List<CalComNewBooking> Created { get; } = [];
+
+    public List<(string Uid, string? RescheduledBy)> Rescheduled { get; } = [];
+
+    private int _uids;
+
+    public Task<IReadOnlyList<DateTime>> GetAvailableStartsAsync(string accessToken, long eventTypeId, DateTime fromUtc, DateTime toUtc, CancellationToken ct) =>
+        Run("slots", accessToken, () => (IReadOnlyList<DateTime>)[.. FreeStarts.Where(start => start >= fromUtc && start < toUtc)]);
+
+    public Task<CalComBooking> CreateBookingAsync(string accessToken, CalComNewBooking booking, CancellationToken ct) =>
+        Run("create", accessToken, () =>
+        {
+            Created.Add(booking);
+            CalComBooking made = Add(booking.StartUtc, booking.RequestId, booking.EventTypeId);
+            if (LosesAnswer is { } lost)
+            {
+                LosesAnswer = null;
+                throw new CalComException(lost, "Cal.com answered 502.");
+            }
+
+            return made;
+        });
+
+    public Task<CalComBooking?> FindBookingAsync(string accessToken, long eventTypeId, DateTime startUtc, Guid requestId, CancellationToken ct) =>
+        Run("find", accessToken, () => Bookings.Values.Where(b => b.RequestId == requestId && b.EventTypeId == eventTypeId).Select(b => (CalComBooking?)b.Booking).FirstOrDefault());
+
+    public Task<CalComBooking?> GetBookingAsync(string accessToken, string uid, CancellationToken ct) =>
+        Run("get", accessToken, () => Bookings.TryGetValue(uid, out (CalComBooking Booking, Guid RequestId, long EventTypeId) found) ? found.Booking : null);
+
+    public Task CancelBookingAsync(string accessToken, string uid, CancellationToken ct) =>
+        Run("cancel", accessToken, () =>
+        {
+            if (!Bookings.TryGetValue(uid, out (CalComBooking Booking, Guid RequestId, long EventTypeId) found) || found.Booking.Status == "cancelled")
+            {
+                throw new CalComException(CalComFailure.Failed, "Cal.com answered 400.");
+            }
+
+            Bookings[uid] = found with { Booking = found.Booking with { Status = "cancelled" } };
+            return true;
+        });
+
+    public Task<CalComBooking> RescheduleBookingAsync(string accessToken, string uid, DateTime startUtc, string? rescheduledBy, CancellationToken ct) =>
+        Run("reschedule", accessToken, () =>
+        {
+            (CalComBooking Booking, Guid RequestId, long EventTypeId) old = Bookings[uid];
+            Rescheduled.Add((uid, rescheduledBy));
+            Bookings[uid] = old with { Booking = old.Booking with { Status = "cancelled" } };
+            return Add(startUtc, old.RequestId, old.EventTypeId);
+        });
+
+    private CalComBooking Add(DateTime startUtc, Guid requestId, long eventTypeId)
+    {
+        int minutes = EventTypes.FirstOrDefault(e => e.Id == eventTypeId)?.DurationMinutes ?? 30;
+        CalComBooking made = new($"uid-{++_uids}", startUtc, startUtc.AddMinutes(minutes), "accepted");
+        Bookings[made.Uid] = (made, requestId, eventTypeId);
+        return made;
+    }
+
+    private Task<T> Run<T>(string call, string accessToken, Func<T> work)
+    {
+        Calls.Add(call);
+        TokensUsed.Add(accessToken);
+        try
+        {
+            return BookingFails.TryDequeue(out CalComFailure failure)
+                ? Task.FromException<T>(new CalComException(failure, "Cal.com answered with a failure."))
+                : Task.FromResult(work());
+        }
+        catch (CalComException ex)
+        {
+            return Task.FromException<T>(ex);
+        }
+    }
+}
+
+/// <summary>Hands out "calcom-access-{n}", a new n after Forget.</summary>
+internal sealed class FakeCalComAccessTokens : ICalComAccessTokens
+{
+    private int _generation = 1;
+
+    public Exception? Fails { get; set; }
+
+    public int Forgotten { get; private set; }
+
+    public Task<string> GetAsync(ToolConnection connection, CancellationToken ct) =>
+        Fails is { } failure ? Task.FromException<string>(failure) : Task.FromResult($"calcom-access-{_generation}");
+
+    public void Forget(ToolConnection connection)
+    {
+        Forgotten++;
+        _generation++;
+    }
 }
 
 internal sealed class NullAppLogger<T> : IAppLogger<T>
@@ -474,4 +697,18 @@ internal sealed class NullAppLogger<T> : IAppLogger<T>
     {
         public void Dispose() { }
     }
+}
+
+internal static class ToolConnectors
+{
+    /// <summary>The three tools' connectors over fakes, as the API registers them.</summary>
+    public static IToolConnector[] For(
+        GoogleCalendarSettings google, CalendlySettings calendly, CalComSettings calCom,
+        FakeGoogleOAuthClient? googleOAuth = null, FakeCalendlyOAuthClient? calendlyOAuth = null, FakeCalendlyClient? calendlyApi = null,
+        FakeCalComOAuthClient? calComOAuth = null, FakeCalComClient? calComApi = null) =>
+    [
+        new GoogleCalendarConnector(googleOAuth ?? new(), Microsoft.Extensions.Options.Options.Create(google), new NullAppLogger<GoogleCalendarConnector>()),
+        new CalendlyConnector(calendlyOAuth ?? new(), calendlyApi ?? new(), Microsoft.Extensions.Options.Options.Create(calendly), new NullAppLogger<CalendlyConnector>()),
+        new CalComConnector(calComOAuth ?? new(), calComApi ?? new(), Microsoft.Extensions.Options.Options.Create(calCom), new NullAppLogger<CalComConnector>()),
+    ];
 }
