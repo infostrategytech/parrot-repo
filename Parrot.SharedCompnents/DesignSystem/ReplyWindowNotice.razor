@@ -16,9 +16,9 @@
                 <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="reply-window-notice__detail">@Detail</Typography>
             </div>
         </div>
-        @if (LinkLabel is not null)
+        @if (LinkLabel is not null && LinkUrl is not null)
         {
-            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" FullWidth Class="reply-window-notice__open" @onclick="OnOpen">
+            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" FullWidth Class="reply-window-notice__open" Href="@LinkUrl">
                 <ChildContent>@LinkLabel</ChildContent>
                 <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
             </Button>
@@ -47,7 +47,8 @@ else if (InboxReplyWindow.IsClosing(EndsAt, _now))
     [Parameter] public string? LinkLabel { get; set; }
     /// <summary>What to do there, when the link doesn't open the chat itself ("Tap Message there").</summary>
     [Parameter] public string? LinkHint { get; set; }
-    [Parameter] public EventCallback OnOpen { get; set; }
+    /// <summary>The customer's chat in their own app (wa.me, the Page inbox): opened as a real link.</summary>
+    [Parameter] public string? LinkUrl { get; set; }
     /// <summary>The window has just closed while open: the page swaps the reply box for this card.</summary>
     [Parameter] public EventCallback OnClosed { get; set; }
     /// <summary>Only the amber line (above the reply box), or only the card (in its place).</summary>
@@ -57,9 +58,9 @@ else if (InboxReplyWindow.IsClosing(EndsAt, _now))
     private DateTimeOffset _watched, _now = DateTimeOffset.UtcNow;
     private bool _disposed;
     private bool Closed => !OnlyClosing && EndsAt <= _now;
-    private string Detail => LinkLabel is null
+    private string Detail => LinkLabel is null || LinkUrl is null
         ? $"You can reply here again when {CustomerName} messages you."
-        : $"You can reply here again when {CustomerName} messages you. To reply now, continue in {Platform}.";
+        : $"Continue this conversation in {CustomerName}'s {Platform} DM. You can reply here again when they message you.";
 
     protected override void OnParametersSet()
     {

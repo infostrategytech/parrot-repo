@@ -15,33 +15,23 @@
    the dots appear only after 300ms — anything faster shows no loader — and
    once shown stay at least 600ms so they never flicker. *@
 
-<button type="@TypeAttribute"
-        @attributes="RestAttributes"
-        disabled="@IsDisabled"
-        aria-busy="@(Busy ? "true" : null)"
-        class="@ClassName">
-    @if (_showDots)
-    {
-        <span class="ds-button__icon ds-button__busy" aria-hidden="true">
-            <CadenceLoader Kind="CadenceLoaderKind.RelayDots" Size="22" />
-        </span>
-    }
-    else if (IconLeft is not null)
-    {
-        <span class="ds-button__icon" aria-hidden="true">@IconLeft</span>
-    }
-    @* An omitted label is how an icon-only button is built. The caller supplies
-       aria-label; the label span is not rendered at all, so it cannot take up
-       padding. *@
-    @if (ChildContent is not null)
-    {
-        <span class="ds-button__label @LabelTextStyle.ToClassName()">@ChildContent</span>
-    }
-    @if (IconRight is not null)
-    {
-        <span class="ds-button__icon" aria-hidden="true">@IconRight</span>
-    }
-</button>
+@* With Href, a real link that looks like the button: it opens a page (another app, a new tab), so right-click,
+   middle-click and screen readers treat it as the link it is. A link can't wait or be switched off, so Busy and
+   disabled don't apply to it. *@
+@if (Href is not null)
+{
+    <a href="@Href" target="@LinkTarget" rel="@(LinkTarget == "_blank" ? "noopener noreferrer" : null)"
+       @attributes="RestAttributes"
+       class="@ClassName">@Content</a>
+}
+else
+{
+    <button type="@TypeAttribute"
+            @attributes="RestAttributes"
+            disabled="@IsDisabled"
+            aria-busy="@(Busy ? "true" : null)"
+            class="@ClassName">@Content</button>
+}
 
 @code {
     [Parameter] public ButtonVariant Variant { get; set; } = ButtonVariant.Primary;
@@ -71,6 +61,35 @@
     [Parameter] public bool Destructive { get; set; }
 
     [Parameter] public string? Class { get; set; }
+
+    /// <summary>A page to open: the button is drawn as a link to it (an external one opens in a new tab).</summary>
+    [Parameter] public string? Href { get; set; }
+
+    private string? LinkTarget => Href is not null && Href.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? "_blank" : null;
+
+    private RenderFragment Content => @<text>
+        @if (_showDots)
+        {
+            <span class="ds-button__icon ds-button__busy" aria-hidden="true">
+                <CadenceLoader Kind="CadenceLoaderKind.RelayDots" Size="22" />
+            </span>
+        }
+        else if (IconLeft is not null)
+        {
+            <span class="ds-button__icon" aria-hidden="true">@IconLeft</span>
+        }
+        @* An omitted label is how an icon-only button is built. The caller supplies
+           aria-label; the label span is not rendered at all, so it cannot take up
+           padding. *@
+        @if (ChildContent is not null)
+        {
+            <span class="ds-button__label @LabelTextStyle.ToClassName()">@ChildContent</span>
+        }
+        @if (IconRight is not null)
+        {
+            <span class="ds-button__icon" aria-hidden="true">@IconRight</span>
+        }
+    </text>;
 
     [Parameter(CaptureUnmatchedValues = true)]
     public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }

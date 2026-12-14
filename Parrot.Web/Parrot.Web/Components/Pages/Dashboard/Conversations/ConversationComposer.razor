@@ -4,7 +4,6 @@
 @implements IAsyncDisposable
 @inject AuroraInterop Interop
 @inject IInboxVoiceCapture VoiceCapture
-@inject IJSRuntime JS
 
 @* The reply box (designer, 9 December 2026: chosen as "A · Line" after comparing it with today's box and two others,
    against WhatsApp Web, Claude and ChatGPT, and the phone's own box): one line that grows; + and emoji on the left; one
@@ -25,7 +24,7 @@
         <ReplyWindowNotice EndsAt="closed" Platform="@ChannelLabel" CustomerName="@Conversation.CustomerName"
                            LinkLabel="@Conversation.PlatformLink?.ButtonLabel"
                            LinkHint="@(Conversation.PlatformLink is { OpensChat: false } hint ? hint.Hint(Conversation.CustomerName) : null)"
-                           OnOpen="OpenPlatformAsync" />
+                           LinkUrl="@Conversation.PlatformLink?.Url" />
     }
     else
     {
@@ -223,12 +222,6 @@
     private bool WindowClosed => Mode == ComposerMode.Reply && !Retry && Conversation.ReplyWindowClosed;
     private DateTimeOffset? WindowEndsAt => Conversation.ReplyWindowEndsAt is { } end ? new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Utc)) : null;
     // The customer's own app, in a new tab (the reply goes on there while the window is closed).
-    private async Task OpenPlatformAsync()
-    {
-        if (Conversation.PlatformLink is not { } link) return;
-        try { await JS.InvokeVoidAsync("open", link.Url, "_blank", "noopener,noreferrer"); }
-        catch (JSException) { }
-    }
     private string ChannelLabel => Conversation.Channel switch { "facebook" => "Messenger", "tiktok" => "TikTok", "instagram" => "Instagram", _ => "WhatsApp" };
     private bool InputDisabled => Sending || Retry || ReplyLocked || WindowClosed;
     // A file can go without text; a note and a plain reply need some.
