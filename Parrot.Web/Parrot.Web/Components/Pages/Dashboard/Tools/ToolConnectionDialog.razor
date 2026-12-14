@@ -363,7 +363,7 @@
     private static string? UsesLine(ToolConnection connection) => connection.ToolId switch
     {
         "calendly" when connection.Settings?.Services is not null => "Your agent checks open times and books these for customers.",
-        "cal-com" when connection.Settings?.Services is not null => "Your agent shares the booking link for these, so customers pick their time.",
+        "cal-com" when connection.Settings?.Services is not null => "Your agent checks open times and books these for customers, or shares the booking link.",
         "google-sheets" => "Your agent reads the latest from these when customers ask. yára never changes them.",
         _ => null,
     };

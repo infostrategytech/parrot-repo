@@ -43,6 +43,7 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
     private readonly FakeCalendlyAccessTokens _calendlyTokens = new();
     private readonly FakeCalendlyClient _calendlyClient = new();
     private readonly FakeAgentOrchestratorClient _orchestrator = new();
+    private readonly FakeCalComClient _calCom = new();
     private readonly FakeGoogleAccessTokens _tokens;
     private Guid _connection;
     private WebApplication _app = null!;
@@ -63,7 +64,9 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
             TimeProvider.System, new NullAppLogger<CalendarEventService>());
         BookingLinkService bookingService = new(
             _toolConnections, _calendlyTokens, _calendlyClient, new NullAppLogger<BookingLinkService>());
-        CalComBookingService calComService = new(_toolConnections, new NullAppLogger<CalComBookingService>());
+        CalComBookingService calComService = new(
+            _toolConnections, _events, _connections, _notes, new FakeCalComAccessTokens(), _calCom,
+            TimeProvider.System, new NullAppLogger<CalComBookingService>());
         WorkspaceSchedulingProvider schedulingProvider = new(
             _toolConnections, _orchestrator, new NullAppLogger<WorkspaceSchedulingProvider>());
 
@@ -119,8 +122,10 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
         Assert.True(cancel.ProtocolTool.Annotations?.DestructiveHint);
         Assert.True(cancel.ProtocolTool.Annotations?.IdempotentHint);
         Assert.Equal(["option_uri"], Arguments(schedulingLink));
-        Assert.Equal(["duration_minutes", "start_unix"], Arguments(availability));
-        Assert.Equal(["agent_name", "connection_id", "duration_minutes", "notes", "request_id", "sender", "start_unix", "title"], Arguments(create));
+        Assert.Equal(["duration_minutes", "option_uri", "start_unix"], Arguments(availability));
+        Assert.Equal(
+            ["agent_name", "connection_id", "customer_email", "customer_name", "customer_phone", "customer_time_zone", "duration_minutes", "notes", "option_uri", "request_id", "sender", "start_unix", "title"],
+            Arguments(create));
         Assert.Equal(["agent_name", "event_id"], Arguments(cancel));
         Assert.Equal(["agent_name", "duration_minutes", "event_id", "new_start_unix"], Arguments(reschedule));
     }
@@ -242,14 +247,78 @@ public sealed class SchedulingToolsMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Get_scheduling_status_returns_connected_with_link_booking_type_for_cal_com()
+    public async Task Get_scheduling_status_returns_direct_booking_with_options_required_for_cal_com()
     {
         _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
         await using McpClient client = await ConnectAsync(Workspace);
 
         CallToolResult result = await client.CallToolAsync("get_scheduling_status", new Dictionary<string, object?>());
 
-        Assert.Equal(("connected", "link"), (Status(result), BookingType(result)));
+        Assert.Equal(("connected", "direct"), (Status(result), BookingType(result)));
+        Assert.True(JsonDocument.Parse(Text(result)).RootElement.GetProperty("booking_options_required").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Cal_com_books_checks_moves_and_cancels_through_the_same_tools()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        long start = DateTimeOffset.UtcNow.AddDays(2).ToUnixTimeSeconds() / 3600 * 3600;
+        _calCom.FreeStarts.Add(DateTime.UnixEpoch.AddSeconds(start));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult free = await client.CallToolAsync("check_availability", new Dictionary<string, object?> { ["start_unix"] = start, ["option_uri"] = "101" });
+        CallToolResult booked = await client.CallToolAsync("create_appointment", new Dictionary<string, object?>
+        {
+            ["connection_id"] = _connection, ["sender"] = Customer, ["title"] = "Consultation with Amaka", ["start_unix"] = start,
+            ["option_uri"] = "101", ["customer_name"] = "Amaka Obi", ["customer_phone"] = "+2348012345678",
+        });
+        string eventId = JsonDocument.Parse(Text(booked)).RootElement.GetProperty("event_id").GetString()!;
+        CallToolResult moved = await client.CallToolAsync("reschedule_appointment", new Dictionary<string, object?> { ["event_id"] = eventId, ["new_start_unix"] = start + 86400 });
+        CallToolResult cancelled = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = eventId });
+
+        Assert.True(JsonDocument.Parse(Text(free)).RootElement.GetProperty("available").GetBoolean());
+        Assert.Equal("https://app.cal.com/booking/uid-1", JsonDocument.Parse(Text(booked)).RootElement.GetProperty("link").GetString());
+        Assert.Equal(start + 86400, JsonDocument.Parse(Text(moved)).RootElement.GetProperty("starts_at_unix").GetInt64());
+        Assert.NotEqual(true, cancelled.IsError);
+        Assert.Equal(["slots", "create", "reschedule", "cancel"], _calCom.Calls);
+        Assert.Empty(_calendar.Inserted);
+    }
+
+    [Fact]
+    public async Task Cal_com_create_appointment_without_an_option_tells_the_agent_to_choose_one()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult result = await client.CallToolAsync("create_appointment", new Dictionary<string, object?>
+        {
+            ["connection_id"] = _connection, ["sender"] = Customer, ["title"] = "Visit", ["start_unix"] = DateTimeOffset.UtcNow.AddDays(2).ToUnixTimeSeconds(),
+        });
+
+        Assert.True(result.IsError);
+        Assert.Contains(CalComBookingService.ChooseOption, Text(result));
+        Assert.Empty(_calCom.Calls);
+    }
+
+    [Fact]
+    public async Task Cancelling_another_workspaces_cal_com_booking_reads_like_a_random_id()
+    {
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
+        _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Other));
+        Guid theirs = Guid.NewGuid();
+        _events.Events.Add(new CalendarEvent
+        {
+            Id = theirs, WorkspaceId = Other, ToolId = ToolCatalog.CalCom, ExternalId = "uid-theirs", CustomerSender = Customer, Title = "Visit", TimeZone = "UTC",
+        });
+        await using McpClient client = await ConnectAsync(Workspace);
+
+        CallToolResult foreign = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = theirs });
+        CallToolResult random = await client.CallToolAsync("cancel_appointment", new Dictionary<string, object?> { ["event_id"] = Guid.NewGuid() });
+
+        Assert.True(foreign.IsError);
+        Assert.Equal(Text(random), Text(foreign));
+        Assert.Empty(_calCom.Calls);
+        Assert.Null(_events.Events[0].CancelledAt);
     }
 
     [Fact]

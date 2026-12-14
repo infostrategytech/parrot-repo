@@ -173,6 +173,7 @@ public sealed class CalendarEventService(
             Id = request.RequestId,
             WorkspaceId = workspaceId,
             ToolConnectionId = connection.Id,
+            ToolId = ToolCatalog.GoogleCalendar,
             ChannelConnectionId = channelConnectionId,
             CustomerSender = customer,
             Title = wanted.Title,
@@ -271,7 +272,7 @@ public sealed class CalendarEventService(
     {
         logger.LogInformation("Calendar event cancel requested. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
 
-        CalendarEvent? ev = await events.FindAsync(workspaceId, eventId, ct);
+        CalendarEvent? ev = await FindGoogleEventAsync(workspaceId, eventId, ct);
         if (ev is null)
         {
             throw new NotFoundException(EventNotFound);
@@ -332,7 +333,7 @@ public sealed class CalendarEventService(
     {
         logger.LogInformation("Calendar event reschedule requested. WorkspaceId={WorkspaceId} EventId={EventId} UserId={UserId}", workspaceId, eventId, userId);
 
-        CalendarEvent? ev = await events.FindAsync(workspaceId, eventId, ct);
+        CalendarEvent? ev = await FindGoogleEventAsync(workspaceId, eventId, ct);
         if (ev is null)
         {
             throw new NotFoundException(EventNotFound);
@@ -621,6 +622,10 @@ public sealed class CalendarEventService(
 
         return new Event(string.Empty, null, start, end, startUtc, endUtc, zone!);
     }
+
+    // A booking made through another tool (Cal.com) isn't in Google: here it reads like one that doesn't exist.
+    private async Task<CalendarEvent?> FindGoogleEventAsync(string workspaceId, Guid id, CancellationToken ct) =>
+        await events.FindAsync(workspaceId, id, ct) is { ToolId: null or ToolCatalog.GoogleCalendar } found ? found : null;
 
     private async Task<ToolConnection?> FindCalendarAsync(string workspaceId, CancellationToken ct) =>
         (await connections.GetByWorkspaceAsync(workspaceId, ct)).FirstOrDefault(c => c.ToolId == ToolCatalog.GoogleCalendar);

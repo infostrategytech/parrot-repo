@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Parrot.Application.Tools;
 
@@ -17,6 +18,14 @@ public sealed class CalComClient(HttpClient http) : ICalComClient
 
     /// <summary>The version of GET /v2/event-types this parser reads.</summary>
     public const string EventTypesVersion = "2026-06-12";
+
+    /// <summary>The versions the booking calls are written against.</summary>
+    public const string SlotsVersion = "2024-09-04";
+    public const string BookingsVersion = "2026-02-25";
+    public const string ListBookingsVersion = "2026-05-01";
+
+    // Our request id on the booking, so a retry after a lost answer finds the booking instead of making another.
+    private const string RequestIdKey = "parrotRequestId";
 
     public async Task<CalComUser> GetCurrentUserAsync(string accessToken, CancellationToken ct)
     {
@@ -64,11 +73,101 @@ public sealed class CalComClient(HttpClient http) : ICalComClient
         return results;
     }
 
-    private async Task<JsonDocument> GetAsync(string path, string? apiVersion, string accessToken, CancellationToken ct)
+    public async Task<IReadOnlyList<DateTime>> GetAvailableStartsAsync(string accessToken, long eventTypeId, DateTime fromUtc, DateTime toUtc, CancellationToken ct)
     {
-        using HttpRequestMessage request = new(HttpMethod.Get, $"{BaseUrl}/{path}");
+        string path = string.Create(CultureInfo.InvariantCulture,
+            $"slots?eventTypeId={eventTypeId}&start={Uri.EscapeDataString(Iso(fromUtc))}&end={Uri.EscapeDataString(Iso(toUtc))}&format=range");
+        using JsonDocument body = (await SendAsync(HttpMethod.Get, path, SlotsVersion, null, accessToken, ct))!;
+        JsonElement data = Data(body);
+
+        // Keyed by date: { "2050-09-05": [ { "start": ..., "end": ... } ] }.
+        List<DateTime> starts = [];
+        if (data.ValueKind != JsonValueKind.Object) return starts;
+        foreach (JsonProperty day in data.EnumerateObject())
+        {
+            if (day.Value.ValueKind != JsonValueKind.Array) continue;
+            foreach (JsonElement slot in day.Value.EnumerateArray())
+            {
+                string? text = slot.ValueKind == JsonValueKind.String ? slot.GetString() : StringOf(slot, "start");
+                if (TryUtc(text, out DateTime start) && start >= fromUtc && start < toUtc) starts.Add(start);
+            }
+        }
+
+        starts.Sort();
+        return starts;
+    }
+
+    public async Task<CalComBooking> CreateBookingAsync(string accessToken, CalComNewBooking booking, CancellationToken ct)
+    {
+        Dictionary<string, object> attendee = new() { ["name"] = booking.AttendeeName, ["timeZone"] = booking.AttendeeTimeZone };
+        if (booking.AttendeeEmail is { Length: > 0 } email) attendee["email"] = email;
+        if (booking.AttendeePhone is { Length: > 0 } phone) attendee["phoneNumber"] = phone;
+
+        Dictionary<string, object> payload = new()
+        {
+            ["start"] = Iso(booking.StartUtc),
+            ["eventTypeId"] = booking.EventTypeId,
+            ["attendee"] = attendee,
+            ["metadata"] = new Dictionary<string, string> { [RequestIdKey] = booking.RequestId.ToString("N") },
+        };
+        if (booking.Notes is { Length: > 0 } notes) payload["bookingFieldsResponses"] = new Dictionary<string, string> { ["notes"] = notes };
+
+        using JsonDocument body = (await SendAsync(HttpMethod.Post, "bookings", BookingsVersion, payload, accessToken, ct))!;
+        return ReadBooking(Data(body)) ?? throw new CalComException(CalComFailure.Failed, "Cal.com's booking answer couldn't be read.");
+    }
+
+    public async Task<CalComBooking?> FindBookingAsync(string accessToken, long eventTypeId, DateTime startUtc, Guid requestId, CancellationToken ct)
+    {
+        // A narrow window around the start, for one event type: a handful of bookings at most.
+        string path = string.Create(CultureInfo.InvariantCulture,
+            $"bookings?eventTypeId={eventTypeId}&afterStart={Uri.EscapeDataString(Iso(startUtc.AddMinutes(-1)))}&beforeEnd={Uri.EscapeDataString(Iso(startUtc.AddDays(1)))}");
+        using JsonDocument body = (await SendAsync(HttpMethod.Get, path, ListBookingsVersion, null, accessToken, ct))!;
+        JsonElement data = Data(body);
+        if (data.ValueKind != JsonValueKind.Array) return null;
+
+        string wanted = requestId.ToString("N");
+        foreach (JsonElement item in data.EnumerateArray())
+        {
+            if (item.TryGetProperty("metadata", out JsonElement metadata) && StringOf(metadata, RequestIdKey) == wanted)
+            {
+                return ReadBooking(item);
+            }
+        }
+
+        return null;
+    }
+
+    public async Task<CalComBooking?> GetBookingAsync(string accessToken, string uid, CancellationToken ct)
+    {
+        using JsonDocument? body = await SendAsync(HttpMethod.Get, $"bookings/{Uri.EscapeDataString(uid)}", BookingsVersion, null, accessToken, ct, notFoundIsNull: true);
+        return body is null ? null : ReadBooking(Data(body));
+    }
+
+    public async Task CancelBookingAsync(string accessToken, string uid, CancellationToken ct)
+    {
+        Dictionary<string, string> payload = new() { ["cancellationReason"] = "Cancelled from the conversation." };
+        using JsonDocument? _ = await SendAsync(HttpMethod.Post, $"bookings/{Uri.EscapeDataString(uid)}/cancel", BookingsVersion, payload, accessToken, ct);
+    }
+
+    public async Task<CalComBooking> RescheduleBookingAsync(string accessToken, string uid, DateTime startUtc, string? rescheduledBy, CancellationToken ct)
+    {
+        Dictionary<string, string> payload = new() { ["start"] = Iso(startUtc), ["reschedulingReason"] = "Moved from the conversation." };
+        if (rescheduledBy is { Length: > 0 } by) payload["rescheduledBy"] = by;
+
+        using JsonDocument body = (await SendAsync(HttpMethod.Post, $"bookings/{Uri.EscapeDataString(uid)}/reschedule", BookingsVersion, payload, accessToken, ct))!;
+        return ReadBooking(Data(body)) ?? throw new CalComException(CalComFailure.Failed, "Cal.com's reschedule answer couldn't be read.");
+    }
+
+    private Task<JsonDocument> GetAsync(string path, string? apiVersion, string accessToken, CancellationToken ct) =>
+        SendAsync(HttpMethod.Get, path, apiVersion, null, accessToken, ct)!;
+
+    private async Task<JsonDocument?> SendAsync(
+        HttpMethod method, string path, string? apiVersion, object? payload, string accessToken, CancellationToken ct, bool notFoundIsNull = false)
+    {
+        using HttpRequestMessage request = new(method, $"{BaseUrl}/{path}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         if (apiVersion is not null) request.Headers.Add("cal-api-version", apiVersion);
+        if (payload is not null) request.Content = JsonContent.Create(payload);
 
         HttpResponseMessage response;
         try
@@ -87,6 +186,7 @@ public sealed class CalComClient(HttpClient http) : ICalComClient
         using (response)
         {
             HttpStatusCode status = response.StatusCode;
+            if (status == HttpStatusCode.NotFound && notFoundIsNull) return null;
             if ((int)status is < 200 or >= 300)
             {
                 CalComFailure failure = status switch
@@ -95,6 +195,7 @@ public sealed class CalComClient(HttpClient http) : ICalComClient
                     HttpStatusCode.Forbidden => CalComFailure.AccessLost,
                     HttpStatusCode.TooManyRequests => CalComFailure.Busy,
                     _ when (int)status >= 500 => CalComFailure.Busy,
+                    HttpStatusCode.BadRequest or HttpStatusCode.Conflict when IsSlotTaken(await response.Content.ReadAsStringAsync(ct)) => CalComFailure.SlotTaken,
                     _ => CalComFailure.Failed,
                 };
                 throw new CalComException(failure, string.Create(CultureInfo.InvariantCulture, $"Cal.com answered {(int)status}."));
@@ -104,6 +205,31 @@ public sealed class CalComClient(HttpClient http) : ICalComClient
             try { return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text); }
             catch (JsonException ex) { throw new CalComException(CalComFailure.Failed, "Cal.com's answer couldn't be read.", ex); }
         }
+    }
+
+    // Cal.com says so in words only: "User either already has booking at this time or is not available",
+    // "No available users found." Read here and never logged.
+    private static bool IsSlotTaken(string body) =>
+        body.Contains("not available", StringComparison.OrdinalIgnoreCase)
+        || body.Contains("already has booking", StringComparison.OrdinalIgnoreCase)
+        || body.Contains("no available users", StringComparison.OrdinalIgnoreCase);
+
+    private static CalComBooking? ReadBooking(JsonElement item)
+    {
+        // A recurring event type answers with a list; the first is the one asked for.
+        if (item.ValueKind == JsonValueKind.Array) item = item.EnumerateArray().FirstOrDefault();
+        string? uid = StringOf(item, "uid");
+        if (string.IsNullOrEmpty(uid) || !TryUtc(StringOf(item, "start"), out DateTime start) || !TryUtc(StringOf(item, "end"), out DateTime end)) return null;
+        return new CalComBooking(uid, start, end, StringOf(item, "status")?.ToLowerInvariant());
+    }
+
+    private static string Iso(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    private static bool TryUtc(string? text, out DateTime utc)
+    {
+        bool parsed = DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTimeOffset value);
+        utc = parsed ? value.UtcDateTime : default;
+        return parsed;
     }
 
     // Cal.com answers { status, data }.

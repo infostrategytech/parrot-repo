@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Parrot.Application.Tools;
 using Parrot.Infrastructure.Tools;
@@ -142,6 +143,110 @@ public sealed class CalComClientTests
         Assert.Equal(failure, error.Failure);
         Assert.DoesNotContain("secret-echo", error.Message);
         Assert.DoesNotContain("owner@business.test", error.Message);
+    }
+
+    [Fact]
+    public async Task GetAvailableStartsAsync_AsksForTheEventTypesSlotsAndReadsTheirStartsInUtc()
+    {
+        ControlledHandler handler = new(HttpStatusCode.OK, """
+            {"status":"success","data":{
+              "2026-12-02":[{"start":"2026-12-02T10:00:00.000+01:00","end":"2026-12-02T10:30:00.000+01:00"},{"start":"2026-12-02T11:00:00.000+01:00"}],
+              "2026-12-03":["2026-12-03T09:00:00.000Z"]
+            }}
+            """);
+
+        IReadOnlyList<DateTime> starts = await Api(handler).GetAvailableStartsAsync(
+            "access-1", 101, new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 4, 0, 0, 0, DateTimeKind.Utc), default);
+
+        ControlledHandler.Sent sent = Assert.Single(handler.Requests);
+        Assert.Equal("https://api.cal.com/v2/slots?eventTypeId=101&start=2026-12-02T00%3A00%3A00Z&end=2026-12-04T00%3A00%3A00Z&format=range", sent.Url);
+        Assert.Equal((CalComClient.SlotsVersion, "Bearer access-1"), (sent.ApiVersion, sent.Authorization));
+        Assert.Equal(
+            [new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc)],
+            starts);
+    }
+
+    [Fact]
+    public async Task CreateBookingAsync_SendsTheAttendeeAndOurRequestIdAndReadsTheBooking()
+    {
+        Guid requestId = Guid.NewGuid();
+        ControlledHandler handler = new(HttpStatusCode.Created, """
+            {"status":"success","data":{"uid":"booking-uid-1","start":"2026-12-02T09:00:00.000Z","end":"2026-12-02T09:30:00.000Z","status":"ACCEPTED"}}
+            """);
+
+        CalComBooking booking = await Api(handler).CreateBookingAsync("access-1",
+            new CalComNewBooking(101, new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc), "Amaka Obi", null, "+2348012345678", "Africa/Lagos", "First visit", requestId), default);
+
+        ControlledHandler.Sent sent = Assert.Single(handler.Requests);
+        Assert.Equal((HttpMethod.Post, "https://api.cal.com/v2/bookings", CalComClient.BookingsVersion), (sent.Method, sent.Url, sent.ApiVersion));
+        using JsonDocument body = JsonDocument.Parse(sent.Body);
+        JsonElement root = body.RootElement;
+        Assert.Equal(("2026-12-02T09:00:00Z", 101), (root.GetProperty("start").GetString(), root.GetProperty("eventTypeId").GetInt32()));
+        JsonElement attendee = root.GetProperty("attendee");
+        Assert.Equal(("Amaka Obi", "+2348012345678", "Africa/Lagos"),
+            (attendee.GetProperty("name").GetString(), attendee.GetProperty("phoneNumber").GetString(), attendee.GetProperty("timeZone").GetString()));
+        Assert.False(attendee.TryGetProperty("email", out _));
+        Assert.Equal(requestId.ToString("N"), root.GetProperty("metadata").GetProperty("parrotRequestId").GetString());
+        Assert.Equal("First visit", root.GetProperty("bookingFieldsResponses").GetProperty("notes").GetString());
+        Assert.Equal(new CalComBooking("booking-uid-1", new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 2, 9, 30, 0, DateTimeKind.Utc), "accepted"), booking);
+    }
+
+    [Theory]
+    [InlineData("""{"status":"error","error":{"message":"User either already has booking at this time or is not available"}}""", CalComFailure.SlotTaken)]
+    [InlineData("""{"status":"error","error":{"message":"No available users found."}}""", CalComFailure.SlotTaken)]
+    [InlineData("""{"status":"error","error":{"message":"attendee.phoneNumber must be a valid phone number"}}""", CalComFailure.Failed)]
+    public async Task CreateBookingAsync_WhenRefused_TellsATakenTimeFromOtherRefusals(string reply, CalComFailure failure)
+    {
+        ControlledHandler handler = new(HttpStatusCode.BadRequest, reply);
+
+        CalComException error = await Assert.ThrowsAsync<CalComException>(() => Api(handler).CreateBookingAsync("access-1",
+            new CalComNewBooking(101, DateTime.UtcNow, "Amaka", "amaka@example.test", null, "UTC", null, Guid.NewGuid()), default));
+
+        Assert.Equal(failure, error.Failure);
+        Assert.DoesNotContain("phoneNumber", error.Message);
+    }
+
+    [Fact]
+    public async Task FindBookingAsync_ReturnsOnlyTheBookingCarryingOurRequestId()
+    {
+        Guid requestId = Guid.NewGuid();
+        ControlledHandler handler = new(HttpStatusCode.OK, $$$"""
+            {"status":"success","data":[
+              {"uid":"someone-else","start":"2026-12-02T09:00:00Z","end":"2026-12-02T09:30:00Z","metadata":{}},
+              {"uid":"ours","start":"2026-12-02T09:00:00Z","end":"2026-12-02T09:30:00Z","status":"accepted","metadata":{"parrotRequestId":"{{{requestId:N}}}"}}
+            ]}
+            """);
+
+        CalComBooking? found = await Api(handler).FindBookingAsync("access-1", 101, new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc), requestId, default);
+
+        Assert.Equal("ours", found?.Uid);
+        ControlledHandler.Sent sent = Assert.Single(handler.Requests);
+        Assert.StartsWith("https://api.cal.com/v2/bookings?eventTypeId=101&afterStart=2026-12-02T08%3A59%3A00Z", sent.Url);
+        Assert.Equal(CalComClient.ListBookingsVersion, sent.ApiVersion);
+    }
+
+    [Fact]
+    public async Task GetBookingAsync_WhenCalComHasNone_ReturnsNull()
+    {
+        ControlledHandler handler = new(HttpStatusCode.NotFound, """{"status":"error"}""");
+
+        Assert.Null(await Api(handler).GetBookingAsync("access-1", "gone", default));
+    }
+
+    [Fact]
+    public async Task CancelAndRescheduleAsync_PostToTheBookingsActionsAsTheOwner()
+    {
+        ControlledHandler handler = new(HttpStatusCode.OK,
+            """{"status":"success","data":{"uid":"new-uid","start":"2026-12-03T09:00:00Z","end":"2026-12-03T09:30:00Z","status":"accepted"}}""");
+
+        await Api(handler).CancelBookingAsync("access-1", "uid/1", default);
+        CalComBooking moved = await Api(handler).RescheduleBookingAsync("access-1", "uid-2", new DateTime(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc), "owner@business.test", default);
+
+        Assert.Equal("https://api.cal.com/v2/bookings/uid%2F1/cancel", handler.Requests[0].Url);
+        Assert.Equal("https://api.cal.com/v2/bookings/uid-2/reschedule", handler.Requests[1].Url);
+        using JsonDocument body = JsonDocument.Parse(handler.Requests[1].Body);
+        Assert.Equal(("2026-12-03T09:00:00Z", "owner@business.test"), (body.RootElement.GetProperty("start").GetString(), body.RootElement.GetProperty("rescheduledBy").GetString()));
+        Assert.Equal("new-uid", moved.Uid);
     }
 
     [Theory]

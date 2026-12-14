@@ -642,6 +642,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.TimeZone).HasMaxLength(64).IsRequired();
             entity.Property(e => e.Link).HasMaxLength(2048);
             entity.Property(e => e.CreatedBy).HasMaxLength(450);
+            entity.Property(e => e.ToolId).HasMaxLength(64);
+            entity.Property(e => e.ExternalId).HasMaxLength(128);
         });
 
         // One row per independently identifiable business resource on a connected channel.

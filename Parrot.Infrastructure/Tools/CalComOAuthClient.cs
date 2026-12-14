@@ -24,7 +24,25 @@ public sealed class CalComOAuthClient(HttpClient http, IOptions<CalComSettings> 
             // No code_verifier: Cal.com answers 400 "property code_verifier should not exist" when the secret is sent.
             ["client_secret"] = cs.ClientSecret ?? string.Empty,
         });
+        return await PostAsync(form, null, ct);
+    }
 
+    public async Task<CalComGrant> RefreshAsync(string refreshToken, CancellationToken ct)
+    {
+        CalComSettings cs = settings.Value;
+        using FormUrlEncodedContent form = new(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = refreshToken,
+            ["client_id"] = cs.ClientId ?? string.Empty,
+            ["client_secret"] = cs.ClientSecret ?? string.Empty,
+        });
+        return await PostAsync(form, refreshToken, ct);
+    }
+
+    // currentRefreshToken: on a refresh, kept if Cal.com's answer has no new one (it rotates, but don't count on it).
+    private async Task<CalComGrant> PostAsync(FormUrlEncodedContent form, string? currentRefreshToken, CancellationToken ct)
+    {
         HttpResponseMessage response;
         try
         {
@@ -44,7 +62,11 @@ public sealed class CalComOAuthClient(HttpClient http, IOptions<CalComSettings> 
             string text = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                throw new CalComOAuthException($"Cal.com answered {(int)response.StatusCode} {ErrorCodeOf(text)}.");
+                string errorCode = ErrorCodeOf(text);
+                string message = $"Cal.com answered {(int)response.StatusCode} {errorCode}.";
+                throw currentRefreshToken is not null && errorCode == "invalid_grant"
+                    ? new CalComAccessRevokedException(message)
+                    : new CalComOAuthException(message);
             }
 
             JsonDocument body;
@@ -59,7 +81,7 @@ public sealed class CalComOAuthClient(HttpClient http, IOptions<CalComSettings> 
                     ? data
                     : body.RootElement;
                 string? accessToken = StringOf(root, "access_token");
-                string? refreshToken = StringOf(root, "refresh_token");
+                string? refreshToken = StringOf(root, "refresh_token") is { Length: > 0 } rotated ? rotated : currentRefreshToken;
                 int expiresIn = root.TryGetProperty("expires_in", out JsonElement exp) && exp.TryGetInt32(out int seconds) ? seconds : 1800;
                 string[] scopes = (StringOf(root, "scope") ?? string.Empty)
                     .Split([' ', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

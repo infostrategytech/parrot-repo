@@ -617,6 +617,7 @@ builder.Services.AddOptions<GoogleCalendarSettings>()
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .AddHttpMessageHandler(() => new GoogleRetryHandler());
 builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
+builder.Services.AddScoped<ICalComAccessTokens, CalComAccessTokens>();
 // Events the team adds from conversations to the workspace's Google Calendar.
 builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
 builder.Services.AddScoped<CalendarEventService>();
