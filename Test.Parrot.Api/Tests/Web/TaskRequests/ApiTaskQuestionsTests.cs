@@ -219,6 +219,25 @@ public sealed class ApiTaskQuestionsTests
     }
 
     [Fact]
+    public async Task WithTheBellLive_ItsNotificationPopsUpInstead_SoTheQuestionIsntSaidTwice()
+    {
+        AuthState auth = new();
+        auth.SetUser(new AuthResponse { UserId = "me", WorkspaceId = "ws", Token = "token", ExpiresAt = DateTime.UtcNow.AddHours(1) });
+        RealtimeClient realtime = new(auth, new ConfigurationBuilder().Build(), NullLogger<RealtimeClient>.Instance);
+        using ApiNotificationFeed bell = new(new HttpClient(_api) { BaseAddress = new Uri("http://api/") }, auth, realtime);
+        using ApiTaskQuestions questions = new(new HttpClient(_api) { BaseAddress = new Uri("http://api/") }, auth, realtime, _popups, bell);
+        int changed = 0;
+        questions.Changed += () => changed++;
+
+        Func<TaskQuestionChangedEvent, Task> handler = (Func<TaskQuestionChangedEvent, Task>)typeof(RealtimeClient)
+            .GetField(nameof(RealtimeClient.TaskQuestionChanged), BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(realtime)!;
+        await handler(Pushed(TaskQuestionService.Asked, by: "mo", askedBy: "mo", askedOf: "me"));
+
+        Assert.Empty(_alerts);
+        Assert.Equal(1, changed);
+    }
+
+    [Fact]
     public void AfterDisposing_PushesAreNoLongerHeard()
     {
         _questions.Dispose();

@@ -22,8 +22,15 @@ public interface IMobileInboxRealtime
     event Action<string>? TasksChanged;
 }
 
+/// <summary>The API told this phone's open app that the person's notifications in the workspace changed.</summary>
+public interface IMobileNotificationSignals
+{
+    /// <summary>The workspace whose notifications changed, or that should be read again after a gap.</summary>
+    event Action<string>? NotificationsChanged;
+}
+
 /// <summary>One authenticated messaging connection per foreground app and token. No background notification registration.</summary>
-public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
+public sealed class MobileInboxRealtime : IMobileInboxRealtime, IMobileNotificationSignals, IAsyncDisposable
 {
     private static readonly TimeSpan[] Retry = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(30)];
     private readonly MobileApiSession _api;
@@ -37,6 +44,7 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
     public event Action<MobileInboxSignal>? Signal;
     public event Action<string>? QueueChanged;
     public event Action<string>? TasksChanged;
+    public event Action<string>? NotificationsChanged;
 
     public MobileInboxRealtime(MobileApiSession api, MobileHostState host)
     {
@@ -128,11 +136,15 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
                 connection.On<AgentSignal>("agentActivity", _ => Publish(session, token, MobileInboxSignalKind.Agent));
                 // Sent only to the asker, the person asked and the owner; it names the task, never the text.
                 connection.On<TaskQuestionSignal>("taskQuestionChanged", _ => TasksCatchUp(session, token));
+                // Sent only to the person whose notifications changed; it carries nothing.
+                connection.On(Parrot.Web.Features.Notifications.NotificationApi.ChangedMethod, () => NotificationsCatchUp(session, token));
                 await connection.StartAsync(token);
                 if (!Current(session, token)) return;
                 Volatile.Write(ref _connected, session);
                 Publish(session, token, MobileInboxSignalKind.Refresh);
                 TasksCatchUp(session, token);
+                // Back on screen or reconnected: whatever changed meanwhile was missed live.
+                NotificationsCatchUp(session, token);
                 using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(token);
                 var beat = HeartbeatAsync(connection, () => QueueCatchUp(session, token), heartbeat.Token);
                 try { await Task.WhenAny(closed.Task, beat).WaitAsync(token); }
@@ -175,6 +187,8 @@ public sealed class MobileInboxRealtime : IMobileInboxRealtime, IAsyncDisposable
     { if (Current(session, token)) QueueChanged?.Invoke(session.CurrentWorkspaceId); }
     private void TasksCatchUp(MobileApiSessionData session, CancellationToken token)
     { if (Current(session, token)) TasksChanged?.Invoke(session.CurrentWorkspaceId); }
+    private void NotificationsCatchUp(MobileApiSessionData session, CancellationToken token)
+    { if (Current(session, token)) NotificationsChanged?.Invoke(session.CurrentWorkspaceId); }
     private void Publish(MobileApiSessionData session, CancellationToken token, MobileInboxSignalKind kind, Guid? connection = null, string? sender = null)
     {
         if (!Current(session, token)) return;

@@ -46,7 +46,7 @@ public sealed class MessagingHub(
 
     /// <summary>The client method told a person's notifications changed (one added, read or done): the bell reads again.
     /// It carries nothing.</summary>
-    public const string NotificationsChangedMethod = "notificationsChanged";
+    public const string NotificationsChangedMethod = Parrot.Web.Features.Notifications.NotificationApi.ChangedMethod;
 
     public override async Task OnConnectedAsync()
     {

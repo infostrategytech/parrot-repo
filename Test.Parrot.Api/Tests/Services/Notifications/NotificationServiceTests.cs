@@ -149,7 +149,7 @@ public class NotificationServiceTests
         store.Items[0].CreatedAt = Now.UtcDateTime.AddMinutes(-5);
         await service.NotifyAsync(Asked("q2"), ["u1"]);
 
-        IReadOnlyList<NotificationResponse> mine = await service.ListAsync("u1", Ws, null);
+        IReadOnlyList<NotificationItem> mine = await service.ListAsync("u1", Ws, null);
         Assert.Equal(["q2", "q1"], mine.Select(n => n.SubjectId));
         Assert.All(mine, n => Assert.Equal("u1", n.RecipientId));
         Assert.Equal(2, (await service.UnreadAsync("u1", Ws)).Unread);
