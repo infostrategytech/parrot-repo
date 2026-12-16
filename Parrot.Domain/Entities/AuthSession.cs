@@ -46,6 +46,15 @@ public class AuthSession
     public string? RevokedReason { get; set; }
 
     /// <summary>
+    /// The phone's Firebase push token, while push is on there: the API sends this session's person their
+    /// notifications through it. Ends with the session, so a signed-out phone gets nothing more.
+    /// </summary>
+    public string? PushToken { get; set; }
+
+    /// <summary>When <see cref="PushToken"/> was last set.</summary>
+    public DateTime? PushTokenUpdatedAt { get; set; }
+
+    /// <summary>
     /// The sign-in that started it proved this device, not only the password: an emailed code (two-factor, or a new
     /// phone's check), Google or Facebook, fingerprint log-in, or a new account's own sign-up. Only such a session can
     /// turn fingerprint log-in on. A password alone (the web, or a phone that already has fingerprint log-in) can't.

@@ -31,6 +31,11 @@ public sealed record DeviceTokenRequest(
     [property: Description("The deviceToken POST /api/auth/devices gave this phone.")]
     string? DeviceToken);
 
+/// <summary>PUT /api/auth/push-token.</summary>
+public sealed record PushTokenRequest(
+    [property: Description("The Firebase Cloud Messaging token the phone's Firebase gave it.")]
+    string? Token);
+
 /// <summary>A phone trusted for fingerprint log-in.</summary>
 public sealed record TrustedDeviceResponse(
     Guid DeviceId,

@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using Parrot.Mobile.AppHost;
 
 namespace Parrot.Mobile
@@ -20,7 +21,10 @@ namespace Parrot.Mobile
     		builder.Logging.AddDebug();
 #endif
 
-            return builder.Build();
+            var app = builder.Build();
+            // The API learns where this phone's push goes once someone is signed in.
+            app.Services.GetService<MobilePushRegistration>()?.Start();
+            return app;
         }
     }
 }

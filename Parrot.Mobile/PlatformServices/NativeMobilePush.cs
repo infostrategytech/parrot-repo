@@ -9,7 +9,8 @@ namespace Parrot.Mobile.PlatformServices;
 /// Android: yára's notifications in the phone's own tray and lock screen, on one channel per group (so each can have
 /// its own sound, or be silenced, in Android's settings), opening the page they're about when tapped. The permission is
 /// asked only when the person chooses to, and once Android stops showing its prompt, Settings sends them to the
-/// phone's own page for yára instead. iPhone comes with the Mac: until then it says it isn't available.
+/// phone's own page for yára instead. Pushes from the API (YaraMessagingService) are shown the same way. iPhone comes
+/// with the Mac: until then it says it isn't available.
 /// </summary>
 public sealed class NativeMobilePush : IMobilePush
 {
@@ -20,7 +21,12 @@ public sealed class NativeMobilePush : IMobilePush
 
     // Kept on this phone, and on to start: turning push on in Android is the person's yes. Sounds are Android's own, per channel.
     public bool Enabled => Preferences.Default.Get(EnabledKey, true);
-    public void SetEnabled(bool on) => Preferences.Default.Set(EnabledKey, on);
+    public void SetEnabled(bool on)
+    {
+        Preferences.Default.Set(EnabledKey, on);
+        // The API starts or stops sending to this phone.
+        MobilePushDevice.Nudge();
+    }
 
     public Task<MobilePushPermission> PermissionAsync() => MainThread.InvokeOnMainThreadAsync(State);
 
@@ -31,6 +37,7 @@ public sealed class NativeMobilePush : IMobilePush
         Preferences.Default.Set(AskedKey, true);
         try { await Permissions.RequestAsync<Permissions.PostNotifications>(); }
         catch (Exception error) when (error is PermissionException or InvalidOperationException) { }
+        MobilePushDevice.Nudge();
         return State();
 #else
         await Task.CompletedTask;

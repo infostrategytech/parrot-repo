@@ -41,6 +41,8 @@ namespace Parrot.Mobile
             base.OnStart();
             _visible++;
             Host()?.SetForeground(true);
+            // Notifications may have been allowed or turned off in the phone's settings meanwhile: the API is told.
+            AppHost.MobilePushDevice.Nudge();
         }
 
         protected override void OnStop()
