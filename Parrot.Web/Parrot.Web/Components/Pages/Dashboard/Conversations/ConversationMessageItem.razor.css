@@ -73,16 +73,42 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 .message-file.is-pending { border-style: solid; opacity: 0.8; }
 .message-note {
   display: flex;
-  gap: var(--spacing-sm);
   align-self: center;
   width: min(var(--ds-note-measure), 92%);
 }
-.message-note__card { flex: 1; min-width: 0; padding: var(--spacing-md) var(--spacing-lg); background: var(--colors-feedback-warning-subtle); border: var(--ds-hairline) solid var(--colors-feedback-warning-border); border-radius: var(--radius-radius-lg); }
-.message-note__card > header { display: flex; gap: var(--spacing-sm); align-items: center; color: var(--colors-text-muted); }
-.message-note__card > header ::deep strong { color: var(--colors-text-secondary); }
-.message-note__card > header ::deep time { margin-left: auto; }
-.message-note__private { display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--colors-feedback-warning-text); }
-::deep .message-note__body { margin-top: var(--spacing-sm); color: var(--colors-text-secondary); white-space: pre-wrap; }
+/* A sticky note (designer, 14 December 2026): amber paper, one corner folded over. The card is clipped across that
+   corner and the fold is a darker square inside it, clipped to the triangle left above the cut, so it sits on any
+   chat background. */
+.message-note__card {
+  /* Missing from the token set: the paper's amber strength and the fold's size. */
+  --ds-note-tint: 60%;
+  --ds-note-fold: 16px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg);
+  color: var(--colors-text-primary);
+  background: color-mix(in srgb, var(--colors-accent-amber-subtle) var(--ds-note-tint), var(--colors-surface-card));
+  border: var(--ds-hairline) solid color-mix(in srgb, var(--colors-accent-amber-border) var(--ds-note-tint), transparent);
+  border-radius: var(--radius-radius-lg) var(--radius-radius-lg) 0 var(--radius-radius-lg);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--ds-note-fold)), calc(100% - var(--ds-note-fold)) 100%, 0 100%);
+}
+.message-note__card::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--ds-note-fold);
+  height: var(--ds-note-fold);
+  content: "";
+  background: color-mix(in srgb, var(--colors-accent-amber-border) 80%, var(--colors-surface-card));
+  border-top-left-radius: var(--radius-radius-xs);
+}
+.message-note__card > header { display: flex; gap: var(--spacing-sm); align-items: center; color: var(--colors-accent-amber-text); }
+/* The name takes the room, so the time ends at the far right and delete shows just before it. */
+.message-note__card > header ::deep strong { margin-inline-end: auto; color: var(--colors-accent-amber-text); }
+.message-note__card > header ::deep time { flex: none; color: var(--colors-accent-amber-text); white-space: nowrap; }
+/* Long links (a calendar event's) wrap inside the card. */
+::deep .message-note__body { margin-top: var(--spacing-sm); color: var(--colors-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-question {
   display: grid;
   gap: var(--spacing-md);
@@ -123,11 +149,6 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
   --ds-message-media-height: 240px;
   --ds-message-sticker: 144px;
 }
-/* React's note card: amber, with a PRIVATE pill and the time in amber. */
-.message-note__card { background: var(--colors-accent-amber-subtle); box-shadow: 0 var(--spacing-2xs) var(--spacing-md) color-mix(in srgb, var(--colors-feedback-warning) 6%, transparent); }
-.message-note__card > header { color: var(--colors-feedback-warning-text); }
-.message-note__card > header ::deep time { color: var(--colors-feedback-warning-text); }
-.message-note__private { padding: var(--spacing-2xs) var(--spacing-xs); background: var(--colors-feedback-warning-subtle); border-radius: var(--radius-radius-full); }
 /* React's "Correct for next time": a small link-coloured action beside the
    time, tinting on hover, not a full button. */
 .message-bubble__content > footer ::deep .ds-button.message-correction {
@@ -191,7 +212,13 @@ a.message-file:hover { background: var(--colors-interaction-hover); border-color
 }
 .message-system__words ::deep time { margin-left: var(--spacing-xs); color: var(--colors-text-subtle); white-space: nowrap; }
 .message-system__words ::deep time::before { content: "·"; margin-right: var(--spacing-xs); }
-.message-note__card > header ::deep .message-note__delete { flex: 0 0 auto; color: var(--colors-feedback-warning-text); }
+/* Delete: a quiet bin, shown while the note is pointed at or reached by keyboard (always on a touch screen); red only to confirm. */
+.message-note__card > header ::deep .message-note__delete { flex: 0 0 auto; height: auto; min-height: 0; color: var(--colors-accent-amber-text); }
+@media (hover: hover) {
+  .message-note__card > header ::deep .message-note__delete:not(.is-confirming) { opacity: 0; transition: opacity var(--ds-motion-fast) ease; }
+  .message-note__card:hover > header ::deep .message-note__delete,
+  .message-note__card:focus-within > header ::deep .message-note__delete { opacity: 1; }
+}
 .message-note__card > header ::deep .message-note__delete.is-confirming { color: var(--colors-feedback-destructive-text); }
 .message-actions {
   position: absolute;
@@ -253,6 +280,22 @@ footer ::deep .ds-button.message-retry {
 .conversation-timeline .message-bubble .message-file { width: var(--ds-bubble-media, var(--ds-message-media)); color: var(--bubble-ink, var(--colors-text-secondary)); background: var(--bubble-inset, var(--colors-surface-muted)); border: 0; }
 .conversation-timeline .message-bubble.is-human .message-file ::deep :is(strong, small) { color: var(--bubble-ink, var(--colors-text-secondary)); }
 .conversation-timeline .message-bubble .message-files ::deep .message-voice { width: var(--ds-bubble-media, var(--ds-message-media)); padding: var(--spacing-xs) var(--spacing-sm) 0 var(--spacing-2xs); color: var(--bubble-ink, var(--colors-text-secondary)); background: transparent; border: 0; --ds-voice-note-ink: var(--bubble-ink, var(--colors-text-secondary)); }
+/* Laid out as WhatsApp's (designer, 14 December 2026): play, the bars and the speed on one line, centred on each other;
+   its length under the bars, and the time and tick ending where the bars end. */
+.conversation-timeline .message-bubble .message-files ::deep .message-voice.is-fill {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  column-gap: 0;
+  row-gap: var(--spacing-2xs);
+  align-items: center;
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-sm) 0;
+}
+.conversation-timeline .message-bubble .message-files ::deep .message-voice.is-fill :is(.ds-voice-note__play, .ds-voice-note__icon) { grid-row: 1; margin-inline-end: var(--spacing-sm); }
+/* At rest the bars reach the end; the speed's gap arrives with it. */
+.conversation-timeline .message-bubble .message-files ::deep .message-voice.is-fill[data-elapsed] .ds-voice-note__rate { margin-inline-start: var(--spacing-sm); }
+.conversation-timeline .message-bubble .message-files ::deep .message-voice.is-fill .ds-voice-note__wave { grid-column: 2; grid-row: 1; }
+.conversation-timeline .message-bubble .message-files ::deep .message-voice.is-fill .ds-voice-note__time { grid-column: 2; grid-row: 2; justify-self: start; }
+.conversation-timeline .message-bubble .message-files ::deep .message-voice.is-fill .ds-voice-note__rate { grid-column: 3; grid-row: 1; margin-inline-start: 0; }
 .conversation-timeline .message-bubble .message-attachment { order: -1; width: var(--ds-bubble-media, var(--ds-message-media)); max-width: none; margin: var(--spacing-xs) var(--spacing-xs) 0; border: 0; border-radius: var(--radius-radius-md); }
 /* ---- The time and tick in the corner; the first of a run has a pointed corner towards its sender. ---- */
 /* Under the bubble only what needs a hand: Not sent · Try again, Correct for next time, Knowledge updated. */
@@ -283,3 +326,11 @@ footer ::deep .ds-button.message-retry {
 .conversation-timeline .message-bubble__box.is-media-only .message-files { padding: 0; }
 .conversation-timeline .message-bubble__box.is-media-only .message-bubble__tick.is-read { color: var(--ds-bubble-read-on-photo, var(--p-color-sky-300)); }
 .conversation-timeline .message-bubble__content .message-media img { height: auto; max-height: calc(var(--ds-bubble-media, var(--ds-message-media)) * 1.25); object-fit: cover; }
+/* A photo or video with words or a quote is edge to edge in its bubble, as WhatsApp's (designer, 14 December 2026):
+   no frame of the bubble's colour round it. Its top corners follow the bubble's when nothing sits above it; where a
+   quote, the words or another photo meet it, it's square. A sticker, a file and a voice note keep their room. */
+.conversation-timeline .message-bubble__box:not(.is-media-only) .message-files:has(> .message-video, > .message-pending--image, > .message-media:not(.is-sticker)) { padding: 0; }
+.conversation-timeline .message-bubble__box:not(.is-media-only) .message-files ::deep :is(.message-media:not(.is-sticker), .message-video, .message-pending--image) { border-radius: 0; }
+.conversation-timeline .message-bubble__box:not(.is-media-only, :has(.message-quote)) .message-files ::deep :first-child:is(.message-media:not(.is-sticker), .message-video, .message-pending--image) { border-radius: var(--bubble-corner-tl, var(--radius-radius-2xl)) var(--bubble-corner-tr, var(--radius-radius-2xl)) 0 0; }
+/* After a quote, the quote's own gap is the room above a file or voice note. */
+.conversation-timeline .message-bubble__box:has(.message-quote) .message-files { padding-top: 0; }

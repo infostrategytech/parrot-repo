@@ -2,7 +2,8 @@
    declares the colours and sizes read here; each read names a fallback so the token check can see it resolve. */
 .mobile-message__reply-cue { position: absolute; inset-inline-start: 0; top: var(--spacing-lg); display: grid; place-items: center; width: var(--spacing-3xl); height: var(--spacing-3xl); border-radius: var(--radius-radius-full); background: var(--colors-surface-card); color: var(--colors-icon-secondary); opacity: var(--ds-mobile-reply-reveal, 0); pointer-events: none; }
 .mobile-message__tick { display: inline-flex; }
-.mobile-message__tick.is-failed { color: var(--colors-feedback-destructive-text); }
+/* Not sent: the warning stays in the bubble's quiet ink, as the clock and ticks (designer, 14 December 2026); the red
+   "Not sent · Try again" under the bubble carries the alarm. */
 .mobile-message__tick.is-read { color: var(--bubble-read, var(--colors-accent-blue-solid)); }
 .mobile-message img { display: block; width: 100%; max-height: var(--ds-mobile-chat-photo-max, var(--spacing-6xl)); object-fit: cover; border-radius: var(--radius-radius-lg); }
 .mobile-message__failed { color: var(--colors-feedback-destructive-text); }

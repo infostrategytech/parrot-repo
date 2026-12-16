@@ -13,12 +13,19 @@
   color: var(--colors-text-secondary);
   background: var(--colors-surface-card);
   border: var(--ds-hairline) solid var(--colors-surface-border);
-  border-radius: var(--radius-radius-2xl);
+  /* Round while it holds one line, as the phone's box (designer, 15 December 2026); once the words wrap, or a quote,
+     file, note line or recorder joins it, it eases into rounded corners. */
+  --ds-composer-grown: var(--radius-radius-2xl);
+  /* Over half the one-line height, so it is fully round whatever the line height. */
+  border-radius: calc(var(--ds-composer-line) / 2 + var(--spacing-md) + var(--ds-hairline));
   box-shadow: 0 var(--spacing-lg) var(--ds-composer-shadow) var(--colors-surface-shadow);
   /* After Take over, the box rises into place under the card rather than appearing. */
   animation: composer-quote-in var(--ds-motion-base) var(--ds-motion-enter);
-  transition: background-color var(--ds-composer-motion) ease, border-color var(--ds-composer-motion) ease;
+  transition: background-color var(--ds-composer-motion) ease, border-color var(--ds-composer-motion) ease, border-radius var(--ds-motion-base) var(--ds-motion-enter);
 }
+.conversation-composer:not(.is-reply-locked):is(.is-note, :has(textarea[data-wrapped], .conversation-composer__quote, .conversation-composer__attachment, .conversation-composer__disclosure, .conversation-composer__recording, .conversation-composer__count-row)) { border-radius: var(--ds-composer-grown); }
+/* Closed: a card, not a text box, so the phone's card corners (MobileReplyWindow), as the reply card above it. */
+.conversation-composer.is-reply-locked { border-radius: var(--radius-radius-xl); }
 
 .conversation-composer.is-note { border-color: var(--colors-feedback-warning-border); }
 /* Closed: the same white card as the reply box, holding the reply window's notice (as the phone's). */
@@ -147,7 +154,7 @@
 
 /* Narrow screens: a little less rounding, as the box nears the screen's edges. */
 @media (max-width: 760px) {
-  .conversation-composer { border-radius: var(--radius-radius-xl); }
+  .conversation-composer { --ds-composer-grown: var(--radius-radius-xl); }
 }
 
 /* Telegram's sizes (designer, 9 December 2026): + and emoji as plain 20px icons on a 40px target, not small outlined

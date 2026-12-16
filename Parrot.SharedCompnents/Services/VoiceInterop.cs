@@ -188,6 +188,13 @@ public sealed class VoicePlayer(IJSObjectReference reference) : IAsyncDisposable
         catch (JSDisconnectedException) { }
     }
 
+    /// <summary>The next speed (1×, 1.5×, 2×), kept on the device for every note; the page updates the pill's label.</summary>
+    public async Task CycleRateAsync()
+    {
+        try { await reference.InvokeVoidAsync("cycleRate"); }
+        catch (JSDisconnectedException) { }
+    }
+
     public async ValueTask DisposeAsync()
     {
         try

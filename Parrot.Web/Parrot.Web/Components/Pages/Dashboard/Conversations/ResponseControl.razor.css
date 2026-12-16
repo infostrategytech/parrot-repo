@@ -59,22 +59,19 @@
   --ds-control-motion-none: 0s;
   --ds-control-settle: 900ms;
   --ds-control-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* Half the closed bar: a real radius, so the change to the open card eases
-     all the way instead of staying round and snapping at the end. */
-  --ds-control-pill-radius: 28px;
   --ds-control-ring: 3px;
 }
 
 .response-control__countdown { color: var(--colors-text-primary); font-variant-numeric: tabular-nums; }
 
-/* React's bar: one white pill in both states, rounding off to a card when
-   the take-over options open, with its action at the far right. */
+/* One white card in both states, its action at the far right. A box, as the phone's (designer, 15 December 2026):
+   the round shape belongs to the text box under it, so the two read apart. */
 .response-control,
 .response-control.ai-has-control,
 .response-control.human-has-control {
   background: color-mix(in srgb, var(--colors-surface-card) 94%, transparent);
   border-color: var(--colors-surface-border);
-  border-radius: var(--ds-control-pill-radius);
+  border-radius: var(--radius-radius-xl);
   box-shadow: 0 var(--spacing-xs) var(--spacing-lg) var(--colors-surface-shadow);
   transition: border-radius var(--ds-control-motion) var(--ds-control-ease), box-shadow var(--ds-control-motion) ease;
 }

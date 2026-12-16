@@ -1,7 +1,7 @@
 @namespace Parrot.SharedComponents.DesignSystem.Mobile
 @using Parrot.SharedComponents.Features.Inbox
 
-@* An internal note: only the team sees it, never the customer. Amber, so it never reads as a message. Shown in the
+@* An internal note: only the team sees it, never the customer. Amber, so it never reads as a message; a sticky note with a folded corner, as the web's (designer, 14 December 2026). Shown in the
    conversation where it was written and in customer details (designer, 13 November 2026). *@
 <div class="mobile-note @(InThread ? "is-in-thread" : null)" role="note">
     <div class="mobile-note__heading">
@@ -12,10 +12,16 @@
                 <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" Size="IconSize.Sm" /></IconLeft>
             </Button>
         }
+        <Typography TextStyle="TextStyle.Small12Medium" As="time" Class="mobile-note__time">@Time</Typography>
     </div>
     @if (!string.IsNullOrWhiteSpace(Note.About))
     { <span class="mobile-note__about"><Typography TextStyle="TextStyle.Small12Medium" Prose>About “@Note.About”</Typography></span> }
-    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-note__text">@Note.Text</Typography>
+    @* Web addresses can be tapped, as in a message (ChatLinks, as the web's notes; designer, 14 December 2026). *@
+    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="mobile-note__text">@foreach (var (part, href) in ChatLinks.Split(Note.Text))
+    {
+        if (href is null) { @part }
+        else { <a class="mobile-note__link" href="@href" target="_blank" rel="noopener noreferrer">@part</a> }
+    }</Typography>
 </div>
 
 @code {
@@ -24,5 +30,6 @@
     [Parameter] public bool InThread { get; set; }
     [Parameter] public EventCallback OnDelete { get; set; }
     private string Time => Note.CreatedAt.ToLocalTime().ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
-    private string Label => InThread ? $"Internal note · {Note.Author} · {Time}" : $"{Note.Author} · {Time}";
+    // The time stands at the far right, as the web's note (designer, 14 December 2026).
+    private string Label => InThread ? $"Internal note · {Note.Author}" : Note.Author;
 }
