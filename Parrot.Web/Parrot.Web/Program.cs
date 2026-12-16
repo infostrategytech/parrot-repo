@@ -221,6 +221,8 @@ builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.AgentReadiness
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.KnowledgePreview>();
 // The Knowledge page from the AI service's business knowledge, read-only, when "OmniAi:Knowledge" is on.
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory>();
+// The workspace's reply settings (Agents → Settings) from the AI service, when "OmniAi:ReplySettings" is on.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.OmniReplySettings>();
 // Products & Services: kept by the catalog service (CatalogApi:BaseUrl), called as the signed-in person.
 // Without one, items last for the session.
 if (Uri.TryCreate(builder.Configuration["CatalogApi:BaseUrl"], UriKind.Absolute, out var catalogUri))
@@ -301,6 +303,10 @@ app.Logger.LogInformation("knowledge.page Source={Source} OmniBaseUrl={OmniBaseU
         : Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "Knowledge:Preview") ? "preview (this browser only)"
         : "placeholder (OmniAi:Knowledge is off)",
     omniBaseUrl?.ToString() ?? "(OmniAi:BaseUrl not set)");
+
+// The same for the Agents page's Settings tab: missing, it's this switch being off.
+app.Logger.LogInformation("agents.reply_settings Enabled={Enabled}",
+    Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "OmniAi:ReplySettings"));
 
 // The same for Tools: the "aren't available in this workspace yet" banner is this switch being off.
 app.Logger.LogInformation("tools.page Source={Source} CreateEvent={CreateEvent}",

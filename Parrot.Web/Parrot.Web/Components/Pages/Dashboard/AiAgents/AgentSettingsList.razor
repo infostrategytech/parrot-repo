@@ -6,11 +6,22 @@
    control on the right, so nothing here is a long form; each opens on its own. *@
 <div class="settings-list">
     @Group("Replies", "Every reply follows these, whichever agents helped.", SharedSettings.Replies)
-    @Group("Handovers", null, SharedSettings.Handovers)
+    @if (ShowHandovers)
+    {
+        @Group("Handovers", null, SharedSettings.Handovers)
+    }
 </div>
 
 @code {
     [Parameter] public EventCallback<AgentSetting> OnOpen { get; set; }
+
+    /// <summary>The workspace's settings as the AI service keeps them; null shows the demo's copy.</summary>
+    [Parameter] public ReplyVoice? Voice { get; set; }
+
+    /// <summary>Off where the AI service keeps no handover setting for the workspace yet.</summary>
+    [Parameter] public bool ShowHandovers { get; set; } = true;
+
+    [Parameter] public bool CanChange { get; set; } = true;
 
     private RenderFragment Group(string title, string? note, IReadOnlyList<AgentSetting> settings) => __builder =>
     {
@@ -31,10 +42,13 @@
                         <span class="settings-list__icon"><Icon Name="@SharedSettings.Icon(current)" Size="IconSize.Md" /></span>
                         <span class="settings-list__words">
                             <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@SharedSettings.Title(current)</Typography>
-                            <Typography TextStyle="TextStyle.Small12Medium" As="span">@SharedSettings.Summary(current)</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span">@(Voice is { } voice ? SharedSettings.Summary(current, voice) : SharedSettings.Summary(current))</Typography>
                         </span>
-                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="ds-no-shrink"
-                                aria-label="@($"Change {SharedSettings.Title(current).ToLowerInvariant()}")" @onclick="() => OnOpen.InvokeAsync(current)">Change</Button>
+                        @if (CanChange)
+                        {
+                            <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="ds-no-shrink"
+                                    aria-label="@($"Change {SharedSettings.Title(current).ToLowerInvariant()}")" @onclick="() => OnOpen.InvokeAsync(current)">Change</Button>
+                        }
                     </div>
                 }
             </div>
