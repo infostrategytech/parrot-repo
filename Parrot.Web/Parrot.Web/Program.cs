@@ -208,7 +208,9 @@ builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.JobConversatio
 // Writing an agent's job description: until the agents API writes them, the
 // basic writer keeps the owner's words as they said them, and a test as a
 // customer stays hidden (it needs the agent to answer).
-builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.AiAgents.IAgentBriefing, Parrot.Web.Features.Dashboard.AiAgents.BasicAgentBriefing>();
+builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.AiAgents.IAgentBriefing, Parrot.Web.Features.Dashboard.AiAgents.OmniAgentBriefing>();
+// "Test as a customer" for one agent, answered by the AI service, when "OmniAi:AgentTest" is on.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.OmniAgentTests>();
 // Getting to know the job (its topics, questions and approvals) needs the AI: until the agents API
 // can read, hear and conclude, the job description is written from the owner's first answer.
 builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.AiAgents.IJobInterview, Parrot.Web.Features.Dashboard.AiAgents.UnavailableJobInterview>();
@@ -221,6 +223,8 @@ builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.AgentReadiness
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.KnowledgePreview>();
 // The Knowledge page from the AI service's business knowledge, read-only, when "OmniAi:Knowledge" is on.
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory>();
+// The workspace's reply settings (Agents → Settings) from the AI service, when "OmniAi:ReplySettings" is on.
+builder.Services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.OmniReplySettings>();
 // Products & Services: kept by the catalog service (CatalogApi:BaseUrl), called as the signed-in person.
 // Without one, items last for the session.
 if (Uri.TryCreate(builder.Configuration["CatalogApi:BaseUrl"], UriKind.Absolute, out var catalogUri))
@@ -302,6 +306,14 @@ app.Logger.LogInformation("knowledge.page Source={Source} OmniBaseUrl={OmniBaseU
         : Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "Knowledge:Preview") ? "preview (this browser only)"
         : "placeholder (OmniAi:Knowledge is off)",
     omniBaseUrl?.ToString() ?? "(OmniAi:BaseUrl not set)");
+
+// The same for "Test as a customer" on an agent's page: missing, it's this switch being off.
+app.Logger.LogInformation("agents.test_chat Enabled={Enabled}",
+    Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "OmniAi:AgentTest"));
+
+// The same for the Agents page's Settings tab: missing, it's this switch being off.
+app.Logger.LogInformation("agents.reply_settings Enabled={Enabled}",
+    Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory.IsOn(app.Configuration, "OmniAi:ReplySettings"));
 
 // The same for Tools: the "aren't available in this workspace yet" banner is this switch being off.
 app.Logger.LogInformation("tools.page Source={Source} CreateEvent={CreateEvent}",

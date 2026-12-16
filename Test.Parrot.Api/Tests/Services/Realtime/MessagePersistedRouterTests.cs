@@ -1,8 +1,12 @@
 using Test.Parrot.Api.Tests.Services.Teams;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
 using Moq;
 using Parrot.Api.Realtime;
+using Parrot.Application.Agents;
+using Parrot.Application.Integrations;
 using Parrot.Application.Messaging;
 using Parrot.Domain.Enums;
 using StackExchange.Redis;
@@ -56,6 +60,72 @@ public class MessagePersistedRouterTests
         MessagingHub.MessagePersistedMethod,
         It.Is<object?[]>(args => args.Length == 1 && ((StoredMessage)args[0]!).MessageId == "whatsapp:wamid.1"),
         It.IsAny<CancellationToken>()), times);
+
+    private RealtimeDeliveryService Delivery() => new(new Mock<IMessageBus>().Object, Router(), Options.Create(new KafkaSettings()));
+
+    private static JsonElement OnTheWire<T>(T message) => JsonSerializer.SerializeToElement(message, MessageJson.Options);
+
+    private static AgentTestMessagePersisted AgentTest() => new()
+    {
+        CorrelationId = "4f0a",
+        Data = new AgentTestMessage
+        {
+            MessageId = "demo:agent:7f3c",
+            ConversationKey = "demo:ws-1:agent:agt_tobi:session-1",
+            WorkspaceId = "ws-1",
+            TenantId = Owner,
+            Sender = Owner,
+            Receiver = "ws-1",
+            Text = "Where is my order?",
+            SentAt = DateTime.UtcNow,
+            PersistedAt = DateTime.UtcNow,
+            TestTarget = new AgentTestTarget("agt_tobi"),
+        },
+    };
+
+    // Why the reader must tell them apart: read as an inbox message, a test fails every time, and the bus would
+    // redeliver it forever, holding up the inbox's messages behind it.
+    [Fact]
+    public void AnAgentTestMessage_CannotBeReadAsAnInboxMessage()
+    {
+        Assert.ThrowsAny<JsonException>(() => OnTheWire(AgentTest()).Deserialize<MessagePersisted>(MessageJson.Options));
+    }
+
+    [Fact]
+    public async Task RealtimeDelivery_AnAgentTestMessage_IsSkippedWithoutFailing()
+    {
+        await _sessions.RegisterAsync(Owner, "laptop");
+
+        await Delivery().RouteAsync(OnTheWire(AgentTest()), CancellationToken.None);
+
+        _proxy.Verify(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // The business-knowledge test chat travels the same way (as the AI service describes it).
+    [Fact]
+    public async Task RealtimeDelivery_ABusinessKnowledgeTestMessage_IsSkippedWithoutFailing()
+    {
+        await _sessions.RegisterAsync(Owner, "laptop");
+        JsonElement message = JsonDocument.Parse("""
+            {"schemaVersion":2,"source":"web","correlationId":"4f0a","data":{"messageId":"demo:1","conversationKey":"demo:ws-1:session-1",
+             "platform":"web","connectionId":null,"workspaceId":"ws-1","tenantId":"user-1","outgoing":false,"sender":"user-1","receiver":"ws-1",
+             "type":"text","text":"Do you deliver?","persistedAt":"2026-12-11T09:30:00Z","commsType":"BusinessKnowledgeTest","isDemo":true}}
+            """).RootElement;
+
+        await Delivery().RouteAsync(message, CancellationToken.None);
+
+        _proxy.Verify(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RealtimeDelivery_AnInboxMessage_StillReachesTheOwner()
+    {
+        await _sessions.RegisterAsync(Owner, "laptop");
+
+        await Delivery().RouteAsync(OnTheWire(Persisted()), CancellationToken.None);
+
+        VerifyPushed(Times.Once());
+    }
 
     [Fact]
     public async Task OnlineRecipient_GetsTheMessageOnEveryConnection()

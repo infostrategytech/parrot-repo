@@ -122,6 +122,7 @@ public sealed partial class ApiMobileAgentDirectory(MobileApiSession api, HttpCl
 
     private sealed record Page<T>(List<T>? Items, string? NextCursor);
     private sealed record AgentRow(string? AgentId, string? Name, string? Description, string? Avatar, string? Status, bool? IsLive, string? UseCase, string? Role,
-        string? Brief, string? Industry, string? Website, bool? HumanTakeover, JsonElement? Settings, int? Version, DateTimeOffset? CreatedAt);
+        string? Brief, string? Industry, string? Website, bool? HumanTakeover, JsonElement? Settings, int? Version, DateTimeOffset? CreatedAt,
+        string? JobSummary = null);
     private sealed record ChannelRow(string? AgentId, string? Platform, bool? Enabled, Guid? ConnectionId, int? Version);
 }

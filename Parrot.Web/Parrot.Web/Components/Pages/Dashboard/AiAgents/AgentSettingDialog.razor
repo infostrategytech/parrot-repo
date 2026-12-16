@@ -1,20 +1,121 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
+@using System.Net
+@using Parrot.Web.Features.Dashboard.AiAgents
+@using Parrot.Web.Features.Dashboard.AiAgents.State
+@using Parrot.Web.Services
+@inject OmniReplySettings ReplySettings
 
-@* One shared setting in a dialog of its own, so changing one never means facing them all. Changes save as they are
-   made; Done only closes. *@
+@* One shared setting in a dialog of its own, so changing one never means facing them all. What's changed is kept
+   here and saved once, as it closes (Done or the close button): one change reaches the AI service at a time, against
+   the version it was read at. A save that fails keeps the dialog open and says why. *@
 <ContentModal Open="@(Setting is not null)" Title="@(Setting is { } open ? SharedSettings.Title(open) : "")"
-              Subtitle="@(Setting is { } shown ? SharedSettings.Note(shown) : null)" OnClose="OnClose">
+              Subtitle="@(Setting is { } shown ? SharedSettings.Note(shown) : null)" OnClose="CloseAsync">
     <ChildContent>
         @if (Setting is { } setting)
         {
-            <AgentSettingEditor Setting="setting" />
+            <AgentSettingEditor Setting="setting" Voice="Draft" VoiceChanged="Change" />
+            @if (_problem is not null)
+            {
+                <InlineError Message="@_problem" />
+            }
         }
     </ChildContent>
-    <Footer><Button @onclick="OnClose">Done</Button></Footer>
+    <Footer><Button Busy="_saving" @onclick="CloseAsync">Done</Button></Footer>
 </ContentModal>
 
 @code {
     /// <summary>The setting open, or null for none.</summary>
     [Parameter] public AgentSetting? Setting { get; set; }
+
+    /// <summary>The settings as last read or saved, with the version a change is sent against.</summary>
+    [Parameter, EditorRequired] public WorkspaceReplySettings Saved { get; set; } = default!;
+    [Parameter] public EventCallback<WorkspaceReplySettings> SavedChanged { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+
+    private ReplyVoice? _draft;
+    private AgentSetting? _draftFor;
+    private string? _problem;
+    private bool _saving;
+
+    private ReplyVoice Draft => _draft ?? Saved.Voice;
+
+    protected override void OnParametersSet()
+    {
+        // Opened afresh, it starts from what's saved.
+        if (Setting == _draftFor) return;
+        _draftFor = Setting;
+        _draft = null;
+        _problem = null;
+    }
+
+    private void Change(ReplyVoice voice)
+    {
+        _draft = voice;
+        _problem = OmniReplySettings.FindProblem(voice);
+    }
+
+    private async Task CloseAsync()
+    {
+        if (_saving) return;
+        if (_draft is { } draft && !await SaveAsync(draft)) return;
+        _draft = null;
+        await OnClose.InvokeAsync();
+    }
+
+    // True once saved (or nothing needed saving); false keeps the dialog open with the reason showing.
+    private async Task<bool> SaveAsync(ReplyVoice draft)
+    {
+        if (OmniReplySettings.FindProblem(draft) is { } problem)
+        {
+            _problem = problem;
+            return false;
+        }
+        _saving = true;
+        try
+        {
+            await SavedChanged.InvokeAsync(await ReplySettings.UpdateAsync(Saved, draft));
+            return true;
+        }
+        catch (ApiException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+        {
+            // Someone else saved a change since these were read. Their settings show, and the owner makes theirs on top,
+            // rather than one change silently replacing the other.
+            await ReloadAfterConflictAsync();
+            return false;
+        }
+        catch (ApiException exception) when (exception.StatusCode == HttpStatusCode.Forbidden)
+        {
+            _problem = "You don't have permission to change these settings. Ask the workspace owner to change them.";
+            return false;
+        }
+        catch (ApiException exception) when (exception.StatusCode == HttpStatusCode.UnprocessableEntity)
+        {
+            _problem = exception.UserMessage;
+            return false;
+        }
+        catch (Exception exception) when (AiAgentsState.IsFailure(exception))
+        {
+            // The client's call logger has recorded the failure; the change is still here to try again.
+            _problem = "Your change couldn't be saved. Check your connection and try again.";
+            return false;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ReloadAfterConflictAsync()
+    {
+        try
+        {
+            await SavedChanged.InvokeAsync(await ReplySettings.GetAsync());
+            _draft = null;
+            _problem = "Someone else changed these settings just now. Here they are as saved: make your change again.";
+        }
+        catch (Exception exception) when (AiAgentsState.IsFailure(exception))
+        {
+            _problem = "Someone else changed these settings just now. Close this and open it again to see their change.";
+        }
+    }
 }

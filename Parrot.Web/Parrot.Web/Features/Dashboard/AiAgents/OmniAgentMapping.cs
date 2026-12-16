@@ -19,7 +19,9 @@ public sealed record OmniAgent(
     bool IsLive,
     OmniAgentSettings Settings,
     int Version,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    // Written by the service from the agent's job (Omni handover, 11 December 2026); "" until then, absent on an older service.
+    string? JobSummary = null);
 
 /// <summary>The service's settings; enum values are lower case (warm, concise, none).</summary>
 public sealed record OmniAgentSettings(
@@ -135,6 +137,7 @@ public static class OmniAgentMapping
             HumanTakeover = agent.HumanTakeover,
             Channels = AgentBuilderCopy.DefaultChannels(answersOn),
             Settings = settings,
+            JobSummary = agent.JobSummary?.Trim() ?? string.Empty,
         };
     }
 

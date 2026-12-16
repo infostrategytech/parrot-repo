@@ -20,6 +20,12 @@ namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
         /// <summary>Its job, safety rules, how it talks and when it hands over.</summary>
         public AgentSettings Settings { get; set; } = new();
 
+        /// <summary>What it does, in plain words the AI service writes from its job; empty until written.</summary>
+        public string JobSummary { get; set; } = string.Empty;
+
+        /// <summary>Its job as it was when <see cref="JobSummary"/> was read (see <see cref="AgentJobSummaries"/>).</summary>
+        public string JobSummaryReadWith { get; set; } = string.Empty;
+
         public int PlaybookCount => Playbooks.Count;
         public int ChannelCount => Channels.Count(c => c.IsEnabled);
     }

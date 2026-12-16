@@ -20,7 +20,7 @@
        then its description. *@
     <MobileGroup Title="@($"{context.Name}'s job")" Note="@AgentStates.JobName(context)" Padded>
         <div class="agent-job__about">
-            @if (AgentStates.Told(context))
+            @if (AgentStates.Told(context) || context.JobSummary.Length > 0)
             {
                 var summary = Summary(context);
                 var longOne = summary.Length > 220;
@@ -39,8 +39,8 @@
             }
             else if (Agents.Told(context))
             {
-                @* Taught by the AI service, which writes no summary of its job yet (agents-backend-requests, 6 December
-                   2026): it knows its job, and the way to teach it more. The summary shows above once there is one. *@
+                @* Taught by the AI service, before it has written a summary of its job (a few seconds after): it knows
+                   its job, and the way to teach it more. The summary shows above once there is one. *@
                 <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose>@($"{context.Name} knows its job.")</Typography>
                 <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" Class="agent-settings__action" @onclick="@(() => Nav.NavigateTo(MobileRoutes.AgentSetting(MobileRoutes.AgentTell, context.Id)))">Teach more</Button>
             }
@@ -171,6 +171,9 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // The AI service rewrites its summary a few seconds after its job changes, and says nothing when it has: the
+        // agents are read again each time the Job page opens.
+        await Agents.LoadAsync(again: true);
         if (Tools.SupportsAgentAccess) await LoadToolsAsync();
     }
 
@@ -258,7 +261,9 @@
 
     public void Dispose() => _hearing?.Cancel();
 
-    private static string Summary(AiAgent agent) => agent.Settings.Brief?.Summary is { Length: > 0 } summary ? summary : agent.Description;
+    // The AI service's summary of its job once written (Omni handover, 11 December 2026), else the owner's own words.
+    private static string Summary(AiAgent agent) =>
+        agent.JobSummary.Length > 0 ? agent.JobSummary : agent.Settings.Brief?.Summary is { Length: > 0 } summary ? summary : agent.Description;
 
     /// <summary>A switch: felt, applied, saved as it changes.</summary>
     private async Task SetAsync(AiAgent agent, bool on, Action apply)

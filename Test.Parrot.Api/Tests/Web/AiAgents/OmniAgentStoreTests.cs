@@ -229,6 +229,34 @@ public class OmniAgentStoreTests
         Assert.Equal("tracking", OmniAgentMapping.ToUpdate(agent).UseCase);
     }
 
+    [Fact]
+    public async Task ListAsync_WhenTheServiceHasWrittenAJobSummary_ReadsIt()
+    {
+        Fixture f = new();
+        f.Omni.On("GET", "api/v1/agents", Page(Agent("agt_1", jobSummary: "Ada answers questions about shoes. "), Agent("agt_2", jobSummary: "")));
+        f.Omni.On("GET", "api/v1/channels", Page());
+        f.Parrot.On("GET", "api/connections", "[]");
+
+        IReadOnlyList<AiAgent> agents = await f.Store.ListAsync();
+
+        Assert.Equal("Ada answers questions about shoes.", agents.Single(a => a.Id == "agt_1").JobSummary);
+        Assert.Equal(string.Empty, agents.Single(a => a.Id == "agt_2").JobSummary);
+    }
+
+    // A service from before job summaries sends no field: the screens show the brief, as before.
+    [Fact]
+    public async Task ListAsync_WhenTheServiceSendsNoJobSummary_LeavesItEmpty()
+    {
+        Fixture f = new();
+        f.Omni.On("GET", "api/v1/agents", Page(Agent("agt_1")));
+        f.Omni.On("GET", "api/v1/channels", Page());
+        f.Parrot.On("GET", "api/connections", "[]");
+
+        IReadOnlyList<AiAgent> agents = await f.Store.ListAsync();
+
+        Assert.Equal(string.Empty, agents.Single().JobSummary);
+    }
+
     private static AiAgent NewAgent(params string[] channels) => new()
     {
         Name = "Ada",
@@ -245,13 +273,14 @@ public class OmniAgentStoreTests
     private static string Channel(Guid id, string agentId, string platform, int version, bool enabled = true) =>
         $$"""{"connection_id":"{{id}}","agent_id":"{{agentId}}","platform":"{{platform}}","enabled":{{(enabled ? "true" : "false")}},"version":{{version}}}""";
 
-    private static string Agent(string id, string name = "Ada", int version = 1, bool live = false, string useCase = "support") => $$"""
+    private static string Agent(string id, string name = "Ada", int version = 1, bool live = false, string useCase = "support", string? jobSummary = null) => $$"""
         {"agent_id":"{{id}}","name":"{{name}}","use_case":"{{useCase}}","role":null,"description":"","avatar":"Nova",
          "human_takeover":false,"brief":"","industry":"","website":"","status":"{{(live ? "published" : "draft")}}","is_live":{{(live ? "true" : "false")}},
          "settings":{"tone":"professional","length":"balanced","emoji":"light","greeting":"","avoid_phrases":[],"handover_to":"",
            "can_offer_discounts":false,"can_approve_refunds":false,"can_recommend":true,"can_check_orders":false,"can_take_details":true,
            "hand_over_when_upset":true,"hand_over_after_misses":true,"hand_over_big_orders":false,"big_order_naira":50000,"notes":"","left_out":[]},
-         "connection_ids":[],"channels":[],"version":{{version}},"created_at":"2026-10-29T10:00:00+00:00","updated_at":"2026-10-29T10:00:00+00:00"}
+         "connection_ids":[],"channels":[],"version":{{version}},"created_at":"2026-10-29T10:00:00+00:00","updated_at":"2026-10-29T10:00:00+00:00"
+         {{(jobSummary is null ? "" : $",\"job_summary\":{JsonSerializer.Serialize(jobSummary)},\"job_summary_at\":null")}}}
         """;
 
     private sealed class Fixture

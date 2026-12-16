@@ -58,9 +58,10 @@ public enum AgentTryBasis { Brief, Knowledge, Products, Orders, Calendar, Unknow
 
 /// <summary>
 /// A test reply: what the agent would say, why, and for a sentence of its
-/// job summary, that sentence (so the owner can change it).
+/// job summary, that sentence (so the owner can change it). Answered is false for
+/// a reply that didn't answer (it handed over, or couldn't), which doesn't count as tested.
 /// </summary>
-public sealed record AgentTryReply(string Reply, string Why, AgentTryBasis Basis, string? Sentence = null);
+public sealed record AgentTryReply(string Reply, string Why, AgentTryBasis Basis, string? Sentence = null, bool Answered = true);
 
 /// <summary>
 /// Writing and understanding an agent's job description, and answering a test

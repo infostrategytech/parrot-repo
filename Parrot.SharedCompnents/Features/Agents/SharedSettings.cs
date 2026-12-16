@@ -23,10 +23,12 @@ public static class SharedSettings
         _ => "When no one is set to step in",
     };
 
+    /// <summary>The value, in a line, from the demo's copy.</summary>
+    public static string Summary(AgentSetting setting) => Summary(setting, ReplyVoiceDemo.Voice);
+
     /// <summary>The value, in a line.</summary>
-    public static string Summary(AgentSetting setting)
+    public static string Summary(AgentSetting setting, ReplyVoice voice)
     {
-        var voice = ReplyVoiceDemo.Voice;
         switch (setting)
         {
             case AgentSetting.Voice:
