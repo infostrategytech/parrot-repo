@@ -126,7 +126,7 @@
         </MobileChoiceGroup>
         @if (Agents.Count > 1)
         {
-            <MobileChoiceGroup Label="AI agent">
+            <MobileChoiceGroup Label="Agent">
                 <ChoiceChip Selected="@(Queue.Agent is null)" OnClick="@(() => Queue.Agent = null)">All agents</ChoiceChip>
                 @* Each agent's face beside its name, as the channels show their marks (designer, 23 November 2026). *@
                 @foreach (var agent in Agents)

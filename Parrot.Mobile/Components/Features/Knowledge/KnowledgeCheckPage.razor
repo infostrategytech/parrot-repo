@@ -104,7 +104,7 @@
                             </span>
                             <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="check-title" Prose>@($"“{question.Question}”")</Typography>
                         </div>
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-check__muted">Your AI passed it to your team instead of guessing. Answer it once, and it knows next time.</Typography>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-check__muted">Your agents passed it to your team instead of guessing. Answer it once, and every agent knows next time.</Typography>
                         <TextArea @ref="_box" Value="@_text" ValueChanged="value => _text = value ?? string.Empty" AriaLabel="Your answer" Placeholder="Write the answer in your own words" TextStyle="TextStyle.BodyDefaultMedium" Rows="3" AutoGrow MaxLength="1200" readonly="@_busy" autocapitalize="sentences" />
                         break;
                 }
@@ -153,7 +153,7 @@
             {
                 <span class="knowledge-check__end-mark is-done"><Icon Name="IconName.RiCheckFill" Size="IconSize.Lg" /></span>
                 <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h1" id="check-end-title">All checked</Typography>
-                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge-check__muted">@(_sections.Count > 0 ? "Your AI now uses what you approved." : "Your AI only uses what you approved.")</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge-check__muted">@(_sections.Count > 0 ? "Every agent now uses what you approved." : "Your agents only use what you approved.")</Typography>
                 @Tally()
             }
         </section>

@@ -9,12 +9,12 @@
 @* The + in Knowledge's text box (designer, 24 November 2026): the other ways to tell the AI something, as the web's
    composer offers them. A link is read here, and what it finds waits to be checked; a file is attached to the box and
    read when it's sent. Saying it is the box's own mic. Placed by the page inside its own mobile-overlay section. *@
-<MobileSheet Open="Open" Title="@(_view == SheetView.Link ? "Add from a link" : "Add to what your AI knows")" View="@_view.ToString()" OnClose="CloseAsync" Footer="@Footer"
+<MobileSheet Open="Open" Title="@(_view == SheetView.Link ? "Add from a link" : "Add business knowledge")" View="@_view.ToString()" OnClose="CloseAsync" Footer="@Footer"
              OnBack="@(_view == SheetView.Link ? EventCallback.Factory.Create(this, () => _view = SheetView.Ways) : default)">
     @if (_view == SheetView.Link)
     {
         <div class="knowledge-more">
-            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-more__muted">yára finds the useful details and asks you to check them before your AI uses them.</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-more__muted">yára finds the useful details and asks you to check them before your agents use them.</Typography>
             <Input @ref="_linkField" Id="knowledge-link" FloatingLabel="Website or social link" Type="url" inputmode="url" autocomplete="url" autocapitalize="none" Value="@_link"
                    ValueChanged="value => { _link = value ?? string.Empty; _error = null; }" Placeholder="https://yourbusiness.com" Error="@(_error is not null)" HelperText="@_error" Disabled="_busy" />
         </div>
@@ -28,7 +28,7 @@
             }
             @if (Knowledge.CanReadFiles)
             {
-                <MobileMenuRow Label="Attach a file" Description="A price list, a menu or a policy" Glyph="IconName.RiAttachment2" Class="knowledge-more__way is-file" OnClick="PickFileAsync" />
+                <MobileMenuRow Label="Attach a file" Description="A menu, a policy or your FAQs" Glyph="IconName.RiAttachment2" Class="knowledge-more__way is-file" OnClick="PickFileAsync" />
             }
         </div>
     }

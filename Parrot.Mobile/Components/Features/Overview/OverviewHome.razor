@@ -32,7 +32,7 @@
                 <span class="overview-home__icon is-red"><ChannelIcon Channel="@broken.Id.ToString().ToLowerInvariant()" Size="IconSize.Md" /></span>
                 <span class="overview-home__words">
                     <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="strong">@($"{broken.Name} needs attention")</Typography>
-                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="overview-home__muted">@($"Your AI can't reply on {broken.Name} until it's fixed.")</Typography>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="overview-home__muted">@($"Your agents can't reply on {broken.Name} until it's fixed.")</Typography>
                 </span>
                 <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="@(() => Nav.NavigateTo(MobileRoutes.Channels))">Fix it</Button>
             </article>
@@ -40,7 +40,7 @@
 
         @if (SettingUp)
         {
-            <MobileGroup Title="Get your AI answering" Padded>
+            <MobileGroup Title="Get your agents answering" Padded>
                 <ol class="overview-home__steps">
                     @foreach (var (step, index) in Steps.Select((step, index) => (step, index)))
                     {
@@ -81,7 +81,7 @@
         {
             @if (needs.Count > 0)
             {
-                <MobileGroup Title="Needs you" Note="@(SettingUp ? "You're replying yourself until your AI is on" : "Most urgent first")">
+                <MobileGroup Title="Needs you" Note="@(SettingUp ? "You're replying yourself until your agents are on" : "Most urgent first")">
                     <ChildContent>
                         @foreach (var need in needs.Take(3))
                         {
@@ -191,9 +191,9 @@
 @code {
     private static readonly (IconName Icon, string Tone, string Title, string Line)[] Preview =
     [
-        (IconName.RiQuestionAnswerFill, "is-amber", "What needs you", "Customers waiting for a person, and your AI's questions"),
+        (IconName.RiQuestionAnswerFill, "is-amber", "What needs you", "Customers waiting for a person, and your agents' questions"),
         (IconName.RiBankCardFill, "is-green", "Money today", "What came in through the chat, and what's waiting"),
         (IconName.RiCalendarCheckFill, "is-brand", "Today's plan", "Deliveries, pickups and bookings"),
-        (IconName.RiRobot3Fill, "is-violet", "Your AI's day", "Who it answered, and what it passed to you"),
+        (IconName.RiRobot3Fill, "is-violet", "Your agents' day", "Who they answered, and what they passed to you"),
     ];
 }

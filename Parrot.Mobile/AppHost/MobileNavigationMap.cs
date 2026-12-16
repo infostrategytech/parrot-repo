@@ -35,7 +35,7 @@ public static class MobileNavigationMap
         // Two groups, not four headings over one row each (designer review, 27 November 2026).
         // Wallet beside Customers: money is the business's (designer, 9 December 2026).
         Group("Your business", MobileRoutes.Customers, MobileRoutes.Wallet, MobileRoutes.Channels, MobileRoutes.Insights),
-        Group("Your AI", MobileRoutes.Agents, MobileRoutes.Knowledge)
+        Group("Your agents", MobileRoutes.Agents, MobileRoutes.Knowledge)
     ];
     /// <summary>
     /// Where the Overview's mist shows at the top (designer, 9 December 2026): the five tabs and the main sections under

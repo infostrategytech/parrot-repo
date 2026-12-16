@@ -1,4 +1,6 @@
 @namespace Parrot.SharedComponents.DesignSystem
+@implements IAsyncDisposable
+@inject IJSRuntime JS
 
 @* Recording a voice note, laid out as WhatsApp and Telegram do, so it needs no
    explaining: delete on the left, the red dot and the time, the voice as
@@ -7,6 +9,33 @@
    (0 to 1), so the bars move with no re-render. Pause and Resume are part of
    it, everywhere it is used: given its Recording, it holds the recording,
    its words and the time shown (the dot stops, the bars rest). *@
+@if (Flowing)
+{
+    @* Inside a round text box (designer, 16 December 2026): the Inbox recorder's layout and its flowing wave
+       (MobileVoiceRecorder): red delete, "Recording" or "Paused" over the time, the wave, pause, and the round button. *@
+    <div class="@($"ds-voice-recording is-flowing{(_paused ? " is-paused" : null)} {Class}")" @ref="Element" role="group" aria-label="Voice note">
+        <Button Variant="ButtonVariant.Ghost" Class="ds-voice-recording__delete" aria-label="Delete voice note" title="Delete" @onclick="OnDelete">
+            <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" /></IconLeft>
+        </Button>
+        <div class="ds-voice-recording__clock">
+            <span class="ds-voice-recording__state">
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="@(_paused ? "is-off" : null)" aria-hidden="@(_paused ? "true" : null)">Recording</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="@(_paused ? null : "is-off")" aria-hidden="@(_paused ? null : "true")">Paused</Typography>
+            </span>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="span" role="timer" aria-label="@($"{(_paused ? "Paused" : "Recording")}, {Clock}")">@Clock</Typography>
+        </div>
+        <canvas @ref="_canvas" class="@($"ds-voice-recording__wave{(_paused ? " is-paused" : null)}")" aria-hidden="true"></canvas>
+        <Button Variant="ButtonVariant.Ghost" aria-label="@(_paused ? "Resume recording" : "Pause recording")" title="@(_paused ? "Resume" : "Pause")"
+                disabled="@(Recording is null || _switching)" @onclick="TogglePauseAsync">
+            <IconLeft><Icon Name="@(_paused ? IconName.RiMicFill : IconName.RiPauseFill)" /></IconLeft>
+        </Button>
+        <Button Class="ds-voice-recording__done" aria-label="@SendLabel" title="@SendLabel" @onclick="OnSend">
+            <IconLeft><Icon Name="IconName.RiArrowUpLine" /></IconLeft>
+        </Button>
+    </div>
+}
+else
+{
 <div class="@($"ds-voice-recording{(_paused ? " is-paused" : null)} {Class}")" @ref="Element">
     <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Delete voice note" title="Delete" @onclick="OnDelete">
         <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" /></IconLeft>
@@ -28,6 +57,7 @@
         <IconLeft><Icon Name="IconName.RiSendPlaneFill" /></IconLeft>
     </Button>
 </div>
+}
 
 @code {
     private const int Bars = 32;
@@ -91,4 +121,40 @@
     public ElementReference Element { get; private set; }
 
     private string Clock => $"{Shown / 60}:{Shown % 60:00}";
+
+    /// <summary>Inside a round text box: the Inbox recorder's layout and flowing wave.</summary>
+    [Parameter] public bool Flowing { get; set; }
+    /// <summary>The round button's name in the flowing layout (what finishing does).</summary>
+    [Parameter] public string SendLabel { get; set; } = "Done";
+
+    private ElementReference _canvas;
+    private IJSObjectReference? _waveModule, _wave;
+    private bool _wavePaused, _disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Flowing || _disposed) return;
+        try
+        {
+            if (_wave is null)
+            {
+                _waveModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Parrot.SharedComponents/js/voice-wave.js");
+                if (_disposed) return;
+                _wave = await _waveModule.InvokeAsync<IJSObjectReference>("follow", _canvas, Element);
+            }
+            if (_wavePaused != _paused) { _wavePaused = _paused; await _wave.InvokeVoidAsync("pause", _paused); }
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        try
+        {
+            if (_wave is not null) { await _wave.InvokeVoidAsync("dispose"); await _wave.DisposeAsync(); }
+            if (_waveModule is not null) await _waveModule.DisposeAsync();
+        }
+        catch (Exception error) when (error is JSException or JSDisconnectedException) { }
+    }
 }

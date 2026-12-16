@@ -62,3 +62,25 @@
 /* Paused: the dot stops and dims; the bars rest, as there is no voice. */
 .ds-voice-recording.is-paused .ds-voice-recording__dot { animation: none; opacity: 0.4; }
 .ds-voice-recording.is-paused .ds-voice-recording__bars { --level: 0; }
+
+/* Flowing: inside a round text box, laid out as the Inbox recorder (MobileVoiceRecorder.razor.css), its buttons at the
+   box's line height. */
+.ds-voice-recording.is-flowing { gap: var(--spacing-xs); min-height: var(--spacing-none); }
+.ds-voice-recording.is-flowing ::deep .ds-button { width: var(--spacing-4xl); min-width: var(--spacing-4xl); height: var(--spacing-4xl); min-height: var(--spacing-4xl); padding: var(--spacing-none); border-radius: var(--radius-radius-full); flex: 0 0 auto; }
+.ds-voice-recording.is-flowing ::deep .ds-voice-recording__delete { color: var(--colors-icon-destructive); }
+.ds-voice-recording__clock { flex: 0 0 auto; display: grid; gap: var(--spacing-2xs); font-variant-numeric: tabular-nums; }
+.ds-voice-recording__clock ::deep .ds-voice-recording__state > * { color: var(--colors-text-muted); }
+.ds-voice-recording__state { display: grid; }
+.ds-voice-recording__state ::deep > * { grid-area: 1 / 1; }
+.ds-voice-recording__state ::deep .is-off { visibility: hidden; }
+.ds-voice-recording__wave {
+  /* Missing tokens: live wave height, and its fade-out width on the left (as the Inbox recorder's). */
+  --ds-voice-recording-wave-height: 24px;
+  --ds-voice-recording-wave-fade: 24px;
+  display: block; flex: 1 1 0; width: 0; min-width: 0; height: var(--ds-voice-recording-wave-height);
+  color: var(--colors-icon-secondary);
+  -webkit-mask-image: linear-gradient(to right, transparent, currentColor var(--ds-voice-recording-wave-fade));
+  mask-image: linear-gradient(to right, transparent, currentColor var(--ds-voice-recording-wave-fade));
+  transition: opacity var(--ds-motion-fast) ease;
+}
+.ds-voice-recording__wave.is-paused { opacity: .5; }

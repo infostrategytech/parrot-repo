@@ -121,7 +121,7 @@
                                     </span>
                                 </div>
                                 <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h3" id="review-title" Prose>@($"“{question.Question}”")</Typography>
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-review__muted">Your AI passed it to your team instead of guessing. Answer it once, and it knows next time.</Typography>
+                                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge-review__muted">Your agents passed it to your team instead of guessing. Answer it once, and every agent knows next time.</Typography>
                                 <TextArea @ref="_box" Value="@_text" ValueChanged="value => _text = value" AriaLabel="Your answer" Placeholder="Write the answer in your own words" TextStyle="TextStyle.BodyDefaultMedium" Rows="3" AutoGrow MaxLength="1200" Disabled="_busy" />
                                 <div class="knowledge-review__card-actions">
                                     <Button Variant="ButtonVariant.Secondary" disabled="@_busy" @onclick="() => DismissAsync(item, question)">Leave it to my team</Button>
@@ -180,7 +180,7 @@
                         <span class="knowledge-review__end-mark is-done"><Icon Name="IconName.RiCheckFill" Size="IconSize.Lg" /></span>
                         <Typography TextStyle="TextStyle.HeadingH2Bold" As="h2" id="review-end-title">All checked</Typography>
                         <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge-review__muted">
-                            @(_sections.Count > 0 ? "Your AI now uses what you approved." : "Your AI only uses what you approved.")
+                            @(_sections.Count > 0 ? "Every agent now uses what you approved." : "Your agents only use what you approved.")
                         </Typography>
                         @Tally()
                         <div class="knowledge-review__end-actions">

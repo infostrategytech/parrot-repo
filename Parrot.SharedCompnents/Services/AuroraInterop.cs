@@ -313,6 +313,13 @@ public sealed class AuroraInterop : IAsyncDisposable
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException) { }
     }
 
+    /// <summary>The element glides to where the next re-render puts it, rather than jumping (a few seconds' watch).</summary>
+    public async Task GlideNextMoveAsync(ElementReference element, int durationMs = 300)
+    {
+        try { await (await _module.Value).InvokeVoidAsync("glideNextMove", element, durationMs); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException) { }
+    }
+
     public async Task<IAsyncDisposable> BalanceModalGutterAsync(ElementReference body)
     {
         var module = await _module.Value;
