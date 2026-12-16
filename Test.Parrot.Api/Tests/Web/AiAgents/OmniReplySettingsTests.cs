@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Parrot.Web.Components.Pages.Dashboard.AiAgents;
 using Parrot.Web.Features.Auth.Models;
@@ -83,6 +84,108 @@ public sealed class OmniReplySettingsTests
         ReplyVoice voice = ReplyVoice.Default with { AvoidPhrases = ["Calm down", "As I said", "Cheap", "That's not our fault"] };
 
         Assert.Equal("“Calm down”, “As I said” and 2 more", SharedSettings.Summary(AgentSetting.Avoid, voice));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_SendsOnlyWhatChangedAgainstTheVersionRead()
+    {
+        Fixture f = new();
+        f.Omni.On("PATCH", Route, """{"tone":"upbeat","length":"balanced","emoji":"expressive","greeting":"","avoid_phrases":[],"version":5}""");
+        WorkspaceReplySettings saved = new(ReplyVoice.Default, 4);
+
+        WorkspaceReplySettings updated = await f.Settings.UpdateAsync(saved, saved.Voice with { Tone = AgentVoicePreset.Upbeat, Emoji = AgentEmojiUsage.Expressive });
+
+        Recorded patch = f.Omni.Single("PATCH", Route);
+        Assert.Equal("4", patch.Header("If-Match"));
+        using JsonDocument body = JsonDocument.Parse(patch.Body!);
+        Assert.Equal(["tone", "emoji"], body.RootElement.EnumerateObject().Select(field => field.Name));
+        Assert.Equal("upbeat", body.RootElement.GetProperty("tone").GetString());
+        Assert.Equal("expressive", body.RootElement.GetProperty("emoji").GetString());
+        Assert.Equal(5, updated.Version);
+        Assert.Equal(AgentVoicePreset.Upbeat, updated.Voice.Tone);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithWordsToAvoid_SendsTheWholeListTidied()
+    {
+        Fixture f = new();
+        f.Omni.On("PATCH", Route, """{"tone":"warm","length":"balanced","emoji":"light","greeting":"","avoid_phrases":["Calm down","Cheap"],"version":2}""");
+        WorkspaceReplySettings saved = new(ReplyVoice.Default with { AvoidPhrases = ["Calm down"] }, 1);
+
+        await f.Settings.UpdateAsync(saved, saved.Voice with { AvoidPhrases = [" Calm down ", "", "Cheap", "Cheap"] });
+
+        using JsonDocument body = JsonDocument.Parse(f.Omni.Single("PATCH", Route).Body!);
+        Assert.Equal(["avoid_phrases"], body.RootElement.EnumerateObject().Select(field => field.Name));
+        Assert.Equal(["Calm down", "Cheap"], body.RootElement.GetProperty("avoid_phrases").EnumerateArray().Select(phrase => phrase.GetString()));
+    }
+
+    // An empty first message clears it: each conversation then opens with a greeting in the workspace's voice.
+    [Fact]
+    public async Task UpdateAsync_WhenTheFirstMessageIsEmptied_SendsItEmpty()
+    {
+        Fixture f = new();
+        f.Omni.On("PATCH", Route, """{"tone":"warm","length":"balanced","emoji":"light","greeting":"","avoid_phrases":[],"version":3}""");
+        WorkspaceReplySettings saved = new(ReplyVoice.Default with { Greeting = "Welcome!" }, 2);
+
+        await f.Settings.UpdateAsync(saved, saved.Voice with { Greeting = "   " });
+
+        using JsonDocument body = JsonDocument.Parse(f.Omni.Single("PATCH", Route).Body!);
+        Assert.Equal(string.Empty, body.RootElement.GetProperty("greeting").GetString());
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WhenNothingChanged_SendsNothing()
+    {
+        Fixture f = new();
+        WorkspaceReplySettings saved = new(ReplyVoice.Default with { AvoidPhrases = ["Cheap"] }, 2);
+
+        WorkspaceReplySettings updated = await f.Settings.UpdateAsync(saved, saved.Voice with { AvoidPhrases = ["Cheap "] });
+
+        Assert.Same(saved, updated);
+        Assert.Empty(f.Omni.Requests);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WhenSomeoneElseSavedFirst_ThrowsTheConflict()
+    {
+        Fixture f = new();
+        f.Omni.On("PATCH", Route, """{"errorCode":"VERSION_CONFLICT","message":"Read again."}""", HttpStatusCode.Conflict);
+        WorkspaceReplySettings saved = new(ReplyVoice.Default, 1);
+
+        ApiException error = await Assert.ThrowsAsync<ApiException>(() => f.Settings.UpdateAsync(saved, saved.Voice with { Tone = AgentVoicePreset.Professional }));
+
+        Assert.Equal(HttpStatusCode.Conflict, error.StatusCode);
+    }
+
+    public static TheoryData<ReplyVoice, string> TooMuch => new()
+    {
+        { ReplyVoice.Default with { Greeting = new string('a', 501) }, "The first message can be up to 500 characters." },
+        { ReplyVoice.Default with { AvoidPhrases = Enumerable.Range(1, 51).Select(n => $"phrase {n}").ToList() }, "You can add up to 50 words or phrases to avoid." },
+        { ReplyVoice.Default with { AvoidPhrases = [new string('a', 101)] }, "Each word or phrase to avoid can be up to 100 characters." },
+    };
+
+    [Theory]
+    [MemberData(nameof(TooMuch))]
+    public async Task UpdateAsync_OverTheServicesLimits_SaysWhyAndSendsNothing(ReplyVoice voice, string message)
+    {
+        Fixture f = new();
+
+        Assert.Equal(message, OmniReplySettings.FindProblem(voice));
+        await Assert.ThrowsAsync<ArgumentException>(() => f.Settings.UpdateAsync(new(ReplyVoice.Default, 1), voice));
+        Assert.Empty(f.Omni.Requests);
+    }
+
+    // Fifty phrases once tidied: a repeat of one of them doesn't count towards the limit.
+    [Fact]
+    public void FindProblem_AtTheLimits_FindsNone()
+    {
+        ReplyVoice voice = ReplyVoice.Default with
+        {
+            Greeting = new string('a', 500),
+            AvoidPhrases = [.. Enumerable.Range(1, 49).Select(n => $"phrase {n}"), new string('b', 100), "phrase 1"],
+        };
+
+        Assert.Null(OmniReplySettings.FindProblem(voice));
     }
 
     private sealed class Fixture

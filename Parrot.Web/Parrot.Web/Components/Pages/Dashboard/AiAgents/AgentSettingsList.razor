@@ -1,5 +1,4 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
-@implements IDisposable
 
 @* The settings every agent shares, as two short groups of lines (designer, 10 December 2026): replies, then
    handovers. Built as the Settings page's cards are, a semibold title with its value in a muted line and its one
@@ -15,8 +14,8 @@
 @code {
     [Parameter] public EventCallback<AgentSetting> OnOpen { get; set; }
 
-    /// <summary>The workspace's settings as the AI service keeps them; null shows the demo's copy.</summary>
-    [Parameter] public ReplyVoice? Voice { get; set; }
+    /// <summary>The workspace's settings as the AI service keeps them.</summary>
+    [Parameter, EditorRequired] public ReplyVoice Voice { get; set; } = ReplyVoice.Default;
 
     /// <summary>Off where the AI service keeps no handover setting for the workspace yet.</summary>
     [Parameter] public bool ShowHandovers { get; set; } = true;
@@ -42,7 +41,7 @@
                         <span class="settings-list__icon"><Icon Name="@SharedSettings.Icon(current)" Size="IconSize.Md" /></span>
                         <span class="settings-list__words">
                             <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">@SharedSettings.Title(current)</Typography>
-                            <Typography TextStyle="TextStyle.Small12Medium" As="span">@(Voice is { } voice ? SharedSettings.Summary(current, voice) : SharedSettings.Summary(current))</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span">@SharedSettings.Summary(current, Voice)</Typography>
                         </span>
                         @if (CanChange)
                         {
@@ -54,8 +53,4 @@
             </div>
         </section>
     };
-
-    protected override void OnInitialized() => ReplyVoiceDemo.Changed += Refresh;
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
-    public void Dispose() => ReplyVoiceDemo.Changed -= Refresh;
 }

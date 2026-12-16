@@ -11,6 +11,7 @@
 @inject IAgentCapabilities AgentCapabilities
 @inject Parrot.Web.Components.Pages.Dashboard.TeachAi.BusinessIntroState Intro
 @inject OmniReplySettings ReplySettings
+@inject Parrot.Web.Features.Auth.State.AuthState Auth
 @using Parrot.Web.Features.Dashboard.AiAgents
 @using Parrot.Web.Components.Pages.Dashboard.TeachAi
 @implements IDisposable
@@ -235,9 +236,9 @@
         }
     </main>
 
-@if (ShowSettings && CanChangeSettings)
+@if (ShowSettings && CanChangeSettings && _replySettings is { } savedSettings)
 {
-    <AgentSettingDialog Setting="_dialogSetting" OnClose="() => _dialogSetting = null" />
+    <AgentSettingDialog Setting="_dialogSetting" Saved="savedSettings" SavedChanged="saved => _replySettings = saved" OnClose="() => _dialogSetting = null" />
 }
 
 @* What every agent answers from: the business knowledge from "Tell us about…".
@@ -312,8 +313,8 @@
     // On once the AI service keeps the workspace's reply settings (OmniAi:ReplySettings). Its handover setting isn't
     // kept yet (Omni handover, 11 December 2026), so the Handovers group stays hidden.
     private bool ShowSettings => ReplySettings.Enabled;
-    // Read-only until changing them is built (phase 3 of the reply settings).
-    private static bool CanChangeSettings => false;
+    // Changing them takes agents.edit, as the AI service checks; without it they show, with no Change.
+    private bool CanChangeSettings => Auth.CurrentUser?.Can("agents.edit") == true;
     private bool _settingsTab;
     private WorkspaceReplySettings? _replySettings;
     private bool _replySettingsFailed;
@@ -346,8 +347,6 @@
             _replySettingsFailed = true;
         }
     }
-
-    private void OnSettingsChanged() => _ = InvokeAsync(StateHasChanged);
 
     private AgentFilter _filter = AgentFilter.All;
     private bool _filterOpen;
@@ -392,7 +391,6 @@
     protected override async Task OnInitializedAsync()
     {
         AiAgentsState.Changed += OnAgentsChanged;
-        ReplyVoiceDemo.Changed += OnSettingsChanged;
         OpenLinkedSetting();
         await AiAgentsState.LoadAsync();
         if (_settingsTab) await LoadReplySettingsAsync();
@@ -405,7 +403,6 @@
     public void Dispose()
     {
         AiAgentsState.Changed -= OnAgentsChanged;
-        ReplyVoiceDemo.Changed -= OnSettingsChanged;
     }
 
     // The questions wait in the inbox, where the agent asks them.

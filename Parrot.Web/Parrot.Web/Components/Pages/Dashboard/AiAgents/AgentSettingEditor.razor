@@ -1,8 +1,8 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
-@implements IDisposable
+@using Parrot.Web.Features.Dashboard.AiAgents
 
 @* One of the settings all agents share, on its own (designer, 10 December 2026): only its controls, and the sample
-   reply where it shows what they do. Every change saves as it is made, as an agent's settings do. *@
+   reply where it shows what they do. Changes go to the dialog holding it, which saves them. *@
 <div class="setting-editor">
     @switch (Setting)
     {
@@ -11,27 +11,28 @@
             <div class="setting-editor__rows">
                 <div class="setting-editor__row">
                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Tone</Typography>
-                    <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@Voice.Tone" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Tone = v })" />
+                    <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@Voice.Tone" ValueChanged="v => ChangeAsync(Voice with { Tone = v })" />
                 </div>
                 <div class="setting-editor__row">
                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Reply length</Typography>
-                    <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@Voice.Length" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Length = v })" />
+                    <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@Voice.Length" ValueChanged="v => ChangeAsync(Voice with { Length = v })" />
                 </div>
                 <div class="setting-editor__row">
                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Emoji</Typography>
-                    <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@Voice.Emoji" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Emoji = v })" />
+                    <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@Voice.Emoji" ValueChanged="v => ChangeAsync(Voice with { Emoji = v })" />
                 </div>
             </div>
             break;
         case AgentSetting.FirstMessage:
-            <TextArea Value="@Voice.Greeting" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Greeting = v ?? string.Empty })" AriaLabel="First message"
+            <TextArea Value="@Voice.Greeting" ValueChanged="v => ChangeAsync(Voice with { Greeting = v ?? string.Empty })" AriaLabel="First message"
                       Placeholder="Leave it empty and each conversation starts with a greeting in your voice."
-                      Rows="2" MaxLength="300" AutoGrow />
+                      Rows="2" MaxLength="OmniReplySettings.MaxGreetingLength" AutoGrow />
             <ReplyVoicePreview Voice="Voice" />
             break;
         case AgentSetting.Avoid:
-            <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => ReplyVoiceDemo.Save(Voice with { AvoidPhrases = v.ToList() })"
-                      Placeholder="Type a phrase and press Enter" Suggestions="ReplyVoiceSamples.AvoidSuggestions" Class="setting-editor__tags" />
+            <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => ChangeAsync(Voice with { AvoidPhrases = v.ToList() })"
+                      Placeholder="Type a phrase and press Enter" Suggestions="ReplyVoiceSamples.AvoidSuggestions" Class="setting-editor__tags"
+                      MaxLength="OmniReplySettings.MaxAvoidPhraseLength" MaxItems="OmniReplySettings.MaxAvoidPhrases" />
             break;
         default:
             <ReplyVoiceFallback />
@@ -42,7 +43,11 @@
 @code {
     [Parameter, EditorRequired] public AgentSetting Setting { get; set; }
 
-    private static ReplyVoice Voice => ReplyVoiceDemo.Voice;
+    /// <summary>The settings as changed so far.</summary>
+    [Parameter, EditorRequired] public ReplyVoice Voice { get; set; } = ReplyVoice.Default;
+    [Parameter] public EventCallback<ReplyVoice> VoiceChanged { get; set; }
+
+    private Task ChangeAsync(ReplyVoice voice) => VoiceChanged.InvokeAsync(voice);
 
     private static readonly IReadOnlyList<SegmentedOption<AgentVoicePreset>> Tones =
         [new(AgentVoicePreset.Warm, "Warm"), new(AgentVoicePreset.Professional, "Professional"), new(AgentVoicePreset.Upbeat, "Upbeat")];
@@ -50,8 +55,4 @@
         [new(AgentResponseLength.Concise, "Short"), new(AgentResponseLength.Balanced, "Balanced"), new(AgentResponseLength.Detailed, "Detailed")];
     private static readonly IReadOnlyList<SegmentedOption<AgentEmojiUsage>> Emojis =
         [new(AgentEmojiUsage.None, "None"), new(AgentEmojiUsage.Light, "A little"), new(AgentEmojiUsage.Expressive, "More")];
-
-    protected override void OnInitialized() => ReplyVoiceDemo.Changed += Refresh;
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
-    public void Dispose() => ReplyVoiceDemo.Changed -= Refresh;
 }
