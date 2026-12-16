@@ -42,11 +42,6 @@
 .conversation-timeline__date::before,
 .conversation-timeline__date::after { content: ""; flex: 1; height: var(--ds-hairline); background: var(--colors-surface-border); }
 
-/* React's notes heading: across the column, over an amber hairline. */
-.conversation-timeline__notes-heading { display: flex; gap: var(--spacing-sm); align-items: center; align-self: stretch; padding-bottom: var(--spacing-md); color: var(--colors-accent-yellow-text); border-bottom: var(--ds-hairline) solid var(--colors-accent-amber-muted); }
-.conversation-timeline__notes-heading > span { display: grid; gap: var(--spacing-2xs); }
-.conversation-timeline__notes-heading ::deep strong { color: var(--colors-text-secondary); }
-.conversation-timeline__notes-heading ::deep small { color: var(--colors-accent-yellow-solid); }
 
 /* The loading chat: on the thread's rail, from the top (designer, 9 December 2026), each ghost as wide
    as a bubble and with its pointed corner, so the chat that replaces it doesn't move. */

@@ -282,7 +282,7 @@
         }
         else if (ShowMic)
         {
-            <Button Variant="ButtonVariant.Secondary" Class="conversation-composer__round" aria-label="Record a voice message" title="Voice message"
+            <Button Class="conversation-composer__round" aria-label="Record a voice message" title="Voice message"
                     disabled="@(InputDisabled || _voiceStarting)" @onclick="StartVoiceAsync">
                 <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft>
             </Button>

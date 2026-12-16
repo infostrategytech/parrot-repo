@@ -7,11 +7,13 @@
 @inject ToastService Toasts
 @inject AgentGate AgentGate
 @inject IAiOperationsFeed Feed
-@inject IBusinessKnowledge Knowledge
 @inject IAgentCapabilities AgentCapabilities
-@inject Parrot.Web.Components.Pages.Dashboard.TeachAi.BusinessIntroState Intro
 @inject OmniReplySettings ReplySettings
-@inject Parrot.Web.Features.Auth.State.AuthState Auth
+@* The Knowledge page's sources, so the way to it shows wherever that page works (as Knowledge.razor picks them). *@
+@inject Parrot.Web.Features.Dashboard.Knowledge.IKnowledgeMemory KnowledgeMemory
+@inject Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory OmniKnowledge
+@inject Parrot.Web.Features.Dashboard.Knowledge.KnowledgePreview KnowledgePreview
+@inject AuthState Auth
 @using Parrot.Web.Features.Dashboard.AiAgents
 @using Parrot.Web.Components.Pages.Dashboard.TeachAi
 @implements IDisposable
@@ -45,17 +47,22 @@
         </header>
 
         @* The page's two views, drawn as every page's views are (Tasks, Products & Services, Team): the tray, small
-           labels, the count of agents (designer, 10 December 2026). Settings are the ones every agent shares. *@
-        @if (ShowSettings && !IsEmpty && !AiAgentsState.LoadFailed)
+           labels, the count of agents (designer, 10 December 2026). Settings are the ones every agent shares.
+           Until they can be kept, "Your agents" still sits here on its own, so the page looks the same everywhere and
+           Settings joins it later (designer, 16 December 2026). *@
+        @if (!IsEmpty && !AiAgentsState.LoadFailed)
         {
             <div class="operations-views">
                 <Tabs Label="Agents page" Variant="TabsVariant.Tray">
                     <Tab Selected="@(!_settingsTab)" Count="@(Loading ? null : AiAgentsState.Agents.Count.ToString())" OnClick="() => _settingsTab = false">
                         <Typography TextStyle="TextStyle.Small12Medium" As="span">Your agents</Typography>
                     </Tab>
-                    <Tab Selected="_settingsTab" OnClick="OpenSettingsTabAsync">
-                        <Typography TextStyle="TextStyle.Small12Medium" As="span">Settings</Typography>
-                    </Tab>
+                    @if (ShowSettings)
+                    {
+                        <Tab Selected="_settingsTab" OnClick="OpenSettingsTabAsync">
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span">Settings</Typography>
+                        </Tab>
+                    }
                 </Tabs>
             </div>
         }
@@ -185,7 +192,7 @@
 
             <section class="operations-agents" aria-labelledby="operations-agents-title">
                 @* With the page's tabs, the "Your agents" tab already names this. *@
-                <header class="@($"operations-section-head {(ShowSettings ? "sr-only" : null)}")">
+                <header class="operations-section-head sr-only">
                     <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="operations-agents-title">Your agents</Typography>
                 </header>
                 @* Sorting through them only helps once there are many. The page's own tabs (Your agents, Settings) sit
@@ -264,7 +271,7 @@
     // covered and missing is the Knowledge page's to say, not this card's (designer, 11 December 2026).
     private RenderFragment KnowledgeSummary => __builder =>
     {
-        if (Knowledge.Available && Intro.CanAdd)
+        if (KnowledgeReachable)
         {
             <div class="operations-knowledge-link">
             <RowButton Class="operations-knowledge" aria-label="@($"Business knowledge. {KnowledgeLine} Go to Knowledge.")" OnClick="@(() => Nav.NavigateTo(KnowledgeRoute))">
@@ -280,6 +287,12 @@
     };
 
     private const string KnowledgeRoute = "/dashboard/knowledge";
+
+    // Shown wherever the Knowledge page works and this person may open it (designer, 16 December 2026). It had
+    // waited on saving "Tell us about your business", which the real app never can, so it never showed there.
+    private bool KnowledgeReachable =>
+        (KnowledgeMemory.Available || OmniKnowledge.Enabled || KnowledgePreview.Enabled)
+        && Auth.CurrentUser?.Allows(AccessRules.Knowledge) == true;
 
     // Until the agents have been read once, the page shows the loading cards
     // rather than "No agents yet".

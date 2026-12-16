@@ -229,7 +229,7 @@
 .message-row .message-bubble ::deep .message-bubble__body { order: 1; padding: var(--spacing-sm) var(--spacing-md); color: inherit; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 /* Inside it: the quote first, then the media, then the words. */
 .message-row .message-bubble__content ::deep .ds-button.message-quote {
-  order: -2; width: auto; margin: var(--spacing-xs) var(--spacing-xs) 0; color: var(--bubble-ink); background: var(--bubble-inset); border: 0; border-radius: var(--radius-radius-md);
+  order: -2; width: auto; margin: var(--spacing-sm) var(--spacing-sm) 0; color: var(--bubble-ink); background: var(--bubble-inset); border: 0; border-radius: var(--radius-radius-md);
 }
 .message-row .message-bubble__content ::deep .ds-button.message-quote:hover:not(:disabled) { background: var(--bubble-inset); }
 .message-row .message-bubble.is-human .message-bubble__content ::deep .ds-button.message-quote :is(strong, .message-quote__text > span, .message-quote__glyph) { color: var(--bubble-ink); }
@@ -237,6 +237,18 @@
 .message-row .message-bubble__content ::deep .message-media { width: var(--ds-bubble-media); margin: 0; border: 0; border-radius: var(--radius-radius-md); }
 .message-row .message-bubble__content ::deep .message-media.is-sticker { width: var(--ds-message-sticker); }
 .message-row .message-bubble__content ::deep .message-image { order: -1; width: var(--ds-bubble-media); max-width: none; margin: var(--spacing-xs) var(--spacing-xs) 0; border: 0; border-radius: var(--radius-radius-md); }
+/* The quote's room is even all round (designer, 14 December 2026): the same gap to the bubble's edges as to the
+   words or the photo under it. */
+.message-row .message-bubble__box.has-media ::deep .ds-button.message-quote { margin-bottom: var(--spacing-sm); }
+/* A photo with words or a quote is edge to edge in its bubble, as WhatsApp's (designer, 14 December 2026): no frame of
+   the bubble's colour round it. Its top corners follow the bubble's (kept as --bubble-corner-tl / -tr) when nothing
+   sits above it; where a quote or the words meet it, it's square. */
+.message-row .message-bubble__box {
+  --bubble-corner-tl: var(--ds-bubble-radius);
+  --bubble-corner-tr: var(--ds-bubble-radius);
+}
+.message-row .message-bubble__box:not(.is-media-only) ::deep .message-image { margin: 0; border-radius: 0; }
+.message-row .message-bubble__box:not(.is-media-only, :has(.message-quote)) ::deep .message-image { border-radius: var(--bubble-corner-tl) var(--bubble-corner-tr) 0 0; }
 /* A run: the face and name once, the messages close together. */
 .message-row .message-bubble.is-continued .message-bubble__who { visibility: hidden; }
 .message-row .message-bubble.is-continued .message-bubble__content > header { display: none; }
@@ -266,13 +278,21 @@
 }
 .message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box::before { right: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scaleY(-1); }
 .message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box::before { left: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scale(-1, -1); }
-.message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box { border-top-left-radius: 0; }
-.message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box { border-top-right-radius: 0; }
+.message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box { --bubble-corner-tl: 0; border-top-left-radius: 0; }
+.message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box { --bubble-corner-tr: 0; border-top-right-radius: 0; }
 .message-row .message-bubble__meta { position: absolute; right: var(--spacing-sm); bottom: var(--spacing-xs); order: 2; display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--bubble-meta); white-space: nowrap; pointer-events: none; }
 /* The last line keeps room for it, so a short message has its time beside the words, as WhatsApp does. */
 .message-row .message-bubble__box.has-text.has-meta ::deep .message-bubble__body::after { display: inline-block; width: var(--ds-bubble-meta-space); content: ""; }
 /* No words: the time on its own line at the foot; over a photo, on a dark pill. */
 .message-row .message-bubble__box:not(.has-text) .message-bubble__meta { position: static; justify-self: end; padding: 0 var(--spacing-sm) var(--spacing-xs); }
+/* A voice note alone: the time and tick share the line under the bars with its length, ending in line with the bars
+   at rest (the note's inset and padding), as WhatsApp's (designer, 14 December 2026). */
+.message-row .message-bubble__box:not(.has-text):has(.ds-voice-note.is-fill) .message-bubble__meta {
+  position: absolute;
+  right: calc(var(--spacing-xs) + var(--spacing-md));
+  bottom: var(--spacing-sm);
+  padding: 0;
+}
 .message-row .message-bubble__box.is-media-only .message-bubble__meta { position: absolute; right: var(--spacing-sm); bottom: var(--spacing-sm); padding: var(--spacing-2xs) var(--spacing-xs); color: var(--colors-text-inverse); background: var(--colors-surface-overlay); border-radius: var(--radius-radius-full); }
 @media (prefers-reduced-motion: reduce) {
   .message-row .message-bubble__box { transition: none; }
@@ -284,9 +304,9 @@
 .message-row .message-bubble { gap: calc(var(--spacing-sm) + var(--ds-bubble-tail)); }
 /* A run reads as one, as Telegram draws it (designer, 9 December 2026): the sender's side tightens where its bubbles
    meet; the far side stays round; the point stays at the top of the first. */
-.message-row .message-bubble.is-inbound.is-continued .message-bubble__box { border-top-left-radius: var(--radius-radius-sm); }
+.message-row .message-bubble.is-inbound.is-continued .message-bubble__box { --bubble-corner-tl: var(--radius-radius-sm); border-top-left-radius: var(--radius-radius-sm); }
 .message-row .message-bubble.is-inbound:not(.is-group-end) .message-bubble__box { border-bottom-left-radius: var(--radius-radius-sm); }
-.message-row .message-bubble.is-outbound.is-continued .message-bubble__box { border-top-right-radius: var(--radius-radius-sm); }
+.message-row .message-bubble.is-outbound.is-continued .message-bubble__box { --bubble-corner-tr: var(--radius-radius-sm); border-top-right-radius: var(--radius-radius-sm); }
 .message-row .message-bubble.is-outbound:not(.is-group-end) .message-bubble__box { border-bottom-right-radius: var(--radius-radius-sm); }
 /* Read: the two ticks turn blue, as WhatsApp's do (designer, 9 December 2026: one tick sent, two delivered, two blue
    read). On our own teal bubble a pale blue, so it still shows against it. */
@@ -331,3 +351,8 @@
   0%, 60%, 100% { opacity: 0.3; }
   30% { opacity: 1; }
 }
+/* A bubble that starts with an edge-to-edge photo has no point (designer, 14 December 2026: the point stuck out beside
+   the photo's corner), as a photo on its own: that corner rounds and the photo follows it. */
+.message-row .message-bubble:not(.is-continued) .message-bubble__box:not(.is-media-only, :has(.message-quote)):has(.message-image, .message-files > .message-media:not(.is-sticker), .message-files > .message-video, .message-files > .message-pending--image)::before { display: none; }
+.message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box:not(.is-media-only, :has(.message-quote)):has(.message-image, .message-files > .message-media:not(.is-sticker), .message-files > .message-video, .message-files > .message-pending--image) { --bubble-corner-tl: var(--ds-bubble-radius); border-top-left-radius: var(--ds-bubble-radius); }
+.message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box:not(.is-media-only, :has(.message-quote)):has(.message-image, .message-files > .message-media:not(.is-sticker), .message-files > .message-video, .message-files > .message-pending--image) { --bubble-corner-tr: var(--ds-bubble-radius); border-top-right-radius: var(--ds-bubble-radius); }
