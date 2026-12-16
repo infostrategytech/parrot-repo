@@ -123,6 +123,21 @@ public static class NotificationPush
     /// <summary>Repeats of one type share a key, so the phone shows one notification and updates its count.</summary>
     public static string GroupKey(NotificationType type) => NotificationCatalogue.Find(type)?.Key ?? "update";
 
+    /// <summary>The data a push is sent as: what <see cref="Read"/> reads back. Keys with nothing to say are left out.</summary>
+    public static Dictionary<string, string> Data(PushPayload push)
+    {
+        Dictionary<string, string> data = new()
+        {
+            [PushPayloadKeys.Channel] = Channel(push.Channel).Id,
+            [PushPayloadKeys.Group] = push.GroupKey,
+            [PushPayloadKeys.Title] = push.Title,
+            [PushPayloadKeys.Count] = Math.Max(1, push.Count).ToString(CultureInfo.InvariantCulture),
+        };
+        if (!string.IsNullOrWhiteSpace(push.Link)) data[PushPayloadKeys.Link] = push.Link;
+        if (!string.IsNullOrWhiteSpace(push.Detail)) data[PushPayloadKeys.Detail] = push.Detail;
+        return data;
+    }
+
     /// <summary>
     /// What a push from the API carries, read from its data. The API sends data-only Firebase messages, so the phone
     /// shows each one itself, on its channel, stacked by group and opening its page, whether yára is open or not.

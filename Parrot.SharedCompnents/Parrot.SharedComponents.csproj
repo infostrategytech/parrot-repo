@@ -79,4 +79,8 @@
     <Exec Command="node design-system/tools/verify-figma-tokens.mjs" WorkingDirectory="$(RepoRoot)" />
   </Target>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Parrot.Notifications\Parrot.Notifications.csproj" />
+  </ItemGroup>
+
 </Project>

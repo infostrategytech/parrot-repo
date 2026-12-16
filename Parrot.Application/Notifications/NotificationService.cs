@@ -1,0 +1,138 @@
+using Microsoft.Extensions.Logging;
+using Parrot.Application.Auth;
+using Parrot.Domain.Entities;
+using Parrot.Web.Features.Notifications;
+using Parrot.Web.Features.Settings;
+
+namespace Parrot.Application.Notifications;
+
+/// <summary>
+/// Sends notifications: keeps one per person for the bell, tells their open pages the bell changed, and pushes it to
+/// their phones when it's a type that reaches a phone (<see cref="NotificationPush.Rules"/>). The bell is what counts:
+/// a page or push that doesn't arrive is caught up on the next read, so only keeping it can fail the call.
+/// </summary>
+public sealed class NotificationService(
+    INotificationRepository notifications,
+    IAuthSessionRepository sessions,
+    IPushSender push,
+    INotificationLive live,
+    TimeProvider clock,
+    ILogger<NotificationService> logger)
+{
+    public const int DefaultTake = 50;
+    public const int MaxTake = 200;
+
+    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>Tells each recipient (once each, however often named). The people it was new for.</summary>
+    public async Task<IReadOnlyList<string>> NotifyAsync(Notice notice, IEnumerable<string> recipients, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(notice.WorkspaceId);
+        DateTime now = Now;
+        string text = string.IsNullOrWhiteSpace(notice.Text) ? NotificationPush.Headline(notice.Type) : notice.Text.Trim();
+        List<string> told = [];
+        foreach (string userId in recipients.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
+        {
+            UserNotification kept = new()
+            {
+                WorkspaceId = notice.WorkspaceId,
+                UserId = userId,
+                Type = notice.Type.ToString(),
+                Group = notice.Group.ToString(),
+                Kind = notice.Kind.ToString(),
+                Mark = notice.Mark.ToString(),
+                Text = text,
+                Detail = Clean(notice.Detail),
+                Place = notice.Place,
+                Href = notice.Href,
+                SubjectId = notice.SubjectId,
+                DedupeKey = notice.DedupeKey,
+                AgentId = notice.AgentId,
+                AgentName = notice.AgentName,
+                CreatedAt = now,
+            };
+            if (await notifications.AddAsync(kept, ct)) told.Add(userId);
+        }
+
+        if (told.Count == 0) return told;
+        await TellPagesAsync(notice.WorkspaceId, told, ct);
+        foreach (string userId in told) await PushAsync(notice, userId, ct);
+        return told;
+    }
+
+    public async Task<IReadOnlyList<NotificationResponse>> ListAsync(string userId, string workspaceId, int? take, CancellationToken ct = default)
+    {
+        int n = Math.Clamp(take ?? DefaultTake, 1, MaxTake);
+        IReadOnlyList<UserNotification> found = await notifications.ListAsync(userId, workspaceId, n, ct);
+        return found.Select(NotificationResponse.From).ToList();
+    }
+
+    public async Task<UnreadNotificationsResponse> UnreadAsync(string userId, string workspaceId, CancellationToken ct = default) =>
+        new(await notifications.CountUnreadAsync(userId, workspaceId, null, ct));
+
+    /// <summary>Marks one read, or with null all of them. False when that one isn't theirs (or is gone).</summary>
+    public async Task<bool> MarkReadAsync(string userId, string workspaceId, Guid? id, CancellationToken ct = default)
+    {
+        int changed = await notifications.MarkReadAsync(userId, workspaceId, id, Now, ct);
+        if (changed > 0) await TellPagesAsync(workspaceId, [userId], ct);
+        // Marking one already read is fine; only one that isn't there is not.
+        return changed > 0 || id is not { } one || await notifications.ExistsAsync(userId, workspaceId, one, ct);
+    }
+
+    /// <summary>
+    /// What an action was about has been done, wherever it was done (the question answered, the task finished): its
+    /// open actions are marked done for everyone who had them.
+    /// </summary>
+    public async Task ResolveAsync(string workspaceId, NotificationType type, string subjectId, NotificationResolution resolution,
+        string? note = null, CancellationToken ct = default)
+    {
+        IReadOnlyList<string> people = await notifications.ResolveAsync(workspaceId, type.ToString(), subjectId, resolution.ToString(), Clean(note), Now, ct);
+        if (people.Count > 0) await TellPagesAsync(workspaceId, people, ct);
+    }
+
+    private async Task TellPagesAsync(string workspaceId, IReadOnlyCollection<string> userIds, CancellationToken ct)
+    {
+        try
+        {
+            await live.ChangedAsync(workspaceId, userIds, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "notifications.live_failed Workspace={WorkspaceId}; pages catch up on their next read", workspaceId);
+        }
+    }
+
+    private async Task PushAsync(Notice notice, string userId, CancellationToken ct)
+    {
+        // Stored per-person choices aren't kept yet: everyone has the defaults (Important for every group).
+        if (!push.Configured || NotificationPush.Rule(notice.Type) is not { } rule || !NotificationPush.Allows(notice.Type, NotificationSettings.Defaults)) return;
+        try
+        {
+            IReadOnlyList<string> tokens = await sessions.ListPushTokensAsync(userId, notice.WorkspaceId, Now, ct);
+            if (tokens.Count == 0) return;
+            int waiting = Math.Max(1, await notifications.CountUnreadAsync(userId, notice.WorkspaceId, notice.Type.ToString(), ct));
+            PushPayload payload = new(rule.Channel, NotificationPush.GroupKey(notice.Type), NotificationPush.Headline(notice.Type, waiting),
+                notice.Href, waiting, Clean(notice.Detail));
+            IReadOnlyList<string> dead = await push.SendAsync(tokens, payload, ct);
+            foreach (string token in dead) await sessions.ForgetPushTokenAsync(token, Now, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "notifications.push_failed Type={Type} Workspace={WorkspaceId}; it's in the bell", notice.Type, notice.WorkspaceId);
+        }
+    }
+
+    /// <summary>The detail and notes are one line on a lock screen: trimmed, and kept short.</summary>
+    private static string? Clean(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        string line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= UserNotificationLimits.Detail ? line : line[..(UserNotificationLimits.Detail - 1)] + "…";
+    }
+}
+
+/// <summary>The longest each text of a notification is kept.</summary>
+public static class UserNotificationLimits
+{
+    public const int Type = 64, Text = 300, Detail = 300, Place = 64, Href = 512, SubjectId = 128, DedupeKey = 200, AgentId = 128, AgentName = 200;
+}

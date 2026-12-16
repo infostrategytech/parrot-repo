@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Parrot.Application.Models;
+using Parrot.Application.Notifications;
 using Parrot.Domain.Entities;
 using Parrot.Domain.Enums;
 
@@ -36,9 +37,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
 
     /// <summary>The unique index on AuthSessions.PushToken, named so a clash on it can be told apart.</summary>
     public const string PushTokenUniqueConstraint = "UQ_AuthSessions_PushToken";
+    public const string NotificationDedupeConstraint = "UQ_UserNotifications_Dedupe";
     public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<WorkspacePaymentSettings> WorkspacePaymentSettings => Set<WorkspacePaymentSettings>();
@@ -376,6 +379,33 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(s => s.RefreshTokenHash).IsUnique().HasDatabaseName("UQ_AuthSessions_RefreshTokenHash");
             entity.HasIndex(s => s.PreviousTokenHash).HasDatabaseName("IX_AuthSessions_PreviousTokenHash");
             entity.HasIndex(s => new { s.UserId, s.RevokedAt }).HasDatabaseName("IX_AuthSessions_User");
+        });
+
+        // The bell: one notification per person per workspace. Type, group, kind and mark are kept by name; one event
+        // notifies a person once (DedupeKey, unique per person where given).
+        builder.Entity<UserNotification>(entity =>
+        {
+            entity.HasKey(n => n.Id);
+            entity.Property(n => n.WorkspaceId).HasMaxLength(450).IsRequired();
+            entity.Property(n => n.UserId).HasMaxLength(450).IsRequired();
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(n => n.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(n => n.Type).HasMaxLength(UserNotificationLimits.Type).IsRequired();
+            entity.Property(n => n.Group).HasMaxLength(32).IsRequired();
+            entity.Property(n => n.Kind).HasMaxLength(16).IsRequired();
+            entity.Property(n => n.Mark).HasMaxLength(32).IsRequired();
+            entity.Property(n => n.Text).HasMaxLength(UserNotificationLimits.Text).IsRequired();
+            entity.Property(n => n.Detail).HasMaxLength(UserNotificationLimits.Detail);
+            entity.Property(n => n.Place).HasMaxLength(UserNotificationLimits.Place).IsRequired();
+            entity.Property(n => n.Href).HasMaxLength(UserNotificationLimits.Href);
+            entity.Property(n => n.SubjectId).HasMaxLength(UserNotificationLimits.SubjectId);
+            entity.Property(n => n.DedupeKey).HasMaxLength(UserNotificationLimits.DedupeKey);
+            entity.Property(n => n.AgentId).HasMaxLength(UserNotificationLimits.AgentId);
+            entity.Property(n => n.AgentName).HasMaxLength(UserNotificationLimits.AgentName);
+            entity.Property(n => n.Resolution).HasMaxLength(32);
+            entity.Property(n => n.ResolvedNote).HasMaxLength(UserNotificationLimits.Detail);
+            entity.HasIndex(n => new { n.UserId, n.WorkspaceId, n.CreatedAt }).HasDatabaseName("IX_UserNotifications_Feed");
+            entity.HasIndex(n => new { n.WorkspaceId, n.Type, n.SubjectId }).HasDatabaseName("IX_UserNotifications_Subject");
+            entity.HasIndex(n => new { n.UserId, n.DedupeKey }).IsUnique().HasDatabaseName(NotificationDedupeConstraint);
         });
 
         // Phones with fingerprint log-in on (TrustedDevices). Found by id; the secret is kept only as a hash.

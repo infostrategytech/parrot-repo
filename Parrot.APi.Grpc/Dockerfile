@@ -12,6 +12,7 @@ COPY ["Directory.Build.props", "."]
 COPY ["Parrot.APi.Grpc/Parrot.APi.Grpc.csproj", "Parrot.APi.Grpc/"]
 COPY ["Parrot.Application/Parrot.Application.csproj", "Parrot.Application/"]
 COPY ["Parrot.Domain/Parrot.Domain.csproj", "Parrot.Domain/"]
+COPY ["Parrot.Notifications/Parrot.Notifications.csproj", "Parrot.Notifications/"]
 COPY ["Parrot.Infrastructure/Parrot.Infrastructure.csproj", "Parrot.Infrastructure/"]
 COPY ["Parrot.Grpc.Contracts/Parrot.Grpc.Contracts.csproj", "Parrot.Grpc.Contracts/"]
 RUN dotnet restore "Parrot.APi.Grpc/Parrot.APi.Grpc.csproj"

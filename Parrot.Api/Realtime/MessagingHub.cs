@@ -44,6 +44,10 @@ public sealed class MessagingHub(
     /// <summary>The client method a question about a task is pushed to when it's asked, answered or closed.</summary>
     public const string TaskQuestionChangedMethod = "taskQuestionChanged";
 
+    /// <summary>The client method told a person's notifications changed (one added, read or done): the bell reads again.
+    /// It carries nothing.</summary>
+    public const string NotificationsChangedMethod = "notificationsChanged";
+
     public override async Task OnConnectedAsync()
     {
         if (!await StillAllowedAsync()) return;
