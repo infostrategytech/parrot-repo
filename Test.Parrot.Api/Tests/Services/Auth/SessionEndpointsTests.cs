@@ -142,4 +142,99 @@ public sealed class SessionEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(HttpMethod.Get, "api/auth/sessions", Token("user-1", other1.Id))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(HttpMethod.Get, "api/auth/sessions", Token("user-1", other2.Id))).StatusCode);
     }
+
+    private Task<HttpResponseMessage> PushTokenAsync(string token, string? pushToken)
+    {
+        HttpRequestMessage request = new(HttpMethod.Put, "api/auth/push-token") { Content = JsonContent.Create(new { token = pushToken }) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return _http.SendAsync(request);
+    }
+
+    private const string Fcm = "dGhpcy1pcy1hLXBob25l:APA91bH-example_token";
+
+    [Fact]
+    public async Task A_phones_push_token_is_kept_on_its_session_until_push_is_turned_off()
+    {
+        (AuthSession phone, _) = await _sessions.StartAsync("user-1", "ws-1");
+        string token = Token("user-1", phone.Id);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PushTokenAsync(token, Fcm)).StatusCode);
+        Assert.Equal([Fcm], await _sessions.PushTokensAsync("user-1", "ws-1"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(HttpMethod.Delete, "api/auth/push-token", token)).StatusCode);
+        Assert.Empty(await _sessions.PushTokensAsync("user-1", "ws-1"));
+        // Already off is fine.
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(HttpMethod.Delete, "api/auth/push-token", token)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Signing_out_stops_push_to_that_phone()
+    {
+        (AuthSession phone, _) = await _sessions.StartAsync("user-1", "ws-1");
+        string token = Token("user-1", phone.Id);
+        await PushTokenAsync(token, Fcm);
+
+        await SendAsync(HttpMethod.Post, "api/auth/logout", token);
+
+        Assert.Empty(await _sessions.PushTokensAsync("user-1", "ws-1"));
+    }
+
+    [Fact]
+    public async Task The_same_phone_signed_in_as_someone_else_moves_its_push_to_them()
+    {
+        (AuthSession first, _) = await _sessions.StartAsync("user-1", "ws-1");
+        (AuthSession second, _) = await _sessions.StartAsync("user-2", "ws-2");
+        await PushTokenAsync(Token("user-1", first.Id), Fcm);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await PushTokenAsync(Token("user-2", second.Id), Fcm)).StatusCode);
+
+        Assert.Empty(await _sessions.PushTokensAsync("user-1", "ws-1"));
+        Assert.Equal([Fcm], await _sessions.PushTokensAsync("user-2", "ws-2"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("has a space")]
+    public async Task A_token_that_isnt_one_is_refused(string? pushToken)
+    {
+        (AuthSession phone, _) = await _sessions.StartAsync("user-1", "ws-1");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await PushTokenAsync(Token("user-1", phone.Id), pushToken)).StatusCode);
+        Assert.Empty(await _sessions.PushTokensAsync("user-1", "ws-1"));
+    }
+
+    [Fact]
+    public async Task A_token_too_long_is_refused() =>
+        await A_token_that_isnt_one_is_refused(new string('a', AuthSessions.PushTokenMax + 1));
+
+    [Fact]
+    public async Task Push_goes_to_the_phones_working_in_that_workspace_and_follows_a_switch()
+    {
+        (AuthSession phone, _) = await _sessions.StartAsync("user-1", "ws-1");
+        (AuthSession tablet, _) = await _sessions.StartAsync("user-1", "ws-2");
+        await PushTokenAsync(Token("user-1", phone.Id), Fcm);
+        await PushTokenAsync(Token("user-1", tablet.Id), "tablet-token");
+
+        Assert.Equal([Fcm], await _sessions.PushTokensAsync("user-1", "ws-1"));
+        Assert.Equal(["tablet-token"], await _sessions.PushTokensAsync("user-1", "ws-2"));
+
+        // The phone switches to ws-2: its push is ws-2's now.
+        await _sessions.MoveAsync(phone.Id, "ws-2");
+        Assert.Empty(await _sessions.PushTokensAsync("user-1", "ws-1"));
+        Assert.Equal(2, (await _sessions.PushTokensAsync("user-1", "ws-2")).Count);
+    }
+
+    [Fact]
+    public async Task A_token_Firebase_says_is_gone_stops_getting_push_but_the_phone_stays_signed_in()
+    {
+        (AuthSession phone, _) = await _sessions.StartAsync("user-1", "ws-1");
+        string token = Token("user-1", phone.Id);
+        await PushTokenAsync(token, Fcm);
+
+        await _sessions.ForgetPushTokenAsync(Fcm);
+
+        Assert.Empty(await _sessions.PushTokensAsync("user-1", "ws-1"));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Get, "api/auth/sessions", token)).StatusCode);
+    }
 }

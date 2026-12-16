@@ -56,6 +56,29 @@ public sealed class FakeAuthSessionRepository : IAuthSessionRepository
         return Task.FromResult<IReadOnlyList<Guid>>([.. open.Select(s => s.Id)]);
     }
 
+    public Task<bool> SetPushTokenAsync(string userId, Guid id, string? token, DateTime now, CancellationToken ct = default)
+    {
+        if (token is not null)
+        {
+            foreach (AuthSession other in Sessions.Where(s => s.PushToken == token && s.Id != id)) (other.PushToken, other.PushTokenUpdatedAt) = (null, now);
+        }
+
+        AuthSession? session = Sessions.FirstOrDefault(s => s.Id == id && s.UserId == userId && s.IsActive(now));
+        if (session is null) return Task.FromResult(false);
+        (session.PushToken, session.PushTokenUpdatedAt) = (token, now);
+        return Task.FromResult(true);
+    }
+
+    public Task<IReadOnlyList<string>> ListPushTokensAsync(string userId, string workspaceId, DateTime now, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<string>>([.. Sessions.Where(s => s.UserId == userId && s.WorkspaceId == workspaceId && s.IsActive(now) && s.PushToken != null)
+            .Select(s => s.PushToken!).Distinct()]);
+
+    public Task ForgetPushTokenAsync(string token, DateTime now, CancellationToken ct = default)
+    {
+        foreach (AuthSession session in Sessions.Where(s => s.PushToken == token)) (session.PushToken, session.PushTokenUpdatedAt) = (null, now);
+        return Task.CompletedTask;
+    }
+
     public Task<IReadOnlyList<AuthSession>> ListActiveAsync(string userId, DateTime now, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<AuthSession>>([.. Sessions.Where(s => s.UserId == userId && s.IsActive(now)).OrderByDescending(s => s.LastUsedAt).Select(s => Copy(s)!)]);
 
@@ -64,6 +87,7 @@ public sealed class FakeAuthSessionRepository : IAuthSessionRepository
         Id = s.Id, UserId = s.UserId, WorkspaceId = s.WorkspaceId, Client = s.Client, DeviceName = s.DeviceName, IpAddress = s.IpAddress,
         RefreshTokenHash = s.RefreshTokenHash, PreviousTokenHash = s.PreviousTokenHash, RotatedAt = s.RotatedAt, CreatedAt = s.CreatedAt,
         LastUsedAt = s.LastUsedAt, ExpiresAt = s.ExpiresAt, RevokedAt = s.RevokedAt, RevokedReason = s.RevokedReason,
+        PushToken = s.PushToken, PushTokenUpdatedAt = s.PushTokenUpdatedAt,
     };
 }
 

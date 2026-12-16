@@ -435,6 +435,13 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("PushToken")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<DateTime?>("PushTokenUpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("RefreshTokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -464,6 +471,10 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.HasIndex("PreviousTokenHash")
                         .HasDatabaseName("IX_AuthSessions_PreviousTokenHash");
+
+                    b.HasIndex("PushToken")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_AuthSessions_PushToken");
 
                     b.HasIndex("RefreshTokenHash")
                         .IsUnique()

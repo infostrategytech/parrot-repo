@@ -45,5 +45,14 @@ public class AuthSession
     /// <summary>signed_out, revoked, others_revoked, password_changed, password_reset, reused, locked.</summary>
     public string? RevokedReason { get; set; }
 
+    /// <summary>
+    /// The phone's Firebase push token, while push is on there: the API sends this session's person their
+    /// notifications through it. Ends with the session, so a signed-out phone gets nothing more.
+    /// </summary>
+    public string? PushToken { get; set; }
+
+    /// <summary>When <see cref="PushToken"/> was last set.</summary>
+    public DateTime? PushTokenUpdatedAt { get; set; }
+
     public bool IsActive(DateTime now) => RevokedAt is null && ExpiresAt > now;
 }

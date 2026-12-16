@@ -117,6 +117,36 @@ public sealed class AuthSessions(
 
     public Task<IReadOnlyList<AuthSession>> ListAsync(string userId) => sessions.ListActiveAsync(userId, Now);
 
+    /// <summary>The longest push token taken: Firebase's are about 160 characters.</summary>
+    public const int PushTokenMax = 512;
+
+    /// <summary>
+    /// Where this session's person gets push: the phone's token, or null to stop. A token that's blank, too long or has
+    /// spaces in it is refused. False when the session has ended or isn't theirs.
+    /// </summary>
+    public Task<bool> SetPushTokenAsync(string userId, Guid id, string? token)
+    {
+        if (token is not null && (token.Length is 0 or > PushTokenMax || token.Any(char.IsWhiteSpace)))
+        {
+            throw new ValidationException("That push token isn't one Firebase gives.");
+        }
+
+        return sessions.SetPushTokenAsync(userId, id, token, Now);
+    }
+
+    /// <summary>
+    /// Where the person's push about <paramref name="workspaceId"/> goes: each of their signed-in phones with push on
+    /// that is working in that workspace now. One switched to another workspace gets that one's push instead, so a
+    /// tapped notification always opens in the workspace it's about.
+    /// </summary>
+    public Task<IReadOnlyList<string>> PushTokensAsync(string userId, string workspaceId) => sessions.ListPushTokensAsync(userId, workspaceId, Now);
+
+    /// <summary>
+    /// Firebase answered that a token no longer reaches a phone (UNREGISTERED: the app was removed, or its data
+    /// cleared): it's taken off its session, so nothing more is sent to it. The session itself stays signed in.
+    /// </summary>
+    public Task ForgetPushTokenAsync(string token) => sessions.ForgetPushTokenAsync(token, Now);
+
     public async Task<bool> RevokeAsync(string userId, Guid id, string reason)
     {
         bool revoked = await sessions.RevokeAsync(userId, id, reason, Now);

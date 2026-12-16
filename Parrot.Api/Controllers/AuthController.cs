@@ -218,6 +218,49 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [AllowWithoutWorkspace]
+    [HttpPut("push-token")]
+    [EndpointSummary("Send this phone's notifications to its push token")]
+    [EndpointDescription("Keeps the phone's Firebase push token on the session making this request, so its person's notifications reach that phone. Sent again whenever Firebase gives the phone a new token. Signing out, or the session ending, stops it. A token already on another session moves to this one. A token that isn't one Firebase gives is a 400; a session from before sessions had ids, or one that has ended, is a 404.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetPushTokenAsync([FromBody] PushTokenRequest request, [FromServices] AuthSessions sessions)
+    {
+        string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
+        if (string.IsNullOrWhiteSpace(request.Token))
+        {
+            throw new ValidationException("Send the phone's push token.");
+        }
+
+        if (User.SessionId() is not { } id || !await sessions.SetPushTokenAsync(userId, id, request.Token.Trim()))
+        {
+            throw new NotFoundException("This sign-in can't get notifications. Sign in again.");
+        }
+
+        return NoContent();
+    }
+
+    [Authorize]
+    [AllowWithoutWorkspace]
+    [HttpDelete("push-token")]
+    [EndpointSummary("Stop push to this phone")]
+    [EndpointDescription("Takes the push token off the session making this request: push is turned off on that phone. Its notifications still wait in the bell. Already off is fine.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> ClearPushTokenAsync([FromServices] AuthSessions sessions)
+    {
+        string userId = User.UserId() ?? throw new UnauthorizedException("Sign in to continue.");
+        if (User.SessionId() is { } id)
+        {
+            await sessions.SetPushTokenAsync(userId, id, null);
+        }
+
+        return NoContent();
+    }
+
+    [Authorize]
+    [AllowWithoutWorkspace]
     [HttpPost("sessions/sign-out-others")]
     [EndpointSummary("Sign out every other device")]
     [EndpointDescription("Ends every session of the account but the one making this request. Answers with how many were ended.")]

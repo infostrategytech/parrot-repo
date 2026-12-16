@@ -25,6 +25,21 @@ public interface IAuthSessionRepository
     /// <summary>Revokes every active session of the person's but <paramref name="keep"/>. The ones it revoked.</summary>
     Task<IReadOnlyList<Guid>> RevokeAllAsync(string userId, Guid? keep, string reason, DateTime now, CancellationToken ct = default);
 
+    /// <summary>
+    /// Sets (or, with null, clears) the push token of one of the person's active sessions. The same token is taken off
+    /// any other session first: one phone is one session. False when the session isn't theirs or has ended.
+    /// </summary>
+    Task<bool> SetPushTokenAsync(string userId, Guid id, string? token, DateTime now, CancellationToken ct = default);
+
+    /// <summary>
+    /// The push tokens of the person's active sessions working in <paramref name="workspaceId"/> now: where that
+    /// workspace's notifications for them go. A phone switched to another workspace gets that one's instead.
+    /// </summary>
+    Task<IReadOnlyList<string>> ListPushTokensAsync(string userId, string workspaceId, DateTime now, CancellationToken ct = default);
+
+    /// <summary>Takes a token off whichever session has it: Firebase said it no longer reaches a phone (the app was removed).</summary>
+    Task ForgetPushTokenAsync(string token, DateTime now, CancellationToken ct = default);
+
     /// <summary>The person's active sessions, most recently used first.</summary>
     Task<IReadOnlyList<AuthSession>> ListActiveAsync(string userId, DateTime now, CancellationToken ct = default);
 }

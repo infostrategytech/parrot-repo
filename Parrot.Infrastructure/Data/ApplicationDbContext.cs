@@ -36,6 +36,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+
+    /// <summary>The unique index on AuthSessions.PushToken, named so a clash on it can be told apart.</summary>
+    public const string PushTokenUniqueConstraint = "UQ_AuthSessions_PushToken";
     public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<WorkspacePaymentSettings> WorkspacePaymentSettings => Set<WorkspacePaymentSettings>();
@@ -367,6 +370,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(s => s.RefreshTokenHash).HasMaxLength(64).IsRequired();
             entity.Property(s => s.PreviousTokenHash).HasMaxLength(64);
             entity.Property(s => s.RevokedReason).HasMaxLength(32);
+            entity.Property(s => s.PushToken).HasMaxLength(512);
+            // One phone is one session: a push token is on one session at most (sessions without one don't clash).
+            entity.HasIndex(s => s.PushToken).IsUnique().HasDatabaseName(PushTokenUniqueConstraint);
             entity.HasIndex(s => s.RefreshTokenHash).IsUnique().HasDatabaseName("UQ_AuthSessions_RefreshTokenHash");
             entity.HasIndex(s => s.PreviousTokenHash).HasDatabaseName("IX_AuthSessions_PreviousTokenHash");
             entity.HasIndex(s => new { s.UserId, s.RevokedAt }).HasDatabaseName("IX_AuthSessions_User");

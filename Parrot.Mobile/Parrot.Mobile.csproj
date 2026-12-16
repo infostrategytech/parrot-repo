@@ -33,7 +33,7 @@
         <ApplicationTitle>yára</ApplicationTitle>
 
         <!-- App Identifier -->
-        <ApplicationId>com.companyname.parrot.mobile</ApplicationId>
+        <ApplicationId>com.irecharge.parrot.mobile</ApplicationId>
 
         <!-- Versions -->
         <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
@@ -83,6 +83,16 @@
     <!-- The phone's fingerprint prompt (BiometricPrompt), for logging back in. 1.1.0.30 matches the AndroidX the app already uses. -->
     <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
         <PackageReference Include="Xamarin.AndroidX.Biometric" Version="1.1.0.30" />
+    </ItemGroup>
+
+    <!-- Push from the API (Firebase Cloud Messaging). google-services.json is the Firebase app for this ApplicationId;
+         the build reads it in place of Gradle's google-services plugin. -->
+    <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+        <PackageReference Include="Xamarin.Firebase.Messaging" Version="126.0.2" />
+        <!-- Firebase brings AndroidX Fragment 1.9, which holds what Fragment.Ktx 1.8 also did: the two must match, or the
+             build stops on classes defined twice. -->
+        <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
+        <GoogleServicesJson Include="Platforms\Android\google-services.json" />
     </ItemGroup>
 
     <ItemGroup>

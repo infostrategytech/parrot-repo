@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Parrot.Application.Auth;
 using Parrot.Domain.Entities;
 using Parrot.Infrastructure.Data;
@@ -70,6 +71,57 @@ public sealed class EfAuthSessionRepository(IDbContextFactory<ApplicationDbConte
 
         return ids;
     }
+
+    public async Task<bool> SetPushTokenAsync(string userId, Guid id, string? token, DateTime now, CancellationToken ct = default)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        // Two sessions setting the same token at once: the unique index refuses the later one, which takes it from the
+        // earlier and tries again. The last to set it has it.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (token is not null)
+                {
+                    await db.AuthSessions.Where(s => s.PushToken == token && s.Id != id)
+                        .ExecuteUpdateAsync(set => set.SetProperty(s => s.PushToken, (string?)null).SetProperty(s => s.PushTokenUpdatedAt, now), ct);
+                }
+
+                int changed = await db.AuthSessions
+                    .Where(s => s.Id == id && s.UserId == userId && s.RevokedAt == null && s.ExpiresAt > now)
+                    .ExecuteUpdateAsync(set => set.SetProperty(s => s.PushToken, token).SetProperty(s => s.PushTokenUpdatedAt, now), ct);
+                return changed == 1;
+            }
+            catch (Exception ex) when (attempt < 3 && IsPushTokenClash(ex))
+            {
+            }
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> ListPushTokensAsync(string userId, string workspaceId, DateTime now, CancellationToken ct = default)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.AuthSessions.AsNoTracking()
+            .Where(s => s.UserId == userId && s.WorkspaceId == workspaceId && s.RevokedAt == null && s.ExpiresAt > now && s.PushToken != null)
+            .Select(s => s.PushToken!)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
+    public async Task ForgetPushTokenAsync(string token, DateTime now, CancellationToken ct = default)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        await db.AuthSessions.Where(s => s.PushToken == token)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.PushToken, (string?)null).SetProperty(s => s.PushTokenUpdatedAt, now), ct);
+    }
+
+    // A bulk update reports the database's error as it is; a saved change wraps it.
+    private static bool IsPushTokenClash(Exception ex) =>
+        (ex as PostgresException ?? ex.InnerException as PostgresException) is
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: ApplicationDbContext.PushTokenUniqueConstraint,
+        };
 
     public async Task<IReadOnlyList<AuthSession>> ListActiveAsync(string userId, DateTime now, CancellationToken ct = default)
     {

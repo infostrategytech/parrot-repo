@@ -122,4 +122,37 @@ public static class NotificationPush
 
     /// <summary>Repeats of one type share a key, so the phone shows one notification and updates its count.</summary>
     public static string GroupKey(NotificationType type) => NotificationCatalogue.Find(type)?.Key ?? "update";
+
+    /// <summary>
+    /// What a push from the API carries, read from its data. The API sends data-only Firebase messages, so the phone
+    /// shows each one itself, on its channel, stacked by group and opening its page, whether yára is open or not.
+    /// Null when it has no headline: nothing to show.
+    /// </summary>
+    public static PushPayload? Read(IReadOnlyDictionary<string, string>? data)
+    {
+        if (data is null || !data.TryGetValue(PushPayloadKeys.Title, out var title) || string.IsNullOrWhiteSpace(title)) return null;
+        string? Text(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
+        // A channel this app doesn't know yet (a newer API) still shows, as something that needs the person.
+        var channel = Channels.FirstOrDefault(info => info.Id == Text(PushPayloadKeys.Channel))?.Channel ?? PushChannel.NeedsYou;
+        var count = int.TryParse(Text(PushPayloadKeys.Count), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : 1;
+        return new(channel, Text(PushPayloadKeys.Group) ?? "update", title.Trim(), Text(PushPayloadKeys.Link), count, Text(PushPayloadKeys.Detail));
+    }
+}
+
+/// <summary>
+/// One push, as the API sends it and the phone reads it (<see cref="NotificationPush.Read"/>). The keys are the data
+/// of a data-only Firebase message (<see cref="PushPayloadKeys"/>), every value a string.
+/// </summary>
+/// <param name="Channel">The phone's channel, sent as its id ("needs-you", "urgent-tasks", …).</param>
+/// <param name="GroupKey">Repeats share it: the phone shows one notification and updates its count.</param>
+/// <param name="Title">The headline: all a lock screen that hides sensitive content shows.</param>
+/// <param name="Link">The web page it's about ("/dashboard/tasks/T-1042"); the phone opens its own page for it.</param>
+/// <param name="Count">How many are waiting, for "4 tasks need your attention."</param>
+/// <param name="Detail">The bell's second line (the customer, the task, the amount). Never message text.</param>
+public sealed record PushPayload(PushChannel Channel, string GroupKey, string Title, string? Link, int Count = 1, string? Detail = null);
+
+/// <summary>The data keys of a push (<see cref="PushPayload"/>).</summary>
+public static class PushPayloadKeys
+{
+    public const string Channel = "channel", Group = "group", Title = "title", Link = "link", Count = "count", Detail = "detail";
 }

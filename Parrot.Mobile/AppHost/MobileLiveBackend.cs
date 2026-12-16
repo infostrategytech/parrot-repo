@@ -18,6 +18,8 @@ public static class MobileLiveBackend
     {
         services.AddSingleton<MobileApiSession>();
         services.AddSingleton<IMobileInboxRealtime, MobileInboxRealtime>();
+        // Push from the API: this phone's token goes to its session while push is on (started in MauiProgram).
+        services.AddSingleton(provider => new MobilePushRegistration(provider.GetRequiredService<MobileApiSession>(), new PlatformServices.NativeMobilePush()));
         services.AddScoped(provider =>
         {
             var api = provider.GetRequiredService<MobileApiSession>();
