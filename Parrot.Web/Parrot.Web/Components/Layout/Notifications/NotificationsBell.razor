@@ -18,7 +18,7 @@
                 </div>
             </header>
             @if (!Feed.Available)
-            { <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiNotification3Fill" Title="Notifications are on the way" Description="Agent questions, assigned tasks and important updates will show here." /> }
+            { <EmptyState Size="EmptyStateSize.Panel" Subject="EmptyStateSubject.Notifications" Glyph="IconName.RiNotification3Fill" Title="Notifications are on the way" Description="Agent questions, assigned tasks and important updates will show here." /> }
             else
             {
                 <Tabs Variant="TabsVariant.Tray" Label="Which notifications" Fill Class="notifications__tabs">
@@ -29,7 +29,7 @@
                     @if (_error is not null) { <InlineError Message="@_error"><Action><Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ReloadAsync">Try again</Button></Action></InlineError> }
                     @if (_loading && _cards.Count == 0) { <Skeleton Shape="SkeletonShape.Line" /> }
                     else if (Shown.Count == 0 && _error is null)
-                    { <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiCheckboxCircleFill" Title="@(_everything ? "No notifications yet" : "Nothing needs you")" Description="@(_everything ? "Agent questions, tasks and important outcomes will show here." : "You're all caught up.")" /> }
+                    { <EmptyState Size="EmptyStateSize.Panel" Subject="EmptyStateSubject.Notifications" Glyph="IconName.RiCheckboxCircleFill" Title="@(_everything ? "No notifications yet" : "Nothing needs you")" Description="@(_everything ? "Agent questions, tasks and important outcomes will show here." : "You're all caught up.")" /> }
                     else
                     {
                         <NotificationList Items="@NotificationDisplay.Rows(Shown, _everything, DateTimeOffset.UtcNow, Clock.Zone)" OnSelect="OpenCardAsync" Disabled="_busy" />

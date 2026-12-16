@@ -52,3 +52,13 @@
   min-width: 0;
   overflow-y: auto;
 }
+
+/* Only full-page waits fill this pane. A header above the loader keeps its height. */
+.app-main ::deep > .loading-state--page,
+.app-main ::deep > :has(> .loading-state--page) {
+  min-height: 100%;
+}
+.app-main ::deep > :has(> .loading-state--page) {
+  display: flex;
+  flex-direction: column;
+}

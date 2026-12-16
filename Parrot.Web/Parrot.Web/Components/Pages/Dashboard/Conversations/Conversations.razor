@@ -43,6 +43,10 @@
             </Button>
         </header>
 
+        @* Nothing to search or sort yet: the search, views, filters and count wait for the first conversation
+           (designer, 16 December 2026). *@
+        @if (!NoConversationsYet)
+        {
         <div class="inbox-search-wrap">
             <SearchField Value="@_filters.Search"
                          ValueChanged="OnSearchChanged"
@@ -166,6 +170,7 @@
                 <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ClearFilters">Clear</Button>
             }
         </div>
+        }
 
         <div class="inbox-list" aria-busy="@(_busy && _initialLoad || _searchBusy)">
             @if (_searchResults is { } results)
@@ -183,7 +188,7 @@
                 }
                 else if (results.Count == 0)
                 {
-                    <EmptyState Size="EmptyStateSize.Panel" Title="No results found"
+                    <EmptyState Size="EmptyStateSize.Panel" Fill="true" Kind="EmptyStateKind.NoResults" Title="No results found"
                                 Description="Try a different word or phrase." />
                 }
                 else
@@ -234,20 +239,16 @@
                 {
                     @if (_error is null)
                     {
-                        <EmptyState Size="EmptyStateSize.Panel"
+                        <EmptyState Size="EmptyStateSize.Panel" Fill="true" Kind="EmptyStateKind.FirstUse"
                                     Title="No messages yet"
-                                    Description="Send a WhatsApp message to your connected business number.">
-                            <GlyphContent><img class="inbox-mascot" src="assets/images/mascot/empty-inbox.png" alt="" /></GlyphContent>
-                        </EmptyState>
+                                    Description="Send a WhatsApp message to your connected business number." />
                     }
                 }
                 else if (Items.Count == 0)
                 {
-                    <EmptyState Size="EmptyStateSize.Panel"
-                                Title="@(_filters.Scope == InboxScope.NeedsYou && ActiveFilterCount == 0 && string.IsNullOrWhiteSpace(_filters.Search) ? "You're all caught up" : "No conversations found")"
-                                Description="@(_filters.Scope == InboxScope.NeedsYou && ActiveFilterCount == 0 && string.IsNullOrWhiteSpace(_filters.Search) ? "Conversations waiting for your reply, answer or approval appear here." : "Try adjusting your search or filters.")">
-                        <GlyphContent><img class="inbox-mascot" src="assets/images/mascot/empty-inbox.png" alt="" /></GlyphContent>
-                    </EmptyState>
+                    <EmptyState Size="EmptyStateSize.Panel" Fill="true" Kind="@(InboxCaughtUp ? EmptyStateKind.CaughtUp : EmptyStateKind.NoResults)"
+                                Title="@(InboxCaughtUp ? "You're all caught up" : "No conversations found")"
+                                Description="@(InboxCaughtUp ? "Conversations waiting for your reply, answer or approval appear here." : "Try adjusting your search or filters.")" />
                 }
                 else
                 {
@@ -280,12 +281,11 @@
     <section class="inbox-conversation" aria-label="Conversation">
         @if (_selected is null)
         {
+            @* Nothing chosen yet: the shared empty state, with a picture that points to the list (designer, 16 December
+               2026). It replaces the old Parrot mascot; the stage still centres it in the pane. *@
             <div class="inbox-stage">
-                <img class="inbox-stage__mascot" src="assets/images/mascot/empty-inbox.png" alt="" />
-                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h2">Select a conversation</Typography>
-                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="inbox-stage__copy">
-                    Choose an item from the inbox to see the complete customer conversation.
-                </Typography>
+                <EmptyState Kind="EmptyStateKind.Select" Fill="false" Title="Select a conversation"
+                            Description="Choose an item from the inbox to see the complete customer conversation." />
             </div>
         }
         else
@@ -583,6 +583,11 @@
 
     private int ActiveFilterCount => (_onlyAiQuestions ? 1 : 0) + (_filters.Channel is not null ? 1 : 0) + (_filters.OnlyWithOpenTasks ? 1 : 0) +
                                      (_filters.AgentId is not null ? 1 : 0) + (_filters.Sort != ConversationSort.Newest ? 1 : 0);
+    // Needs you with no filter or search on: nothing is waiting, a quiet reward rather than a failed search.
+    // Loaded, and not one conversation: no search or filter in use that could be hiding them.
+    private bool NoConversationsYet => !_initialLoad && _error is null && ConversationsState.Conversations.Count == 0
+        && _searchResults is null && string.IsNullOrWhiteSpace(_filters.Search) && ActiveFilterCount == 0;
+    private bool InboxCaughtUp => _filters.Scope == InboxScope.NeedsYou && ActiveFilterCount == 0 && string.IsNullOrWhiteSpace(_filters.Search);
     private static int NoteCountOf(ConversationItem conversation) => conversation.Messages.Count(message => message.Kind == MessageKind.Note);
     private static string NotesLabel(ConversationItem conversation) => NoteCountOf(conversation) switch { 0 => "", 1 => ", 1 note", var n => $", {n} notes" };
     private string ChannelLabel => ChannelOptions.First(option => option.Value == _filters.Channel).Label;

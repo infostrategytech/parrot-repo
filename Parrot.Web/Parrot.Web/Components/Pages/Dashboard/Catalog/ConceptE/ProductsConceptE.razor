@@ -112,7 +112,9 @@ else
     }
     else if (_items.Count == 0)
     {
-        @* One calm invitation, with the same posts-first actions as the populated list. *@
+        @* One calm invitation, with the same posts-first actions as the populated list, in the middle of the page
+           (designer, 16 December 2026: keep this card; it fills the page like the other lists, its content in the middle). *@
+        <FillSpace Stretch>
         <section class="products-e__start" aria-labelledby="products-e-start-title">
             @SocialMarks
             <div class="products-e__start-head">
@@ -121,6 +123,7 @@ else
             </div>
             @AddActions
         </section>
+        </FillSpace>
     }
     else
     {
@@ -232,7 +235,7 @@ else
         {
             <DataTable Label="Your items">
                 <Message>
-                    <EmptyState Glyph="IconName.RiFileList3Fill" Size="EmptyStateSize.Panel" Title="No drafts yet"
+                    <EmptyState Kind="EmptyStateKind.FirstUse" Glyph="IconName.RiFileList3Fill" Title="No drafts yet"
                                 Description="Save an unfinished item as a draft and return to it here." />
                 </Message>
             </DataTable>
@@ -241,7 +244,7 @@ else
         {
             <DataTable Label="Your items">
                 <Message>
-                    <EmptyState Glyph="IconName.RiShoppingBag3Fill" Size="EmptyStateSize.Panel" Title="Your items are still in Drafts"
+                    <EmptyState Kind="EmptyStateKind.Waiting" Glyph="IconName.RiShoppingBag3Fill" Title="Your items are still in Drafts"
                                 Description="Finish their details before your agent can use them.">
                         <Action><Button Variant="ButtonVariant.Secondary" @onclick="() => ChangeView(ItemView.Drafts)">View drafts</Button></Action>
                     </EmptyState>
@@ -252,8 +255,7 @@ else
         {
             <DataTable Label="Your items">
                 <Message>
-                    <EmptyState Glyph="IconName.RiSearch2Fill"
-                                Size="EmptyStateSize.Panel"
+                    <EmptyState Glyph="IconName.RiSearch2Fill" Kind="EmptyStateKind.NoResults"
                                 Title="Nothing matches"
                                 Description="Try another word, or show all your items.">
                         <Action><Button Variant="ButtonVariant.Secondary" @onclick="ShowAll">Show all items</Button></Action>

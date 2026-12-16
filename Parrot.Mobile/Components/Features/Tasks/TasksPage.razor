@@ -13,7 +13,8 @@
         <div class="mobile-tasks__title">
             <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Tasks</Typography>
         </div>
-        @if (Board.Available)
+        @* Nothing to search, filter or sort through before the first task (designer, 16 December 2026). *@
+        @if (Board.Available && !NoTasksYet)
         {
             <MobileListFind Search="@_search" SearchChanged="@((string? text) => _search = text ?? "")" Placeholder="Search tasks" SearchLabel="Search tasks or customers" FilterLabel="Filter tasks" FilterCount="@FilterCount" OnFilter="() => { _held = null; _filtersOpen = true; }" />
             <MobileScopeTabs Label="Which tasks">
@@ -49,11 +50,12 @@
     else
     {
         @* A sideways swipe on the list moves between the views (designer, 23 November 2026). *@
-        <MobileTabSwipe Index="@((int)_view)" Count="@Views.Count" IndexChanged="@(index => Show(Views[index]))">
+        <MobileTabSwipe Index="@((int)_view)" Count="@Views.Count" IndexChanged="@(index => Show(Views[index]))" Disabled="NoTasksYet">
         @if (!Shown.Any())
         {
-        <EmptyState Glyph="@(Filtering ? IconName.RiSearch2Fill : _view == TaskView.Closed ? IconName.RiCheckboxCircleFill : IconName.RiClipboardFill)" Title="@EmptyTitle" Description="@EmptyText">
-            <Action>@if (Filtering) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear filters</Button> }</Action>
+        <EmptyState Glyph="@(Filtering ? IconName.RiSearch2Fill : EmptyView == TaskView.Closed ? IconName.RiCheckboxCircleFill : IconName.RiClipboardFill)" Title="@EmptyTitle" Description="@EmptyText">
+            <Action>@if (Filtering) { <Button Size="ButtonSize.Small" Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear filters</Button> }
+                else if (NoTasksYet && Board.CanCreate) { <Button Size="ButtonSize.Small" @onclick="() => AddRequested()"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>New task</ChildContent></Button> }</Action>
         </EmptyState>
         }
         else

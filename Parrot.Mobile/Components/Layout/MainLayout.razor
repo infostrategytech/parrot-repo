@@ -94,6 +94,8 @@
     private bool IsDetail => MobileNavigationMap.IsDetail(_path);
     private MobileScreenAction? ScreenAction => _path switch
     {
+        // The empty card holds the action instead (designer, 16 December 2026).
+        _ when Host.ActionInCardOn == _path => null,
         MobileRoutes.Tasks when !TaskBoard.CanCreate => null,
         MobileRoutes.Customers when !CustomersDirectory.CanAdd => null,
         MobileRoutes.Customers when !CustomersDirectory.CanImport => new("Add customer"),

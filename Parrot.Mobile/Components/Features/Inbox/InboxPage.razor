@@ -24,13 +24,17 @@
                 <IconLeft><Icon Name="IconName.RiRefreshLine" /></IconLeft>
             </Button>
         </div>
-        @* Filters (designer, 16 November 2026): channel, and AI agent when there's more than one. *@
+        @* Filters (designer, 16 November 2026): channel, and AI agent when there's more than one. Nothing to search or
+           filter before the first conversation (designer, 16 December 2026). *@
+        @if (!NoConversationsYet)
+        {
         <MobileListFind Search="@Queue.Search" SearchChanged="SearchChanged" SearchLabel="@(Searcher is { Available: true } ? "Search conversations and messages" : "Search this conversation list")" FilterLabel="Filter conversations" FilterCount="@Queue.FilterCount" OnFilter="() => { _held = null; _filtersOpen = true; }" />
         <MobileScopeTabs Label="Conversation view">
             <Tab Selected="@(!Queue.UnreadOnly && !Queue.NeedsYouOnly)" OnClick="() => SetUnread(false)"><Typography TextStyle="TextStyle.BodySmallMedium">All</Typography></Tab>
             <Tab Selected="@Queue.UnreadOnly" OnClick="() => SetUnread(true)"><Typography TextStyle="TextStyle.BodySmallMedium">Unread</Typography></Tab>
             <Tab Selected="@Queue.NeedsYouOnly" OnClick="SetNeedsYou"><Typography TextStyle="TextStyle.BodySmallMedium">Needs you</Typography></Tab>
         </MobileScopeTabs>
+        }
     </div>
     @if (Queue.NeedsYouOnly && Queue.AgentQuestionsOnly)
     {
@@ -52,7 +56,7 @@
     else
     {
         @* A sideways swipe on the list moves between All, Unread and Needs you (designer, 23 November 2026). *@
-        <MobileTabSwipe Index="@ViewIndex" Count="3" IndexChanged="ShowView">
+        <MobileTabSwipe Index="@ViewIndex" Count="3" IndexChanged="ShowView" Disabled="NoConversationsYet">
         @if (Queue.Loaded && !VisibleItems.Any() && !SearchFills)
         {
         <EmptyState Glyph="IconName.RiChat3Fill" Title="@EmptyTitle" Description="@EmptyDescription">
@@ -173,8 +177,10 @@
         (string.IsNullOrWhiteSpace(Queue.Search) || item.Name.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase) || item.Preview.Contains(Queue.Search.Trim(), StringComparison.CurrentCultureIgnoreCase)))
         // Pinned first (as the web), each part in the list's own order.
         .OrderByDescending(item => item.Pinned);
-    private string EmptyTitle => Queue.FilterCount > 0 ? "No conversations match" : !string.IsNullOrWhiteSpace(Queue.Search) ? "No matching conversations" : Queue.AgentQuestionsOnly ? "No questions in this view" : Queue.NeedsYouOnly ? "Nothing needs you here" : Queue.UnreadOnly ? "You’re all caught up" : "No conversations yet";
-    private string EmptyDescription => Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? (Searcher is { Available: true } ? "Try another name, phone number or word from a message." : "Try another name or message. Search covers the conversations loaded in this list.") : Queue.NeedsYouOnly ? "Questions, approvals and customers handed to you show here." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
+    /// <summary>No conversations at all yet, in any view: no search, filters or tabs, and the first-time words.</summary>
+    private bool NoConversationsYet => Queue.Loaded && _error is null && !Queue.Items.Any() && string.IsNullOrWhiteSpace(Queue.Search) && Queue.FilterCount == 0;
+    private string EmptyTitle => NoConversationsYet ? "No conversations yet" : Queue.FilterCount > 0 ? "No conversations match" : !string.IsNullOrWhiteSpace(Queue.Search) ? "No matching conversations" : Queue.AgentQuestionsOnly ? "No questions in this view" : Queue.NeedsYouOnly ? "Nothing needs you here" : Queue.UnreadOnly ? "You’re all caught up" : "No conversations yet";
+    private string EmptyDescription => NoConversationsYet ? "Customer messages will appear here when a channel is connected." : Queue.FilterCount > 0 ? "Try another filter, or clear them to see every conversation." : !string.IsNullOrWhiteSpace(Queue.Search) ? (Searcher is { Available: true } ? "Try another name, phone number or word from a message." : "Try another name or message. Search covers the conversations loaded in this list.") : Queue.NeedsYouOnly ? "Questions, approvals and customers handed to you show here." : Queue.UnreadOnly ? "There are no unread conversations in this list." : "Customer messages will appear here when a channel is connected.";
     protected override async Task OnInitializedAsync()
     {
         Host.BackRequested += BackRequested;

@@ -236,28 +236,10 @@
 /* The agent's name at the top inside its bubble, as the Inbox shows it. */
 .mobile-message__agent-heading ::deep .mobile-message__author { color: var(--colors-text-secondary); }
 
-/* Writing: three dots in the bubble, pulsing in turn (an opacity pulse only, so it stays calm). */
 .mobile-message__typing {
-  /* Gaps in the token set: the dots' size and the pulse's length. */
-  --ds-chat-dot: 6px;
-  --ds-chat-pulse: 1.2s;
   display: inline-flex;
-  gap: var(--spacing-2xs);
   align-items: center;
   min-height: var(--spacing-xl);
-}
-.mobile-message__typing i {
-  width: var(--ds-chat-dot);
-  height: var(--ds-chat-dot);
-  background: var(--colors-icon-brand);
-  border-radius: var(--radius-radius-full);
-  animation: mobile-chat-typing var(--ds-chat-pulse) ease-in-out infinite;
-}
-.mobile-message__typing i:nth-child(2) { animation-delay: calc(var(--ds-chat-pulse) / 6); }
-.mobile-message__typing i:nth-child(3) { animation-delay: calc(var(--ds-chat-pulse) / 3); }
-@keyframes mobile-chat-typing {
-  0%, 60%, 100% { opacity: 0.3; }
-  30% { opacity: 1; }
 }
 /* A person's name in their solid teal reply: the bubble's own quiet ink, so it reads on teal as the time does. */
 .mobile-message.is-team .mobile-message__agent-heading ::deep .mobile-message-author { color: var(--bubble-meta); }

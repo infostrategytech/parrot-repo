@@ -193,7 +193,8 @@ else
                         else if (file.Kind is "audio" or "voice")
                         {
                             @* As on the phone (designer, 9 December 2026): play, the waveform filling as it plays, and its length. *@
-                            <VoiceNotePlayer Url="@file.Url" Key="@file.Url" Fill Class="message-voice" />
+                            @* Kept by the message, not the link: the link is signed again every time the chat refreshes (designer, 16 December 2026). *@
+                            <VoiceNotePlayer Url="@file.Url" Key="@(Message.Id + "/" + file.FileName)" Fill Class="message-voice" />
                         }
                         else
                         {

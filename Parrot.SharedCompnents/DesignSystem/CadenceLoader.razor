@@ -1,19 +1,22 @@
 @namespace Parrot.SharedComponents.DesignSystem
 
-@* The yára loaders, drawn exactly as the brand document draws them: the
-   same geometry, the same SMIL timings and the same spline (.45 0 .25 1).
+@* The yára loaders. Three are what the product uses (designer, 16 December 2026):
+   - Orbit, for a page or panel that is loading: the mark's three bars fold into three dots, turn once and unfold.
+   - Typing, for an agent writing a reply: three dots lift in turn, in the chat bubble on the web and the phone.
+   - Pulse, for a button that is busy: three dots brighten in turn and never move, so the label stays still.
+   They are drawn in CSS so they can be paused, themed and calmed by reduced motion. The brand document's SMIL
+   studies (Thread, Wave, Relay dots, Progress, Assemble) stay for illustrations and real progress.
 
-   Two things differ from the document, both deliberate:
-   - Slate bars take --cadence-bar rather than a literal, so a loader on a
-     dark surface draws in linen, as the brand's own dark cards do. The
-     terracotta reply bar is a literal, because that colour never changes.
-   - The relay dots' colour pass is drawn as a terracotta circle fading in
-     over a currentColor dot rather than an animated fill, so the dots can
-     sit on a button, a toast or a table cell in either theme.
-
-   With reduced motion on, every loader rests as the static mark. *@
+   With reduced motion they keep only a gentle fade, never travel: Orbit rests as the mark and breathes, Typing
+   and Pulse brighten in place (Emil Kowalski: reduced motion is fewer, gentler animations, not none). *@
 
 <span class="@ClassName" role="@(Label is null ? null : "status")" aria-label="@Label" aria-hidden="@(Label is null ? "true" : null)">
+    @if (Kind is CadenceLoaderKind.Typing or CadenceLoaderKind.Pulse)
+    {
+        <span class="loader-dots" style="@($"width:{Size}px")"><i></i><i></i><i></i></span>
+    }
+    else
+    {
     <span class="cadence-loader__motion">
         @switch (Kind)
         {
@@ -28,11 +31,10 @@
                 </svg>
                 break;
 
-            case CadenceLoaderKind.Typing:
-                <svg width="@Size" height="@Size" viewBox="0 0 100 100" focusable="false" aria-hidden="true">
-                    <rect x="26" y="41" width="18" height="18" rx="9" fill="#C8553D"><animate attributeName="width" values="18;48;48;18" keyTimes="0;.45;.7;1" calcMode="spline" keySplines=".45 0 .25 1;.45 0 .25 1;.45 0 .25 1" dur="1.2s" begin="0s" repeatCount="indefinite"></animate></rect>
-                    <rect x="35" y="50" width="9" height="9" fill="#C8553D"><animate attributeName="x" values="35;65;65;35" keyTimes="0;.45;.7;1" calcMode="spline" keySplines=".45 0 .25 1;.45 0 .25 1;.45 0 .25 1" dur="1.2s" begin="0s" repeatCount="indefinite"></animate></rect>
-                </svg>
+            case CadenceLoaderKind.Orbit:
+                <span class="loader-orbit" style="@($"width:{Size}px;height:{Size}px")">
+                    <i></i><i></i><i></i>
+                </span>
                 break;
 
             case CadenceLoaderKind.Wave:
@@ -105,10 +107,11 @@
             <CadenceMark Size="Size" />
         }
     </span>
+    }
 </span>
 
 @code {
-    [Parameter] public CadenceLoaderKind Kind { get; set; } = CadenceLoaderKind.Thread;
+    [Parameter] public CadenceLoaderKind Kind { get; set; } = CadenceLoaderKind.Orbit;
 
     /// <summary>The box the loader is drawn in, in px. The document shows each at 150, 48, 32, 24 and 16.</summary>
     [Parameter] public int Size { get; set; } = 48;

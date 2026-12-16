@@ -61,6 +61,16 @@
   scroll-padding-block: var(--spacing-lg);
   overflow-wrap: anywhere;
 }
+/* Fill the scrollable area after the frame reserves the bars and safe insets.
+   A page's own heading stays in flow. Never stretch a nested sheet or list. */
+.mobile-frame__content ::deep > .loading-state--page,
+.mobile-frame__content ::deep > :has(> .loading-state--page) {
+  min-height: 100%;
+}
+.mobile-frame__content ::deep > :has(> .loading-state--page) {
+  display: flex;
+  flex-direction: column;
+}
 .mobile-frame ::deep :is(.ds-button, .toggle) {
   min-height: var(--ds-mobile-touch-target);
   min-width: var(--ds-mobile-touch-target);

@@ -21,7 +21,7 @@
         <div class="@BoxClassName">
             @if (Typing)
             {
-                <span class="message-bubble__typing" role="status" aria-label="@TypingLabel"><i></i><i></i><i></i></span>
+                <span class="message-bubble__typing" role="status" aria-label="@TypingLabel"><CadenceLoader Kind="CadenceLoaderKind.Typing" Size="32" /></span>
             }
             else if (WordsOrText is { } words)
             {

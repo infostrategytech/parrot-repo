@@ -318,7 +318,7 @@ public partial class ProductsPage
         _disposed = true;
         Host.ScreenActionRequested -= AddRequested;
         Host.BackRequested -= BackRequested;
-        Host.SetPageFooter(false);
+        Host.SetPageFooter(false); Host.SetActionInCard(MobileRoutes.Products, false);
         _life.Cancel();
         await ReleaseHoldAsync();
         _life.Dispose();

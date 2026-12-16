@@ -30,7 +30,8 @@
                 What needs doing for your customers, raised by your agents or added by your team.
             </Typography>
         </div>
-        @if (Store.Available)
+        @* Once, not twice: while the empty card offers New task, the header doesn't (designer, 16 December 2026). *@
+        @if (Store.Available && HeaderNewTask)
         {
             <Button @onclick="() => _creating = true">
                 <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
@@ -75,6 +76,9 @@
                 <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="ClearCustomerScope">Clear customer filter</Button>
             </div>
         }
+        @* Nothing to sort yet: no views, search or filters until there is a first task (designer, 16 December 2026). *@
+        @if (!NoTasksYet)
+        {
         <section class="tasks__controls">
             <Tabs Label="Which tasks" Variant="TabsVariant.Tray">
                 @foreach (var view in Views)
@@ -121,6 +125,7 @@
                 }
             </div>
         </section>
+        }
 
         @if (Shown.Count == 0)
         {
@@ -128,14 +133,15 @@
                 <Message>
                 @if (Filtering)
                 {
-                    <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiSearch2Fill" Title="No tasks match"
+                    <EmptyState Kind="EmptyStateKind.NoResults" Glyph="IconName.RiSearch2Fill" Title="No tasks match"
                                 Description="Try other words, or clear the filters.">
                         <Action><Button Variant="ButtonVariant.Secondary" @onclick="ClearFilters">Clear filters</Button></Action>
                     </EmptyState>
                 }
                 else
                 {
-                    <EmptyState Size="EmptyStateSize.Panel" Glyph="@EmptyGlyph" Title="@EmptyTitle" Description="@EmptyText" />
+                    <EmptyState Kind="EmptyKind" Glyph="@EmptyGlyph" Title="@EmptyTitle" Description="@EmptyText"
+                                Action="@(_view is View.All or View.Mine ? NewTaskAction : null)" />
                 }
                 </Message>
             </DataTable>
@@ -332,6 +338,22 @@
     }
 
     private IconName EmptyGlyph => _view == View.Closed ? IconName.RiCheckboxCircleFill : IconName.RiClipboardFill;
+
+    // A way to start right where the list would be, on the open views (designer, 16 December 2026).
+    private RenderFragment NewTaskAction => @<Button @onclick="() => _creating = true">
+        <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
+        <ChildContent>New task</ChildContent>
+    </Button>;
+
+    // Nothing open yet is a start; nobody left unassigned or nothing waiting is a quiet "all done".
+    // Not while the list is first loading (it may well be empty), nor while the empty card has its own New task.
+    private bool HeaderNewTask => !(_tasks is null && _loadError is null)
+        && !(_tasks is not null && Shown.Count == 0 && !Filtering && _view is View.All or View.Mine);
+
+    // No task at all, in any view. A search or filter still set keeps the controls, so it can be cleared.
+    private bool NoTasksYet => _tasks is { Count: 0 } && !Filtering;
+
+    private EmptyStateKind EmptyKind => _view is View.Unassigned or View.Waiting ? EmptyStateKind.CaughtUp : EmptyStateKind.FirstUse;
 
     private string EmptyTitle => _view switch
     {

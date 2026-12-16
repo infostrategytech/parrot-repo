@@ -328,28 +328,10 @@
 .message-row .message-bubble__box.is-media-only ::deep .message-media { border-radius: 0; }
 .message-row .message-bubble__box.is-media-only .message-bubble__meta { color: var(--ds-bubble-pill-ink); }
 
-/* Writing: three dots in the bubble, pulsing in turn (an opacity pulse only, so it stays calm). */
 .message-bubble__typing {
-  /* Gaps in the token set: the dots' size and the pulse's length. */
-  --ds-chat-dot: 6px;
-  --ds-chat-pulse: 1.2s;
   display: inline-flex;
-  gap: var(--spacing-2xs);
   align-items: center;
   padding: var(--spacing-md) var(--spacing-lg);
-}
-.message-bubble__typing i {
-  width: var(--ds-chat-dot);
-  height: var(--ds-chat-dot);
-  background: var(--colors-icon-brand);
-  border-radius: var(--radius-radius-full);
-  animation: chat-bubble-typing var(--ds-chat-pulse) ease-in-out infinite;
-}
-.message-bubble__typing i:nth-child(2) { animation-delay: calc(var(--ds-chat-pulse) / 6); }
-.message-bubble__typing i:nth-child(3) { animation-delay: calc(var(--ds-chat-pulse) / 3); }
-@keyframes chat-bubble-typing {
-  0%, 60%, 100% { opacity: 0.3; }
-  30% { opacity: 1; }
 }
 /* A bubble that starts with an edge-to-edge photo has no point (designer, 14 December 2026: the point stuck out beside
    the photo's corner), as a photo on its own: that corner rounds and the photo follows it. */

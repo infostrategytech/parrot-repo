@@ -114,8 +114,6 @@ html[data-mobile-reduced-motion="true"] .mobile-dock {
   --ds-mobile-pop-time: 0ms;
 }
 html[data-mobile-reduced-motion="true"] .mobile-tabs__icon { animation: none !important; }
-/* Activity feedback retains its short fade, but never pulses indefinitely with reduced motion. */
-html[data-mobile-reduced-motion="true"] .mobile-agent-activity__dots i { animation: none !important; opacity: .7; }
 /* Sheets under reduce motion: a short fade, no travel (the sheet's own --ds-mobile-* locals). */
 html[data-mobile-reduced-motion="true"] .mobile-sheet { transition: opacity var(--ds-mobile-sheet-fade) ease; }
 html[data-mobile-reduced-motion="true"] .mobile-sheet-scrim { transition-duration: var(--ds-mobile-sheet-fade); }

@@ -20,7 +20,7 @@
             }
             else if (Rows.Count == 0)
             {
-                <EmptyState Size="EmptyStateSize.Panel" Title="No agents yet" Description="Your tool stays connected. Create an agent, then choose it here.">
+                <EmptyState Size="EmptyStateSize.Panel" Subject="EmptyStateSubject.Agents" Kind="EmptyStateKind.FirstUse" Title="No agents yet" Description="Your tool stays connected. Create an agent, then choose it here.">
                     <Action><Button Variant="ButtonVariant.Secondary" @onclick="CreateAgent">Go to Agents</Button></Action>
                 </EmptyState>
             }
