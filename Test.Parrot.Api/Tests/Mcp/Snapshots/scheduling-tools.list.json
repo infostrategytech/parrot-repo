@@ -1,0 +1,259 @@
+[
+  {
+    "name": "cancel_appointment",
+    "title": "Cancel an appointment",
+    "description": "Cancels an appointment that was previously booked with create_appointment. Only call when get_scheduling_status returns booking_type: \u0022direct\u0022. Removes it from the calendar and leaves a cancellation note in the original conversation. Safe to call more than once on the same event_id \u2014 calling it on an already-cancelled event does nothing. On a 503 (calendar service busy), wait a moment and retry.",
+    "read_only": false,
+    "destructive": true,
+    "idempotent": true,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "description": "The event_id returned by create_appointment.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "agent_name": {
+          "description": "Your name as the business sees it, for the team\u0027s note. Leave out if you don\u0027t have it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "event_id"
+      ]
+    }
+  },
+  {
+    "name": "check_availability",
+    "title": "Check availability",
+    "description": "Checks whether the workspace calendar has a free slot at a given time. Only call when get_scheduling_status returns booking_type: \u0022direct\u0022. Use it when a customer asks whether a specific time is available before committing to a booking. start_unix is the proposed start as a Unix timestamp (whole seconds, UTC). Returns available: true when the slot is free, or available: false with a conflicts list when it is not. When booking_options_required is true, pass option_uri; the answer then also lists other_starts_unix, the next times the service can be booked. Note: create_appointment and reschedule_appointment also enforce this \u2014 they reject an already-booked slot with an error.",
+    "read_only": true,
+    "destructive": null,
+    "idempotent": true,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "start_unix": {
+          "description": "When the slot starts, as a Unix timestamp (whole seconds, UTC).",
+          "type": "integer"
+        },
+        "duration_minutes": {
+          "description": "How long the slot is in minutes, 5 to 720. Defaults to 60.",
+          "type": "integer",
+          "default": 60
+        },
+        "option_uri": {
+          "description": "The uri of the booking option, from get_booking_options. Needed when booking_options_required is true; leave out otherwise.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "start_unix"
+      ]
+    }
+  },
+  {
+    "name": "create_appointment",
+    "title": "Book an appointment",
+    "description": "Books an appointment at a specific time from the open conversation. Only call when get_scheduling_status returns booking_type: \u0022direct\u0022. The team sees a note in the conversation with the event details and a link. With Google Calendar the customer is not notified or invited. When booking_options_required is true, pass option_uri, customer_name and customer_email or customer_phone; the booking takes the service\u0027s length, and the booking service may email the customer a confirmation. start_unix is the Unix timestamp (whole seconds, UTC) for when the event starts. Returns the calendar link; share it with the customer when they\u0027d find it useful. Returns an error when the slot is already booked \u2014 use check_availability first if you want to confirm a time before committing. On a 503 (calendar service busy), wait a moment and retry with the same request_id to avoid a duplicate event.",
+    "read_only": false,
+    "destructive": false,
+    "idempotent": false,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "connection_id": {
+          "description": "The conversation\u0027s connection id.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "sender": {
+          "description": "The customer\u0027s sender id in this conversation.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The event title, such as \u0022Appointment with Amaka\u0022.",
+          "type": "string"
+        },
+        "start_unix": {
+          "description": "When the event starts, as a Unix timestamp (whole seconds, UTC).",
+          "type": "integer"
+        },
+        "duration_minutes": {
+          "description": "How long it lasts in minutes, 5 to 720. Defaults to 60.",
+          "type": "integer",
+          "default": 60
+        },
+        "notes": {
+          "description": "Notes for the calendar event, such as what it\u0027s for. Up to 4000 characters. Leave out when you have nothing to add.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "request_id": {
+          "description": "A UUID you chose for this event. Pass the same value if you retry on a 503, to avoid a duplicate event. Leave out to let the server pick one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "agent_name": {
+          "description": "Your name as the business sees it, for the team\u0027s note. Leave out if you don\u0027t have it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "option_uri": {
+          "description": "The uri of the booking option, from get_booking_options. Needed when booking_options_required is true; leave out otherwise.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "customer_name": {
+          "description": "The customer\u0027s name. Needed when booking_options_required is true.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "customer_email": {
+          "description": "The customer\u0027s email. When booking_options_required is true, give this or customer_phone.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "customer_phone": {
+          "description": "The customer\u0027s phone number in international format, such as \u002B2348012345678. When booking_options_required is true, give this or customer_email.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "customer_time_zone": {
+          "description": "The customer\u0027s time zone, such as Africa/Lagos, when you know it. Leave out to use the business\u0027s.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "connection_id",
+        "sender",
+        "title",
+        "start_unix"
+      ]
+    }
+  },
+  {
+    "name": "create_scheduling_link",
+    "title": "Create scheduling link",
+    "description": "Creates a one-time link for a customer to pick their own appointment time. Only call when get_scheduling_status returns booking_type: \u0022link\u0022 or booking_options_required: true. Call get_booking_options first to get the option_uri. Returns booking_url \u2014 share this link with the customer so they can choose their slot. Falls back to the option\u0027s permanent scheduling URL when one-time links aren\u0027t supported on this plan.",
+    "read_only": false,
+    "destructive": false,
+    "idempotent": false,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "option_uri": {
+          "description": "The uri of the booking option, from get_booking_options.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "option_uri"
+      ]
+    }
+  },
+  {
+    "name": "get_booking_options",
+    "title": "Booking options",
+    "description": "Lists the available booking types in this workspace. Only call when get_scheduling_status returns booking_type: \u0022link\u0022 or booking_options_required: true. Call this before create_scheduling_link (and, when booking_options_required, before create_appointment) to find the right option_uri. Returns booking_options, each with uri, name, and duration_minutes.",
+    "read_only": true,
+    "destructive": null,
+    "idempotent": true,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "get_scheduling_status",
+    "title": "Scheduling tool status",
+    "description": "Whether the workspace has a scheduling tool connected. Call it before offering to book an appointment; don\u0027t offer to book when status isn\u0027t \u0022connected\u0022. status: \u0022connected\u0022 (you can book), \u0022not_connected\u0022 (the owner hasn\u0027t connected a tool on the Tools page), or \u0022needs_attention\u0022 (the owner needs to reconnect the tool on the Tools page). When connected, booking_type is either \u0022direct\u0022 (you pick the time \u2014 call create_appointment) or \u0022link\u0022 (the customer picks their own time \u2014 call get_booking_options then create_scheduling_link). When booking_options_required is true, direct booking is for one of the business\u0027s services: call get_booking_options, then pass its uri as option_uri to check_availability and create_appointment, with the customer\u0027s name and email or phone. You may also share that service\u0027s link with create_scheduling_link instead. For direct booking, allow_overlapping_appointments tells you whether the workspace has turned off the overlap guard. When false (default), create_appointment and reschedule_appointment reject a slot that is already booked \u2014 use check_availability first. When true, bookings are added regardless of what is already on the calendar.",
+    "read_only": true,
+    "destructive": null,
+    "idempotent": true,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "reschedule_appointment",
+    "title": "Reschedule an appointment",
+    "description": "Moves an existing appointment to a new time. Only call when get_scheduling_status returns booking_type: \u0022direct\u0022. Updates the calendar and leaves a rescheduling note in the original conversation. new_start_unix is the new start time as a Unix timestamp (whole seconds, UTC). A booking made for a service (booking_options_required) keeps the service\u0027s length, and duration_minutes is ignored. Returns the updated event details; share the link with the customer when they\u0027d find it useful. Returns an error when the new slot is already booked \u2014 use check_availability first if you want to confirm the new time before committing. On a 503 (calendar service busy), wait a moment and retry.",
+    "read_only": false,
+    "destructive": false,
+    "idempotent": false,
+    "open_world": false,
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "description": "The event_id returned by create_appointment.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "new_start_unix": {
+          "description": "The new start time, as a Unix timestamp (whole seconds, UTC).",
+          "type": "integer"
+        },
+        "duration_minutes": {
+          "description": "How long it lasts in minutes, 5 to 720. Defaults to 60.",
+          "type": "integer",
+          "default": 60
+        },
+        "agent_name": {
+          "description": "Your name as the business sees it, for the team\u0027s note. Leave out if you don\u0027t have it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "event_id",
+        "new_start_unix"
+      ]
+    }
+  }
+]

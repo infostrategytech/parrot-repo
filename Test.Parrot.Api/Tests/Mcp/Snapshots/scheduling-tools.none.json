@@ -1,0 +1,61 @@
+[
+  {
+    "call": "get_scheduling_status",
+    "arguments": {},
+    "is_error": false,
+    "answer": {
+      "status": "not_connected"
+    }
+  },
+  {
+    "call": "get_booking_options",
+    "arguments": {},
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027get_booking_options\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
+  },
+  {
+    "call": "create_scheduling_link",
+    "arguments": {
+      "option_uri": "101"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027create_scheduling_link\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
+  },
+  {
+    "call": "check_availability",
+    "arguments": {
+      "start_unix": "{start}"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027check_availability\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
+  },
+  {
+    "call": "create_appointment",
+    "arguments": {
+      "connection_id": "{conversation}",
+      "request_id": "11111111-1111-1111-1111-111111111111",
+      "sender": "2348012345678",
+      "start_unix": "{start}",
+      "title": "Appointment with Amaka"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027create_appointment\u0027: No scheduling tool is connected. The owner can connect one on the Tools page."
+  },
+  {
+    "call": "cancel_appointment",
+    "arguments": {
+      "event_id": "99999999-9999-9999-9999-999999999999"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027cancel_appointment\u0027: Calendar event not found."
+  },
+  {
+    "call": "reschedule_appointment",
+    "arguments": {
+      "event_id": "99999999-9999-9999-9999-999999999999",
+      "new_start_unix": "{start}"
+    },
+    "is_error": true,
+    "answer": "An error occurred invoking \u0027reschedule_appointment\u0027: Calendar event not found."
+  }
+]

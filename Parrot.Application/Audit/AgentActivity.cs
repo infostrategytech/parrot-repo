@@ -4,8 +4,8 @@ namespace Parrot.Application.Audit;
 
 /// <summary>
 /// A message on Omni-AI's <c>activity.events</c> topic: something an agent did that never reaches Parrot's API (a
-/// tool call refused by policy, a question for a person, a hand-over, a change made inside Omni-AI). Named as Omni
-/// sends it; <c>workspace_id</c> is the same id as <c>tenant_id</c> on agent.events.
+/// tool call refused by policy, a question for a person, a hand-over, a change made inside Omni-AI), or what happened
+/// to the business's knowledge (an upload processed, a suggestion decided). Named as Omni sends it; <c>workspace_id</c> is the same id as <c>tenant_id</c> on agent.events.
 /// </summary>
 public sealed record AgentActivityMessage(
     [property: JsonPropertyName("schema_version")] int SchemaVersion,
@@ -19,7 +19,10 @@ public sealed record AgentActivityMessage(
     [property: JsonPropertyName("conversation")] AgentActivityConversation? Conversation,
     [property: JsonPropertyName("severity")] string? Severity);
 
-/// <summary><c>kind</c> is agent (with its id and name) or system.</summary>
+/// <summary>
+/// <c>kind</c> is agent (with its id and name), person (with its id, the <c>sub</c> of the token Omni was called
+/// with, which is the user's id here; no name) or system.
+/// </summary>
 public sealed record AgentActivityActor(
     [property: JsonPropertyName("kind")] string? Kind,
     [property: JsonPropertyName("id")] string? Id,
@@ -31,7 +34,7 @@ public sealed record AgentActivityConversation(
     [property: JsonPropertyName("sender")] string? Sender);
 
 /// <summary>
-/// Turns an Omni-AI activity event into its activity log entry: as the agent that did it (or yára), at the time it
+/// Turns an Omni-AI activity event into its activity log entry: as the agent or person that did it (or yára), at the time it
 /// happened, under Omni's event id so a second delivery isn't logged twice. The tool is named in words ("the refund
 /// tool"), and the customer's chat is added to the detail when it happened in one.
 /// </summary>
@@ -49,6 +52,13 @@ public static class AgentActivity
         ["agents.handoff"] = AuditActions.AgentHandoff,
         ["agents.tool_executed"] = AuditActions.AgentToolExecuted,
         ["agents.tool_failed"] = AuditActions.AgentToolFailed,
+        ["knowledge.ingestion_completed"] = AuditActions.KnowledgeIngestionCompleted,
+        ["knowledge.ingestion_failed"] = AuditActions.KnowledgeIngestionFailed,
+        ["knowledge.suggestion_approved"] = AuditActions.KnowledgeSuggestionApproved,
+        ["knowledge.suggestion_rejected"] = AuditActions.KnowledgeSuggestionRejected,
+        ["knowledge.suggestion_published"] = AuditActions.KnowledgeSuggestionPublished,
+        // agents.deployed is left out on purpose: switching an agent on goes through SetLiveAsync, which already logs
+        // agents.turned_on as the person, so Omni's entry would show the owner the same thing twice.
     };
 
     // Tools as an owner would name them. Any other is named from its last part ("bookings.create_appointment" is
@@ -84,6 +94,10 @@ public static class AgentActivity
         }
 
         bool byAgent = string.Equals(message.Actor?.Kind, AuditActorKinds.Agent, StringComparison.Ordinal);
+        // A person is named from the user list; one it doesn't know is logged as yára.
+        string? person = string.Equals(message.Actor?.Kind, AuditActorKinds.Person, StringComparison.Ordinal)
+            ? Text(message.Actor!.Id)
+            : null;
         string? subject = Text(message.Subject);
         // A tool is named in words; a question to the owner names its topic, a hand-over its team member.
         bool aboutTool = action is AuditActions.AgentToolDenied or AuditActions.AgentToolExecuted or AuditActions.AgentToolFailed
@@ -105,7 +119,7 @@ public static class AgentActivity
             message.OccurredAt == default ? DateTime.UtcNow : message.OccurredAt.ToUniversalTime(),
             message.WorkspaceId.Trim(),
             OwnerId: null,
-            ActorUserId: null,
+            ActorUserId: person,
             action,
             subject,
             InChat(detail, customer),

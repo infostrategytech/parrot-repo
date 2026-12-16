@@ -10,8 +10,16 @@ public sealed record ToolAction(string Id, string Name, string Description, bool
 /// <summary>How a business connects it: by signing in at the provider, or (Accelerate) with its API keys.</summary>
 public enum ToolSignIn { Provider, Keys }
 
-public sealed record ToolDefinition(string Id, string Name, string Category, string Headline, string Description,
-    ToolSignIn SignIn, IReadOnlyList<ToolAction> Actions);
+/// <summary>What a tool is for, which the rules go by (Category is only the label shown). An agent holds one booking
+/// tool at a time; the server's catalog says the same, and a test keeps the two in step.</summary>
+public enum ToolKind { Payments, Bookings, Information }
+
+/// <summary>What the business chooses after signing in, which the connect window shows: nothing more (Accelerate's
+/// keys say it all), the services an agent may offer, the calendar bookings go to, or the sheets to look things up in.</summary>
+public enum ToolChoice { Nothing, Services, Calendar, Sheets }
+
+public sealed record ToolDefinition(string Id, string Name, string Category, ToolKind Kind, string Headline, string Description,
+    ToolSignIn SignIn, ToolChoice Choice, IReadOnlyList<ToolAction> Actions);
 
 /// <summary>Product capabilities, not sample accounts or live provider promises. Integration is pending.
 /// What each provider really allows was researched on 1 November 2026 (integrations-backend-requests).</summary>
@@ -19,23 +27,35 @@ public static class ToolCatalog
 {
     public static IReadOnlyList<ToolDefinition> All { get; } =
     [
-        new("accelerate", "Accelerate", "Payments", "Get paid in the conversation",
-            "Your agent sends a payment link for the agreed amount and tells you when it's paid.", ToolSignIn.Keys,
+        new("accelerate", "Accelerate", "Payments", ToolKind.Payments, "Get paid in the conversation",
+            "Your agent sends a payment link for the agreed amount and tells you when it's paid.", ToolSignIn.Keys, ToolChoice.Nothing,
             [new("send-payment-links", "Send payment links", "Create a link for the agreed amount, and see when it's paid.", true, CanAskFirst: true)]),
-        new("calendly", "Calendly", "Bookings", "Make room for your next customer",
-            "Your agent offers your Calendly services and times, and gets customers booked.", ToolSignIn.Provider,
+        new("calendly", "Calendly", "Bookings", ToolKind.Bookings, "Make room for your next customer",
+            "Your agent offers your Calendly services and times, and gets customers booked.", ToolSignIn.Provider, ToolChoice.Services,
             [new("check-availability", "Offer available times", "Share open times for the services you chose.", false),
              new("create-bookings", "Book appointments", "Book the time a customer picks, or send the booking link.", true, CanAskFirst: true)]),
-        new("google-calendar", "Google Calendar", "Appointments", "Keep appointments in the right place",
-            "Add appointments to your calendar straight from your conversations.", ToolSignIn.Provider,
+        new("cal-com", "Cal.com", "Bookings", ToolKind.Bookings, "Book your Cal.com services",
+            "Your agent offers your Cal.com services and open times, and books customers in or shares the booking link.", ToolSignIn.Provider, ToolChoice.Services,
+            [new("check-availability", "Offer available times", "Share open times for the services you chose.", false),
+             new("create-bookings", "Book appointments", "Book the time a customer picks, or send the booking link.", true, CanAskFirst: true)]),
+        new("google-calendar", "Google Calendar", "Appointments", ToolKind.Bookings, "Keep appointments in the right place",
+            "Add appointments to your calendar straight from your conversations.", ToolSignIn.Provider, ToolChoice.Calendar,
             [new("check-availability", "Offer available times", "Share times you're free, within your opening hours.", false),
              new("create-events", "Book appointments", "Add the agreed appointment to your calendar.", true, CanAskFirst: true)]),
         // A place to look things up, never a record of the work: Tasks already is that (designer, 2 November 2026).
-        new("google-sheets", "Google Sheets", "Information", "Look things up in your sheets",
-            "Your agent checks your sheets for answers, like delivery fees, wholesale prices or anything else you keep there.", ToolSignIn.Provider,
+        new("google-sheets", "Google Sheets", "Information", ToolKind.Information, "Look things up in your sheets",
+            "Your agent checks your sheets for answers, like delivery fees, wholesale prices or anything else you keep there.", ToolSignIn.Provider, ToolChoice.Sheets,
             [new("find-information", "Look things up", "Read the sheets you chose for answers.", false)]),
     ];
     public static ToolDefinition? Find(string id) => All.FirstOrDefault(tool => tool.Id == id);
+
+    /// <summary>Whether an agent holds only one tool of this one's kind: booking tools (owner, 14 December 2026).
+    /// Giving an agent one replaces its other; the server does the replacing.</summary>
+    public static bool IsOnePerAgent(string toolId) => Find(toolId)?.Kind == ToolKind.Bookings;
+
+    /// <summary>Whether two tools take the same place on an agent, so having one means not having the other.</summary>
+    public static bool Replaces(string toolId, string otherToolId) =>
+        toolId != otherToolId && IsOnePerAgent(toolId) && Find(otherToolId)?.Kind == Find(toolId)!.Kind;
 }
 
 /// <summary>Something found in the connected account: a Calendly event type, a calendar, a merchant account.
@@ -95,36 +115,34 @@ public static class ToolAccessCopy
 {
     public static bool Schedules(string action) => action is "create-bookings" or "create-events";
 
-    /// <summary>The other connected tool this agent already books through, if any: an agent books through one tool
-    /// only, so there it only checks times.</summary>
+    /// <summary>The connected tool this agent already has that turning this one on replaces, if any (ToolCatalog.Replaces).</summary>
     public static string? BooksThrough(string agentId, ToolConnection connection, WorkspaceToolsSnapshot snapshot) =>
-        ToolCatalog.Find(connection.ToolId)?.Actions.Any(action => Schedules(action.Id)) == true
-            ? snapshot.AgentAccess.Where(access => access.AgentId == agentId && access.ConnectionId != connection.Id && access.Actions.Any(Schedules))
-                .Select(access => snapshot.Connections.FirstOrDefault(item => item.Id == access.ConnectionId && item.Status == ToolConnectionStatus.Connected)?.ToolId)
-                .Where(tool => tool is not null).Select(tool => ToolCatalog.Find(tool!)?.Name).FirstOrDefault()
-            : null;
+        snapshot.AgentAccess
+            .Where(access => access.AgentId == agentId && access.ConnectionId != connection.Id && access.Actions.Count > 0)
+            .Select(access => snapshot.Connections.FirstOrDefault(item => item.Id == access.ConnectionId && item.Status == ToolConnectionStatus.Connected)?.ToolId)
+            .Where(tool => tool is not null && ToolCatalog.Replaces(connection.ToolId, tool))
+            .Select(tool => ToolCatalog.Find(tool!)?.Name)
+            .FirstOrDefault();
 
-    /// <summary>What turning a tool on gives an agent: everything the provider allowed, only checking times where it
-    /// already books elsewhere.</summary>
-    public static string[] ActionsToGrant(string agentId, ToolConnection connection, WorkspaceToolsSnapshot snapshot)
-    {
-        var allowed = (ToolCatalog.Find(connection.ToolId)?.Actions ?? []).Where(action => connection.Granted.Contains(action.Id)).Select(action => action.Id);
-        return BooksThrough(agentId, connection, snapshot) is null ? [.. allowed] : [.. allowed.Where(action => !Schedules(action))];
-    }
+    /// <summary>What turning a tool on gives an agent: everything the provider allowed. For a booking tool, the
+    /// server then removes the agent's other booking tool (owner, 14 December 2026: one booking tool per agent).</summary>
+    public static string[] ActionsToGrant(string agentId, ToolConnection connection, WorkspaceToolsSnapshot snapshot) =>
+        [.. (ToolCatalog.Find(connection.ToolId)?.Actions ?? []).Where(action => connection.Granted.Contains(action.Id)).Select(action => action.Id)];
 
     /// <summary>What an agent does with a tool, in a few words, from the actions it has (or would have).</summary>
-    public static string Ability(string toolId, IEnumerable<string> actions) => toolId switch
+    public static string Ability(string toolId, IEnumerable<string> actions) => ToolCatalog.Find(toolId) switch
     {
-        "accelerate" => "Sends payment links",
-        "calendly" or "google-calendar" => actions.Any(Schedules) ? "Books appointments" : "Checks open times",
-        "google-sheets" => "Looks things up in your sheets",
-        _ => ToolCatalog.Find(toolId)?.Headline ?? "Uses this tool",
+        { Kind: ToolKind.Bookings } => actions.Any(Schedules) ? "Books appointments" : "Checks open times",
+        { Id: "accelerate" } => "Sends payment links",
+        { Id: "google-sheets" } => "Looks things up in your sheets",
+        { } tool => tool.Headline,
+        null => "Uses this tool",
     };
 
-    public static AskFirstWords? AskWords(string toolId) => toolId switch
+    public static AskFirstWords? AskWords(string toolId) => ToolCatalog.Find(toolId)?.Kind switch
     {
-        "accelerate" => new("Before sending a link", "You approve each amount in Tasks first.", "Send straight away", "Sends the agreed amount without asking."),
-        "calendly" or "google-calendar" => new("Before booking", "You approve each booking in Tasks first.", "Book straight away", "Books any open time without asking."),
+        ToolKind.Payments => new("Before sending a link", "You approve each amount in Tasks first.", "Send straight away", "Sends the agreed amount without asking."),
+        ToolKind.Bookings => new("Before booking", "You approve each booking in Tasks first.", "Book straight away", "Books any open time without asking."),
         _ => null,
     };
 
@@ -143,20 +161,11 @@ public static class ToolAccessCopy
         return chosen.Any(action => action.CanAskFirst) && access.Mode == ToolActionMode.AskFirst ? "Asks you first" : "Runs allowed actions automatically";
     }
 
-    public static string? BookingConflict(string agent, Guid connection, WorkspaceToolsSnapshot snapshot)
-    {
-        var other = snapshot.AgentAccess.FirstOrDefault(access => access.AgentId == agent && access.ConnectionId != connection
-            && (access.Actions.Contains("create-bookings") || access.Actions.Contains("create-events"))
-            && snapshot.Connections.Any(item => item.Id == access.ConnectionId && item.Status == ToolConnectionStatus.Connected));
-        var provider = snapshot.Connections.FirstOrDefault(item => item.Id == other?.ConnectionId)?.ToolId;
-        return provider is null ? null : $"Already books through {ToolCatalog.Find(provider)?.Name}. Remove appointment access there before switching. Offering times is still allowed.";
-    }
-
     public static string? Readiness(string id, string name, string? useCase, WorkspaceToolsSnapshot snapshot)
     {
         if (useCase != "bookings") return null;
         var canBook = snapshot.AgentAccess.Any(access => access.AgentId == id
-            && (access.Actions.Contains("create-bookings") || access.Actions.Contains("create-events"))
+            && access.Actions.Any(Schedules)
             && snapshot.Connections.Any(connection => connection.Id == access.ConnectionId && connection.Status == ToolConnectionStatus.Connected));
         return canBook ? null : $"{name} can answer booking questions, but needs access to a booking tool to arrange appointments. Until then, your team handles the booking.";
     }
@@ -229,11 +238,7 @@ public static class ToolAccessRules
         if (access.Actions.Any(action => !connection.Granted.Contains(action)))
             return $"Allow this in {ToolSetupCopy.For(connection.ToolId).Provider} first, then give the agent access.";
         if (!Enum.IsDefined(access.Mode)) return "Choose how this agent should use the tool.";
-        var schedules = access.Actions.Contains("create-bookings") || access.Actions.Contains("create-events");
-        if (schedules && snapshot.AgentAccess.Any(other => other.AgentId == access.AgentId && other.ConnectionId != access.ConnectionId
-            && snapshot.Connections.Any(connection => connection.Id == other.ConnectionId && connection.Status == ToolConnectionStatus.Connected)
-            && (other.Actions.Contains("create-bookings") || other.Actions.Contains("create-events"))))
-            return "This agent already books through another tool. Remove booking access there first to avoid duplicate appointments.";
+        // A second booking tool for the same agent is allowed: it replaces the first (owner, 14 December 2026).
         return null;
     }
 }
@@ -249,6 +254,9 @@ public sealed class ToolPicks
 
     private readonly Dictionary<Guid, Pick> _picks = [];
 
+    // Which tool each pick is, so a pick that takes another's place can find it.
+    private readonly Dictionary<Guid, string> _tools = [];
+
     /// <summary>The person changed a pick: the job no longer sets them.</summary>
     public bool Touched { get; private set; }
 
@@ -258,15 +266,20 @@ public sealed class ToolPicks
     public Pick? For(Guid connection) => _picks.GetValueOrDefault(connection);
     public IReadOnlyDictionary<Guid, Pick> All => _picks;
 
-    /// <summary>On: what the provider allowed, only checking times where another picked tool already books; off: nothing.</summary>
+    /// <summary>On: what the provider allowed; a booking tool replaces any other booking tool picked, since an agent
+    /// books through one. Off: nothing.</summary>
     public void Set(ToolConnection connection, bool on, bool byPerson = true)
     {
         if (byPerson) Touched = true;
-        if (!on) { _picks.Remove(connection.Id); return; }
-        var allowed = (ToolCatalog.Find(connection.ToolId)?.Actions ?? []).Where(action => connection.Granted.Contains(action.Id)).Select(action => action.Id);
-        var booksElsewhere = _picks.Any(pick => pick.Key != connection.Id && pick.Value.Actions.Any(ToolAccessCopy.Schedules));
-        string[] actions = booksElsewhere ? [.. allowed.Where(action => !ToolAccessCopy.Schedules(action))] : [.. allowed];
+        if (!on) { _picks.Remove(connection.Id); _tools.Remove(connection.Id); return; }
+        string[] actions = [.. (ToolCatalog.Find(connection.ToolId)?.Actions ?? []).Where(action => connection.Granted.Contains(action.Id)).Select(action => action.Id)];
+        foreach (var other in _tools.Where(tool => ToolCatalog.Replaces(connection.ToolId, tool.Value)).Select(tool => tool.Key).ToList())
+        {
+            _picks.Remove(other);
+            _tools.Remove(other);
+        }
         _picks[connection.Id] = new(actions, ToolAccessCopy.CanAskFirst(connection.ToolId, actions) ? ToolActionMode.AskFirst : ToolActionMode.Automatic);
+        _tools[connection.Id] = connection.ToolId;
     }
 
     public void SetMode(Guid connection, ToolActionMode mode)
@@ -276,23 +289,29 @@ public sealed class ToolPicks
 
     /// <summary>
     /// The tools that fit the job, on: looking things up always helps; booking tools for a bookings agent; payment
-    /// links for a sales agent. Anything that acts starts on Ask me first. Left alone once the person has changed one.
+    /// links for a sales agent (one booking tool only). Anything that acts starts on Ask me first. Left alone once the
+    /// person has changed one.
     /// </summary>
     public void Suggest(string? useCase, IEnumerable<ToolConnection> usable)
     {
         if (Touched || MadeFor == useCase) return;
         _picks.Clear();
+        _tools.Clear();
         MadeFor = useCase;
         foreach (var connection in usable.Where(connection => connection.Status == ToolConnectionStatus.Connected && Fits(connection.ToolId, useCase)))
+        {
+            // One tool of a one-per-agent kind: the first that fits; the person can switch to another.
+            if (_tools.Values.Any(picked => ToolCatalog.Replaces(connection.ToolId, picked))) continue;
             Set(connection, true, byPerson: false);
+        }
     }
 
     /// <summary>Whether a tool fits a job: shown first, and switched on to begin with.</summary>
-    public static bool Fits(string toolId, string? useCase) => toolId switch
+    public static bool Fits(string toolId, string? useCase) => ToolCatalog.Find(toolId)?.Kind switch
     {
-        "google-sheets" => true,
-        "google-calendar" or "calendly" => useCase == "bookings",
-        "accelerate" => useCase is "sales" or "followups",
+        ToolKind.Information => true,
+        ToolKind.Bookings => useCase == "bookings",
+        ToolKind.Payments => useCase is "sales" or "followups",
         _ => false,
     };
 }

@@ -54,5 +54,12 @@ public class AuthSession
     /// <summary>When <see cref="PushToken"/> was last set.</summary>
     public DateTime? PushTokenUpdatedAt { get; set; }
 
+    /// <summary>
+    /// The sign-in that started it proved this device, not only the password: an emailed code (two-factor, or a new
+    /// phone's check), Google or Facebook, fingerprint log-in, or a new account's own sign-up. Only such a session can
+    /// turn fingerprint log-in on. A password alone (the web, or a phone that already has fingerprint log-in) can't.
+    /// </summary>
+    public bool DeviceVerified { get; set; }
+
     public bool IsActive(DateTime now) => RevokedAt is null && ExpiresAt > now;
 }

@@ -1,3 +1,4 @@
+using Parrot.Application.Contracts.CalendarEvents;
 using Parrot.Application.Contracts.Tools;
 using Parrot.Application.Logging;
 using Parrot.Domain.Entities;
@@ -13,10 +14,42 @@ public sealed class BookingLinkService(
     IToolConnectionRepository connections,
     ICalendlyAccessTokens tokens,
     ICalendlyClient calendly,
-    IAppLogger<BookingLinkService> logger)
+    IAppLogger<BookingLinkService> logger) : IBookingLinks
 {
     public const string NotConnected = "Calendly is not connected for this workspace.";
+    public const string Reconnect = "Calendly needs reconnecting. The owner can reconnect it on the Tools page.";
     public const string EventTypeNotFound = "Event type not found.";
+
+    public string ToolId => ToolCatalog.Calendly;
+
+    // Unlike GetStatusAsync, which the Tools page reads, an agent is told when Calendly needs reconnecting.
+    async Task<SchedulingStatus> ISchedulingProvider.GetStatusAsync(string workspaceId, CancellationToken ct)
+    {
+        IReadOnlyList<ToolConnection> all = await connections.GetByWorkspaceAsync(workspaceId, ct);
+        if (all.Any(c => c.ToolId == ToolCatalog.Calendly && c.Status == ToolConnectionStatus.NeedsAttention))
+        {
+            return new SchedulingStatus(CalendarStatus.NeedsAttention);
+        }
+
+        return new SchedulingStatus((await GetStatusAsync(workspaceId, ct)).Connected ? CalendarStatus.Connected : CalendarStatus.NotConnected);
+    }
+
+    /// <summary>The event types customers can book. Hidden ones are left out: Calendly keeps those off the
+    /// owner's public page.</summary>
+    async Task<IReadOnlyList<BookingOption>> IBookingLinks.GetOptionsAsync(string workspaceId, CancellationToken ct)
+    {
+        CalendlyStatusResponse response = await GetStatusAsync(workspaceId, ct);
+        if (!response.Connected)
+        {
+            SchedulingStatus status = await ((ISchedulingProvider)this).GetStatusAsync(workspaceId, ct);
+            throw new ValidationException(status.Status == CalendarStatus.NeedsAttention ? Reconnect : NotConnected);
+        }
+
+        return [.. response.EventTypes.Where(e => !e.Hidden).Select(e => new BookingOption(e.Uri, e.Name, e.DurationMinutes))];
+    }
+
+    Task<BookingLinkResponse> IBookingLinks.CreateLinkAsync(string workspaceId, string optionId, CancellationToken ct) =>
+        CreateAsync(workspaceId, optionId, ct);
 
     /// <summary>Returns the workspace's Calendly connection status and its configured event types.</summary>
     public async Task<CalendlyStatusResponse> GetStatusAsync(string workspaceId, CancellationToken ct)

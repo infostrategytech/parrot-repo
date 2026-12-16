@@ -23,7 +23,7 @@ public sealed class GoogleOAuthClientTests
     {
         string idToken = "header." + Base64Url("""{"email":"owner@business.test","sub":"1"}""") + ".signature";
         ControlledHandler handler = new(HttpStatusCode.OK,
-            $$"""{"access_token":"access-1","refresh_token":"refresh-1","scope":"openid {{ToolSetupService.EventsScope}} email","id_token":"{{idToken}}"}""");
+            $$"""{"access_token":"access-1","refresh_token":"refresh-1","scope":"openid {{GoogleCalendarConnector.EventsScope}} email","id_token":"{{idToken}}"}""");
 
         GoogleGrant grant = await Client(handler).ExchangeCodeAsync("code-1", "verifier-1", "https://api.example.test/api/tools/google-calendar/callback", default);
 
@@ -33,7 +33,7 @@ public sealed class GoogleOAuthClientTests
         Assert.Contains("grant_type=authorization_code", handler.Body);
         Assert.Contains("redirect_uri=https%3A%2F%2Fapi.example.test%2Fapi%2Ftools%2Fgoogle-calendar%2Fcallback", handler.Body);
         Assert.Equal(("refresh-1", "owner@business.test"), (grant.RefreshToken, grant.Email));
-        Assert.Contains(ToolSetupService.EventsScope, grant.Scopes);
+        Assert.Contains(GoogleCalendarConnector.EventsScope, grant.Scopes);
     }
 
     [Fact]

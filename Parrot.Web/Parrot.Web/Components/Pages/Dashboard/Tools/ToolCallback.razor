@@ -1,0 +1,82 @@
+@page "/dashboard/tools/{ToolId}/callback"
+@attribute [RequiresAccess(AccessRules.Business)]
+@layout DashboardLayout
+@namespace Parrot.Web.Components.Pages.Dashboard.Tools
+@using Parrot.Web.Features.Dashboard.Tools
+@inject IWorkspaceTools Store
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject ILogger<ToolCallback> Logger
+@implements IDisposable
+
+@* Where a provider sends the person back after signing in: one page for every tool, at the address each provider
+   has on file (/dashboard/tools/{tool id}/callback, so those addresses don't change). The sign-in is finished here,
+   with their own session, so only the person who started it can finish it; then they're on the Tools page, which says
+   how it went. The address bar is replaced, so the provider's code isn't kept in the browser's history. *@
+<PageTitle>@($"Connecting {Name} · yára")</PageTitle>
+
+<LoadingState Title="@($"Connecting {Name}")" Description="@($"Finishing up with {Provider}.")" />
+
+@code {
+    [Parameter] public string ToolId { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "code")] public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "state")] public string? State { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+
+    private bool _started, _disposed;
+
+    private ToolDefinition? Tool => ToolCatalog.Find(ToolId);
+    private string Name => Tool?.Name ?? "your tool";
+    private string Provider => Tool is null ? "your tool" : ToolSetupCopy.For(Tool.Id).Provider;
+    // The same log names each tool's own page used: tools.google_calendar.callback_failed and so on.
+    private string LogArea => ToolId.Replace('-', '_');
+
+    protected override void OnInitialized() => Auth.OnChange += AuthChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The session may be restored after the first render.
+        if (firstRender && Auth.IsAuthenticated) await FinishAsync();
+    }
+
+    private void AuthChanged() => _ = InvokeAsync(async () => { if (Auth.IsAuthenticated) await FinishAsync(); });
+
+    private async Task FinishAsync()
+    {
+        if (_started || _disposed) return;
+        _started = true;
+        if (Tool is null)
+        {
+            // Not an address any provider was given: nothing to finish.
+            Nav.NavigateTo("/dashboard/tools", replace: true);
+            return;
+        }
+
+        ToolSignInResult result = new(Guid.Empty, "expired");
+        try
+        {
+            if (Store.Available) result = await Store.FinishSignInAsync(Code, State, Error);
+        }
+        catch (HttpRequestException exception)
+        {
+            // The person only sees "wasn't connected"; this says why (a 403 means they aren't the owner).
+            Logger.LogWarning("tools.{Area}.callback_failed Status={Status} HasCode={HasCode} HasError={HasError}",
+                LogArea, (int?)exception.StatusCode, !string.IsNullOrEmpty(Code), !string.IsNullOrEmpty(Error));
+            result = new(Guid.Empty, "refused");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            Logger.LogWarning("tools.{Area}.callback_unreadable The API's answer couldn't be read.", LogArea);
+            result = new(Guid.Empty, "refused");
+        }
+        if (!Store.Available) Logger.LogWarning("tools.{Area}.callback_while_off A provider sent someone back but Tools:Enabled is not true on the web app.", LogArea);
+        if (_disposed) return;
+        Nav.NavigateTo($"/dashboard/tools?tool={Uri.EscapeDataString(Tool.Id)}&setup={result.SetupId}&result={Uri.EscapeDataString(result.Result)}", replace: true);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Auth.OnChange -= AuthChanged;
+    }
+}

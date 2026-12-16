@@ -6,7 +6,7 @@
 @inject NavigationManager Nav
 @implements IDisposable
 
-@* Connecting a tool the way each provider really works (researched 1 November 2026): Calendly and Google by
+@* Connecting a tool the way each provider really works (researched 1 November 2026): Calendly, Cal.com and Google by
    signing in at the provider, Accelerate with its API keys. Connect goes straight to the provider; coming back is
    one window with the confirmation, the few choices left and the agent (designer, 2 November 2026). Refusing at
    the provider comes back to the card, with no window. *@
@@ -57,15 +57,15 @@
                         <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@_busy" @onclick="AnotherAccountAsync">Use a different account</Button>
                     }
                 </div>
-                @if (Tool.Id == "calendly" && _calendly is not null)
+                @if (Tool.Choice == ToolChoice.Services && _calendly is not null)
                 {
                     <CalendlyServices Services="setup.Resources" BooksInChat="setup.BooksInChat" Draft="_calendly" Disabled="_busy" OnChanged="Changed" />
                 }
-                else if (Tool.Id == "google-calendar" && _calendar is not null)
+                else if (Tool.Choice == ToolChoice.Calendar && _calendar is not null)
                 {
                     @CalendarUse(_calendar.CanBook, false)
                 }
-                else if (Tool.Id == "google-sheets" && _sheet is not null)
+                else if (Tool.Choice == ToolChoice.Sheets && _sheet is not null)
                 {
                     <SheetLookups Draft="_sheet" Disabled="_busy" OnChanged="Changed" OnChoose="OpenPicker" />
                 }
@@ -93,7 +93,7 @@
                     }
                 </div>
 
-                @if (Tool.Id == "google-calendar")
+                @if (Tool.Choice == ToolChoice.Calendar)
                 {
                     @CalendarUse(managed.Granted.Contains("create-events"), true)
                 }
@@ -107,7 +107,7 @@
                         </div>
                         <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="_busy" @onclick="ChangeSetupAsync">@ChangeLabel</Button>
                     </div>
-                    @if (Tool.Id is "calendly" or "google-sheets")
+                    @if (Tool.Choice is ToolChoice.Services or ToolChoice.Sheets)
                     {
                         <ul class="tool-dialog__found">
                             @foreach (var (name, detail) in Found(managed))
@@ -289,9 +289,9 @@
     private enum Step { Authorization, Loading, Keys, Configure, ReviewChange, Manage, Disconnect }
     // Loading, back from the provider: 0 checking access, 1 reading what the account has.
     private int _loadPhase;
-    private string LoadingWhat => Tool.Id switch
+    private string LoadingWhat => Tool.Choice switch
     {
-        "calendly" => "Finding your services…", "google-calendar" => "Finding your calendars…", "google-sheets" => "Opening your spreadsheets…", _ => "Getting your account ready…",
+        ToolChoice.Services => "Finding your services…", ToolChoice.Calendar => "Finding your calendars…", ToolChoice.Sheets => "Opening your spreadsheets…", _ => "Getting your account ready…",
     };
     private Step _step;
     private ToolSetup? _setup;
@@ -332,15 +332,15 @@
     </ul>;
     // A first connection: the agent is chosen in this window, the last thing before Finish.
     private bool ChoosesAgentHere => !WasConnected;
-    // Calendly, Google Calendar and Sheets only show what was found or what the agent does (designer, 2 November
-    // 2026); their agents are chosen after, in Manage.
-    private bool AsksWho => Store.SupportsAgentAccess && ChoosesAgentHere && Tool.Id is not ("calendly" or "google-calendar" or "google-sheets");
+    // Tools with something to choose only show what was found or what the agent does (designer, 2 November 2026);
+    // their agents are chosen after, in Manage.
+    private bool AsksWho => Store.SupportsAgentAccess && ChoosesAgentHere && Tool.Choice == ToolChoice.Nothing;
     private string Title => _step switch
     {
         Step.Authorization or Step.Keys => $"Connect {Tool.Name}",
         Step.Loading => $"Connecting {Tool.Name}…",
-        Step.Configure when !WasConnected || Tool.Id == "google-calendar" => $"{Tool.Name} is connected",
-        Step.Configure => Tool.Id switch { "calendly" => "Choose what your agent can book", _ => "Choose the sheets your agent can check" },
+        Step.Configure when !WasConnected || Tool.Choice == ToolChoice.Calendar => $"{Tool.Name} is connected",
+        Step.Configure => Tool.Choice == ToolChoice.Services ? "Choose what your agent can book" : "Choose the sheets your agent can check",
         Step.Manage => $"Manage {Tool.Name}", Step.ReviewChange => "Review who this affects",
         _ => Unfinished ? $"Discard {Tool.Name} setup?" : $"Disconnect {Tool.Name}?",
     };
@@ -364,20 +364,22 @@
         Step.ReviewChange => "Change and remove access", Step.Disconnect => Unfinished ? "Discard setup" : "Disconnect", _ => "Done",
     };
     private readonly string _ids = "tool-manage-" + Guid.NewGuid().ToString("N");
-    private string UsesTitle => Tool.Id switch { "calendly" => "Services your agent can offer", "google-sheets" => "Sheets your agent can check", _ => "Account" };
+    private string UsesTitle => Tool.Choice switch { ToolChoice.Services => "Services your agent can offer", ToolChoice.Sheets => "Sheets your agent can check", _ => "Account" };
     private static string? UsesLine(ToolConnection connection) => connection.ToolId switch
     {
         "calendly" when connection.Settings?.Services is not null => "Your agent checks open times and books these for customers.",
+        "cal-com" when connection.Settings?.Services is not null => "Your agent checks open times and books these for customers, or shares the booking link.",
         "google-sheets" => "Your agent reads the latest from these when customers ask. yára never changes them.",
         _ => null,
     };
-    // What Manage lists as cards: Calendly's services, or each sheet with the tabs the agent can check.
-    private static IEnumerable<(string Name, string Detail)> Found(ToolConnection connection) => connection.ToolId == "google-sheets"
+    // What Manage lists as cards: the services, or each sheet with the tabs the agent can check.
+    private IEnumerable<(string Name, string Detail)> Found(ToolConnection connection) => Tool.Choice == ToolChoice.Sheets
         ? (connection.Settings?.Sheet?.Sheets ?? []).Select(sheet => (sheet.Name, sheet.Tabs.Count <= 2 ? string.Join(", ", sheet.Tabs.Select(tab => tab.Name)) : $"{sheet.Tabs.Count} tabs"))
         : (connection.Settings?.Services ?? []).Select(service => (service.Name, service.Detail ?? ""));
     private string DisconnectLine => Tool.Id switch
     {
         "calendly" => "Nothing in your Calendly changes, and you can connect again any time.",
+        "cal-com" => "Nothing in your Cal.com changes, and you can connect again any time.",
         "accelerate" => "Your agents stop sending payment links. Payments already made stay in Accelerate.",
         _ => $"Your agents stop using {Tool.Name}. Nothing in {Tool.Name} is deleted.",
     };
@@ -550,11 +552,11 @@
     private async Task EnterConfigureAsync(ToolSetup setup, CancellationToken ct)
     {
         var saved = _current?.Settings;
-        switch (Tool.Id)
+        switch (Tool.Choice)
         {
-            case "calendly": _calendly = CalendlyDraft.From(setup, saved); break;
-            case "google-calendar": _calendar = CalendarDraft.From(setup); break;
-            case "google-sheets":
+            case ToolChoice.Services: _calendly = CalendlyDraft.From(setup, saved); break;
+            case ToolChoice.Calendar: _calendar = CalendarDraft.From(setup); break;
+            case ToolChoice.Sheets:
                 // The sheets already chosen, as they are in Google now; one that's gone or no longer shared drops out.
                 var found = new List<SheetDetails>();
                 foreach (var kept in saved?.Sheet?.Sheets ?? [])
@@ -585,14 +587,14 @@
         if (!WasConnected) { Go(Step.Configure); return; }
         await ReviewOrConfigureAsync(ct);
     }
-    private string? DraftProblem => Tool.Id switch
+    private string? DraftProblem => Tool.Choice switch
     {
-        "calendly" => _calendly?.Problem, "google-calendar" => _calendar?.Problem, "google-sheets" => _sheet?.Problem,
+        ToolChoice.Services => _calendly?.Problem, ToolChoice.Calendar => _calendar?.Problem, ToolChoice.Sheets => _sheet?.Problem,
         _ => null,
     };
-    private ToolSettings? Settings => Tool.Id switch
+    private ToolSettings? Settings => Tool.Choice switch
     {
-        "calendly" => _calendly?.ToSettings(), "google-calendar" => _calendar?.ToSettings(), "google-sheets" => _sheet?.ToSettings(),
+        ToolChoice.Services => _calendly?.ToSettings(), ToolChoice.Calendar => _calendar?.ToSettings(), ToolChoice.Sheets => _sheet?.ToSettings(),
         _ => null,
     };
     private Task ReviewOrConfigureAsync(CancellationToken ct)

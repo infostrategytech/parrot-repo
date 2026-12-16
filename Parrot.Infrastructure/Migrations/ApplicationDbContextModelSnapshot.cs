@@ -421,6 +421,9 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<bool>("DeviceVerified")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -612,6 +615,10 @@ namespace Parrot.Infrastructure.Migrations
                     b.Property<DateTime>("EndsAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("Link")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
@@ -631,6 +638,10 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.Property<Guid>("ToolConnectionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ToolId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.HasKey("WorkspaceId", "Id");
 

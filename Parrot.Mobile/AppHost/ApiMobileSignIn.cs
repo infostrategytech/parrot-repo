@@ -6,7 +6,8 @@ namespace Parrot.Mobile.AppHost;
 
 /// <summary>
 /// Logging in on the real app: the web's POST /api/auth/login, read the way the web's log-in page reads it, so the
-/// same account gets the same answers on both.
+/// same account gets the same answers on both. A phone with fingerprint log-in for the account sends its token, so the
+/// API knows it; without one the API treats it as a new device and answers with a code to enter first.
 /// </summary>
 public sealed class ApiMobileSignIn(MobileApiSession api) : IMobileSignIn
 {
@@ -16,7 +17,8 @@ public sealed class ApiMobileSignIn(MobileApiSession api) : IMobileSignIn
     {
         try
         {
-            using var response = await api.Http.PostAsJsonAsync("api/auth/login", new { identifier = email, password }, cancellationToken);
+            var deviceToken = await ApiMobileDeviceSignIn.TokenForAsync(email);
+            using var response = await api.Http.PostAsJsonAsync("api/auth/login", new { identifier = email, password, deviceToken }, cancellationToken);
             switch (response.StatusCode)
             {
                 // The API sends a lockout as a 401 too: "wrong password" there would send them round the loop that locked them out.

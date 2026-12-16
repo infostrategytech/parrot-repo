@@ -7,7 +7,7 @@ namespace Parrot.Web.Features.Settings;
 /// never two places grouped as one). <see cref="Other"/> is for a type the frontend doesn't know yet; it isn't offered
 /// as a filter.
 /// </summary>
-public enum ActivityArea { Agents, Products, Tools, Channels, Customers, Security, Business, Team, Billing, Other, Inbox, Tasks, Orders, Bookings }
+public enum ActivityArea { Agents, Products, Tools, Channels, Customers, Security, Business, Team, Billing, Other, Inbox, Tasks, Orders, Bookings, Knowledge }
 
 /// <summary>Who did it: a person on the team, an AI agent, or yára itself (a connection lost, a link expiring).</summary>
 public enum ActorKind { Person, Agent, System }
@@ -81,6 +81,7 @@ public static class ActivityTime
         _ when link.StartsWith("/dashboard/channels", StringComparison.Ordinal) => "Open Channels",
         _ when link.StartsWith("/dashboard/tools", StringComparison.Ordinal) => "Open Tools",
         _ when link.StartsWith("/dashboard/ai-operations", StringComparison.Ordinal) => "Open Agents",
+        _ when link.StartsWith("/dashboard/knowledge", StringComparison.Ordinal) => "Open Knowledge",
         _ when link.StartsWith("/dashboard/products", StringComparison.Ordinal) => "Open Products & Services",
         _ when link.StartsWith("/dashboard/customers", StringComparison.Ordinal) => "Open Customers",
         _ when link.StartsWith("/dashboard/inbox", StringComparison.Ordinal) => "Open Inbox",
@@ -100,7 +101,8 @@ public static class ActivityWords
     /// <summary>The Area filter's choices, in the app's own order: the rail's pages, then Settings' tabs.</summary>
     public static IReadOnlyList<ActivityArea> Areas { get; } =
     [
-        ActivityArea.Inbox, ActivityArea.Tasks, ActivityArea.Orders, ActivityArea.Bookings, ActivityArea.Agents, ActivityArea.Products,
+        ActivityArea.Inbox, ActivityArea.Tasks, ActivityArea.Orders, ActivityArea.Bookings, ActivityArea.Agents, ActivityArea.Knowledge,
+        ActivityArea.Products,
         ActivityArea.Tools, ActivityArea.Channels, ActivityArea.Customers,
         ActivityArea.Security, ActivityArea.Business, ActivityArea.Team, ActivityArea.Billing,
     ];
@@ -113,6 +115,7 @@ public static class ActivityWords
         ActivityArea.Orders => "Orders & payments",
         ActivityArea.Bookings => "Bookings",
         ActivityArea.Agents => "Agents",
+        ActivityArea.Knowledge => "Knowledge",
         ActivityArea.Products => "Products & Services",
         ActivityArea.Tools => "Tools",
         ActivityArea.Channels => "Channels",
@@ -132,6 +135,7 @@ public static class ActivityWords
         ActivityArea.Orders => IconName.RiBankCardFill,
         ActivityArea.Bookings => IconName.RiCalendarCheckFill,
         ActivityArea.Agents => IconName.RiRobot3Fill,
+        ActivityArea.Knowledge => IconName.RiBookOpenFill,
         ActivityArea.Products => IconName.RiShoppingBag3Fill,
         ActivityArea.Tools => IconName.RiExchangeBoxFill,
         ActivityArea.Channels => IconName.RiLinksFill,
@@ -151,6 +155,7 @@ public static class ActivityWords
         ActivityArea.Orders => "orders",
         ActivityArea.Bookings => "bookings",
         ActivityArea.Agents => "agents",
+        ActivityArea.Knowledge => "knowledge",
         ActivityArea.Products => "catalog",
         ActivityArea.Tools => "tools",
         ActivityArea.Channels => "channels",
@@ -178,6 +183,7 @@ public static class ActivityWords
         "orders" => ActivityArea.Orders,
         "bookings" => ActivityArea.Bookings,
         "agents" => ActivityArea.Agents,
+        "knowledge" => ActivityArea.Knowledge,
         "catalog" => ActivityArea.Products,
         "tools" => ActivityArea.Tools,
         "channels" => ActivityArea.Channels,
@@ -207,6 +213,10 @@ public static class ActivityWords
             "security.email_changed" => "Changed their sign-in email",
             "security.devices_signed_out" => d.Length > 0 ? $"Signed out their other devices ({d})" : "Signed out their other devices",
             "security.device_signed_out" => d.Length > 0 ? $"Signed out {d}" : "Signed out a device",
+            "security.code_reused" => "Had a sign-in code refused because it had already been used",
+            "security.device_registration_blocked" => d.Length > 0
+                ? $"Was stopped from turning on fingerprint log-in on {d}: the phone wasn't verified"
+                : "Was stopped from turning on fingerprint log-in: the phone wasn't verified",
             "security.access_blocked" => s.Length > 0 ? $"Was blocked: {s} isn't part of their access" : "Was blocked from something their access doesn't allow",
             "team.invited" => d.Length > 0 ? $"Invited {s} as {d}" : $"Invited {s}",
             "team.invite_resent" => $"Sent {s} their invite again",
@@ -243,6 +253,12 @@ public static class ActivityWords
             "agents.handoff" => d.Length > 0 ? d : $"Handed the conversation to {s}",
             "agents.tool_executed" => d.Length > 0 ? $"Used {s} ({d})" : $"Used {s}",
             "agents.tool_failed" => d.Length > 0 ? $"Tried to use {s}, but it failed: {d}" : $"Tried to use {s}, but it failed",
+            // Omni words the detail of a decision as its own sentence ("Approved a detail"); the area follows it.
+            "knowledge.ingestion_completed" => d.Length > 0 ? $"Learned from {s}: {d}" : $"Learned from {s}",
+            "knowledge.ingestion_failed" => d.Length > 0 ? $"Had trouble learning from {s}: {d}" : $"Had trouble learning from {s}",
+            "knowledge.suggestion_approved" => d.Length > 0 ? $"{d} about {s}" : $"Approved a detail about {s}",
+            "knowledge.suggestion_rejected" => d.Length > 0 ? $"{d} about {s}" : $"Rejected a detail about {s}",
+            "knowledge.suggestion_published" => d.Length > 0 ? $"{d} about {s}" : $"Published details about {s}",
             "inbox.taken_over" => d.Length > 0 ? $"Took over {s}'s chat from the AI for {d}" : $"Took over {s}'s chat from the AI",
             "inbox.ai_resumed" => $"Handed {s}'s chat back to the AI",
             "inbox.note_added" => d.Length > 0 ? $"Added a note to {s}'s chat: {d}" : $"Added a note to {s}'s chat",

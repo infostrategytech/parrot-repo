@@ -12,8 +12,8 @@ using Parrot.Infrastructure.Data;
 namespace Parrot.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261216085811_AddSessionPushTokens")]
-    partial class AddSessionPushTokens
+    [Migration("20261214113752_AddCalendarEventProvider")]
+    partial class AddCalendarEventProvider
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -438,13 +438,6 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
-                    b.Property<string>("PushToken")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<DateTime?>("PushTokenUpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<string>("RefreshTokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -474,10 +467,6 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.HasIndex("PreviousTokenHash")
                         .HasDatabaseName("IX_AuthSessions_PreviousTokenHash");
-
-                    b.HasIndex("PushToken")
-                        .IsUnique()
-                        .HasDatabaseName("UQ_AuthSessions_PushToken");
 
                     b.HasIndex("RefreshTokenHash")
                         .IsUnique()
@@ -615,6 +604,10 @@ namespace Parrot.Infrastructure.Migrations
                     b.Property<DateTime>("EndsAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("Link")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
@@ -634,6 +627,10 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.Property<Guid>("ToolConnectionId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ToolId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.HasKey("WorkspaceId", "Id");
 

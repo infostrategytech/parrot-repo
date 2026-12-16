@@ -7,17 +7,16 @@ namespace Parrot.Application.Tools;
 
 /// <summary>
 /// Resolves which scheduling tool to use for an agent. When the token carries an agent id, asks the orchestrator
-/// which specialist is registered for that agent and verifies it is connected in this workspace. Falls back to
-/// whichever scheduling tool the workspace has connected when no agent id is present or the agent has no
-/// specialist registered.
+/// which specialist is registered for that agent and verifies it is connected in this workspace. A workspace may
+/// connect several scheduling tools, but each agent books through one. When there is no agent id, or the agent has
+/// no scheduling tool of its own, it falls back only when the workspace has exactly one: with several, picking one
+/// would be a guess, so the agent reports nothing connected.
 /// </summary>
 public sealed class WorkspaceSchedulingProvider(
     IToolConnectionRepository connections,
     IAgentOrchestratorClient orchestrator,
     IAppLogger<WorkspaceSchedulingProvider> logger) : IAgentSchedulingProvider
 {
-    private static readonly string[] Scheduling = [ToolCatalog.GoogleCalendar, ToolCatalog.Calendly];
-
     public async Task<string?> GetAsync(string workspaceId, string? agentId, CancellationToken ct)
     {
         IReadOnlyList<ToolConnection> all = await connections.GetByWorkspaceAsync(workspaceId, ct);
@@ -27,8 +26,8 @@ public sealed class WorkspaceSchedulingProvider(
             try
             {
                 IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);
-                // Use the first specialist that is actually connected in this workspace.
-                foreach (string specialistId in specialists)
+                // Use the first scheduling specialist that is actually connected in this workspace.
+                foreach (string specialistId in specialists.Where(ToolCatalog.Scheduling.Contains))
                 {
                     ToolConnection? match = all.FirstOrDefault(c =>
                         c.ToolId == specialistId &&
@@ -55,7 +54,19 @@ public sealed class WorkspaceSchedulingProvider(
         }
 
         // Include NeedsAttention so the tool can report "needs_attention" rather than "not_connected".
-        return all.FirstOrDefault(c => Scheduling.Contains(c.ToolId) &&
-            c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention)?.ToolId;
+        List<string> usable = [.. all
+            .Where(c => ToolCatalog.Scheduling.Contains(c.ToolId) &&
+                c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention)
+            .Select(c => c.ToolId)
+            .Distinct()];
+        if (usable.Count > 1)
+        {
+            logger.LogWarning(
+                "scheduling.provider.unresolved Reason=several_workspace_tools WorkspaceId={WorkspaceId} AgentId={AgentId} Tools={Tools}",
+                workspaceId, agentId, string.Join(',', usable));
+            return null;
+        }
+
+        return usable.FirstOrDefault();
     }
 }

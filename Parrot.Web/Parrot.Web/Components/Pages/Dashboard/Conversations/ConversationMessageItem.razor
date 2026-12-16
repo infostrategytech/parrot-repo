@@ -3,6 +3,7 @@
 @using Parrot.Web.Components.Pages.Dashboard.AiAgents
 @inject AuroraInterop Interop
 @inject ToastService Toasts
+@inject Parrot.Web.Services.UserClock Clock
 
 @* The React inbox's message kinds. Today's API sends the customer's messages
    and replies from the business's number only, so real mode draws the first
@@ -398,8 +399,9 @@ else
     }
 
     // The notes list has no day dividers, so each note carries its date.
-    private string NoteTimeLabel => Message.ReceivedAt.ToLocalTime().ToString("d MMM, h:mm tt", CultureInfo.InvariantCulture);
-    private string TimeLabel => Message.ReceivedAt.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture);
+    // The time on the person's own device, not the server's (a cloud server runs on UTC).
+    private string NoteTimeLabel => Clock.ToLocal(Message.ReceivedAt).ToString("d MMM, h:mm tt", CultureInfo.InvariantCulture);
+    private string TimeLabel => Clock.ToLocal(Message.ReceivedAt).ToString("h:mm tt", CultureInfo.InvariantCulture);
 
     // The kind of event, read from what happened: AI hand-offs, a teammate
     // taking or giving back the conversation, knowledge, or a task request.

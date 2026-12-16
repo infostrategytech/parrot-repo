@@ -599,7 +599,12 @@ builder.Services.AddScoped<WorkspacePaymentSettingsService>();
 builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
 builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddScoped<ToolSetupService>();
+// Each tool's own part of connecting; a new tool is its connector plus a line here.
+builder.Services.AddScoped<IToolConnector, GoogleCalendarConnector>();
+builder.Services.AddScoped<IToolConnector, CalendlyConnector>();
+builder.Services.AddScoped<IToolConnector, CalComConnector>();
 builder.Services.AddScoped<BookingLinkService>();
+builder.Services.AddScoped<CalComBookingService>();
 builder.Services.AddSingleton<IToolCredentialProtector, ToolCredentialProtector>();
 // Google Calendar uses login's Google client and returns people to the web app. Off unless turned on. Nothing here
 // can stop the API starting: a value it can't use (even "yes" for Enabled) leaves Google Calendar off, and the
@@ -612,16 +617,23 @@ builder.Services.AddOptions<GoogleCalendarSettings>()
         settings.ClientSecret = builder.Configuration["GoogleOAuth:ClientSecret"];
         settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
     });
-// Google calls are retried when Google is busy (GoogleRetryHandler) and measured on the Parrot.Tools meter.
+// Google calls are retried when Google is busy (GoogleRetryPolicy) and measured on the Parrot.Tools meter.
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
-    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+    .AddHttpMessageHandler(() => new ToolRetryHandler(new GoogleRetryPolicy()));
 builder.Services.AddScoped<IGoogleAccessTokens, GoogleAccessTokens>();
+builder.Services.AddScoped<ICalComAccessTokens, CalComAccessTokens>();
 // Events the team adds from conversations to the workspace's Google Calendar.
 builder.Services.AddSingleton<ICalendarEventRepository, EfCalendarEventRepository>();
+builder.Services.AddScoped<BookingJournal>();
 builder.Services.AddScoped<CalendarEventService>();
 builder.Services.AddScoped<IAgentSchedulingProvider, WorkspaceSchedulingProvider>();
+// The booking tools an agent can use; a new one is its service plus a line here.
+builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<CalendarEventService>());
+builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<BookingLinkService>());
+builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<CalComBookingService>());
+builder.Services.AddScoped<SchedulingService>();
 builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
-    .AddHttpMessageHandler(() => new GoogleRetryHandler());
+    .AddHttpMessageHandler(() => new ToolRetryHandler(new GoogleRetryPolicy()));
 // Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.
 // Nothing here stops the API starting: a missing value leaves Calendly off, and the startup line says why.
 builder.Services.AddOptions<CalendlySettings>()
@@ -639,6 +651,24 @@ builder.Services.AddHttpClient<ICalendlyClient, CalendlyClient>(client =>
     client.DefaultRequestHeaders.Add("Accept", "application/json");
 });
 builder.Services.AddScoped<ICalendlyAccessTokens, CalendlyAccessTokens>();
+// Cal.com: the workspace signs in with Parrot's own Cal.com OAuth client. Off unless turned on, and like Calendly,
+// nothing here stops the API starting: a missing value leaves Cal.com off, and the startup line says why.
+builder.Services.AddOptions<CalComSettings>()
+    .Configure(settings =>
+    {
+        settings.Enabled = bool.TryParse(builder.Configuration[$"{CalComSettings.SectionName}:Enabled"], out bool enabled) && enabled;
+        settings.ClientId = builder.Configuration[$"{CalComSettings.SectionName}:ClientId"];
+        settings.ClientSecret = builder.Configuration[$"{CalComSettings.SectionName}:ClientSecret"];
+        settings.WebBaseUrl = builder.Configuration["FrontendSettings:BaseUrl"];
+    });
+// Cal.com calls are retried only where that's safe (CalComRetryPolicy) and measured on the Parrot.Tools meter.
+builder.Services.AddHttpClient<ICalComOAuthClient, CalComOAuthClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .AddHttpMessageHandler(() => new ToolRetryHandler(new CalComRetryPolicy()));
+builder.Services.AddHttpClient<ICalComClient, CalComClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+}).AddHttpMessageHandler(() => new ToolRetryHandler(new CalComRetryPolicy()));
 builder.Services.AddSingleton<CheckoutTokens>();
 builder.Services.AddSingleton<CheckoutLinks>();
 builder.Services.AddScoped<CheckoutService>();
@@ -940,6 +970,13 @@ app.Logger.LogInformation(
     calendlyConfig.IsConfigured,
     calendlyConfig.Missing() ?? "ready",
     string.IsNullOrWhiteSpace(calendlyConfig.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : calendlyConfig.RedirectUri);
+// Cal.com: the redirect URI must be one of the OAuth client's redirect URIs at Cal.com. No secret is logged.
+CalComSettings calComConfig = app.Services.GetRequiredService<IOptions<CalComSettings>>().Value;
+app.Logger.LogInformation(
+    "tools.cal_com Ready={Ready} Reason={Reason} RedirectUri={RedirectUri}",
+    calComConfig.IsConfigured,
+    calComConfig.Missing() ?? "ready",
+    string.IsNullOrWhiteSpace(calComConfig.WebBaseUrl) ? "(FrontendSettings:BaseUrl not set)" : calComConfig.RedirectUri);
 
 bool googlePlaceholder = string.IsNullOrWhiteSpace(googleClientId)
     || googleClientId.Contains("your-google", StringComparison.OrdinalIgnoreCase);

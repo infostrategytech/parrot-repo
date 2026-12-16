@@ -411,6 +411,7 @@ public sealed class AuditTrail(
         "channels" => "/dashboard/channels",
         "tools" => "/dashboard/tools",
         "agents" => "/dashboard/ai-operations",
+        "knowledge" => "/dashboard/knowledge",
         "catalog" => "/dashboard/products",
         "customers" => "/dashboard/customers",
         "inbox" => "/dashboard/inbox",

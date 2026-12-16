@@ -10,6 +10,7 @@
 @inject Parrot.Web.Features.Dashboard.TaskRequests.TaskReplyDraft ReplyDraft
 @inject Parrot.Web.Features.Dashboard.TaskRequests.ITaskStore Tasks
 @inject ToastService Toasts
+@inject Parrot.Web.Services.UserClock Clock
 @inject AuthState Auth
 @inject Parrot.Web.Features.Profile.ProfileClient Profile
 @inject Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory Knowledge
@@ -82,7 +83,7 @@
                     var continued = at > 0 && SameRun(shown[at - 1], message);
                     var runEnds = at + 1 >= shown.Count || !SameRun(message, shown[at + 1]);
                     at++;
-                    var messageDate = DateOnly.FromDateTime(message.ReceivedAt.ToLocalTime());
+                    var messageDate = DateOnly.FromDateTime(Clock.ToLocal(message.ReceivedAt));
                     if (_view == ThreadView.Messages && messageDate != renderedDate)
                     {
                         <div class="conversation-timeline__date">
@@ -436,11 +437,11 @@
     private string KeyOf(ConvMessage message) => _keys.GetValueOrDefault(message.Id, message.Id);
     private ThreadView? _liveView;
 
-    private static bool SameRun(ConvMessage before, ConvMessage after) =>
+    private bool SameRun(ConvMessage before, ConvMessage after) =>
         before.Kind == after.Kind && before.Kind is MessageKind.Customer or MessageKind.Human or MessageKind.Ai
         && before.Author?.Id == after.Author?.Id
         && after.ReceivedAt - before.ReceivedAt < TimeSpan.FromMinutes(5)
-        && before.ReceivedAt.ToLocalTime().Date == after.ReceivedAt.ToLocalTime().Date;
+        && Clock.ToLocal(before.ReceivedAt).Date == Clock.ToLocal(after.ReceivedAt).Date;
 
     /// <summary>The chat's background, the person's choice (<see cref="ChatBackgrounds"/>).</summary>
     [Parameter] public string Background { get; set; } = ChatBackgrounds.Default;
@@ -522,12 +523,12 @@
             Conversation.CustomerInitials, SentLabel(preview.Message.ReceivedAt));
     }
 
-    // "Today at 3:00 PM", as WhatsApp labels a viewed image.
-    private static string SentLabel(DateTime at)
+    // "Today at 3:00 PM", as WhatsApp labels a viewed image, on the person's own device clock.
+    private string SentLabel(DateTime at)
     {
-        var local = at.ToLocalTime();
+        var local = Clock.ToLocal(at);
         var day = DateOnly.FromDateTime(local);
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = Clock.Today;
         var date = day == today ? "Today" : day == today.AddDays(-1) ? "Yesterday" : local.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
         return $"{date} at {local.ToString("h:mm tt", CultureInfo.InvariantCulture)}";
     }
@@ -1120,9 +1121,9 @@
         ? $"What was already sent stays as it is. {LearningAgent} will use this next time."
         : AgentAnswerOutcome.Commitment(LearningAgent, Conversation.CustomerName, personReplying: !Conversation.ReplyLocked);
 
-    private static string DateLabel(DateOnly date)
+    private string DateLabel(DateOnly date)
     {
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = Clock.Today;
         if (date == today) return "Today";
         if (date == today.AddDays(-1)) return "Yesterday";
         return date.ToString("d MMM yyyy", CultureInfo.InvariantCulture);

@@ -82,6 +82,8 @@
             Continue();
         }
         catch (OperationCanceledException) { }
+        // A session from a password alone can't turn it on: the API says to log in again and enter the emailed code.
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden) { _phase = FingerprintPhase.Waiting; _message = ex.Message; }
         catch (HttpRequestException) { _phase = FingerprintPhase.Waiting; _message = "We couldn’t turn it on. Check your connection and try again."; }
         finally { _busy = false; }
     }

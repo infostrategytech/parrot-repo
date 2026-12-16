@@ -28,6 +28,11 @@ public interface IToolConnectionRepository
     /// <summary>Marks it connected, if it has a token and is still at <paramref name="expectedRevision"/>.</summary>
     Task<bool> TryConnectAsync(string workspaceId, Guid connectionId, int expectedRevision, string? userId, DateTime now, CancellationToken ct);
 
+    /// <summary>Replaces the stored refresh token with the one a provider rotated it to (Cal.com hands out a new one on
+    /// every refresh), only if the stored one is still <paramref name="expectedEncrypted"/>. The revision is not bumped:
+    /// nothing a person sees changed, so an open Tools window stays valid.</summary>
+    Task<bool> TryReplaceRefreshTokenAsync(string workspaceId, Guid connectionId, string expectedEncrypted, string refreshTokenEncrypted, DateTime now, CancellationToken ct);
+
     /// <summary>Marks a connected tool as needing reconnection (the provider stopped accepting it), and bumps the revision.</summary>
     Task<bool> TryMarkNeedsAttentionAsync(string workspaceId, Guid connectionId, DateTime now, CancellationToken ct);
 

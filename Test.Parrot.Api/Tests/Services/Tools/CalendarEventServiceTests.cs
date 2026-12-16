@@ -318,11 +318,11 @@ public sealed class CalendarEventServiceTests
     private static CreateCalendarEventRequest Request(string? notes = null) =>
         new(Guid.NewGuid(), "Appointment with Ada", new DateTime(2026, 12, 2, 10, 0, 0), 60, Lagos, notes);
 
-    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+    private CalendarEventService Service() => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>()), _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
-    private CalendarEventService Service(IAuditTrail audit) => new(_connections, _events, _channels, _notes, _tokens, _calendar,
-        new FixedClock(Now), new NullAppLogger<CalendarEventService>(), audit);
+    private CalendarEventService Service(IAuditTrail audit) => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>(), audit), _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
@@ -481,7 +481,7 @@ public sealed class CalendarEventCancelTests
         Assert.NotNull(_events.Events.Single().CancelledAt);
     }
 
-    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+    private CalendarEventService Service() => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>()), _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
@@ -691,11 +691,11 @@ public sealed class CalendarEventRescheduleTests
     private static RescheduleCalendarEventRequest NewTime() =>
         new(new DateTime(2026, 12, 3, 14, 0, 0), 60, Lagos);
 
-    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+    private CalendarEventService Service() => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>()), _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
-    private CalendarEventService Service(IAuditTrail audit) => new(_connections, _events, _channels, _notes, _tokens, _calendar,
-        new FixedClock(Now), new NullAppLogger<CalendarEventService>(), audit);
+    private CalendarEventService Service(IAuditTrail audit) => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>(), audit), _tokens, _calendar,
+        new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
@@ -1081,7 +1081,7 @@ public sealed class CalendarEventAvailabilityTests
         return ev;
     }
 
-    private CalendarEventService Service() => new(_connections, _events, _channels, _notes, _tokens, _calendar,
+    private CalendarEventService Service() => new(_connections, _events, new BookingJournal(_events, _channels, _notes, new NullAppLogger<BookingJournal>()), _tokens, _calendar,
         new FixedClock(Now), new NullAppLogger<CalendarEventService>());
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
