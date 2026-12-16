@@ -42,6 +42,7 @@ public sealed partial class ApiMobileAgentDirectory
             },
             Channels = enabled.Select(key => key.ToLowerInvariant()).Distinct()
                 .Select(key => new AgentChannel { Key = key, IsEnabled = true }).ToList(),
+            JobSummary = row.JobSummary?.Trim() ?? "",
         };
     }
 

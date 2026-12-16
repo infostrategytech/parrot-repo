@@ -40,6 +40,7 @@ public sealed class MobileAgents(IAgentStore store, IAiOperationsFeed activity, 
     }
 
     private IReadOnlyList<AiAgent> _agents = [];
+    private readonly AgentJobSummaries _jobSummaries = new();
     private Task? _loading;
     private object? _scope;
     private bool _loaded, _failed;
@@ -88,6 +89,7 @@ public sealed class MobileAgents(IAgentStore store, IAiOperationsFeed activity, 
         {
             var agents = await store.ListAsync();
             if (!Current(scope)) return;
+            _jobSummaries.Track(agents);
             _agents = agents;
             _failed = false;
             _loaded = true;
@@ -170,6 +172,7 @@ public sealed class MobileAgents(IAgentStore store, IAiOperationsFeed activity, 
         catch (Exception ex) when (IsLive && ex is (HttpRequestException or OperationCanceledException or System.Text.Json.JsonException))
         { if (Current(scope)) await LoadAsync(again: true); throw; }
         if (!Current(scope)) throw new MobileAgentSaveException("The workspace changed.");
+        _jobSummaries.SetAsideIfJobChanged(agent);
         if (IsLive) Changed?.Invoke();
     }
 
