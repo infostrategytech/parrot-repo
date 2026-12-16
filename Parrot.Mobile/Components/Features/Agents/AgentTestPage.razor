@@ -9,8 +9,6 @@
 @inject IMobileHaptics Haptics
 @inject NavigationManager Nav
 @inject AuroraInterop Interop
-@inject IKnowledgeMemory Knowledge
-@using Parrot.Web.Features.Dashboard.Knowledge
 @using Parrot.SharedComponents.Services
 @using Parrot.Web.Components.Pages.Dashboard.AiAgents
 @using Parrot.Web.Features.Dashboard.AiAgents
@@ -82,38 +80,6 @@
                                     <IconLeft><Icon Name="IconName.RiPencilFill" /></IconLeft>
                                     <ChildContent>Change this</ChildContent>
                                 </Button>
-                            }
-                            @* Doesn't know (as the web's): write the answer, it's saved to Knowledge, then ask again. *@
-                            @if (current.Reply.Basis == AgentTryBasis.Unknown && Knowledge.Available && Knowledge.CanEdit)
-                            {
-                                @if (_taught.TryGetValue(current.Key, out var taught))
-                                {
-                                    <div class="agent-test__taught" role="status">
-                                        <Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" />
-                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@($"Saved to Knowledge under {taught}. {agent.Name} can answer it now.")</Typography>
-                                    </div>
-                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-test__act" @onclick="() => AskAgainAsync(current.Text)">Ask again</Button>
-                                }
-                                else if (_teaching == current.Key)
-                                {
-                                    <div class="agent-test__teach">
-                                        <TextArea @ref="_teachBox" Value="@_answer" ValueChanged="value => { _answer = value ?? string.Empty; _teachError = null; }"
-                                                  AriaLabel="How should it answer?" Placeholder="Write the answer, like you'd tell a new team member"
-                                                  Variant="TextAreaVariant.Plain" Rows="2" AutoGrow MaxLength="500" />
-                                        @if (_teachError is not null) { <InlineError Message="@_teachError" /> }
-                                        <div class="agent-test__teach-actions">
-                                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="() => _teaching = null">Cancel</Button>
-                                            <Button Size="ButtonSize.Small" Busy="_saving" @onclick="() => SaveAnswerAsync(current.Key)">Save to Knowledge</Button>
-                                        </div>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="agent-test__act" @onclick="() => StartTeaching(current.Key)">
-                                        <IconLeft><Icon Name="IconName.RiBookOpenFill" /></IconLeft>
-                                        <ChildContent>Teach it the answer</ChildContent>
-                                    </Button>
-                                }
                             }
                         </div>
                         </Below>
@@ -196,11 +162,6 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focusTeach && _teachBox is not null)
-        {
-            _focusTeach = false;
-            try { await _teachBox.FocusAsync(); } catch (Microsoft.JSInterop.JSException) { }
-        }
         if (!_scroll) return;
         _scroll = false;
         try { await Interop.ScrollIntoViewAsync(_end, "end"); } catch (Microsoft.JSInterop.JSException) { }
@@ -292,49 +253,7 @@
         Haptics.Play(MobileHaptic.Tick);
         _chat.Clear();
         _asked.Clear();
-        _taught.Clear();
-        _teaching = null;
     }
-
-    // ── Teaching it the answer (the web's) ─────────────────────────────────────────────────────────────────
-    private readonly Dictionary<int, string> _taught = [];
-    private int? _teaching;
-    private string _answer = string.Empty;
-    private string? _teachError;
-    private bool _saving, _focusTeach;
-    private TextArea? _teachBox;
-
-    private void StartTeaching(int key)
-    {
-        Haptics.Play(MobileHaptic.Tick);
-        _teaching = key;
-        _answer = string.Empty;
-        _teachError = null;
-        _focusTeach = true;
-    }
-
-    private async Task SaveAnswerAsync(int key)
-    {
-        if (_saving) return;
-        if (_answer.Trim().Length == 0) { _teachError = "Write the answer first."; return; }
-        _saving = true;
-        try
-        {
-            var saved = await Knowledge.AddAsync(_answer.Trim(), cancellationToken: _life.Token);
-            _taught[key] = saved.FirstOrDefault()?.Label ?? "Other";
-            Haptics.Play(MobileHaptic.Success);
-            _teaching = null;
-            _answer = string.Empty;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException or InvalidOperationException)
-        {
-            _teachError = "We couldn't save that to Knowledge. Try again.";
-        }
-        finally { _saving = false; }
-    }
-
-    // The same question again, now it knows.
-    private Task AskAgainAsync(string question) => SendWordsAsync(question);
 
     // The mic: what's heard comes into the box, to check before sending.
     private EventCallback Listen => Dictation.Available ? EventCallback.Factory.Create(this, ListenAsync) : default;

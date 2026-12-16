@@ -107,7 +107,8 @@ public static class AgentTestReplies
 
     /// <summary>
     /// The reply in the phone's test chat's terms: what it went on, as one line under the bubble. A reply it couldn't
-    /// give reads as not knowing, so the owner can teach it the answer; only an answered reply counts as tested.
+    /// give reads as not knowing (no Teach it the answer: it can also mean the agent can't be tested); only an
+    /// answered reply counts as tested.
     /// </summary>
     public static AgentTryReply ToTryReply(AgentTestReply reply)
     {

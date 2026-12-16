@@ -22,14 +22,6 @@
 .agent-test__why.is-knowledge, .agent-test__why.is-products, .agent-test__why.is-orders, .agent-test__why.is-calendar { color: var(--colors-accent-blue-text); }
 .agent-test__why.is-unknown { color: var(--colors-feedback-warning-text); }
 
-/* Teaching it the answer: a card under its reply with the answer box; once saved, a line in the brand colour. */
-.agent-test__teach {
-    display: grid; gap: var(--spacing-sm); width: 100%; padding: var(--spacing-md); border-radius: var(--radius-radius-xl);
-    background: var(--colors-surface-card); box-shadow: inset 0 0 0 var(--ds-hairline) var(--colors-surface-border);
-}
-.agent-test__teach-actions { display: flex; justify-content: flex-end; gap: var(--spacing-sm); }
-.agent-test__taught { display: inline-flex; align-items: flex-start; gap: var(--spacing-xs); padding-inline: var(--spacing-xs); color: var(--colors-accent-brand-text); }
-
 .agent-test__dots { display: inline-flex; gap: var(--spacing-2xs); align-items: center; height: var(--spacing-lg); }
 .agent-test__dots i { width: var(--spacing-xs); height: var(--spacing-xs); border-radius: var(--radius-radius-full); background: var(--colors-text-muted); animation: agent-test-dot 1100ms ease-in-out infinite; }
 .agent-test__dots i:nth-child(2) { animation-delay: 160ms; }

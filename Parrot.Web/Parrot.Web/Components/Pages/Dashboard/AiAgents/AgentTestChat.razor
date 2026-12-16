@@ -18,7 +18,9 @@
    doesn't know, Teach it the answer saves one to Knowledge and asks again.
    Nothing here reaches a customer. With the AI service answering (Live), the
    reply is the agent's own, through its real answer path, with what it used
-   under "How this answer was made". *@
+   under "How this answer was made", and no Teach it the answer: the AI service's
+   "couldn't answer" can also mean the agent can't be tested. Each opening is a new
+   conversation there. *@
 
 @if (Open)
 {
@@ -108,7 +110,6 @@
                                         }
                                     </details>
                                 }
-                                @Teach(line, at, live.Outcome == AgentTestOutcome.NoAnswer)
                             </div>
                             </Below>
                             </ChatBubble>
@@ -265,7 +266,9 @@
     // The AI service's conversation: made with the first message, kept until Start over, so the agent sees what was
     // said before in it.
     private string? _sessionId;
-    private readonly CancellationTokenSource _closing = new();
+    // The test conversation under way: cancelled when a new one starts or the page goes, so a reply still coming
+    // for the old one is dropped.
+    private CancellationTokenSource _conversation = new();
 
     private bool Live => Tests.Enabled && !string.IsNullOrEmpty(AgentId);
 
@@ -293,6 +296,16 @@
         AgentTryBasis.Unknown => IconName.RiQuestionFill,
         _ => IconName.RiFileTextFill,
     };
+
+    // Live, each opening of the panel is a new conversation (Omni handover, 11 December 2026: "Start a new sessionId
+    // when the panel opens and keep it for the conversation").
+    protected override void OnParametersSet()
+    {
+        if (Open && !_opened && Live) NewConversation();
+        _opened = Open;
+    }
+
+    private bool _opened;
 
     protected override async Task OnInitializedAsync()
     {
@@ -352,11 +365,20 @@
 
     private void StartOver()
     {
+        NewConversation();
+        _focusBox = true;
+    }
+
+    private void NewConversation()
+    {
+        _conversation.Cancel();
+        _conversation.Dispose();
+        _conversation = new CancellationTokenSource();
         _chat.Clear();
         _sessionId = null;
         _teaching = null;
         _notice = null;
-        _focusBox = true;
+        _waiting = false;
     }
 
     private async Task KeyAsync(KeyboardEventArgs args)
@@ -376,6 +398,7 @@
 
     private async Task ReplyAsync(string message)
     {
+        CancellationToken conversation = _conversation.Token;
         _waiting = true;
         _scroll = true;
         StateHasChanged();
@@ -384,7 +407,7 @@
             if (Live)
             {
                 _sessionId ??= OmniAgentTests.NewSessionId();
-                AgentTestReply live = await Tests.SendAsync(AgentId!, _sessionId, message, _closing.Token);
+                AgentTestReply live = await Tests.SendAsync(AgentId!, _sessionId, message, conversation);
                 _chat.Add(new() { FromCustomer = false, Live = live, Question = message });
                 // Tested once it has answered as it would a customer.
                 if (live.Outcome == AgentTestOutcome.Answered) await OnReplied.InvokeAsync();
@@ -413,6 +436,10 @@
         {
             _notice = "This test chat is as long as it can get. Start over to keep testing.";
         }
+        catch (OperationCanceledException) when (conversation.IsCancellationRequested)
+        {
+            // A new conversation started (or the page went): this reply belongs to the old one.
+        }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or TimeoutException
             or System.Text.Json.JsonException or NotSupportedException)
         {
@@ -420,9 +447,12 @@
         }
         finally
         {
-            _waiting = false;
-            _scroll = true;
-            _focusBox = true;
+            if (!conversation.IsCancellationRequested)
+            {
+                _waiting = false;
+                _scroll = true;
+                _focusBox = true;
+            }
         }
     }
 
@@ -520,8 +550,8 @@
     public async ValueTask DisposeAsync()
     {
         // A reply still coming is no longer waited for.
-        await _closing.CancelAsync();
-        _closing.Dispose();
+        await _conversation.CancelAsync();
+        _conversation.Dispose();
         _recordClock?.Cancel();
         await ReleaseAsync();
         if (_recording is not null) await _recording.CancelAsync();
