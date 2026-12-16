@@ -5,5 +5,9 @@
 .mobile-attachment-draft__voice { flex: 1; min-width: 0; overflow: hidden; }
 /* A recorded voice message takes the box's whole width, as a sent one does (designer, 7 December 2026). */
 .mobile-attachment-draft.is-voice { align-self: stretch; width: 100%; box-sizing: border-box; }
+/* Remove sits a small step after the clock and as far from the edge as play is (designer, 14 December 2026): its
+   finger-sized target reaches into the space around its icon rather than pushing it away. */
+.mobile-attachment-draft.is-voice { gap: 0; }
+.mobile-attachment-draft.is-voice > ::deep .ds-button { margin-inline-start: calc(var(--spacing-sm) + (var(--ds-button-icon-sm, var(--icon-size-icon-sm)) - var(--spacing-4xl)) / 2); }
 .mobile-attachment-draft ::deep .mobile-attachment-draft__size { color: var(--colors-text-muted); }
 .mobile-attachment-draft ::deep .ds-button { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }

@@ -209,6 +209,9 @@
 
 /* ── Conversation toolbar: status, the AI agent, and who owns it. ───────── */
 .inbox-conversation__identity ::deep .inbox-open-task { font-weight: inherit; color: var(--colors-accent-teal-text); }
+/* The team's notes in their amber, as the phone's header (designer, 14 December 2026); never capitalised ("2 notes"). */
+.inbox-conversation__identity ::deep .inbox-conversation__notes { display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--colors-accent-amber-text); text-transform: none; }
+.inbox-conversation__identity ::deep .inbox-conversation__notes strong { font-weight: inherit; }
 
 
 .inbox-ownership { display: inline-flex; gap: var(--spacing-xs); align-items: center; color: var(--colors-text-muted); white-space: nowrap; }

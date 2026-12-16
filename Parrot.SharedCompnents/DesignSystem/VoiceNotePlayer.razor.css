@@ -78,3 +78,56 @@
 }
 .ds-voice-note.is-fill[data-elapsed] .ds-voice-note__wave::after { opacity: 1; transform: translateY(-50%) scale(1); }
 @media (prefers-reduced-motion: reduce) { .ds-voice-note.is-fill .ds-voice-note__wave::after { transition: none; } }
+/* The bars are a slider (designer, 14 December 2026): tap anywhere to jump there, or drag along them. A sideways drag
+   is theirs; an up-and-down one still scrolls the chat. */
+.ds-voice-note__wave[role="slider"] { cursor: pointer; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.ds-voice-note__wave[role="slider"]:focus-visible { border-radius: var(--radius-radius-sm); outline: calc(var(--ds-hairline) * 2) solid var(--colors-surface-ring); outline-offset: var(--spacing-2xs); }
+/* While dragging, the dot follows the finger at once and grows a little, as WhatsApp's. */
+.ds-voice-note.is-seeking .ds-voice-note__bars.is-played { transition: none; }
+.ds-voice-note.is-fill.is-seeking .ds-voice-note__wave::after { opacity: 1; transform: translateY(-50%) scale(1.3); }
+/* Its speed (designer, 14 December 2026): a small pill in the note's own ink, shown while it plays or sits paused
+   part-way. At rest it takes no room and the bars fill the width; on play it grows in from the end, scaling and
+   fading up as the bars draw closer to make room (voice.js keeps their count, so they never reshuffle). */
+.ds-voice-note ::deep .ds-voice-note__rate {
+  /* Missing from the token set: the speed pill's height. */
+  --ds-voice-note-rate-height: 20px;
+  --ds-voice-note-rate-in: var(--ds-motion-base) var(--ds-motion-enter);
+  position: relative;
+  flex: none;
+  min-width: 0;
+  max-width: 0;
+  min-height: var(--ds-voice-note-rate-height);
+  padding: 0;
+  /* In the row, hidden, it takes back the gap before it too, so the clock ends the note (as in the reply box). */
+  margin-inline-start: calc(var(--spacing-sm) * -1);
+  color: var(--ds-voice-note-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--ds-voice-note-ink) 14%, transparent);
+  border-radius: var(--radius-radius-full);
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.6);
+  transform-origin: right center;
+  transition: min-width var(--ds-voice-note-rate-in), max-width var(--ds-voice-note-rate-in), padding var(--ds-voice-note-rate-in),
+    margin var(--ds-voice-note-rate-in), transform var(--ds-voice-note-rate-in), opacity var(--ds-motion-fast) ease,
+    visibility 0s linear var(--ds-motion-base);
+}
+/* A finger-sized target around the small pill. */
+.ds-voice-note ::deep .ds-voice-note__rate::before { position: absolute; inset: calc(var(--spacing-sm) * -1) calc(var(--spacing-xs) * -1); content: ""; }
+.ds-voice-note ::deep .ds-voice-note__rate .ds-button__label { padding-inline: 0; line-height: var(--ds-voice-note-rate-height); }
+@media (hover: hover) {
+  .ds-voice-note ::deep .ds-voice-note__rate:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-voice-note-ink) 24%, transparent); }
+}
+.ds-voice-note ::deep .ds-voice-note__rate:active:not(:disabled) { background: color-mix(in srgb, var(--ds-voice-note-ink) 30%, transparent); }
+.ds-voice-note[data-elapsed] ::deep .ds-voice-note__rate {
+  min-width: calc(var(--spacing-3xl) + var(--spacing-xs));
+  max-width: calc(var(--spacing-3xl) * 2);
+  padding: 0 var(--spacing-xs);
+  margin-inline-start: 0;
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--ds-motion-base) * 0);
+}
+@media (prefers-reduced-motion: reduce) { .ds-voice-note ::deep .ds-voice-note__rate { transition: none; } }

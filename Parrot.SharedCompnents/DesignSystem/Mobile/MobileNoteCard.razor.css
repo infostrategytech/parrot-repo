@@ -1,20 +1,41 @@
 .mobile-note {
-  /* A soft amber: the subtle accent mixed into the card, so it reads as a note in both themes without shouting. */
-  --ds-mobile-note-tint: 40%;
+  /* A soft amber: the subtle accent mixed into the card, so it reads as a note in both themes without shouting
+     (the web's note uses the same mix). */
+  --ds-mobile-note-tint: 60%;
   /* The native minimum touch target has no Figma token; also applies outside MobileFrame. */
   --ds-mobile-note-touch-target: 48px;
+  /* Missing from the token set: the sticky note's folded corner. */
+  --ds-mobile-note-fold: 16px;
+  position: relative;
   display: grid;
   gap: var(--spacing-xs);
-  padding: var(--spacing-md) var(--spacing-lg);
-  border-radius: var(--radius-radius-xl);
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg);
+  border-radius: var(--radius-radius-xl) var(--radius-radius-xl) 0 var(--radius-radius-xl);
   border: var(--ds-hairline) solid color-mix(in srgb, var(--colors-accent-amber-border) var(--ds-mobile-note-tint), transparent);
   background: color-mix(in srgb, var(--colors-accent-amber-subtle) var(--ds-mobile-note-tint), var(--colors-surface-card));
   color: var(--colors-accent-amber-text);
   overflow-wrap: anywhere;
+  /* A sticky note (designer, 14 December 2026): clipped across one corner, the fold a darker square inside it that
+     the clip trims to the triangle above the cut, so it sits on any background. */
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--ds-mobile-note-fold)), calc(100% - var(--ds-mobile-note-fold)) 100%, 0 100%);
+}
+.mobile-note::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--ds-mobile-note-fold);
+  height: var(--ds-mobile-note-fold);
+  content: "";
+  background: color-mix(in srgb, var(--colors-accent-amber-border) 80%, var(--colors-surface-card));
+  border-top-left-radius: var(--radius-radius-xs);
 }
 .mobile-note.is-in-thread { align-self: center; justify-self: center; width: min(100%, 88%); }
-.mobile-note__heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-xs); }
-.mobile-note__head { display: flex; align-items: center; min-width: 0; gap: var(--spacing-xs); }
-.mobile-note__heading ::deep .mobile-note__delete { flex: none; min-inline-size: var(--ds-mobile-touch-target, var(--ds-mobile-note-touch-target)); }
+.mobile-note__heading { display: flex; align-items: center; gap: var(--spacing-xs); }
+/* The name takes the room, so the time ends at the far right and delete sits just before it. */
+.mobile-note__head { display: flex; flex: 1; align-items: center; min-width: 0; gap: var(--spacing-xs); }
+.mobile-note__heading ::deep .mobile-note__time { flex: none; white-space: nowrap; }
+.mobile-note__heading ::deep .mobile-note__delete { flex: none; min-inline-size: var(--ds-mobile-touch-target, var(--ds-mobile-note-touch-target)); margin-block: calc(var(--spacing-sm) * -1); color: inherit; }
 .mobile-note__about { padding: var(--spacing-xs) var(--spacing-sm); border-radius: var(--radius-radius-md); background: var(--colors-accent-amber-muted); }
-.mobile-note ::deep .mobile-note__text { color: var(--colors-accent-amber-text); }
+.mobile-note ::deep .mobile-note__text { color: var(--colors-text-primary); }
+/* Links in a note: underlined in the link colour, as in a message; long ones wrap. */
+.mobile-note ::deep .mobile-note__link { color: var(--colors-text-link); text-decoration: underline; text-underline-offset: var(--spacing-2xs); overflow-wrap: anywhere; -webkit-touch-callout: default; }

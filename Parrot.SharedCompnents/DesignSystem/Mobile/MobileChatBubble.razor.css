@@ -74,13 +74,18 @@
 }
 .mobile-message--own:not(.is-continued) .mobile-message__bubble::before { inset-inline-end: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scaleY(-1); }
 .mobile-message:not(.mobile-message--own, .is-continued) .mobile-message__bubble::before { inset-inline-start: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scale(-1, -1); }
-.mobile-message:not(.mobile-message--own, .is-continued) .mobile-message__bubble { border-start-start-radius: 0; }
-.mobile-message--own:not(.is-continued) .mobile-message__bubble { border-start-end-radius: 0; }
+/* Its top corners are also kept as --bubble-corner-start / -end, so a photo at the top can follow them. */
+.mobile-message__bubble {
+  --bubble-corner-start: var(--radius-radius-2xl);
+  --bubble-corner-end: var(--radius-radius-2xl);
+}
+.mobile-message:not(.mobile-message--own, .is-continued) .mobile-message__bubble { --bubble-corner-start: 0; border-start-start-radius: 0; }
+.mobile-message--own:not(.is-continued) .mobile-message__bubble { --bubble-corner-end: 0; border-start-end-radius: 0; }
 /* A run reads as one (as Telegram draws it): the sender's side tightens where its bubbles meet, the far side stays
    round, and they sit close together. */
-.mobile-message:not(.mobile-message--own).is-continued .mobile-message__bubble { border-start-start-radius: var(--radius-radius-sm); }
+.mobile-message:not(.mobile-message--own).is-continued .mobile-message__bubble { --bubble-corner-start: var(--radius-radius-sm); border-start-start-radius: var(--radius-radius-sm); }
 .mobile-message:not(.mobile-message--own, .is-group-end) .mobile-message__bubble { border-end-start-radius: var(--radius-radius-sm); }
-.mobile-message--own.is-continued .mobile-message__bubble { border-start-end-radius: var(--radius-radius-sm); }
+.mobile-message--own.is-continued .mobile-message__bubble { --bubble-corner-end: var(--radius-radius-sm); border-start-end-radius: var(--radius-radius-sm); }
 .mobile-message--own:not(.is-group-end) .mobile-message__bubble { border-end-end-radius: var(--radius-radius-sm); }
 .mobile-message.is-continued { margin-top: calc(var(--spacing-xs) - var(--ds-mobile-thread-gap, var(--spacing-xl))); }
 /* The time and ticks in the corner. The last line of words keeps room for them, so a short message has its time
@@ -104,6 +109,10 @@
 .mobile-message--own:not(.mobile-message--agent) ::deep .mobile-message__link { color: inherit; }
 /* The quote, inside the bubble at its top, on the bubble's inset colour. */
 .mobile-message__bubble ::deep .mobile-quote { color: var(--bubble-ink); background: var(--bubble-inset); border: 0; border-radius: var(--radius-radius-md); }
+/* Its room is even all round (designer, 14 December 2026): the same small gap to the bubble's edges as to what
+   follows it (the bubble's own gap), rather than the words' wider margin at its sides. */
+.mobile-message .mobile-message__bubble ::deep .mobile-quote { margin-inline: calc(var(--spacing-sm) - var(--spacing-lg)); }
+.mobile-message .mobile-message__bubble > ::deep .mobile-quote:first-child { margin-top: calc(var(--spacing-sm) - var(--spacing-md)); }
 .mobile-message--own:not(.mobile-message--agent) .mobile-message__bubble ::deep .mobile-quote :is(.mobile-quote__copy strong, .mobile-quote__preview, .mobile-quote__glyph) { color: var(--bubble-ink); }
 .mobile-message--own:not(.mobile-message--agent) .mobile-message__bubble ::deep .mobile-quote__glyph { background: var(--bubble-inset); }
 /* Thumbnail geometry has no Figma component token yet. */
@@ -149,17 +158,47 @@
 /* Photo messages hug their thumbnail; captions wrap to the image, never widen it. */
 .mobile-message--image { width: min(var(--ds-mobile-bubble-max), var(--ds-mobile-chat-photo-max)); }
 .mobile-message--image .mobile-message__body { width: 100%; }
-.mobile-message--image .mobile-message__bubble { width: 100%; box-sizing: border-box; padding: var(--spacing-xs); }
-.mobile-message--image ::deep .mobile-message__text { padding: var(--spacing-xs) var(--spacing-sm); }
-.mobile-message--image .mobile-message__agent-heading { padding: var(--spacing-xs) var(--spacing-sm); }
-.mobile-message--image ::deep .mobile-message__photo { width: 100%; }
-.mobile-message--image .mobile-message__bubble:not(.has-text, .is-media-only) .mobile-message__stamp { padding: 0 var(--spacing-sm) var(--spacing-xs); }
+/* The photo is edge to edge in its bubble, as WhatsApp's (designer, 14 December 2026): no frame of the bubble's colour
+   round it. Its top corners follow the bubble's when nothing sits above it; where a name, a quote, the words or another
+   photo meet it, it's square. The name, the quote and the words keep their own room. */
+.mobile-message--image .mobile-message__bubble { width: 100%; box-sizing: border-box; padding: 0; gap: 0; }
+.mobile-message--image ::deep .mobile-message__text { padding: var(--spacing-sm) var(--spacing-md); }
+.mobile-message--image .mobile-message__agent-heading { padding: var(--spacing-sm) var(--spacing-md) 0; }
+.mobile-message--image .mobile-message__agent-heading + ::deep .mobile-message__photo { margin-top: var(--spacing-sm); }
+.mobile-message--image .mobile-message__bubble ::deep .mobile-quote { margin: var(--spacing-sm); }
+.mobile-message--image ::deep .mobile-message__photo { width: 100%; border-radius: 0; }
+.mobile-message--image .mobile-message__bubble > ::deep .mobile-message__photo:first-child { border-start-start-radius: var(--bubble-corner-start); border-start-end-radius: var(--bubble-corner-end); }
+.mobile-message--image ::deep .mobile-message__photo + .mobile-message__photo { margin-top: var(--spacing-2xs); }
+.mobile-message--image .mobile-message__bubble:not(.has-text, .is-media-only) .mobile-message__stamp { margin-top: 0; padding: var(--spacing-xs) var(--spacing-md) var(--spacing-sm); }
 .mobile-message ::deep .ds-voice-note { --ds-voice-note-ink: currentColor; --ds-voice-note-rest: color-mix(in srgb, currentColor 35%, transparent); max-width: 100%; }
 /* A voice note's bubble has a set width, as WhatsApp's, so its bars have room (the bars fill it, not size it).
    Missing token: the phone's voice-note bubble width. */
 .mobile-message { --ds-mobile-voice-note-width: 232px; }
 .mobile-message ::deep .ds-voice-note.is-fill { width: var(--ds-mobile-voice-note-width); max-width: 100%; }
 .mobile-message ::deep .ds-voice-note__play { min-width: var(--spacing-4xl); min-height: var(--spacing-4xl); }
+/* A voice note alone, as WhatsApp's (designer, 14 December 2026): play, the bars and the speed on one line, centred
+   on each other; under the bars its length at the start and the time and ticks ending where the bars end. */
+.mobile-message__bubble.is-voice-only ::deep .ds-voice-note.is-fill { display: grid; grid-template-columns: auto 1fr auto; column-gap: 0; row-gap: var(--spacing-2xs); align-items: center; }
+/* Play sits centred on the bars, its icon in line with the name and words above (designer, 14 December 2026); the
+   negative margins keep its full finger-sized target without making the bars' line taller or pushing them in. */
+.mobile-message__bubble.is-voice-only ::deep .ds-voice-note__play {
+  grid-row: 1;
+  margin-block: calc((var(--ds-voice-note-height, var(--spacing-2xl)) - var(--spacing-4xl)) / 2);
+  margin-inline-start: calc((var(--ds-button-icon-sm, var(--icon-size-icon-sm)) - var(--spacing-4xl)) / 2);
+}
+.mobile-message__bubble.is-voice-only ::deep .ds-voice-note__wave { grid-column: 2; grid-row: 1; }
+.mobile-message__bubble.is-voice-only ::deep .ds-voice-note__time { grid-column: 2; grid-row: 2; justify-self: start; }
+/* Its speed at the end of the bars' line, where WhatsApp shows it (designer, 14 December 2026); at rest the bars
+   reach the end, and the speed's gap arrives with it. */
+.mobile-message__bubble.is-voice-only ::deep .ds-voice-note__rate { grid-column: 3; grid-row: 1; margin-inline-start: 0; }
+.mobile-message__bubble.is-voice-only ::deep .ds-voice-note[data-elapsed] .ds-voice-note__rate { margin-inline-start: var(--spacing-sm); }
+/* The time ends in line with the bars at rest. */
+.mobile-message__bubble.is-voice-only .mobile-message__stamp {
+  position: absolute;
+  inset-inline-end: var(--spacing-lg);
+  bottom: calc(var(--spacing-md) - var(--spacing-2xs));
+  margin: 0;
+}
 /* Try again sits in the status line as a word, not a button shape; its touch area still reaches past the line. */
 .mobile-message ::deep .mobile-message__meta .ds-button.mobile-message__retry {
   min-height: 0; min-width: 0; height: auto; padding: var(--spacing-none); vertical-align: baseline;
@@ -222,3 +261,8 @@
 }
 /* A person's name in their solid teal reply: the bubble's own quiet ink, so it reads on teal as the time does. */
 .mobile-message.is-team .mobile-message__agent-heading ::deep .mobile-message-author { color: var(--bubble-meta); }
+/* A bubble that starts with an edge-to-edge photo has no point (designer, 14 December 2026: the point stuck out beside
+   the photo's corner), as a photo on its own: that corner rounds and the photo follows it. */
+.mobile-message--image:not(.is-continued) .mobile-message__bubble:has(> .mobile-message__photo:first-child)::before { display: none; }
+.mobile-message--image:not(.mobile-message--own, .is-continued) .mobile-message__bubble:has(> .mobile-message__photo:first-child) { --bubble-corner-start: var(--radius-radius-2xl); border-start-start-radius: var(--radius-radius-2xl); }
+.mobile-message--image.mobile-message--own:not(.is-continued) .mobile-message__bubble:has(> .mobile-message__photo:first-child) { --bubble-corner-end: var(--radius-radius-2xl); border-start-end-radius: var(--radius-radius-2xl); }

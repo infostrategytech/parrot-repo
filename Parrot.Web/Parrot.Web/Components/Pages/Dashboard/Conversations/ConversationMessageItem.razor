@@ -31,16 +31,15 @@ else if (Message.Kind == MessageKind.AiQuestion)
 }
 else if (Message.Kind == MessageKind.Note)
 {
+    @* A note looks like one (designer, 14 December 2026): an amber sticky note with a folded corner, the colour notes
+       have always had (the composer's strip, the phone's card), so it is known at a glance. Its author's face sits
+       inside beside the name, so the card stands centred in the column; the time sits at the far right, with delete
+       appearing just before it when pointed at. No Private mark: the tab and the composer's strip say so once. *@
     <article class="message-note">
-        <PetalAvatar Seed="@AvatarSeed" Initials="@AvatarInitials" Size="AvatarSize.Md" />
         <div class="message-note__card">
             <header>
+                <PetalAvatar Seed="@AvatarSeed" Initials="@AvatarInitials" Size="AvatarSize.Sm" />
                 <Typography TextStyle="TextStyle.Small12Semibold" As="strong">@AuthorLabel</Typography>
-                <span class="message-note__private">
-                    <Icon Name="IconName.RiLock2Fill" />
-                    <Typography TextStyle="TextStyle.Small10Semibold" As="span" Class="ds-overline">Private</Typography>
-                </span>
-                <Typography TextStyle="TextStyle.Small10Regular" As="time">@NoteTimeLabel</Typography>
                 @if (_confirmingDelete)
                 {
                     <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="message-note__delete is-confirming"
@@ -55,8 +54,9 @@ else if (Message.Kind == MessageKind.Note)
                         <IconLeft><Icon Name="IconName.RiDeleteBin6Fill" /></IconLeft>
                     </Button>
                 }
+                <Typography TextStyle="TextStyle.Small10Regular" As="time">@NoteTimeLabel</Typography>
             </header>
-            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="message-note__body">@Message.Text</Typography>
+            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="message-note__body">@BodyText</Typography>
         </div>
     </article>
 }
