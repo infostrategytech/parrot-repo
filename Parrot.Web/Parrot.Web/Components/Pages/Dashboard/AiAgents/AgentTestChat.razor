@@ -85,7 +85,7 @@
                                 {
                                     <div class="test-chat__why is-handover">
                                         <Icon Name="IconName.RiUserSharedFill" Size="IconSize.Sm" />
-                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@HandoverNote(live)</Typography>
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@AgentTestReplies.HandoverNote(live)</Typography>
                                     </div>
                                 }
                                 @if (live.Tools.Count > 0 || live.KnowledgeUsed.Count > 0)
@@ -94,7 +94,7 @@
                                         <summary><Typography TextStyle="TextStyle.Small12Medium" As="span">How this answer was made</Typography></summary>
                                         @if (live.Tools.Count > 0)
                                         {
-                                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@($"Used: {string.Join(", ", live.Tools.Select(ToolName))}")</Typography>
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@($"Used: {string.Join(", ", live.Tools.Select(AgentTestReplies.ToolName))}")</Typography>
                                         }
                                         @if (live.KnowledgeUsed.Count > 0)
                                         {
@@ -220,19 +220,6 @@
             </div>
         }
     };
-
-    // Why it would have handed a real customer over: the AI service's summary, else its reason.
-    private static string HandoverNote(AgentTestReply reply) =>
-        reply.Escalation?.Summary is { Length: > 0 } summary ? $"Why it would hand over: {summary}"
-        : reply.Escalation?.Reason is { Length: > 0 } reason ? $"Why it would hand over: {reason}"
-        : "With a real customer, this would go to your team.";
-
-    // orders.lookup reads "Orders lookup".
-    private static string ToolName(string tool)
-    {
-        string words = tool.Replace('.', ' ').Replace('_', ' ').Replace('-', ' ').Trim();
-        return words.Length == 0 ? tool : char.ToUpperInvariant(words[0]) + words[1..];
-    }
 
     // The agent's face beside its bubbles, as in the Inbox.
     private RenderFragment Face => @<span class="message-bubble__ai-face"><AgentFace Look="@Mascot" /></span>;

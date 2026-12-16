@@ -1,75 +1,91 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json;
 using Parrot.Web.Features.Dashboard.AiAgents;
 
 namespace Parrot.Mobile.AppHost;
 
 /// <summary>
-/// Test as a customer on the real app (designer, 8 December 2026: "the AI team have it, we just need to integrate it"):
-/// a message goes to the AI service's turn (POST api/v1/agent/turn) on the "web" channel, which no deliverer sends
-/// anywhere, so no customer sees it, and the agent's reply comes back. Each test is its own conversation (a new one when
-/// the chat starts again). The rest of the briefing stays the basic one; the job is told through the AI service's own
-/// conversation (orientation).
+/// Test as a customer on the real app, as the web's (Omni handover, 11 December 2026): the message goes through
+/// Parrot's API, which checks the agent is the workspace's and hands it to the AI service's test session for that
+/// agent, so no customer sees it; the agent's reply is read back from the session's history until it comes. Each test
+/// is its own session (a new one when the chat starts again). The rest of the briefing stays the basic one; the job is
+/// told through the AI service's own conversation (orientation).
 /// </summary>
 public sealed class ApiMobileAgentBriefing(MobileApiSession api) : BasicAgentBriefing
 {
-    private static readonly HttpClient Calls = new(new HttpClientHandler { AllowAutoRedirect = false })
+    private static readonly HttpClient Omni = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         BaseAddress = new Uri("https://api.omni.irechargetech.com/"),
-        Timeout = TimeSpan.FromSeconds(60),
+        Timeout = TimeSpan.FromSeconds(20),
     };
 
-    // The test conversation for each agent; a chat starting again (one message so far) starts a new one.
-    private readonly Dictionary<string, string> _conversations = new(StringComparer.Ordinal);
+    private static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan GiveUpAfter = TimeSpan.FromSeconds(60);
+
+    // The test session for each agent; a chat starting again (one message so far) starts a new one.
+    private readonly Dictionary<string, string> _sessions = new(StringComparer.Ordinal);
 
     public override bool CanTry => MobileBackend.Address == new Uri(MobileBackend.DefaultUrl) && api.Current is not null;
 
+    /// <summary>
+    /// Throws HttpRequestException with the API's status when it refuses the message (404 for an agent not found, 429
+    /// for too many, 400 with its message), TimeoutException when no reply came in time, and
+    /// <see cref="AgentTestSessionFullException"/> when the session is too long to find it in.
+    /// </summary>
     public override async Task<AgentTryReply> TryAsync(AgentTryRequest request, CancellationToken cancellationToken = default)
     {
         MobileApiSessionData session = api.Current ?? throw new InvalidOperationException("Sign in to test your agent.");
-        string agent = request.AgentId ?? request.AgentName;
-        if (request.History.Count(turn => turn.FromCustomer) <= 1 || !_conversations.TryGetValue(agent, out string? conversation))
-            _conversations[agent] = conversation = $"web:{session.CurrentWorkspaceId}:test:{agent}:{Guid.NewGuid():N}";
+        string agentId = request.AgentId ?? throw new InvalidOperationException("Open the agent again to test it.");
+        if (request.History.Count(turn => turn.FromCustomer) <= 1 || !_sessions.TryGetValue(agentId, out string? sessionId))
+            _sessions[agentId] = sessionId = AgentTestReplies.NewSessionId();
 
-        using HttpRequestMessage message = new(HttpMethod.Post, "api/v1/agent/turn")
-        {
-            Content = JsonContent.Create(new TurnWire($"web:{Guid.NewGuid():N}", session.CurrentWorkspaceId, conversation, "web",
-                $"test:{session.UserId}", request.Message, "Test customer", request.AgentId)),
-        };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
-        using HttpResponseMessage response = await Calls.SendAsync(message, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException($"The AI service answered {(int)response.StatusCode}.", null, response.StatusCode);
-        TurnResult result = await response.Content.ReadFromJsonAsync<TurnResult>(cancellationToken)
-            ?? throw new HttpRequestException("The AI service returned nothing.");
-        if (string.IsNullOrWhiteSpace(result.Reply)) throw new HttpRequestException($"No reply ({result.Status ?? result.Decision ?? "no status"}).");
-        // What it decided, in the owner's words: answered from what it knows, or it would bring a person in.
-        string why = result.Decision?.ToUpperInvariant() switch
-        {
-            "PERMIT" or "ANSWER" or "ALLOW" => "From its job and what your business has taught it.",
-            "ESCALATE" or "HANDOFF" or "HANDOVER" => "It would bring a person in for this.",
-            "DENY" or "REFUSE" => "It wouldn't answer this.",
-            _ => "",
-        };
-        return new AgentTryReply(result.Reply.Trim(), why, AgentTryBasis.Brief);
+        string messageId = await SendAsync(session, agentId, sessionId, request.Message, cancellationToken);
+        string path = AgentTestReplies.HistoryPath(agentId, sessionId);
+        AgentTestReply reply = await AgentTestReplies.WaitForReplyAsync(token => ReadHistoryAsync(path, token), messageId, PollEvery, GiveUpAfter, cancellationToken);
+        return AgentTestReplies.ToTryReply(reply);
     }
 
-    // The AI service's ChannelMessage (as the API's AgentOrchestratorClient sends it), with the agent to answer.
-    private sealed record TurnWire(
-        [property: JsonPropertyName("message_id")] string MessageId,
-        [property: JsonPropertyName("tenant_id")] string TenantId,
-        [property: JsonPropertyName("conversation_key")] string ConversationKey,
-        [property: JsonPropertyName("channel")] string Channel,
-        [property: JsonPropertyName("customer_ref")] string CustomerRef,
-        [property: JsonPropertyName("text")] string Text,
-        [property: JsonPropertyName("customer_name")] string? CustomerName,
-        [property: JsonPropertyName("agent_id")] string? AgentId);
+    private async Task<string> SendAsync(MobileApiSessionData session, string agentId, string sessionId, string text, CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage message = api.Authorized(HttpMethod.Post, AgentTestReplies.SendPath(agentId));
+        message.Content = JsonContent.Create(new { sessionId, text });
+        using HttpResponseMessage response = await api.SendAsync(message, cancellationToken, session);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(await RefusalAsync(response, cancellationToken), null, response.StatusCode);
+        Sent sent = await response.Content.ReadFromJsonAsync<Sent>(cancellationToken) ?? throw new HttpRequestException("The API returned nothing.");
+        return sent.MessageId;
+    }
 
-    private sealed record TurnResult(
-        [property: JsonPropertyName("turn_id")] string? TurnId,
-        [property: JsonPropertyName("status")] string? Status,
-        [property: JsonPropertyName("decision")] string? Decision,
-        [property: JsonPropertyName("reply")] string? Reply,
-        [property: JsonPropertyName("confidence")] double? Confidence);
+    // The AI service reads the session back for the signed-in person, with the token as it is now (it may have been renewed).
+    private async Task<AgentTestHistory> ReadHistoryAsync(string path, CancellationToken cancellationToken)
+    {
+        string token = api.Current?.Token ?? throw new InvalidOperationException("Sign in to test your agent.");
+        using HttpRequestMessage message = new(HttpMethod.Get, path);
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using HttpResponseMessage response = await Omni.SendAsync(message, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"The AI service answered {(int)response.StatusCode}.", null, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<AgentTestHistory>(cancellationToken) ?? new AgentTestHistory([]);
+    }
+
+    // A refused message's reason, for the ones written for people (400: the message itself); else its status.
+    private static async Task<string> RefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            try
+            {
+                using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                if (body.RootElement.ValueKind == JsonValueKind.Object && body.RootElement.TryGetProperty("message", out JsonElement said)
+                    && said.GetString() is { Length: > 0 } reason)
+                    return reason;
+            }
+            catch (JsonException) { }
+        }
+        return $"The API answered {(int)response.StatusCode}.";
+    }
+
+    private sealed record Sent(string MessageId);
 }

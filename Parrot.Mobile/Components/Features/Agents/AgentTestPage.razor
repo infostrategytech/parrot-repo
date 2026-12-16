@@ -18,7 +18,7 @@
 @* Testing an agent as a customer (designer, 30 November 2026: as the web's test chat): they write as a customer would,
    and it replies from its own job description, its business knowledge and products, saying under each reply what it
    went on. Nothing reaches a customer. Questions to try come from its job (the web's), as rows by the box, thinning as
-   they're asked. The first reply counts as "tested" in Get ready. Shaped as Knowledge's test, its neighbour. *@
+   they're asked. The first answered reply counts as "tested" in Get ready. Shaped as Knowledge's test, its neighbour. *@
 <PageTitle>@MobileBrand.PageTitle(_agent is null ? "Test as a customer" : $"Test {_agent.Name}")</PageTitle>
 
 <section class="agent-test" aria-label="Test as a customer">
@@ -257,10 +257,26 @@
                 agent.Settings.CanAccessProductsAndServices, agent.Settings.CanRecommend, agent.Id), _life.Token);
             _chat.Add(new Turn(++_key, text, reply));
             _hop++;
-            // The first reply: tested, in Get ready.
-            if (!Agents.Readiness.Tested(agent.Id)) Agents.Readiness.MarkTested(agent.Id);
+            // The first reply that answers: tested, in Get ready (a handover or "couldn't answer" isn't one, as on the web).
+            if (reply.Answered && !Agents.Readiness.Tested(agent.Id)) Agents.Readiness.MarkTested(agent.Id);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException or InvalidOperationException)
+        catch (AgentTestSessionFullException)
+        {
+            Toasts.ShowError("This test chat is as long as it can get. Start again to keep testing.");
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.NotFound)
+        {
+            Toasts.ShowError($"We couldn't find {agent.Name}. Go back and open it again.");
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.TooManyRequests)
+        {
+            Toasts.ShowError("You've sent a lot of test messages. Wait a few minutes, then try again.");
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.BadRequest)
+        {
+            Toasts.ShowError(ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException or NotSupportedException or InvalidOperationException or System.Text.Json.JsonException)
         {
             if (!_life.IsCancellationRequested) Toasts.ShowError($"{agent.Name} couldn't reply just now. Try again.");
         }
