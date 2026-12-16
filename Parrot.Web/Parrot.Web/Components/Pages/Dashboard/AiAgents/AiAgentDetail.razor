@@ -686,7 +686,7 @@ else
 @if (_form is not null && Briefing.CanTry)
 {
     @* What is being edited is what is tested, saved or not. *@
-    <AgentTestChat Open="_testing" OnClose="() => _testing = false"
+    <AgentTestChat Open="_testing" OnClose="() => _testing = false" AgentId="@AgentId"
                    Name="@_form.DisplayName" Mascot="@_form.Mascot" Business="@Business"
                    Brief="JobBrief" UseCase="@_form.Settings.UseCase" Industry="@(_form.Settings.Industry ?? Kind.Id)"
                    CanAccessProductsAndServices="@_form.Settings.CanAccessProductsAndServices" CanRecommend="@_form.Settings.CanRecommend"

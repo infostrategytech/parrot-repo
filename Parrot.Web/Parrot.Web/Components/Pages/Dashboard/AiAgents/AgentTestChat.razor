@@ -3,7 +3,9 @@
 @using Parrot.SharedComponents.Services
 @using Parrot.Web.Features.Dashboard.AiAgents
 @using Parrot.Web.Features.Dashboard.Knowledge
+@using Parrot.Web.Services
 @inject IAgentBriefing Briefing
+@inject OmniAgentTests Tests
 @inject IKnowledgeMemory Knowledge
 @inject VoiceInterop Voice
 @inject AuroraInterop Interop
@@ -14,7 +16,9 @@
    reply, what it came from: a sentence of its job description (Change this),
    the business's knowledge, its products, orders or calendar. When it
    doesn't know, Teach it the answer saves one to Knowledge and asks again.
-   Nothing here reaches a customer. *@
+   Nothing here reaches a customer. With the AI service answering (Live), the
+   reply is the agent's own, through its real answer path, with what it used
+   under "How this answer was made". *@
 
 @if (Open)
 {
@@ -42,9 +46,13 @@
 
             <ol class="test-chat__thread" aria-label="Test conversation" aria-live="polite" @ref="_thread">
                 @* The Inbox's bubbles (designer, 11 December 2026): the agent on the left, you, as the customer, on the right. *@
-                <li>
-                    <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="Face" Text="@($"Hi! I'm {Name} from {Business}. How can I help you today?")" />
-                </li>
+                @* Live, the first message is the workspace's own, at the start of the agent's first reply. *@
+                @if (!Live)
+                {
+                    <li>
+                        <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="Face" Text="@($"Hi! I'm {Name} from {Business}. How can I help you today?")" />
+                    </li>
+                }
                 @for (var index = 0; index < _chat.Count; index++)
                 {
                     var line = _chat[index];
@@ -67,6 +75,45 @@
                             }
                         </li>
                     }
+                    else if (line.Live is { } live)
+                    {
+                        <li>
+                            <ChatBubble Tone="ChatBubbleTone.Agent" Author="@Name" Face="Face" Text="@live.Text">
+                            <Below>
+                            <div class="test-chat__reply">
+                                @if (live.Outcome == AgentTestOutcome.Escalated)
+                                {
+                                    <div class="test-chat__why is-handover">
+                                        <Icon Name="IconName.RiUserSharedFill" Size="IconSize.Sm" />
+                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@HandoverNote(live)</Typography>
+                                    </div>
+                                }
+                                @if (live.Tools.Count > 0 || live.KnowledgeUsed.Count > 0)
+                                {
+                                    <details class="test-chat__how">
+                                        <summary><Typography TextStyle="TextStyle.Small12Medium" As="span">How this answer was made</Typography></summary>
+                                        @if (live.Tools.Count > 0)
+                                        {
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@($"Used: {string.Join(", ", live.Tools.Select(ToolName))}")</Typography>
+                                        }
+                                        @if (live.KnowledgeUsed.Count > 0)
+                                        {
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>From your business knowledge:</Typography>
+                                            <ul class="test-chat__knowledge">
+                                                @foreach (var used in live.KnowledgeUsed)
+                                                {
+                                                    <li><Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@($"“{used.Text}”")</Typography></li>
+                                                }
+                                            </ul>
+                                        }
+                                    </details>
+                                }
+                                @Teach(line, at, live.Outcome == AgentTestOutcome.NoAnswer)
+                            </div>
+                            </Below>
+                            </ChatBubble>
+                        </li>
+                    }
                     else if (line.Reply is { } reply)
                     {
                         <li>
@@ -84,33 +131,7 @@
                                         <ChildContent>Change this</ChildContent>
                                     </Button>
                                 }
-                                @if (reply.Basis == AgentTryBasis.Unknown && Knowledge.Available)
-                                {
-                                    @if (_teaching == at)
-                                    {
-                                        <div class="test-chat__teach">
-                                            <TextArea @ref="_teachBox" Value="@_answer" ValueChanged="value => _answer = value ?? string.Empty"
-                                                      AriaLabel="How should it answer?" Placeholder="Write the answer, like you'd tell a new team member"
-                                                      Variant="TextAreaVariant.Plain" Rows="1" AutoGrow MaxLength="500" />
-                                            <Button Size="ButtonSize.Small" Busy="_saving" disabled="@(_answer.Trim().Length == 0 || _saving)" @onclick="() => SaveAnswerAsync(at)">Save to Knowledge</Button>
-                                        </div>
-                                    }
-                                    else if (line.Taught is null)
-                                    {
-                                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="test-chat__act" @onclick="() => StartTeaching(at)">
-                                            <IconLeft><Icon Name="IconName.RiBookOpenFill" /></IconLeft>
-                                            <ChildContent>Teach it the answer</ChildContent>
-                                        </Button>
-                                    }
-                                }
-                                @if (line.Taught is { } taught)
-                                {
-                                    <div class="test-chat__taught" role="status">
-                                        <Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" />
-                                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@($"Saved to Knowledge under {taught}. {Name} can answer it now.")</Typography>
-                                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_waiting" @onclick="() => AskAgainAsync(at)">Ask again</Button>
-                                    </div>
-                                }
+                                @Teach(line, at, reply.Basis == AgentTryBasis.Unknown)
                             </div>
                             </Below>
                             </ChatBubble>
@@ -168,6 +189,51 @@
 }
 
 @code {
+    // "Teach it the answer" under a reply it couldn't give, and what was taught.
+    private RenderFragment Teach(ChatLine line, int at, bool unanswered) => __builder =>
+    {
+        if (unanswered && Knowledge.Available)
+        {
+            if (_teaching == at)
+            {
+                <div class="test-chat__teach">
+                    <TextArea @ref="_teachBox" Value="@_answer" ValueChanged="value => _answer = value ?? string.Empty"
+                              AriaLabel="How should it answer?" Placeholder="Write the answer, like you'd tell a new team member"
+                              Variant="TextAreaVariant.Plain" Rows="1" AutoGrow MaxLength="500" />
+                    <Button Size="ButtonSize.Small" Busy="_saving" disabled="@(_answer.Trim().Length == 0 || _saving)" @onclick="() => SaveAnswerAsync(at)">Save to Knowledge</Button>
+                </div>
+            }
+            else if (line.Taught is null)
+            {
+                <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Class="test-chat__act" @onclick="() => StartTeaching(at)">
+                    <IconLeft><Icon Name="IconName.RiBookOpenFill" /></IconLeft>
+                    <ChildContent>Teach it the answer</ChildContent>
+                </Button>
+            }
+        }
+        if (line.Taught is { } taught)
+        {
+            <div class="test-chat__taught" role="status">
+                <Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" />
+                <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose>@($"Saved to Knowledge under {taught}. {Name} can answer it now.")</Typography>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_waiting" @onclick="() => AskAgainAsync(at)">Ask again</Button>
+            </div>
+        }
+    };
+
+    // Why it would have handed a real customer over: the AI service's summary, else its reason.
+    private static string HandoverNote(AgentTestReply reply) =>
+        reply.Escalation?.Summary is { Length: > 0 } summary ? $"Why it would hand over: {summary}"
+        : reply.Escalation?.Reason is { Length: > 0 } reason ? $"Why it would hand over: {reason}"
+        : "With a real customer, this would go to your team.";
+
+    // orders.lookup reads "Orders lookup".
+    private static string ToolName(string tool)
+    {
+        string words = tool.Replace('.', ' ').Replace('_', ' ').Replace('-', ' ').Trim();
+        return words.Length == 0 ? tool : char.ToUpperInvariant(words[0]) + words[1..];
+    }
+
     // The agent's face beside its bubbles, as in the Inbox.
     private RenderFragment Face => @<span class="message-bubble__ai-face"><AgentFace Look="@Mascot" /></span>;
 
@@ -183,6 +249,9 @@
     [Parameter] public bool CanAccessProductsAndServices { get; set; } = true;
     [Parameter] public bool CanRecommend { get; set; } = true;
 
+    /// <summary>The agent answering. With it, and the AI service answering tests, the reply is the agent's own.</summary>
+    [Parameter] public string? AgentId { get; set; }
+
     /// <summary>"Change this": the host closes this and selects that sentence of the job summary.</summary>
     [Parameter] public EventCallback<string> OnChangeLine { get; set; }
 
@@ -195,6 +264,7 @@
         public string Text { get; init; } = string.Empty;
         public VoiceNote? Note { get; init; }
         public AgentTryReply? Reply { get; set; }
+        public AgentTestReply? Live { get; set; }
         public string? Question { get; init; }
         public string? Taught { get; set; }
     }
@@ -204,6 +274,13 @@
     private bool _waiting, _saving, _canRecord, _wasOpen, _scroll, _focusBox, _focusTeach;
     private int? _teaching;
     private string? _notice;
+
+    // The AI service's conversation: made with the first message, kept until Start over, so the agent sees what was
+    // said before in it.
+    private string? _sessionId;
+    private readonly CancellationTokenSource _closing = new();
+
+    private bool Live => Tests.Enabled && !string.IsNullOrEmpty(AgentId);
 
     private ElementReference _root, _thread;
     private TextArea? _box, _teachBox;
@@ -289,6 +366,7 @@
     private void StartOver()
     {
         _chat.Clear();
+        _sessionId = null;
         _teaching = null;
         _notice = null;
         _focusBox = true;
@@ -316,12 +394,40 @@
         StateHasChanged();
         try
         {
-            var history = _chat.Select(line => new AgentTryTurn(line.FromCustomer, line.FromCustomer ? line.Text : line.Reply?.Reply ?? string.Empty)).ToList();
-            var reply = await Briefing.TryAsync(new(Brief, Name, UseCase, Industry, Business, history, message, CanAccessProductsAndServices, CanRecommend));
-            _chat.Add(new() { FromCustomer = false, Reply = reply, Question = message });
-            await OnReplied.InvokeAsync();
+            if (Live)
+            {
+                _sessionId ??= OmniAgentTests.NewSessionId();
+                AgentTestReply live = await Tests.SendAsync(AgentId!, _sessionId, message, _closing.Token);
+                _chat.Add(new() { FromCustomer = false, Live = live, Question = message });
+                // Tested once it has answered as it would a customer.
+                if (live.Outcome == AgentTestOutcome.Answered) await OnReplied.InvokeAsync();
+            }
+            else
+            {
+                var history = _chat.Select(line => new AgentTryTurn(line.FromCustomer, line.FromCustomer ? line.Text : line.Reply?.Reply ?? string.Empty)).ToList();
+                var reply = await Briefing.TryAsync(new(Brief, Name, UseCase, Industry, Business, history, message, CanAccessProductsAndServices, CanRecommend));
+                _chat.Add(new() { FromCustomer = false, Reply = reply, Question = message });
+                await OnReplied.InvokeAsync();
+            }
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or NotSupportedException)
+        catch (ApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            _notice = $"We couldn't find {Name}. Reload the page and try again.";
+        }
+        catch (ApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            _notice = "You've sent a lot of test messages. Wait a few minutes, then try again.";
+        }
+        catch (ApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            _notice = exception.UserMessage;
+        }
+        catch (AgentTestSessionFullException)
+        {
+            _notice = "This test chat is as long as it can get. Start over to keep testing.";
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or TimeoutException
+            or System.Text.Json.JsonException or NotSupportedException)
         {
             _notice = $"{Name} couldn't reply just now. Try again.";
         }
@@ -426,6 +532,9 @@
 
     public async ValueTask DisposeAsync()
     {
+        // A reply still coming is no longer waited for.
+        await _closing.CancelAsync();
+        _closing.Dispose();
         _recordClock?.Cancel();
         await ReleaseAsync();
         if (_recording is not null) await _recording.CancelAsync();

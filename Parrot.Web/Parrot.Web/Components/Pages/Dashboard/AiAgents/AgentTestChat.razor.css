@@ -105,7 +105,14 @@
 .test-chat__why.is-brief { color: var(--colors-text-muted); }
 .test-chat__why.is-knowledge { color: var(--colors-accent-blue-text); }
 .test-chat__why.is-unknown { color: var(--colors-feedback-warning-text); }
+.test-chat__why.is-handover { color: var(--colors-accent-purple-text); }
 .test-chat__why ::deep span { color: var(--colors-text-muted); }
+
+/* How a live reply was made: the tools it used and the knowledge it drew on, closed until asked for. */
+.test-chat__how { color: var(--colors-text-muted); }
+.test-chat__how summary { cursor: pointer; }
+.test-chat__how ::deep p { margin: var(--spacing-xs) var(--spacing-none) var(--spacing-none); }
+.test-chat__knowledge { display: grid; gap: var(--spacing-xs); margin: var(--spacing-xs) var(--spacing-none) var(--spacing-none); padding-left: var(--spacing-lg); }
 
 .test-chat__teach {
   display: flex;
