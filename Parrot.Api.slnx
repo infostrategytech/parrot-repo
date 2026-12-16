@@ -4,6 +4,7 @@
   <Project Path="Parrot.Api/Parrot.Api.Rest.csproj" />
   <Project Path="Parrot.Application/Parrot.Application.csproj" />
   <Project Path="Parrot.Domain/Parrot.Domain.csproj" />
+  <Project Path="Parrot.Notifications/Parrot.Notifications.csproj" />
   <Project Path="Parrot.Infrastructure/Parrot.Infrastructure.csproj" />
   <Project Path="Parrot.Mobile/Parrot.Mobile.csproj" />
   <Project Path="Parrot.SharedCompnents/Parrot.SharedComponents.csproj" Id="1334198f-f6d7-46f2-a588-e28d34bbc044" />

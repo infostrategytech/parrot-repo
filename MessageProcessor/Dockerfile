@@ -10,6 +10,7 @@ COPY ["Directory.Build.props", "."]
 COPY ["MessageProcessor/MessageProcessor.csproj", "MessageProcessor/"]
 COPY ["Parrot.Application/Parrot.Application.csproj", "Parrot.Application/"]
 COPY ["Parrot.Domain/Parrot.Domain.csproj", "Parrot.Domain/"]
+COPY ["Parrot.Notifications/Parrot.Notifications.csproj", "Parrot.Notifications/"]
 COPY ["Parrot.Infrastructure/Parrot.Infrastructure.csproj", "Parrot.Infrastructure/"]
 RUN dotnet restore "MessageProcessor/MessageProcessor.csproj"
 

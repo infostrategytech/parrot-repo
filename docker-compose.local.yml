@@ -199,6 +199,9 @@ services:
       # Facebook sign-in: off until a Facebook app is set (FACEBOOK_APP_ID and FACEBOOK_APP_SECRET).
       FacebookOAuth__AppId: ${FACEBOOK_APP_ID:-}
       FacebookOAuth__AppSecret: ${FACEBOOK_APP_SECRET:-}
+      # Push to phones (Firebase Cloud Messaging): the Firebase service account's JSON on one line. Without it,
+      # notifications reach the bell only.
+      Firebase__ServiceAccountJson: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       EmailSettings__SmtpHost: mailpit
       EmailSettings__SmtpPort: 1025
       EmailSettings__UseStartTls: "false"

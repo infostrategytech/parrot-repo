@@ -851,7 +851,21 @@ builder.Services.AddSignalR()
     .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddSingleton<Parrot.Api.Realtime.MessagePersistedRouter>();
 builder.Services.AddSingleton<IReceiptNotifier, Parrot.Api.Realtime.HubReceiptNotifier>();
-builder.Services.AddSingleton<Parrot.Application.Tasks.ITaskQuestionNotifier, Parrot.Api.Realtime.HubTaskQuestionNotifier>();
+// The bell (UserNotifications) and push to phones. Push is sent only with a Firebase service account configured
+// (Firebase__ServiceAccountJson or Firebase__ServiceAccountPath); without one, notifications reach the bell only.
+builder.Services.AddSingleton<Parrot.Application.Notifications.INotificationRepository, Parrot.Infrastructure.Notifications.EfNotificationRepository>();
+builder.Services.AddSingleton<Parrot.Application.Notifications.INotificationLive, Parrot.Api.Realtime.HubNotificationLive>();
+builder.Services.AddSingleton<Parrot.Application.Notifications.IPushSender>(sp =>
+    Parrot.Infrastructure.Notifications.FirebaseSettings.ReadJson(builder.Configuration) is { } firebaseKey
+        ? new Parrot.Infrastructure.Notifications.FirebasePushSender(firebaseKey, sp.GetRequiredService<ILogger<Parrot.Infrastructure.Notifications.FirebasePushSender>>())
+        : new Parrot.Application.Notifications.NoPushSender());
+builder.Services.AddSingleton<Parrot.Application.Notifications.NotificationService>();
+// A teammate's question: into the bell and onto the phone, then to the live screens.
+builder.Services.AddSingleton<Parrot.Api.Realtime.HubTaskQuestionNotifier>();
+builder.Services.AddSingleton<Parrot.Application.Tasks.ITaskQuestionNotifier>(sp => new Parrot.Application.Notifications.NotifyingTaskQuestionNotifier(
+    sp.GetRequiredService<Parrot.Api.Realtime.HubTaskQuestionNotifier>(),
+    sp.GetRequiredService<Parrot.Application.Notifications.NotificationService>(),
+    sp.GetRequiredService<ILogger<Parrot.Application.Notifications.NotifyingTaskQuestionNotifier>>()));
 builder.Services.AddHostedService<Parrot.Api.Realtime.RealtimeDeliveryService>();
 builder.Services.AddSingleton<Parrot.Api.Realtime.MessageSettledRouter>();
 builder.Services.AddHostedService<Parrot.Api.Realtime.MessageSettledDeliveryService>();

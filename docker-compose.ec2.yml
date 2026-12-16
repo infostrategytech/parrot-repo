@@ -225,6 +225,9 @@ services:
       # Facebook sign-in: off until a Facebook app is set (FACEBOOK_APP_ID and FACEBOOK_APP_SECRET).
       FacebookOAuth__AppId: ${FACEBOOK_APP_ID:-}
       FacebookOAuth__AppSecret: ${FACEBOOK_APP_SECRET:-}
+      # Push to phones (Firebase Cloud Messaging): the Firebase service account's JSON on one line. Without it,
+      # notifications reach the bell only.
+      Firebase__ServiceAccountJson: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       Anthropic__ApiKey: ${ANTHROPIC_API_KEY:-}
       # Checkouts (create_cart), paid through the platform's Accelerate account. Without
       # the public and secret keys checkouts are still made but Pay is refused; without the
