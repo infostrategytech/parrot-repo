@@ -443,7 +443,7 @@ else
                 {
                     case "job":
                         var toldJob = Told(agent);
-                        if (!toldJob)
+                        if (!toldJob && agent.JobSummary.Length == 0)
                         {
                             @* Not told its job yet: it happens in a view of its own (designer, 19 October 2026). *@
                             var kept = Drafts.ProgressOf(agent.Id);
@@ -486,7 +486,7 @@ else
                                    what it can do stays in view; hearing it, or a change just made, shows all of it. *@
                                 @{ var clamped = !_jobOpen && !_hearing && _freshLines.Count == 0; }
                                 <div class="@(clamped ? "agent-detail__job-body is-clamped" : "agent-detail__job-body")">
-                                    @JobSummary(JobBrief, _freshLines, null, aloud: true)
+                                    @JobSummary(ShownJob, _freshLines, null, aloud: true)
                                     @if ((_jobOverflows || _jobOpen) && !_hearing && _freshLines.Count == 0)
                                     {
                                         <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="agent-detail__job-more" aria-expanded="@(_jobOpen ? "true" : "false")" @onclick="() => _jobOpen = !_jobOpen">@(_jobOpen ? "Show less" : "Show all")</Button>
@@ -686,7 +686,7 @@ else
 @if (_form is not null && Briefing.CanTry)
 {
     @* What is being edited is what is tested, saved or not. *@
-    <AgentTestChat Open="_testing" OnClose="() => _testing = false"
+    <AgentTestChat Open="_testing" OnClose="() => _testing = false" AgentId="@AgentId"
                    Name="@_form.DisplayName" Mascot="@_form.Mascot" Business="@Business"
                    Brief="JobBrief" UseCase="@_form.Settings.UseCase" Industry="@(_form.Settings.Industry ?? Kind.Id)"
                    CanAccessProductsAndServices="@_form.Settings.CanAccessProductsAndServices" CanRecommend="@_form.Settings.CanRecommend"
@@ -800,6 +800,12 @@ else
     // Every agent has a job description here; one set up in Concept A starts from its description.
     private AgentBrief JobBrief => _form?.Settings.Brief ?? new();
 
+    // The job card reads the AI service's summary of its job once written (Omni handover, 11 December 2026), else the
+    // owner's own words, as it does while the lines just added are lit.
+    private AgentBrief ShownJob => _freshLines.Count == 0 && AiAgentsState.GetAgent(AgentId) is { JobSummary.Length: > 0 } agent
+        ? new AgentBrief { Summary = agent.JobSummary }
+        : JobBrief;
+
     // A new main job, from the update view: it's told its new job, its own topics, on a copy of its settings with
     // no job description yet; finished, that copy becomes its settings. Until then nothing about it changes.
     private void StartNewJob(AgentUseCase useCase, string? takenBy = null)
@@ -876,6 +882,14 @@ else
             catch (JSException) { }
             catch (JSDisconnectedException) { }
         }
+        // The AI service rewrites its summary a few seconds after its job changes, and says nothing when it has: the
+        // agents are read again each time the Job tab opens.
+        if (_activeTab != "job") _jobRead = false;
+        else if (!_jobRead && AiAgentsState.IsLoaded)
+        {
+            _jobRead = true;
+            await AiAgentsState.LoadAsync(again: true);
+        }
         if (_activeTab == "knowledge" && _countedFor != _formFor)
         {
             _countedFor = _formFor;
@@ -885,6 +899,7 @@ else
     }
 
     private string? _countedFor;
+    private bool _jobRead;
 
     private bool _liveDismissed;
     private string? _appliedTab;
@@ -1073,10 +1088,11 @@ else
     private async Task HearJobAsync()
     {
         if (_hearing) { await StopHearingAsync(); return; }
-        if (JobBrief.IsEmpty) return;
+        AgentBrief shown = ShownJob;
+        if (shown.IsEmpty) return;
         _self ??= DotNetObjectReference.Create(this);
         _hearing = true;
-        try { _speech = await Voice.SpeakAsync(_summaryText, string.Join(" ", JobBrief.Sentences()), _self, nameof(HeardAsync), _summaryText); }
+        try { _speech = await Voice.SpeakAsync(_summaryText, string.Join(" ", shown.Sentences()), _self, nameof(HeardAsync), _summaryText); }
         catch (JSException) { _hearing = false; }
     }
 

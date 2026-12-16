@@ -21,6 +21,7 @@ namespace Parrot.Web.Features.Dashboard.AiAgents.State
         private readonly IAgentStore _store;
         private readonly IAiOperationsFeed _feed;
         private readonly RealtimeClient _realtime;
+        private readonly AgentJobSummaries _jobSummaries = new();
 
         public AiAgentsState(IAgentStore store, IAiOperationsFeed feed, RealtimeClient realtime)
         {
@@ -63,6 +64,7 @@ namespace Parrot.Web.Features.Dashboard.AiAgents.State
             try
             {
                 Agents = (await _store.ListAsync()).ToList();
+                _jobSummaries.Track(Agents);
                 IsLoaded = true;
             }
             catch (Exception exception) when (IsFailure(exception))
@@ -97,6 +99,7 @@ namespace Parrot.Web.Features.Dashboard.AiAgents.State
         public async Task SaveAsync(AiAgent changed)
         {
             await _store.SaveAsync(changed);
+            _jobSummaries.SetAsideIfJobChanged(changed);
             var index = Agents.FindIndex(a => a.Id == changed.Id);
             if (index >= 0) Agents[index] = changed;
             Changed?.Invoke();

@@ -8,6 +8,7 @@
 @inject AgentGate AgentGate
 @inject IAiOperationsFeed Feed
 @inject IAgentCapabilities AgentCapabilities
+@inject OmniReplySettings ReplySettings
 @* The Knowledge page's sources, so the way to it shows wherever that page works (as Knowledge.razor picks them). *@
 @inject Parrot.Web.Features.Dashboard.Knowledge.IKnowledgeMemory KnowledgeMemory
 @inject Parrot.Web.Features.Dashboard.Knowledge.OmniKnowledgeMemory OmniKnowledge
@@ -58,7 +59,7 @@
                     </Tab>
                     @if (ShowSettings)
                     {
-                        <Tab Selected="_settingsTab" OnClick="() => _settingsTab = true">
+                        <Tab Selected="_settingsTab" OnClick="OpenSettingsTabAsync">
                             <Typography TextStyle="TextStyle.Small12Medium" As="span">Settings</Typography>
                         </Tab>
                     }
@@ -120,7 +121,28 @@
         }
         else if (SettingsTabOpen)
         {
-            <div class="operations-settings"><AgentSettingsList OnOpen="s => _dialogSetting = s" /></div>
+            <div class="operations-settings">
+                @if (_replySettings is { } replySettings)
+                {
+                    <AgentSettingsList Voice="replySettings.Voice" ShowHandovers="false" CanChange="CanChangeSettings" OnOpen="s => _dialogSetting = s" />
+                }
+                else if (_replySettingsFailed)
+                {
+                    <EmptyState Glyph="IconName.RiChatSmile3Fill" Size="EmptyStateSize.Panel" Title="Your reply settings couldn't be loaded"
+                                Description="Check your connection and try again.">
+                        <Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadReplySettingsAsync">Try again</Button></Action>
+                    </EmptyState>
+                }
+                else
+                {
+                    <div aria-busy="true" aria-label="Loading your reply settings">
+                        @for (var index = 0; index < 3; index++)
+                        {
+                            <Skeleton Shape="SkeletonShape.Block" Height="var(--ds-skeleton-body)" Order="@index" />
+                        }
+                    </div>
+                }
+            </div>
         }
         else
         {
@@ -221,9 +243,9 @@
         }
     </main>
 
-@if (ShowSettings)
+@if (ShowSettings && CanChangeSettings && _replySettings is { } savedSettings)
 {
-    <AgentSettingDialog Setting="_dialogSetting" OnClose="() => _dialogSetting = null" />
+    <AgentSettingDialog Setting="_dialogSetting" Saved="savedSettings" SavedChanged="saved => _replySettings = saved" OnClose="() => _dialogSetting = null" />
 }
 
 @* What every agent answers from: the business knowledge from "Tell us about…".
@@ -301,9 +323,14 @@
     /// <summary>?settings=voice and the like, from an agent's page: that setting opens at once.</summary>
     [SupplyParameterFromQuery(Name = "settings")] public string? SettingsQuery { get; set; }
 
-    // Off until the AI service keeps these settings (agents-backend-requests); the screens are ready for it.
-    private static bool ShowSettings => false;
+    // On once the AI service keeps the workspace's reply settings (OmniAi:ReplySettings). Its handover setting isn't
+    // kept yet (Omni handover, 11 December 2026), so the Handovers group stays hidden.
+    private bool ShowSettings => ReplySettings.Enabled;
+    // Changing them takes agents.edit, as the AI service checks; without it they show, with no Change.
+    private bool CanChangeSettings => Auth.CurrentUser?.Can("agents.edit") == true;
     private bool _settingsTab;
+    private WorkspaceReplySettings? _replySettings;
+    private bool _replySettingsFailed;
     private AgentSetting? _dialogSetting;
     private bool SettingsTabOpen => ShowSettings && _settingsTab && !IsEmpty && !Loading && !AiAgentsState.LoadFailed;
 
@@ -312,10 +339,27 @@
     {
         if (!ShowSettings || SharedSettings.FromQuery(SettingsQuery) is not { } setting) return;
         _settingsTab = true;
-        _dialogSetting = setting;
+        if (CanChangeSettings) _dialogSetting = setting;
     }
 
-    private void OnSettingsChanged() => _ = InvokeAsync(StateHasChanged);
+    private async Task OpenSettingsTabAsync()
+    {
+        _settingsTab = true;
+        await LoadReplySettingsAsync();
+    }
+
+    // Read each time the tab opens: another person in the workspace may have changed them.
+    private async Task LoadReplySettingsAsync()
+    {
+        _replySettingsFailed = false;
+        try { _replySettings = await ReplySettings.GetAsync(); }
+        catch (Exception exception) when (AiAgentsState.IsFailure(exception))
+        {
+            // The client's call logger has recorded the failure; the tab says so and offers to try again.
+            _replySettings = null;
+            _replySettingsFailed = true;
+        }
+    }
 
     private AgentFilter _filter = AgentFilter.All;
     private bool _filterOpen;
@@ -360,9 +404,9 @@
     protected override async Task OnInitializedAsync()
     {
         AiAgentsState.Changed += OnAgentsChanged;
-        ReplyVoiceDemo.Changed += OnSettingsChanged;
         OpenLinkedSetting();
         await AiAgentsState.LoadAsync();
+        if (_settingsTab) await LoadReplySettingsAsync();
     }
 
     // The agents or their figures changed, possibly off the circuit's thread
@@ -372,7 +416,6 @@
     public void Dispose()
     {
         AiAgentsState.Changed -= OnAgentsChanged;
-        ReplyVoiceDemo.Changed -= OnSettingsChanged;
     }
 
     // The questions wait in the inbox, where the agent asks them.

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Parrot.Application.Integrations;
 using Parrot.Application.Messaging;
@@ -25,9 +26,21 @@ public sealed class RealtimeDeliveryService(
     IOptions<KafkaSettings> kafka) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        bus.SubscribeAsync<MessagePersisted>(
+        bus.SubscribeAsync<JsonElement>(
             kafka.Value.PersistedTopic,
-            router.RouteAsync,
+            RouteAsync,
             new SubscriptionOptions(GroupId: kafka.Value.RealtimeConsumerGroupId, StartFromLatest: true),
             stoppingToken);
+
+    /// <summary>
+    /// An owner's test chat message goes no further: it is for the AI service, not the inbox, and read as an inbox
+    /// message it would fail every time, so the bus would redeliver it forever and hold up its partition.
+    /// </summary>
+    public Task RouteAsync(JsonElement message, CancellationToken cancellationToken)
+    {
+        if (TestMessages.IsTest(message)) return Task.CompletedTask;
+        MessagePersisted persisted = message.Deserialize<MessagePersisted>(MessageJson.Options)
+            ?? throw new InvalidOperationException("Kafka message deserialized to null.");
+        return router.RouteAsync(persisted, cancellationToken);
+    }
 }

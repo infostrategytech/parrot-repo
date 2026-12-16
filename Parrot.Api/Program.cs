@@ -468,6 +468,15 @@ builder.Services.AddRateLimiter(options =>
                 ?? "unknown",
             _ => PerIp(20, 60)));
 
+    // 60 "Test as a customer" messages per person per 10 minutes: each one is a model call on the AI service.
+    options.AddPolicy(RateLimitPolicies.AgentTest, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? ctx.User.FindFirst("sub")?.Value
+                ?? ctx.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+            _ => PerIp(60, 10)));
+
     // 20 profile or logo image uploads per IP per 10 minutes
     options.AddPolicy(RateLimitPolicies.ImageUpload, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
@@ -552,6 +561,7 @@ builder.Services.AddScoped<Parrot.Application.Tasks.ITaskAgentDirectory, Parrot.
 builder.Services.AddScoped<Parrot.Application.Tasks.TaskService>();
 builder.Services.AddSingleton<Parrot.Application.Tasks.ITaskQuestionRepository, Parrot.Infrastructure.Tasks.EfTaskQuestionRepository>();
 builder.Services.AddScoped<Parrot.Application.Tasks.TaskQuestionService>();
+builder.Services.AddScoped<Parrot.Application.Agents.AgentTestService>();
 builder.Services.AddScoped<IAiOperationsService, AiOperationsService>();
 
 // Calls to the orchestrator carry a short-lived service token for the owner.
