@@ -62,3 +62,15 @@ export function bind(canvas) {
     dispose() { running = false; cancelAnimationFrame(frame); observer.disconnect(); }
   };
 }
+
+// The same wave for a voice note whose level voice.js writes onto an element as --level (VoiceNoteRecording, designer,
+// 16 December 2026: Knowledge's recorder looks as the Inbox's): read ten times a second, as the Inbox recorder pushes.
+export function follow(canvas, host) {
+  const wave = bind(canvas);
+  let paused = false;
+  const timer = setInterval(() => wave.push(Number.parseFloat(host?.style?.getPropertyValue("--level")) || 0, paused), 100);
+  return {
+    pause(isPaused) { paused = isPaused; },
+    dispose() { clearInterval(timer); wave.dispose(); }
+  };
+}

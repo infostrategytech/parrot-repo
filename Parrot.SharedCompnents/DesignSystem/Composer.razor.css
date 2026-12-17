@@ -1,0 +1,69 @@
+/* The Inbox reply box's look (ConversationComposer.razor.css), for any page's docked text box. */
+.ds-composer {
+  /* Missing from the token set: no composer shadow or line height. One line of the box is also the round button's size. */
+  --ds-composer-shadow: 36px;
+  --ds-composer-line: 40px;
+
+  position: relative;
+  display: grid;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm);
+  color: var(--colors-text-secondary);
+  background: var(--colors-surface-card);
+  border: var(--ds-hairline) solid var(--colors-surface-border);
+  /* Round while it holds one line, as the phone's box (designer, 15 December 2026): the curve wraps + and the round
+     button. Once the words wrap, or something waits above them, or it records, it eases into the cards' corners. */
+  /* Over half the one-line height, so it is fully round whatever the line height. */
+  border-radius: calc(var(--ds-composer-line) / 2 + var(--spacing-md) + var(--ds-hairline));
+  box-shadow: 0 var(--spacing-lg) var(--ds-composer-shadow) var(--colors-surface-shadow);
+  transition: border-radius var(--ds-motion-base) var(--ds-motion-enter);
+}
+.ds-composer:has(textarea[data-wrapped], .ds-composer__above, .ds-composer__instead) { border-radius: var(--radius-radius-2xl); }
+
+.ds-composer__above { display: grid; gap: var(--spacing-xs); padding: var(--spacing-2xs) var(--spacing-2xs) var(--spacing-none); animation: ds-composer-in var(--ds-motion-base) var(--ds-motion-enter); }
+
+/* The row: tools · the words · mic or send. */
+.ds-composer__row { display: flex; align-items: flex-end; gap: var(--spacing-2xs); min-width: 0; }
+.ds-composer__row > ::deep textarea { flex: 1; min-width: 0; }
+.ds-composer ::deep .ds-text-area--plain { min-height: var(--ds-composer-line); padding: var(--spacing-sm) var(--spacing-xs); }
+.ds-composer ::deep .ds-composer__round {
+  flex: none;
+  width: var(--ds-composer-line);
+  min-width: var(--ds-composer-line);
+  height: var(--ds-composer-line);
+  min-height: var(--ds-composer-line);
+  padding: var(--spacing-none);
+  border-radius: var(--radius-radius-full);
+}
+
+/* Tools as plain 20px icons on a 40px target, as the Inbox's + and emoji. */
+.ds-composer__row ::deep :is(.ds-action-menu__trigger, .ds-composer__tool) {
+  width: var(--ds-composer-line); min-width: var(--ds-composer-line); height: var(--ds-composer-line); min-height: var(--ds-composer-line);
+  padding: var(--spacing-none); color: var(--colors-text-muted); background: transparent; border-color: transparent; border-radius: var(--radius-radius-full); box-shadow: none;
+}
+.ds-composer__row ::deep :is(.ds-action-menu__trigger, .ds-composer__tool):hover:not(:disabled) { color: var(--colors-text-primary); background: var(--colors-interaction-hover); }
+.ds-composer__row ::deep :is(.ds-action-menu__trigger, .ds-composer__tool) svg { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }
+/* The + menu opens from the box's start edge, above the box. */
+.ds-composer ::deep .ds-action-menu__menu { left: 0; right: auto; }
+.ds-composer ::deep .ds-action-menu__menu .ds-action-menu-item { min-height: var(--ds-composer-line); gap: var(--spacing-md); padding-inline: var(--spacing-md) var(--spacing-xl); }
+.ds-composer ::deep .ds-action-menu__menu .ds-action-menu-item__icon { width: var(--icon-size-icon-md); height: var(--icon-size-icon-md); }
+
+/* Recording, in the row's place, at the row's height. */
+.ds-composer__instead { display: grid; align-items: center; min-height: var(--ds-composer-line); animation: ds-composer-in var(--ds-motion-base) var(--ds-motion-enter); }
+
+/* Mic to send and back: the new icon comes in through a short blur, so the swap reads as one button changing. */
+.ds-composer ::deep .ds-composer__round svg { animation: ds-composer-swap var(--ds-motion-base) var(--ds-motion-enter); }
+@keyframes ds-composer-swap { from { opacity: 0; filter: blur(var(--spacing-2xs)); transform: scale(0.9); } }
+@keyframes ds-composer-in { from { opacity: 0; transform: translateY(var(--spacing-xs)); } }
+/* A press answers at once: a slight squeeze. */
+.ds-composer ::deep :is(.ds-composer__round, .ds-composer__tool, .ds-action-menu__trigger) { transition: transform var(--ds-motion-fast) var(--ds-motion-enter); }
+.ds-composer ::deep :is(.ds-composer__round, .ds-composer__tool, .ds-action-menu__trigger):active:not(:disabled) { transform: scale(0.97); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-composer { transition: none; }
+  .ds-composer__above,
+  .ds-composer__instead,
+  .ds-composer ::deep .ds-composer__round svg { animation: none; }
+  .ds-composer ::deep :is(.ds-composer__round, .ds-composer__tool, .ds-action-menu__trigger):active:not(:disabled) { transform: none; }
+}
+

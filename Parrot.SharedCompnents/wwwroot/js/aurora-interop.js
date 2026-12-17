@@ -515,7 +515,10 @@ export function bindNumberInput(element, target) {
 }
 
 /* A textarea that grows with its text, upwards when it sits at the bottom of
-   its container, until the stylesheet's max-height; past that it scrolls. */
+   its container, until the stylesheet's max-height; past that it scrolls.
+   Once the words wrap past one line it carries data-wrapped, until it is
+   emptied (never back and forth while typing), so a round text box can ease
+   into a rounded one (designer, 15 December 2026, as the phone's box). */
 export function autoGrow(element) {
   if (!element) return { release() {} };
   const grow = () => {
@@ -523,6 +526,10 @@ export function autoGrow(element) {
     const style = getComputedStyle(element);
     const edges = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
     element.style.height = `${element.scrollHeight + edges}px`;
+    const line = parseFloat(style.lineHeight) || 24;
+    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    if (element.value.length === 0) delete element.dataset.wrapped;
+    else if (element.value.includes("\n") || element.scrollHeight - padding > line * 1.5) element.dataset.wrapped = "";
   };
   element.__auroraGrow = grow;
   element.addEventListener("input", grow);
@@ -1013,6 +1020,30 @@ export function ensureScript(url) {
     }));
   }
   return scripts.get(url);
+}
+
+// An element that is about to move to a new place in the layout (designer, 16 December 2026: Knowledge's first text box
+// gliding from the middle of the page to its foot) glides there instead of jumping: its place is noted now, and at the
+// next re-render that moves it, it starts from the old place and eases to the new one. Gives up after a few seconds.
+export function glideNextMove(element, duration = 300) {
+  if (!element?.isConnected) return;
+  const from = element.getBoundingClientRect();
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  let done = false;
+  const stop = () => { done = true; watch.disconnect(); clearTimeout(timer); };
+  const check = () => requestAnimationFrame(() => {
+    if (done || !element.isConnected) return;
+    const to = element.getBoundingClientRect();
+    const dx = from.left - to.left, dy = from.top - to.top;
+    if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+    stop();
+    if (still) return;
+    element.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
+      { duration, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  });
+  const watch = new MutationObserver(check);
+  watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  const timer = setTimeout(stop, 4000);
 }
 
 // A closing surface leaves the way it came (designer, 11 December 2026, by Emil Kowalski's rules: exits quicker than

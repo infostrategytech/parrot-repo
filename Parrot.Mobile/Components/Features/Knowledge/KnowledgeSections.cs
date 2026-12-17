@@ -3,12 +3,23 @@ using Parrot.Web.Services;
 
 namespace Parrot.Mobile.Components.Features.Knowledge;
 
-/// <summary>One part of the business as the AI knows it: its heading, topic, summary and latest change.</summary>
-public sealed record KnowledgeSection(string Label, KnowledgeTopic Topic, string Summary, KnowledgeFact Latest, IReadOnlyList<KnowledgeFact> Facts);
+/// <summary>One part of the business knowledge: its heading, topic, summary and latest change.</summary>
+public sealed record KnowledgeSection(string Label, KnowledgeTopic Topic, string Summary, KnowledgeFact Latest, IReadOnlyList<KnowledgeFact> Facts)
+{
+    /// <summary>The summary in short paragraphs, three details each, as the web reads it (designer, 15 December 2026).</summary>
+    public IReadOnlyList<string> Paragraphs
+    {
+        get
+        {
+            var details = Facts.Select(fact => fact.Text.Trim()).Where(text => text.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase).ToList();
+            return details.Count == 0 ? [Summary] : [.. details.Chunk(3).Select(chunk => string.Join(" ", chunk))];
+        }
+    }
+}
 
 /// <summary>
 /// The web Knowledge page's sections and words (KnowledgeMemory.razor), shared by the phone's list and section page so
-/// both say the same thing: the usual order, the demo's one-paragraph summary, the topic's tint and "Updated …".
+/// both say the same thing: the usual order, the demo's summary, the test page's topic tint and "Updated …".
 /// </summary>
 public static class KnowledgeSections
 {

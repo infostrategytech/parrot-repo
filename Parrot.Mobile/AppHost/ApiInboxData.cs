@@ -621,8 +621,8 @@ public sealed partial class ApiInboxData(MobileApiSession api, ApiMobileTaskBoar
         _rows.TryGetValue((workspace, key), out var row);
         var agents = row?.Agents is { Count: > 0 } many ? many : row?.ChannelAgents ?? [];
         if (agents.Count <= 1 && (row?.ChannelAgent ?? agents.FirstOrDefault() ?? row?.AiAgent) is { } one) return Agent(one.Id, one.Name);
-        return agents.Count > 0 ? Agent(agents[0].Id, agents[0].Name) with { Id = "ai-reply", Name = "AI reply" }
-            : new InboxAuthorIdentity("ai-reply", "AI reply", InboxAuthorKind.Agent);
+        return agents.Count > 0 ? Agent(agents[0].Id, agents[0].Name) with { Id = "ai-reply", Name = "Your agents" }
+            : new InboxAuthorIdentity("ai-reply", "Your agents", InboxAuthorKind.Agent);
     }
 
     // As the web's AgentLookup: the business's agent by id, then by name; else the look the AI service named; else one

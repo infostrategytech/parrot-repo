@@ -84,7 +84,7 @@ public partial class OverviewHome
             return
             [
                 new("Connect where customers message you", "WhatsApp, Instagram or Facebook. Their messages come into yára.", "Connect a channel", channel, !channel),
-                new("Create your AI agent", "It answers customers for you, from what your business tells it.", "Create agent", agent, channel && !agent),
+                new("Create your first agent", "It answers customers for you, from what your business tells it.", "Create agent", agent, channel && !agent),
                 new("Test it, then turn it on", $"See how {name} replies before any customer does.", $"Get {name} ready", false, agent),
             ];
         }
@@ -187,10 +187,10 @@ public partial class OverviewHome
             var needs = Needs.Count;
             return Stage switch
             {
-                OverviewStage.New => "Three steps and your AI answers customers for you.",
-                OverviewStage.Connected => $"Customers can message you. Two steps until your AI answers them.",
-                OverviewStage.AgentReady => $"{AllAgents.FirstOrDefault()?.Name ?? "Your AI"} is almost ready to answer your customers.",
-                _ when Broken is not null => "Something needs fixing before your AI can reply everywhere.",
+                OverviewStage.New => "Three steps and your agents answer customers for you.",
+                OverviewStage.Connected => "Customers can message you. Two steps until your agents answer them.",
+                OverviewStage.AgentReady => AllAgents.FirstOrDefault()?.Name is { } almost ? $"{almost} is almost ready to answer your customers." : "Your agents are almost ready to answer your customers.",
+                _ when Broken is not null => "Something needs fixing before your agents can reply everywhere.",
                 _ when needs > 0 => $"{Things(needs)} {(needs == 1 ? "needs" : "need")} you.{(LiveAgents.Count > 0 ? $" {AiName} {(LiveAgents.Count == 1 ? "is" : "are")} handling the rest." : "")}",
                 _ => LiveAgents.Count > 0 ? $"All caught up. {AiName} {(LiveAgents.Count == 1 ? "is" : "are")} handling replies." : "All caught up.",
             };

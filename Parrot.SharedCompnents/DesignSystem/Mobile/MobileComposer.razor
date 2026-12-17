@@ -201,6 +201,9 @@
 
     public async Task FocusAsync() { if (_field is not null) await _field.FocusAsync(); }
 
+    /// <summary>Focuses the box with the caret after the last word (a starter put in, to finish).</summary>
+    public async Task FocusAtEndAsync() { if (_field is not null) await _field.FocusAtEndAsync(); }
+
     /// <summary>Puts text into the box where the cursor is (a saved reply), for the person to edit and send.</summary>
     public async Task InsertAsync(string text, bool focus = true) { if (_field is not null) await _field.InsertAsync(text, focus); }
 

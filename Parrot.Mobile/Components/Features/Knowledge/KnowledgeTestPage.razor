@@ -17,7 +17,7 @@
 <section class="knowledge-test" aria-label="Test as a customer">
     @if (_loading)
     {
-        <div class="knowledge-test__loading" role="status" aria-label="Getting what your AI knows">
+        <div class="knowledge-test__loading" role="status" aria-label="Getting your business knowledge">
             <Skeleton Shape="SkeletonShape.Block" Width="70%" Height="72px" />
             <Skeleton Shape="SkeletonShape.Block" Width="55%" Height="48px" Order="1" />
         </div>
@@ -54,7 +54,7 @@
                             </Button>
                             @if (current.ShowUsed)
                             {
-                                <ul class="knowledge-test__used" aria-label="What your AI used for this reply">
+                                <ul class="knowledge-test__used" aria-label="What your agents used for this reply">
                                     @foreach (var fact in current.Reply.Facts)
                                     {
                                         <li @key="fact.Id">
@@ -146,7 +146,7 @@
         try { _facts = KnowledgeSections.Known(await Knowledge.ListAsync(_life.Token)); }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or NotSupportedException)
-        { Toasts.ShowError("We couldn't get what your AI knows. Check your connection and try again."); }
+        { Toasts.ShowError("We couldn't get your business knowledge. Check your connection and try again."); }
         finally { _loading = false; _scroll = true; }
     }
 

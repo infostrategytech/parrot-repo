@@ -229,7 +229,7 @@
                     <div class="task-page__payment-words">
                         <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose>Payment not tracked</Typography>
                         <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-page__muted">@(_chatPayments == false
-                            ? "Create a wallet on the web so your AI can collect payments in the chat."
+                            ? "Create a wallet on the web so your agents can collect payments in the chat."
                             : "No payment has been recorded for this task.")</Typography>
                     </div>
                     @if (task.Kind == "Order" && _chatPayments is not null && task.CanManage)
