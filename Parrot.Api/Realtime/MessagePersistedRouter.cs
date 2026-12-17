@@ -19,9 +19,33 @@ public sealed class MessagePersistedRouter(
     IOnlineSessionStore sessions,
     IHubContext<MessagingHub> hub,
     IRealtimeAudience audience,
-    ILogger<MessagePersistedRouter> logger)
+    ILogger<MessagePersistedRouter> logger,
+    IServiceScopeFactory? scopes = null)
 {
     public async Task RouteAsync(MessagePersisted persisted, CancellationToken cancellationToken)
+    {
+        await PushAsync(persisted, cancellationToken);
+        await NotifyAsync(persisted.Data, cancellationToken);
+    }
+
+    // A customer's message, into the bell (and onto phones for a new conversation). Never stops the stream.
+    private async Task NotifyAsync(StoredMessage message, CancellationToken cancellationToken)
+    {
+        if (scopes is null || message.Outgoing) return;
+        try
+        {
+            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            IReadOnlyList<string> told = await scope.ServiceProvider.GetRequiredService<Parrot.Application.Notifications.ChatNotifier>()
+                .NotifyAsync(message, cancellationToken);
+            logger.LogInformation("notifications.chat MessageId={MessageId} Told={Told}", message.MessageId, told.Count);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "notifications.chat_failed MessageId={MessageId}; it's in the Inbox", message.MessageId);
+        }
+    }
+
+    private async Task PushAsync(MessagePersisted persisted, CancellationToken cancellationToken)
     {
         StoredMessage message = persisted.Data;
         long started = Stopwatch.GetTimestamp();

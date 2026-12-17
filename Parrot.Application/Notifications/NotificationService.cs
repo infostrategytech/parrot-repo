@@ -31,7 +31,9 @@ public sealed class NotificationService(
         DateTime now = Now;
         string text = string.IsNullOrWhiteSpace(notice.Text) ? NotificationPush.Headline(notice.Type) : notice.Text.Trim();
         List<string> told = [];
-        foreach (string userId in recipients.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
+        List<string> people = [.. recipients.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal)];
+        int recipientsCount = people.Count;
+        foreach (string userId in people)
         {
             UserNotification kept = new()
             {
@@ -54,6 +56,8 @@ public sealed class NotificationService(
             if (await notifications.AddAsync(kept, ct)) told.Add(userId);
         }
 
+        logger.LogInformation("notifications.kept Type={Type} Workspace={WorkspaceId} New={New} Repeats={Repeats}",
+            notice.Type, notice.WorkspaceId, told.Count, recipientsCount - told.Count);
         if (told.Count == 0) return told;
         await TellPagesAsync(notice.WorkspaceId, told, ct);
         foreach (string userId in told) await PushAsync(notice, userId, ct);
@@ -105,22 +109,45 @@ public sealed class NotificationService(
     private async Task PushAsync(Notice notice, string userId, CancellationToken ct)
     {
         // Stored per-person choices aren't kept yet: everyone has the defaults (Important for every group).
-        if (!push.Configured || NotificationPush.Rule(notice.Type) is not { } rule || !NotificationPush.Allows(notice.Type, NotificationSettings.Defaults)) return;
+        if (NotificationPush.Rule(notice.Type) is not { } rule || !NotificationPush.Allows(notice.Type, NotificationSettings.Defaults))
+        {
+            Skipped(notice, userId, "bell_only");
+            return;
+        }
+
+        if (!push.Configured)
+        {
+            Skipped(notice, userId, "no_firebase_key");
+            return;
+        }
+
         try
         {
             IReadOnlyList<string> tokens = await sessions.ListPushTokensAsync(userId, notice.WorkspaceId, Now, ct);
-            if (tokens.Count == 0) return;
+            if (tokens.Count == 0)
+            {
+                Skipped(notice, userId, "no_phones");
+                return;
+            }
+
             int waiting = Math.Max(1, await notifications.CountUnreadAsync(userId, notice.WorkspaceId, notice.Type.ToString(), ct));
             PushPayload payload = new(rule.Channel, NotificationPush.GroupKey(notice.Type), NotificationPush.Headline(notice.Type, waiting),
                 notice.Href, waiting, Clean(notice.Detail));
             IReadOnlyList<string> dead = await push.SendAsync(tokens, payload, ct);
             foreach (string token in dead) await sessions.ForgetPushTokenAsync(token, Now, ct);
+            logger.LogInformation("notifications.pushed Type={Type} Workspace={WorkspaceId} UserId={UserId} Phones={Phones} Gone={Gone}",
+                notice.Type, notice.WorkspaceId, userId, tokens.Count, dead.Count);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "notifications.push_failed Type={Type} Workspace={WorkspaceId}; it's in the bell", notice.Type, notice.WorkspaceId);
+            logger.LogWarning(ex, "notifications.push_failed Type={Type} Workspace={WorkspaceId} UserId={UserId}; it's in the bell",
+                notice.Type, notice.WorkspaceId, userId);
         }
     }
+
+    private void Skipped(Notice notice, string userId, string reason) =>
+        logger.LogInformation("notifications.push_skipped Reason={Reason} Type={Type} Workspace={WorkspaceId} UserId={UserId}",
+            reason, notice.Type, notice.WorkspaceId, userId);
 
     /// <summary>The detail and notes are one line on a lock screen: trimmed, and kept short.</summary>
     private static string? Clean(string? text)

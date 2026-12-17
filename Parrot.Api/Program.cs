@@ -866,10 +866,23 @@ builder.Services.AddSingleton<IReceiptNotifier, Parrot.Api.Realtime.HubReceiptNo
 builder.Services.AddSingleton<Parrot.Application.Notifications.INotificationRepository, Parrot.Infrastructure.Notifications.EfNotificationRepository>();
 builder.Services.AddSingleton<Parrot.Application.Notifications.INotificationLive, Parrot.Api.Realtime.HubNotificationLive>();
 builder.Services.AddSingleton<Parrot.Application.Notifications.IPushSender>(sp =>
-    Parrot.Infrastructure.Notifications.FirebaseSettings.ReadJson(builder.Configuration) is { } firebaseKey
-        ? new Parrot.Infrastructure.Notifications.FirebasePushSender(firebaseKey, sp.GetRequiredService<ILogger<Parrot.Infrastructure.Notifications.FirebasePushSender>>())
-        : new Parrot.Application.Notifications.NoPushSender());
+{
+    if (Parrot.Infrastructure.Notifications.FirebaseSettings.ReadJson(builder.Configuration) is not { } firebaseKey) return new Parrot.Application.Notifications.NoPushSender();
+    ILogger<Parrot.Infrastructure.Notifications.FirebasePushSender> pushLog = sp.GetRequiredService<ILogger<Parrot.Infrastructure.Notifications.FirebasePushSender>>();
+    try
+    {
+        return new Parrot.Infrastructure.Notifications.FirebasePushSender(firebaseKey, pushLog);
+    }
+    catch (Exception ex)
+    {
+        // A key that isn't a service account's JSON: the API still runs, with the bell only.
+        pushLog.LogError("notifications.push_key_invalid Error={Error}; fix FIREBASE_SERVICE_ACCOUNT_JSON", ex.GetType().Name);
+        return new Parrot.Application.Notifications.NoPushSender();
+    }
+});
 builder.Services.AddSingleton<Parrot.Application.Notifications.NotificationService>();
+// A customer's message: a new conversation into the bell and onto phones; more messages into the bell.
+builder.Services.AddScoped<Parrot.Application.Notifications.ChatNotifier>();
 // A teammate's question: into the bell and onto the phone, then to the live screens.
 builder.Services.AddSingleton<Parrot.Api.Realtime.HubTaskQuestionNotifier>();
 builder.Services.AddSingleton<Parrot.Application.Tasks.ITaskQuestionNotifier>(sp => new Parrot.Application.Notifications.NotifyingTaskQuestionNotifier(
@@ -960,6 +973,8 @@ builder.Services.AddControllers(options =>
 builder.Services.AddParrotOpenApi();
 
 WebApplication app = builder.Build();
+// Said once at start: without a Firebase key, notifications reach the bell but never a phone.
+app.Logger.LogInformation("notifications.push Enabled={Enabled}", app.Services.GetRequiredService<Parrot.Application.Notifications.IPushSender>().Configured);
 
 // Resolved eagerly so a platform missing its mapper fails the boot, not the first message of that kind.
 app.Services.GetRequiredService<IMessageDocumentMapperFactory>();
