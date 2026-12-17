@@ -48,6 +48,10 @@ public interface INotificationRepository
 
     Task<bool> ExistsAsync(string userId, string workspaceId, Guid id, CancellationToken ct = default);
 
+    /// <summary>The person's notifications of these types about this subject since then, newest first.</summary>
+    Task<IReadOnlyList<UserNotification>> ListAboutAsync(string userId, string workspaceId, string subjectId, IReadOnlyCollection<string> types,
+        DateTime since, CancellationToken ct = default);
+
     /// <summary>Marks one (or, with null, every one) read. How many changed.</summary>
     Task<int> MarkReadAsync(string userId, string workspaceId, Guid? id, DateTime now, CancellationToken ct = default);
 

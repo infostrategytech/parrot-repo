@@ -277,6 +277,11 @@ public sealed class FakeNotificationRepository : INotificationRepository
     public Task<bool> ExistsAsync(string userId, string workspaceId, Guid id, CancellationToken ct = default) =>
         Task.FromResult(Items.Any(n => n.Id == id && n.UserId == userId && n.WorkspaceId == workspaceId));
 
+    public Task<IReadOnlyList<UserNotification>> ListAboutAsync(string userId, string workspaceId, string subjectId, IReadOnlyCollection<string> types,
+        DateTime since, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<UserNotification>>([.. Items.Where(n => n.UserId == userId && n.WorkspaceId == workspaceId && n.SubjectId == subjectId
+            && types.Contains(n.Type) && n.CreatedAt >= since).OrderByDescending(n => n.CreatedAt)]);
+
     public Task<int> CountUnreadAsync(string userId, string workspaceId, string? type, CancellationToken ct = default) =>
         Task.FromResult(Items.Count(n => n.UserId == userId && n.WorkspaceId == workspaceId && n.ReadAt == null && n.ResolvedAt == null
             && (type == null || n.Type == type)));

@@ -50,6 +50,16 @@ public sealed class EfNotificationRepository(IDbContextFactory<ApplicationDbCont
         return await db.UserNotifications.AnyAsync(n => n.Id == id && n.UserId == userId && n.WorkspaceId == workspaceId, ct);
     }
 
+    public async Task<IReadOnlyList<UserNotification>> ListAboutAsync(string userId, string workspaceId, string subjectId,
+        IReadOnlyCollection<string> types, DateTime since, CancellationToken ct = default)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.UserNotifications.AsNoTracking()
+            .Where(n => n.UserId == userId && n.WorkspaceId == workspaceId && n.SubjectId == subjectId && types.Contains(n.Type) && n.CreatedAt >= since)
+            .OrderByDescending(n => n.CreatedAt)
+            .ToListAsync(ct);
+    }
+
     public async Task<int> CountUnreadAsync(string userId, string workspaceId, string? type, CancellationToken ct = default)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
