@@ -41,7 +41,10 @@
   display: grid;
   gap: var(--spacing-xl);
   padding: clamp(var(--spacing-xl), 4vw, var(--spacing-4xl));
-  justify-items: start;
+  /* It fills the page like the other lists (FillSpace Stretch), with its content in the middle, as Customers' is. */
+  justify-items: center;
+  align-content: center;
+  text-align: center;
   background: var(--colors-surface-card);
   border: var(--ds-products-e-hairline) solid var(--colors-surface-border);
   border-radius: var(--radius-radius-2xl);

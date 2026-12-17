@@ -1,0 +1,87 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* The web's text box, docked at the foot of a page (designer, 15 December 2026: Knowledge borrows the Inbox's box, as
+   the phone's Knowledge borrows the phone's). The Inbox reply box's look, without its conversation: one line that
+   grows; the host's tools on the left (a + menu); one round button on the right that is the microphone while the box
+   is empty, where the host can record, and sends once there is something to send. Mic and send share the brand
+   colour, as on the phone. Hosts add what's attached (a question, files) above the words, and put a recorder in the
+   row's place while it records. The Inbox's own reply box (ConversationComposer) still draws itself; it can move onto
+   this one when it is next reworked. *@
+<div class="@($"ds-composer {Class}")">
+    @if (Above is not null) { <div class="ds-composer__above">@Above</div> }
+    @if (Instead is not null)
+    {
+        <div class="ds-composer__instead">@Instead</div>
+    }
+    else
+    {
+        <div class="ds-composer__row">
+            @Tools
+            <TextArea @ref="_field"
+                      Value="@Text"
+                      ValueChanged="TextChanged"
+                      OnKeyDown="OnKeyDown"
+                      Variant="TextAreaVariant.Plain"
+                      TextStyle="TextStyle.BodyDefaultMedium"
+                      AriaLabel="@AriaLabel"
+                      Placeholder="@Placeholder"
+                      Disabled="Disabled"
+                      readonly="@Busy"
+                      MaxLength="MaxLength"
+                      Rows="1"
+                      AutoGrow
+                      SubmitOnEnter />
+            @if (ShowMic)
+            {
+                <Button Class="ds-composer__round" aria-label="@RecordLabel" title="@RecordLabel" disabled="@Disabled" @onclick="OnRecord">
+                    <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft>
+                </Button>
+            }
+            else
+            {
+                <Button Class="ds-composer__round" aria-label="@SendLabel" title="@($"{SendLabel} (Enter) · New line (Shift+Enter)")"
+                        Busy="Busy" disabled="@(!CanSend || Disabled)" @onclick="OnSend">
+                    <IconLeft><Icon Name="IconName.RiArrowUpLine" /></IconLeft>
+                </Button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public EventCallback<string?> TextChanged { get; set; }
+    [Parameter, EditorRequired] public string Placeholder { get; set; } = "";
+    [Parameter, EditorRequired] public string AriaLabel { get; set; } = "";
+    [Parameter] public int MaxLength { get; set; } = 2000;
+    /// <summary>Saving or sending: the words stay, read-only, and only the round button shows the wait.</summary>
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    /// <summary>There is something to send (words, or a file the host holds).</summary>
+    [Parameter] public bool CanSend { get; set; }
+    [Parameter] public EventCallback OnSend { get; set; }
+    [Parameter] public string SendLabel { get; set; } = "Send";
+    /// <summary>The round button is the microphone while there is nothing to send. Leave unset where recording isn't possible.</summary>
+    [Parameter] public EventCallback OnRecord { get; set; }
+    [Parameter] public string RecordLabel { get; set; } = "Record a voice note";
+    /// <summary>Left of the words: a + menu, an emoji picker.</summary>
+    [Parameter] public RenderFragment? Tools { get; set; }
+    /// <summary>Inside the box, above the words: a question being answered, files waiting.</summary>
+    [Parameter] public RenderFragment? Above { get; set; }
+    /// <summary>In the row's place, such as a recorder while it records.</summary>
+    [Parameter] public RenderFragment? Instead { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private TextArea? _field;
+
+    private bool ShowMic => OnRecord.HasDelegate && !CanSend && !Busy;
+
+    public ValueTask FocusAsync() => _field?.FocusAsync() ?? ValueTask.CompletedTask;
+    public Task FocusAtEndAsync() => _field?.FocusAtEndAsync() ?? Task.CompletedTask;
+
+    // Enter sends and Shift+Enter breaks the line; Enter that confirms an IME composition is ignored.
+    private async Task OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !args.ShiftKey && !args.IsComposing && CanSend && !Busy && !Disabled) await OnSend.InvokeAsync();
+    }
+}

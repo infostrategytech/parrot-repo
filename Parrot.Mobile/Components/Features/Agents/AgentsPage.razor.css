@@ -4,6 +4,19 @@
     --ds-agents-press: cubic-bezier(0.23, 1, 0.32, 1);
     display: grid; gap: var(--spacing-xl); padding: var(--spacing-xs) var(--spacing-xl) calc(var(--spacing-3xl) * 3); align-content: start;
 }
+/* No agents yet: Business knowledge hangs under the empty state, out of the flow, so the empty state is centred
+   exactly as on the other pages and the row moves with it (empty-state-fill.js). */
+.agents__start { position: relative; min-width: 0; }
+/* The team of five is wider than a small phone (360px) at its page size: a little smaller there, so it fits. */
+@media (max-width: 380px) {
+    .agents .agents__start ::deep .agent-greeting {
+        --ds-agent-greeting-lg: 60px;   /* no token: the middle agent on a small phone */
+        --ds-agent-greeting-md: 46px;   /* no token */
+        --ds-agent-greeting-sm: 34px;   /* no token */
+        --ds-agent-greeting-drop: 10px; /* no token */
+    }
+}
+.agents__knowledge { position: absolute; inset-inline: 0; top: 100%; padding-block-end: var(--spacing-xl); }
 .agents__intro { display: grid; gap: var(--spacing-xs); padding-block-start: var(--spacing-sm); }
 /* The title with Create agent opposite it, as Products has Select. */
 .agents__title { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); min-height: var(--spacing-4xl); }

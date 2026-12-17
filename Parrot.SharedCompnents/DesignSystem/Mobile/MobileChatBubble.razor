@@ -19,7 +19,7 @@
         else if (!string.IsNullOrEmpty(Author))
         { <header class="mobile-message__agent-heading"><Typography TextStyle="TextStyle.Small12Semibold" As="span" Class="mobile-message__author">@Author</Typography></header> }
         @if (Typing)
-        { <span class="mobile-message__typing" role="status" aria-label="@TypingLabel"><i></i><i></i><i></i></span> }
+        { <span class="mobile-message__typing" role="status" aria-label="@TypingLabel"><CadenceLoader Kind="CadenceLoaderKind.Typing" Size="32" /></span> }
         else if (!string.IsNullOrEmpty(Text))
         { <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="mobile-message__text">@Text</Typography> }
         @ChildContent

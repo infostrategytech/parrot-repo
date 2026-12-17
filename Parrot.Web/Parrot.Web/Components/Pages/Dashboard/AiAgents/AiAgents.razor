@@ -67,9 +67,6 @@
             </div>
         }
 
-        @* Pending questions remain reachable even when no agent is active or a list refresh fails. *@
-        @if (IsEmpty || AiAgentsState.LoadFailed) { @WaitingSummary }
-
         @if (Loading)
         {
             <div class="agent-grid" aria-busy="true">
@@ -86,8 +83,10 @@
         else if (AiAgentsState.LoadFailed)
         {
             <div class="operations-start">
+                @* Pending questions stay reachable when the list fails, in the centred group so they keep their height. *@
+                @WaitingSummary
                 <section class="operations-empty">
-                    <EmptyState Glyph="IconName.RiErrorWarningFill"
+                    <EmptyState Glyph="IconName.RiErrorWarningFill" Kind="EmptyStateKind.Problem" Direction="EmptyStateDirection.Characters" Fill="false"
                                 Size="EmptyStateSize.Page"
                                 Title="We couldn't load your agents"
                                 Description="Check your connection and try again.">
@@ -103,8 +102,10 @@
             @* Nothing yet: the way in sits in the middle of the page, in front
                of them, with what their agents will know just under it. *@
             <div class="operations-start">
+            @* No question card before the first agent (designer, 16 December 2026): nobody has created one to ask. *@
             <section class="operations-empty">
-                <EmptyState Glyph="IconName.RiRobot3Fill"
+                @* The page centres this card itself (operations-start), a little above the middle, so it doesn't also fill. *@
+                <EmptyState Glyph="IconName.RiRobot3Fill" Kind="EmptyStateKind.FirstUse" Direction="EmptyStateDirection.Characters" Fill="false"
                             Size="EmptyStateSize.Page"
                             Title="No agents yet"
                             Description="Create an agent to answer your customers and handle routine requests for you.">
@@ -231,7 +232,7 @@
                 @if (FilteredAgents.Count == 0)
                 {
                     <div class="operations-empty">
-                        <EmptyState Glyph="IconName.RiSearch2Fill" Size="EmptyStateSize.Panel" Title="No agents found" Description="Try a different search or show all agents." />
+                        <EmptyState Kind="EmptyStateKind.NoResults" Direction="EmptyStateDirection.Characters" Glyph="IconName.RiSearch2Fill" Title="No agents found" Description="Try a different search or show all agents." />
                     </div>
                 }
             </section>

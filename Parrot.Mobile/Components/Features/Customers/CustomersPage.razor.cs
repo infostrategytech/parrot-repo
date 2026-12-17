@@ -33,6 +33,9 @@ public partial class CustomersPage
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
 
     private bool Filtering => _search.Trim().Length > 0 || _channel is not null;
+    /// <summary>Nobody yet: the card holds Add customers, so the round + hides (designer, 16 December 2026).</summary>
+    private bool NoCustomersYet => Directory.Available && _items is not null && _total == 0 && !Filtering;
+    protected override void OnAfterRender(bool firstRender) => Host.SetActionInCard(MobileRoutes.Customers, NoCustomersYet && Directory.CanAdd);
 
     protected override async Task OnInitializedAsync()
     {
@@ -171,7 +174,7 @@ public partial class CustomersPage
 
     public void Dispose()
     {
-        _disposed = true;
+        _disposed = true; Host.SetActionInCard(MobileRoutes.Customers, false);
         Directory.Changed -= Changed; Board.Changed -= TasksChanged;
         Host.ScreenActionRequested -= AddRequested; Host.BackRequested -= BackRequested;
         _loading?.Cancel(); _loading?.Dispose(); _life.Cancel(); _life.Dispose();

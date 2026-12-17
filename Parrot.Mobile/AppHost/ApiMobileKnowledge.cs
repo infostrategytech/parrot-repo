@@ -335,7 +335,7 @@ public sealed class ApiMobileKnowledge(MobileApiSession api, HttpClient omni) : 
     private static KnowledgeSaveRefusedException? RefusalFor(KnowledgeServiceException refused, string? label) => refused.Code switch
     {
         "VERSION_MISMATCH" => new($"Someone else changed {label ?? "this section"} while you were editing.", sectionChanged: true),
-        "FORBIDDEN" or "USER_NOT_VALID" => new("You don't have permission to change what your AI knows. Ask the workspace owner."),
+        "FORBIDDEN" or "USER_NOT_VALID" => new("You don't have permission to change your business knowledge. Ask the workspace owner."),
         "RATE_LIMITED" => new("That's a lot of changes in a minute. Wait a moment, then try again."),
         "VALIDATION" => new(refused.Message),
         "SECTION_NOT_FOUND" => new("That section can't be changed here. Pull to refresh and try again."),
@@ -343,7 +343,7 @@ public sealed class ApiMobileKnowledge(MobileApiSession api, HttpClient omni) : 
         "ALREADY_DECIDED" => new("This was already decided. Pull to refresh to see the latest."),
         "RETRIEVAL_UNAVAILABLE" => new("Reading links isn't available right now. Try again later."),
         "INVALID_FILE" => new("That file can't be read. Files need to be under 10 MB."),
-        _ when refused.Status == HttpStatusCode.ServiceUnavailable => new("Your AI's knowledge can't be changed right now. Try again in a minute."),
+        _ when refused.Status == HttpStatusCode.ServiceUnavailable => new("Your business knowledge can't be changed right now. Try again in a minute."),
         _ => null,
     };
 

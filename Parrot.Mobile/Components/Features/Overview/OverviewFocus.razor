@@ -55,7 +55,7 @@
         }
         else if (SettingUp)
         {
-            <MobileGroup Title="Get your AI answering" Padded>
+            <MobileGroup Title="Get your agents answering" Padded>
                 @if (Steps.FirstOrDefault(step => step.Now) is { } now)
                 {
                     <div class="ov-focus__step">
@@ -74,7 +74,7 @@
             @if (Brief) { @ConnectionNotice }
             else if (Broken is { } broken)
             {
-                <MobileMenuRow Label="@($"{broken.Name} needs attention")" Glyph="IconName.RiErrorWarningFill" Description="@($"Your AI can't reply on {broken.Name} until it's fixed.")" Href="@MobileRoutes.Channels" />
+                <MobileMenuRow Label="@($"{broken.Name} needs attention")" Glyph="IconName.RiErrorWarningFill" Description="@($"Your agents can't reply on {broken.Name} until it's fixed.")" Href="@MobileRoutes.Channels" />
             }
 
             @if (calm && !Brief)
@@ -146,7 +146,7 @@
                 @if (!Brief && _toCheck > 0)
                 {
                     <MobileMenuRow Class="ov-focus__row is-check" Label="@($"Review {(_toCheck == 1 ? "1 business detail" : $"{_toCheck} business details")}")" Glyph="IconName.RiBookAiFill"
-                                   Description="Your AI found these. Check them before it uses them." OnClick="ReviewKnowledge" />
+                                   Description="Your agents found these. Check them before they use them." OnClick="ReviewKnowledge" />
                 }
 
                 @if (Brief && calm)
@@ -196,7 +196,7 @@
                 }
                 @if (!Brief && order.Count == 0 && Knowledge.Available && Knowledge.CanEdit)
                 {
-                    <MobileMenuRow Class="ov-focus__row" Label="Teach your AI" Glyph="IconName.RiSparkling2Fill" Description="Something new about your business, a price or a rule" OnClick="Teach" />
+                    <MobileMenuRow Class="ov-focus__row" Label="Teach your agents" Glyph="IconName.RiSparkling2Fill" Description="Something new about your business, like delivery or a rule" OnClick="Teach" />
                 }
             </div>
             @if (Brief)
@@ -288,7 +288,7 @@
         : $"{AiToday.AnsweredAlone} of {AiToday.Conversations} chats answered without help today.";
 
     private RenderFragment AddKnowledge => @<MobileMenuRow Class="brief-knowledge" Label="Add business knowledge"
-        Glyph="IconName.RiBookOpenFill" Description="Share prices, hours or policies with all your agents." OnClick="Teach" />;
+        Glyph="IconName.RiBookOpenFill" Description="Share hours, delivery or policies with all your agents." OnClick="Teach" />;
 
     private RenderFragment KnowledgeActions(bool teach) => @<section class="brief-section">
         @if (Knowledge.Available && ((teach && Knowledge.CanEdit) || _toCheck > 0 || _reviewFailed))
@@ -333,7 +333,7 @@
                 else { <AgentGreeting /> }
             </div>
             <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" Prose>
-                @(first ? "One inbox for every conversation" : draft ? $"Try a chat with {DraftName}" : "Meet your first AI teammate")
+                @(first ? "One inbox for every conversation" : draft ? $"Try a chat with {DraftName}" : "Meet your first agent")
             </Typography>
             <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="ov-focus__muted" Prose>
                 @(first ? "Connect a channel to start replying to customers here. You can add more later."
@@ -527,7 +527,7 @@
         get
         {
             var needs = Queue.Count;
-            if (Broken is not null) return "Something needs fixing before your AI can reply everywhere.";
+            if (Broken is not null) return "Something needs fixing before your agents can reply everywhere.";
             if (needs > 0) return $"{Things(needs)} {(needs == 1 ? "needs" : "need")} you";
             return DateTime.Now.ToString("dddd, d MMMM", System.Globalization.CultureInfo.InvariantCulture);
         }

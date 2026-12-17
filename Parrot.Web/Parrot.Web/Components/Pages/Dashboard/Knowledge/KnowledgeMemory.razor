@@ -14,7 +14,7 @@
    per section, which the owner can rewrite whenever something changes. How each detail was added is not shown:
    the summary is the thing. *@
 
-<main class="knowledge">
+<main class="@($"knowledge{(Starting ? " is-starting" : null)}")">
     <header class="knowledge__header">
         <div class="knowledge__heading">
             <div class="knowledge__title">
@@ -25,36 +25,45 @@
                 }
             </div>
             <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge__lede">
-                @($"What your AI knows about {Business}, and uses when it replies to customers.")
+                @($"Facts about {Business} that all your agents use.")
             </Typography>
             @if (Knowledge.IsPreview)
             {
                 @* Said plainly, so nobody thinks their agents have learnt it (designer, 20 October 2026). *@
                 <div class="knowledge__preview-note" role="note">
                     <Icon Name="IconName.RiInformationFill" Size="IconSize.Sm" />
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>A preview: what you save here stays in this browser, and your AI doesn't use it yet.</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>A preview: what you save here stays in this browser, and your agents don't use it yet.</Typography>
                 </div>
             }
         </div>
-        <Button Variant="ButtonVariant.Secondary" Class="ds-no-shrink" @onclick="() => _testOpen = true">
-            <IconLeft><Icon Name="IconName.RiChat3Fill" /></IconLeft>
-            <ChildContent>Test as a customer</ChildContent>
-        </Button>
+        <div class="knowledge__header-actions">
+            @* Nothing to test until something is saved (designer, 16 December 2026). *@
+            @if (!_loading && KnownFacts.Count > 0)
+            {
+                <Button Variant="ButtonVariant.Secondary" Class="ds-no-shrink" @onclick="() => _testOpen = true">
+                    <IconLeft><Icon Name="IconName.RiChat3Fill" /></IconLeft>
+                    <ChildContent>Test as a customer</ChildContent>
+                </Button>
+            }
+        </div>
     </header>
 
     @if (_loading)
     {
-        <LoadingState Title="Getting what your AI knows" />
+        <LoadingState Title="Getting your business knowledge" />
     }
     else if (_loadError is not null)
     {
-        <EmptyState Glyph="IconName.RiAlertFill" Title="We couldn't get what your AI knows" Description="@_loadError">
+        <EmptyState Glyph="IconName.RiAlertFill" Title="We couldn't get your business knowledge" Description="@_loadError">
             <Action><Button Variant="ButtonVariant.Secondary" @onclick="RetryAsync">Try again</Button></Action>
         </EmptyState>
     }
     else
     {
-        @if (ReviewCount > 0)
+        @* What's waiting to be checked sits with the text box (designer, 16 December 2026): on the box once there's
+           knowledge, as the Inbox's take-over card, and under the starters on an empty page. Up here only for people
+           who can't add, as they have no box. *@
+        @if (ReviewCount > 0 && !Knowledge.CanEdit)
         {
             <section class="knowledge__review" aria-label="Details waiting for review">
                 <span class="knowledge__review-icon"><Icon Name="IconName.RiCheckDoubleFill" Size="IconSize.Md" /></span>
@@ -63,7 +72,7 @@
                         @(ReviewCount == 1 ? "1 thing to check" : $"{ReviewCount} things to check")
                     </Typography>
                     <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge__muted">
-                        Found on your channels, and questions your AI couldn't answer. About a minute; nothing is used until you say yes.
+                        Found on your channels, and questions your agents couldn't answer. About a minute; nothing is used until you say yes.
                     </Typography>
                 </div>
                 @if (Knowledge.CanReview)
@@ -73,115 +82,20 @@
             </section>
         }
 
-        @if (Knowledge.CanEdit)
+        @if (Starting)
         {
-            <section class="knowledge__composer" aria-labelledby="knowledge-add-title">
-                <div class="knowledge__composer-title">
-                    <span class="knowledge__composer-icon"><Icon Name="IconName.RiSparkling2Fill" Size="IconSize.Sm" /></span>
-                    <div>
-                        <Typography TextStyle="TextStyle.HeadingH4Semibold" As="h2" id="knowledge-add-title">Tell your AI something</Typography>
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge__muted">Write it the way you'd explain it to a new team member. It goes into the right section.</Typography>
-                    </div>
-                </div>
-
-                @if (_forQuestion is not null)
-                {
-                    <div class="knowledge__question-context">
-                        <Icon Name="IconName.RiQuestionAnswerFill" Size="IconSize.Sm" />
-                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"A customer asked: “{_forQuestion}”")</Typography>
-                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Clear customer question" @onclick="ClearQuestion">
-                            <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
-                        </Button>
-                    </div>
-                }
-
-                @if (_files.Count > 0)
-                {
-                    <ul class="knowledge__files" aria-label="Attached files">
-                        @foreach (var file in _files)
-                        {
-                            var current = file;
-                            <li><FileChip Name="@current.Name" Size="current.Size" Preview="@current.Preview" OnRemove="() => _files.Remove(current)" /></li>
-                        }
-                    </ul>
-                }
-
-                @* A voice note (designer, 10 November 2026): its words come into the box, to check before saving. *@
-                @if (_recordingStarting || _recording is not null)
-                {
-                    <VoiceNoteRecording @ref="_recorder" Seconds="_recordSeconds" Recording="_recording" OnDelete="CancelNoteAsync" OnSend="NoteDoneAsync" />
-                }
-                else
-                {
-                    <TextArea @ref="_box"
-                              Value="@_draft"
-                              ValueChanged="value => _draft = value"
-                              Placeholder="@(_forQuestion is not null ? "Write the answer in your own words" : "For example: We deliver across Lagos in 1 to 2 days.")"
-                              AriaLabel="Tell your AI something"
-                              Rows="2"
-                              MaxLength="1200"
-                              AutoGrow
-                              SubmitOnEnter
-                              OnKeyDown="AddKeyAsync"
-                              Disabled="_adding" />
-                }
-
-                <div class="knowledge__composer-actions">
-                    <div class="knowledge__add-options">
-                        @if (Knowledge.CanReadLinks)
-                        {
-                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenLinkDialog">
-                                <IconLeft><Icon Name="IconName.RiLinksFill" /></IconLeft>
-                                <ChildContent>Add from a link</ChildContent>
-                            </Button>
-                        }
-                        @if (Knowledge.CanReadFiles)
-                        {
-                            @* A price list, a menu, a returns policy: read like a link, and checked before it's used. *@
-                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@(_adding || _files.Count >= MaxFiles)" @onclick="PickFilesAsync">
-                                <IconLeft><Icon Name="IconName.RiAttachment2" /></IconLeft>
-                                <ChildContent>Attach a file</ChildContent>
-                            </Button>
-                            <InputFile @ref="_picker" class="sr-only" tabindex="-1" aria-hidden="true" multiple accept="@AcceptedFiles" OnChange="OnFilesPickedAsync" />
-                        }
-                        @if (_canRecord)
-                        {
-                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@(_adding || Recording)" @onclick="StartNote">
-                                <IconLeft><Icon Name="IconName.RiMicFill" /></IconLeft>
-                                <ChildContent>Voice note</ChildContent>
-                            </Button>
-                        }
-                    </div>
-                    <Button Busy="_adding" disabled="@(!CanSave)" @onclick="AddAsync">Save</Button>
-                </div>
-
-                @if (_justSaved is { Count: > 0 } saved)
-                {
-                    <div class="knowledge__saved" role="status">
-                        <Icon Name="IconName.RiCheckboxCircleFill" Size="IconSize.Sm" />
-                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose>@SavedLine(saved)</Typography>
-                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="_undoing" disabled="_undoing" @onclick="UndoAddAsync">Undo</Button>
-                    </div>
-                }
-            </section>
-        }
-
-        <section class="knowledge__memory" aria-labelledby="knowledge-list-title">
-            <div class="knowledge__memory-head">
-                <div>
-                    <Typography TextStyle="TextStyle.HeadingH3Semibold" As="h2" id="knowledge-list-title">What your AI knows</Typography>
-                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge__muted">A summary of each part of your business. Edit one whenever something changes.</Typography>
-                </div>
-                @if (KnownFacts.Count > 0)
-                {
-                    <SearchField Value="@_search"
-                                 ValueChanged="value => _search = value"
-                                 Placeholder="Search knowledge"
-                                 AriaLabel="Search what your AI knows"
-                                 Class="knowledge__search" />
-                }
+            @* Nothing saved yet (designer, 16 December 2026): the text box in the middle of the page is the place to start,
+               as a new chat is in ChatGPT and Claude, with a question above it and a few starters under it. *@
+            <div class="knowledge__start">
+                <Typography TextStyle="TextStyle.HeadingH2Semibold" As="h2" id="knowledge-start-title">@($"What should your agents know about {Business}?")</Typography>
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge__muted">Start with the basics. Each fact goes into its own part.</Typography>
             </div>
-
+        }
+        else
+        {
+        @* No heading of its own (designer, 16 December 2026): the page's title says what it is; search sits above the
+           list it filters, as a mail or settings sidebar. *@
+        <section class="knowledge__memory" aria-label="Business knowledge">
             @if (KnownFacts.Count == 0)
             {
                 <EmptyState Glyph="IconName.RiBookOpenFill"
@@ -189,84 +103,115 @@
                             Title="Nothing saved yet"
                             Description="@EmptyDescription" />
             }
-            else if (VisibleSections.Count == 0)
-            {
-                <EmptyState Glyph="IconName.RiSearch2Fill"
-                            Size="EmptyStateSize.Panel"
-                            Title="Nothing matches"
-                            Description="Try another word." />
-            }
             else
             {
-                @* One row per section: its icon, its name, the summary, when it last changed, and Edit. *@
-                <ul class="knowledge__sections">
-                    @foreach (var section in VisibleSections)
+                @* List and detail (designer, 15 December 2026, chosen over topic cards and a folded page, as a summary can
+                   be long): the parts of the business down the left, as Settings, and the one chosen on the right in
+                   short paragraphs. Names only: the AI can name a part anything, so no icon or colour stands for one,
+                   and a summary has no count. One quiet highlight slides to the part chosen. On a narrow screen the
+                   list comes first and a part opens on its own, with the way back. *@
+                var shown = CurrentSection;
+                var shownAt = shown is null ? 0 : Math.Max(0, VisibleSections.ToList().FindIndex(section => section.Label == shown.Label));
+                <div class="@($"knowledge__split{(_open is not null ? " is-open" : null)}")">
+                    <div class="knowledge__side">
+                    <SearchField Value="@_search"
+                                 ValueChanged="value => _search = value"
+                                 Placeholder="Search knowledge"
+                                 AriaLabel="Search your business knowledge"
+                                 Class="knowledge__search" />
+                    @if (VisibleSections.Count == 0)
                     {
-                        var current = section;
-                        var editing = _editing == current.Label;
-                        <li class="@($"knowledge__section{(_freshLabels.Contains(current.Label) ? " is-fresh" : null)}{(editing ? " is-editing" : null)}")" @key="current.Label">
-                            <span class="@($"knowledge__topic-icon {TopicTone(current.Topic)}")" aria-hidden="true">
-                                <Icon Name="@KnowledgeTopics.Icon(current.Topic)" Size="IconSize.Sm" />
-                            </span>
-                            <div class="knowledge__section-body">
-                                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h3" id="@SectionId(current)">@current.Label</Typography>
-                                @if (editing)
-                                {
-                                    @* One detail per line, as the AI keeps them: a line taken out is no longer used. *@
-                                    <TextArea Value="@_editText"
-                                              ValueChanged="value => _editText = value"
-                                              AriaLabel="@($"{current.Label}: what your AI knows, one detail per line")"
-                                              TextStyle="TextStyle.BodySmallMedium"
-                                              Rows="3"
-                                              AutoGrow
-                                              MaxLength="20000"
-                                              Disabled="_savingEdit" />
-                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge__muted">One detail per line. Take a line out and your AI stops using it.</Typography>
-                                    @if (_editStale)
-                                    {
-                                        <div class="knowledge__stale" role="alert">
-                                            <Icon Name="IconName.RiAlertFill" Size="IconSize.Sm" />
-                                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"Someone else changed {current.Label} while you were editing. Load their version, then make your change again.")</Typography>
-                                            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="_openingEdit == current.Label" @onclick="() => LoadLatestAsync(current)">Load their version</Button>
-                                        </div>
-                                    }
-                                    <div class="knowledge__edit-actions">
-                                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="_savingEdit" @onclick="CancelEdit">Cancel</Button>
-                                        <Button Size="ButtonSize.Small" Busy="_savingEdit" disabled="@(string.IsNullOrWhiteSpace(_editText) || _savingEdit || _editStale)" @onclick="() => SaveEditAsync(current)">Save</Button>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge__summary">@current.Summary</Typography>
-                                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="knowledge__updated">@UpdatedLine(current.Latest)</Typography>
-                                }
-                            </div>
-                            @if (!editing && Knowledge.CanEdit)
-                            {
-                                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge__edit" aria-describedby="@SectionId(current)"
-                                        Busy="_openingEdit == current.Label" disabled="@(_editing is not null || _openingEdit is not null)" @onclick="() => StartEditingAsync(current)">
-                                    <IconLeft><Icon Name="IconName.RiPencilFill" /></IconLeft>
-                                    <ChildContent>Edit</ChildContent>
-                                </Button>
-                            }
-                        </li>
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="knowledge__muted knowledge__no-match" role="status">Nothing matches. Try another word.</Typography>
                     }
-                </ul>
+                    else
+                    {
+                    <div class="knowledge__nav">
+                        <span class="knowledge__nav-pill" style="@($"--ds-knowledge-nav-at: {shownAt}")" aria-hidden="true"></span>
+                        <ul aria-label="Parts of your business">
+                            @foreach (var section in VisibleSections)
+                            {
+                                var current = section;
+                                var isCurrent = shown?.Label == current.Label;
+                                <li @key="current.Label">
+                                    <RowButton Class="@($"knowledge__nav-item{(isCurrent ? " is-current" : null)}{(_freshLabels.Contains(current.Label) ? " is-fresh" : null)}")"
+                                               aria-current="@(isCurrent ? "true" : null)"
+                                               title="@current.Label"
+                                               Disabled="@(_editing is not null && _editing != current.Label)"
+                                               OnClick="() => OpenSection(current)">
+                                        <Typography TextStyle="TextStyle.BodySmallMedium" As="span" Class="knowledge__nav-label">@current.Label</Typography>
+                                    </RowButton>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                    }
+                    </div>
+                    @if (shown is not null)
+                    {
+                        <div class="knowledge__pane">
+                            <div class="knowledge__detail" @key="shown.Label">
+                                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge__back" disabled="@(_editing is not null)" @onclick="CloseSection">
+                                    <IconLeft><Icon Name="IconName.RiArrowLeftLine" /></IconLeft>
+                                    <ChildContent>All parts</ChildContent>
+                                </Button>
+                                @SectionDetail(shown)
+                            </div>
+                        </div>
+                    }
+                </div>
             }
 
-            @* What it knows from Products & Services, kept there: a way there, and a reminder that it counts. *@
-            <div class="knowledge__catalog-link">
-                <span class="knowledge__catalog-icon"><Icon Name="IconName.RiShoppingBag3Fill" Size="IconSize.Sm" /></span>
-                <div>
-                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p">Products and prices</Typography>
-                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge__muted">Your AI also knows your items, prices and availability from Products &amp; Services.</Typography>
-                </div>
-                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenCatalog">
-                    <ChildContent>Open Products &amp; Services</ChildContent>
-                    <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
-                </Button>
-            </div>
+            @CatalogLink
         </section>
+        }
+
+        @if (Knowledge.CanEdit)
+        {
+            @* Adding, docked at the foot of the page in the Inbox's box (designer, 15 December 2026: the add card made the
+               page busy; the phone already docks its box). + holds a link and a file; the round button is the mic while
+               the box is empty (a voice note's words come into the box to check) and Save once there's something to add. *@
+            <div class="knowledge__dock" @ref="_dock">
+                @if (!Starting && ReviewCount > 0)
+                {
+                    @* On the box, as the Inbox's take-over card (designer, 16 December 2026). *@
+                    @ReviewCard(false)
+                }
+                <Composer @ref="_box"
+                          Text="@_draft"
+                          TextChanged="value => _draft = value"
+                          Placeholder="@(_forQuestion is not null ? "Write the answer in your own words" : "Add a fact or policy…")"
+                          AriaLabel="@(_forQuestion is not null ? "Your answer" : "Add business knowledge")"
+                          MaxLength="1200"
+                          Busy="_adding"
+                          CanSend="CanSave"
+                          OnSend="AddAsync"
+                          SendLabel="Save to business knowledge"
+                          OnRecord="RecordNote"
+                          Tools="@AddTools"
+                          Above="@(_forQuestion is not null || _files.Count > 0 ? AddAbove : null)"
+                          Instead="@(Recording ? AddRecorder : null)" />
+            </div>
+            @if (Starting)
+            {
+                @* Starters: each puts the start of a sentence in the box to finish. No prices: those live in Products. *@
+                <div class="knowledge__starters" role="group" aria-label="Ideas to start with">
+                    @foreach (var (label, opening) in Starters)
+                    {
+                        var start = opening;
+                        <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@(_adding || Recording)" @onclick="() => UseStarter(start)">@label</Button>
+                    }
+                </div>
+                @if (ReviewCount > 0)
+                {
+                    @* The other way to start, as a quiet card (designer, 16 December 2026): the same card that sits on the box
+                       once there's knowledge, so it's known again there, but flat, with a secondary button. *@
+                    @ReviewCard(true)
+                }
+                <div class="knowledge__start-foot">
+                    @CatalogLink
+                </div>
+            }
+        }
     }
 </main>
 
@@ -309,9 +254,123 @@
     private KnowledgeSectionDraft? _editDraft;
     private List<KnowledgeFact>? _justSaved;
     private IReadOnlyCollection<string> _freshLabels = [];
-    private TextArea? _box;
+    private Composer? _box;
 
-    private sealed record SummarySection(string Label, KnowledgeTopic Topic, string Summary, KnowledgeFact Latest);
+    private sealed record SummarySection(string Label, KnowledgeTopic Topic, string Summary, KnowledgeFact Latest, IReadOnlyList<string> Facts)
+    {
+        /// <summary>
+        /// The summary in short paragraphs of three details, so a long one reads in steps (designer, 15 December 2026),
+        /// until the knowledge service writes it in paragraphs itself (see the backend requests).
+        /// </summary>
+        public IReadOnlyList<string> Paragraphs => Facts.Count == 0 ? [Summary] : [.. Facts.Chunk(3).Select(chunk => string.Join(" ", chunk))];
+    }
+
+    // ── List and detail (designer, 15 December 2026) ────────────────────────
+    private string? _open;
+
+    private void OpenSection(SummarySection section)
+    {
+        if (_editing is not null && _editing != section.Label) return;
+        _open = section.Label;
+    }
+
+    private void CloseSection() => _open = null;
+
+    /// <summary>The part shown on the right: the one chosen, or the first while none is.</summary>
+    private SummarySection? CurrentSection => VisibleSections.FirstOrDefault(section => section.Label == _open) ?? VisibleSections.FirstOrDefault();
+
+    // The words, with what was searched for marked.
+    private RenderFragment Highlighted(string text) => builder =>
+    {
+        var term = _search?.Trim();
+        if (string.IsNullOrEmpty(term))
+        {
+            builder.AddContent(0, text);
+            return;
+        }
+        var at = 0;
+        while (true)
+        {
+            var hit = text.IndexOf(term, at, StringComparison.CurrentCultureIgnoreCase);
+            if (hit < 0)
+            {
+                builder.AddContent(1, text[at..]);
+                break;
+            }
+            builder.AddContent(2, text[at..hit]);
+            builder.OpenElement(3, "mark");
+            builder.AddAttribute(4, "class", "knowledge__hit");
+            builder.AddContent(5, text.Substring(hit, term.Length));
+            builder.CloseElement();
+            at = hit + term.Length;
+        }
+    };
+
+    // A part's summary, in short paragraphs.
+    private RenderFragment ReadBody(SummarySection section) =>
+        @<div class="knowledge__read">
+            @foreach (var paragraph in section.Paragraphs)
+            {
+                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="knowledge__paragraph">@Highlighted(paragraph)</Typography>
+            }
+        </div>;
+
+    // One topic on its own (A and C): its name, how much it holds, Edit, then its paragraphs or the editor.
+    private RenderFragment SectionDetail(SummarySection section) =>
+        @<div class="@($"knowledge__detail-body{(_freshLabels.Contains(section.Label) ? " is-fresh" : null)}")">
+            <div class="knowledge__detail-head">
+                <div>
+                    <Typography TextStyle="TextStyle.HeadingH4Semibold" As="h3" id="@SectionId(section)">@section.Label</Typography>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="knowledge__updated">@UpdatedLine(section.Latest)</Typography>
+                </div>
+                @if (_editing != section.Label)
+                {
+                    @EditButton(section)
+                }
+            </div>
+            @if (_editing == section.Label)
+            {
+                @SectionEditor(section)
+            }
+            else
+            {
+                @ReadBody(section)
+            }
+        </div>;
+
+    private RenderFragment EditButton(SummarySection section) => Knowledge.CanEdit
+        ? @<Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="knowledge__edit" aria-describedby="@SectionId(section)"
+                   Busy="_openingEdit == section.Label" disabled="@(_editing is not null || _openingEdit is not null)" @onclick="() => StartEditingAsync(section)">
+              <IconLeft><Icon Name="IconName.RiPencilFill" /></IconLeft>
+              <ChildContent>Edit</ChildContent>
+          </Button>
+        : _ => { };
+
+    // One detail per line, as the AI keeps them: a line taken out is no longer used.
+    private RenderFragment SectionEditor(SummarySection section) =>
+        @<div class="knowledge__editor">
+            <TextArea Value="@_editText"
+                      ValueChanged="value => _editText = value"
+                      AriaLabel="@($"{section.Label}: your business knowledge, one detail per line")"
+                      TextStyle="TextStyle.BodySmallMedium"
+                      Rows="3"
+                      AutoGrow
+                      MaxLength="20000"
+                      Disabled="_savingEdit" />
+            <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge__muted">One detail per line. Take a line out and your agents stop using it.</Typography>
+            @if (_editStale)
+            {
+                <div class="knowledge__stale" role="alert">
+                    <Icon Name="IconName.RiAlertFill" Size="IconSize.Sm" />
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"Someone else changed {section.Label} while you were editing. Load their version, then make your change again.")</Typography>
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="_openingEdit == section.Label" @onclick="() => LoadLatestAsync(section)">Load their version</Button>
+                </div>
+            }
+            <div class="knowledge__edit-actions">
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="_savingEdit" @onclick="CancelEdit">Cancel</Button>
+                <Button Size="ButtonSize.Small" Busy="_savingEdit" disabled="@(string.IsNullOrWhiteSpace(_editText) || _savingEdit || _editStale)" @onclick="() => SaveEditAsync(section)">Save</Button>
+            </div>
+        </div>;
 
     private static readonly string[] Usual =
     [
@@ -325,7 +384,8 @@
     {
         await TryLoadAsync();
         _loading = false;
-        if (new Uri(Nav.Uri).Query.TrimStart('?').Split('&').Contains("review=1") && ReviewCount > 0 && Knowledge.CanReview) _reviewOpen = true;
+        var query = new Uri(Nav.Uri).Query.TrimStart('?').Split('&');
+        if (query.Contains("review=1") && ReviewCount > 0 && Knowledge.CanReview) _reviewOpen = true;
     }
 
     // The AI service can be down, or have knowledge switched off on its side.
@@ -338,7 +398,7 @@
         }
         catch (ApiException exception) when (exception.ErrorCode == OmniKnowledgeMemory.KnowledgeUnavailable)
         {
-            _loadError = "Knowledge isn't switched on for your AI yet. Try again later.";
+            _loadError = "Knowledge isn't switched on yet. Try again later.";
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
@@ -380,11 +440,118 @@
         if (_focusBox && _box is not null)
         {
             _focusBox = false;
-            try { await _box.FocusAsync(); } catch (JSException) { }
+            try { await _box.FocusAtEndAsync(); } catch (JSException) { }
         }
     }
 
     // ── Files and voice notes (designer, 10 November 2026) ─────────────────
+
+    // What it knows from Products & Services, kept there: a way there, and a reminder that it counts.
+    private RenderFragment CatalogLink => __builder =>
+    {
+        <div class="knowledge__catalog-link">
+            <span class="knowledge__catalog-icon"><Icon Name="IconName.RiShoppingBag3Fill" Size="IconSize.Sm" /></span>
+            <div>
+                <Typography TextStyle="TextStyle.BodySmallSemibold" As="p">Products and prices</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge__muted">Your agents also use your items, prices and availability from Products &amp; Services.</Typography>
+            </div>
+            <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" @onclick="OpenCatalog">
+                <ChildContent>Open Products &amp; Services</ChildContent>
+                <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+            </Button>
+        </div>
+    };
+
+    // What's waiting to be checked: on the docked box (as the Inbox's take-over card), or quiet under the starters.
+    private RenderFragment ReviewCard(bool quiet) => __builder =>
+    {
+        <section class="@($"knowledge__dock-card{(quiet ? " is-quiet" : null)}")" aria-label="Details waiting for review">
+            <span class="knowledge__dock-card-icon"><Icon Name="IconName.RiCheckDoubleFill" Size="IconSize.Sm" /></span>
+            <div class="knowledge__dock-card-copy">
+                <Typography TextStyle="TextStyle.BodySmallSemibold" As="h2">@ReviewTitle</Typography>
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="knowledge__muted">Found on your channels, and questions your agents couldn't answer.</Typography>
+            </div>
+            @if (Knowledge.CanReview)
+            {
+                <Button Size="ButtonSize.Small" Class="ds-no-shrink" @onclick="() => _reviewOpen = true">Check them</Button>
+            }
+        </section>
+    };
+
+    private string ReviewTitle => ReviewCount == 1 ? "1 thing to check" : $"{ReviewCount} things to check";
+
+    // Nothing saved yet, and it can be: the box starts in the middle of the page.
+    private bool Starting => !_loading && _loadError is null && Knowledge.CanEdit && KnownFacts.Count == 0;
+
+    private static readonly (string Label, string Opening)[] Starters =
+    [
+        ("Delivery", "We deliver to "),
+        ("Payment", "Customers can pay by "),
+        ("Opening hours", "We're open "),
+        ("Returns", "For returns, "),
+    ];
+
+    private ElementReference _dock;
+
+    // A starter goes into the box (after what's there), with the cursor at its end to finish the sentence.
+    private void UseStarter(string opening)
+    {
+        _draft = string.IsNullOrWhiteSpace(_draft) ? opening : $"{_draft.TrimEnd()} {opening}";
+        _focusBox = true;
+    }
+
+    // The docked box's parts: + (a link, a file), what waits above the words, and the recorder in the row's place.
+    private RenderFragment AddTools => __builder =>
+    {
+        @if (Knowledge.CanReadLinks || Knowledge.CanReadFiles)
+        {
+            <ActionMenu Label="Add from a link or a file" Glyph="IconName.RiAddFill">
+                @if (Knowledge.CanReadLinks)
+                {
+                    <ActionMenuItem Label="Add from a link" Glyph="IconName.RiLinksFill" Disabled="_adding" OnClick="OpenLinkDialog" />
+                }
+                @if (Knowledge.CanReadFiles)
+                {
+                    @* A menu, a returns policy: read like a link, and checked before it's used. *@
+                    <ActionMenuItem Label="Attach a file" Glyph="IconName.RiAttachment2" Disabled="@(_adding || _files.Count >= MaxFiles)" OnClick="PickFilesAsync" />
+                }
+            </ActionMenu>
+        }
+        @if (Knowledge.CanReadFiles)
+        {
+            <InputFile @ref="_picker" class="sr-only" tabindex="-1" aria-hidden="true" multiple accept="@AcceptedFiles" OnChange="OnFilesPickedAsync" />
+        }
+    };
+
+    private RenderFragment AddAbove => __builder =>
+    {
+        @if (_forQuestion is not null)
+        {
+            <div class="knowledge__question-context">
+                <Icon Name="IconName.RiQuestionAnswerFill" Size="IconSize.Sm" />
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@($"A customer asked: “{_forQuestion}”")</Typography>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="Clear customer question" @onclick="ClearQuestion">
+                    <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
+                </Button>
+            </div>
+        }
+        @if (_files.Count > 0)
+        {
+            <ul class="knowledge__files" aria-label="Attached files">
+                @foreach (var file in _files)
+                {
+                    var current = file;
+                    <li><FileChip Name="@current.Name" Size="current.Size" Preview="@current.Preview" OnRemove="() => _files.Remove(current)" /></li>
+                }
+            </ul>
+        }
+    };
+
+    // A voice note (designer, 10 November 2026): its words come into the box, to check before saving.
+    private RenderFragment AddRecorder => __builder =>
+    {
+        <VoiceNoteRecording @ref="_recorder" Flowing SendLabel="Put the words in the box" Seconds="_recordSeconds" Recording="_recording" OnDelete="CancelNoteAsync" OnSend="NoteDoneAsync" />
+    };
 
     private sealed record PickedFile(string Name, long Size, string? Preview, IBrowserFile BrowserFile);
 
@@ -437,6 +604,9 @@
             return null;
         }
     }
+
+    // The round button is the mic only where this browser can record.
+    private EventCallback RecordNote => _canRecord ? EventCallback.Factory.Create(this, StartNote) : default;
 
     private void StartNote()
     {
@@ -507,9 +677,9 @@
     }
 
     private string EmptyDescription =>
-        !Knowledge.CanEdit ? "What your AI learns about your business shows here."
-        : Knowledge.IsPreview || !Knowledge.CanReview ? "Tell your AI something above. Each detail goes into its section."
-        : "Tell your AI something above, or review what was found for you.";
+        !Knowledge.CanEdit ? "Your business knowledge shows here."
+        : Knowledge.IsPreview || !Knowledge.CanReview ? "Add a fact about your business below. Each one goes into its part."
+        : "Add a fact about your business below, or review what was found for you.";
 
     private IReadOnlyList<KnowledgeFact> KnownFacts => [.. _snapshot.Facts.Where(fact => fact.State == FactState.Known)];
     private int ReviewCount => _snapshot.Conflicts.Count + _snapshot.Questions.Count + _snapshot.Facts.Count(fact => fact.State == FactState.ToConfirm);
@@ -523,7 +693,8 @@
             {
                 var facts = group.OrderBy(fact => fact.UpdatedAt).ToList();
                 var latest = facts[^1];
-                return new SummarySection(group.Key, latest.Topic, Summarise(facts), latest);
+                IReadOnlyList<string> details = [.. facts.Select(fact => fact.Text.Trim()).Where(text => text.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase)];
+                return new SummarySection(group.Key, latest.Topic, Summarise(facts), latest, details);
             })
             .OrderBy(section => Order(section.Label))
             .ThenBy(section => section.Label, StringComparer.CurrentCultureIgnoreCase),
@@ -544,14 +715,6 @@
         string.Join(" ", facts.Select(fact => fact.Text.Trim()).Where(text => text.Length > 0).Distinct(StringComparer.CurrentCultureIgnoreCase));
 
     private static string SectionId(SummarySection section) => "knowledge-section-" + string.Concat(section.Label.Where(char.IsLetterOrDigit)).ToLowerInvariant();
-
-    private static string TopicTone(KnowledgeTopic topic) => topic switch
-    {
-        KnowledgeTopic.Prices or KnowledgeTopic.Payment => "is-amber",
-        KnowledgeTopic.Delivery or KnowledgeTopic.Hours => "is-teal",
-        KnowledgeTopic.Returns or KnowledgeTopic.Handover => "is-violet",
-        _ => "is-cyan",
-    };
 
     private static string UpdatedLine(KnowledgeFact fact) => $"Updated {Ago(fact.UpdatedAt)}";
 
@@ -591,12 +754,16 @@
                 {
                     // Said word for word before: nothing new to add, or to undo.
                     _justSaved = null;
-                    Toasts.Show("Your AI already knows that.");
+                    Toasts.Show("That's already in your business knowledge.");
                 }
                 else
                 {
+                    // Said where it went, with Undo, as an edit is; that part opens and lights for a moment.
                     _justSaved = [.. saved];
                     _freshLabels = [.. saved.Select(fact => fact.Label)];
+                    _open = saved[0].Label;
+                    _search = "";
+                    Toasts.Show(new ToastMessage(SavedLine(saved), null, ToastStatus.Success, "Undo", () => InvokeAsync(UndoAddAsync)));
                 }
             }
             if (_files.Count > 0)
@@ -615,6 +782,8 @@
                 else
                     Toasts.Show("These files are already added");
             }
+            // The first fact: the box glides from the middle of the page down to its place at the foot.
+            if (Starting) await Interop.GlideNextMoveAsync(_dock, 300);
             await LoadAsync();
         }
         catch (KnowledgeSaveRefusedException refused)
@@ -738,7 +907,7 @@
             await LoadAsync();
             CancelEdit();
             _freshLabels = [section.Label];
-            Toasts.Show(new ToastMessage($"{section.Label} updated. Your AI uses it from now on.", null, ToastStatus.Success, "Undo",
+            Toasts.Show(new ToastMessage($"{section.Label} updated. Every agent uses it from now on.", null, ToastStatus.Success, "Undo",
                 () => InvokeAsync(() => UndoEditAsync(section.Label, before))));
         }
         catch (KnowledgeSaveRefusedException refused) when (refused.SectionChanged)

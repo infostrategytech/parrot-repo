@@ -221,7 +221,8 @@ public static class KnowledgeTopics
     public static string Question(KnowledgeTopic topic) => topic switch
     {
         KnowledgeTopic.Products => "What do you sell or offer?",
-        KnowledgeTopic.Prices => "Anything customers should know about your prices?",
+        // Generic, not about prices (designer, 16 December 2026): Knowledge never prompts for prices; they live in Products.
+        KnowledgeTopic.Prices => "What should customers know before they order?",
         KnowledgeTopic.Delivery => "How do customers get their order?",
         KnowledgeTopic.Payment => "How can customers pay you?",
         KnowledgeTopic.Hours => "When are you open, and where?",

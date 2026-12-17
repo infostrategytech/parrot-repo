@@ -199,7 +199,7 @@ a.ds-button { box-sizing: border-box; text-decoration: none; }
    back thinking it was forgotten. */
 
 /* ── Busy ────────────────────────────────────────────────────────────────
-   The brand's relay dots sit in the icon slot at 22px; the button keeps its
+   Pulse takes the trailing icon slot; the button keeps its
    variant colour and its label, so nothing shifts while it waits. The
    disabled look above is for a control that cannot be used; a busy control
    is in use, so it keeps its colour. */
@@ -209,10 +209,13 @@ a.ds-button { box-sizing: border-box; text-decoration: none; }
 .ds-button--ghost.is-busy:disabled { background: transparent; color: var(--colors-text-primary); }
 .ds-button--destructive.is-busy:disabled { background: var(--colors-feedback-destructive); color: var(--colors-feedback-destructive-foreground); }
 
-.ds-button__busy { --ds-button-busy: 22px; }
-.ds-button--small .ds-button__busy,
-.ds-button--medium .ds-button__busy,
-.ds-button--large .ds-button__busy { width: var(--ds-button-busy); height: var(--ds-button-busy); }
+/* Text-only buttons share the existing horizontal padding with Pulse.
+   The two negative half-slots cancel the new icon's width, even at intrinsic size. */
+.ds-button--busy-text { --ds-busy-half: calc(var(--ds-button-icon-md) / -2); }
+.ds-button--busy-text.ds-button--small { --ds-busy-half: calc(var(--ds-button-icon-sm) / -2); }
+.ds-button--busy-text.ds-button--large { --ds-busy-half: calc(var(--ds-button-icon-lg) / -2); }
+.ds-button--busy-text .ds-button__label { margin-inline-start: var(--ds-busy-half); }
+.ds-button--busy-text .ds-button__busy { margin-inline-end: var(--ds-busy-half); }
 
 /* A Secondary or Ghost button whose action deletes, removes, disconnects or signs out: its words and icon in red, the
    same shape; a red tint on press. */

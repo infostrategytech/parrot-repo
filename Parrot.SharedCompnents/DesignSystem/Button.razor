@@ -10,7 +10,7 @@
    the same way React spread ...rest. One path, no duplicate.
 
    Busy is the one state that is a parameter, because it is not a CSS state:
-   the brand's relay dots sit in the icon slot at 22px and the button keeps
+   Pulse sits after the label and the button keeps
    its width and label so nothing shifts while it waits. Per the brand rules
    the dots appear only after 300ms — anything faster shows no loader — and
    once shown stay at least 600ms so they never flicker. *@
@@ -68,13 +68,7 @@ else
     private string? LinkTarget => Href is not null && Href.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? "_blank" : null;
 
     private RenderFragment Content => @<text>
-        @if (_showDots)
-        {
-            <span class="ds-button__icon ds-button__busy" aria-hidden="true">
-                <CadenceLoader Kind="CadenceLoaderKind.RelayDots" Size="22" />
-            </span>
-        }
-        else if (IconLeft is not null)
+        @if (IconLeft is not null && (!_showDots || (IconRight is not null && ChildContent is not null)))
         {
             <span class="ds-button__icon" aria-hidden="true">@IconLeft</span>
         }
@@ -85,7 +79,13 @@ else
         {
             <span class="ds-button__label @LabelTextStyle.ToClassName()">@ChildContent</span>
         }
-        @if (IconRight is not null)
+        @if (_showDots)
+        {
+            <span class="ds-button__icon ds-button__busy" aria-hidden="true">
+                <CadenceLoader Kind="CadenceLoaderKind.Pulse" Size="@(Size == ButtonSize.Small ? 16 : 22)" />
+            </span>
+        }
+        else if (IconRight is not null)
         {
             <span class="ds-button__icon" aria-hidden="true">@IconRight</span>
         }
@@ -98,7 +98,7 @@ else
     private const int ShowAfterMs = 300;
     private const int HoldForMs = 600;
 
-    private bool _showDots;
+    private bool _showDots, _wasBusy;
     private DateTime _shownAt;
     private int _generation;
     private bool _disposed;
@@ -132,6 +132,8 @@ else
         {
             var name = $"ds-button ds-button--{Variant.ToString().ToLowerInvariant()} ds-button--{Size.ToString().ToLowerInvariant()}";
             if (Busy) name += " is-busy";
+            if (_showDots && ChildContent is not null && IconLeft is null && IconRight is null)
+                name += " ds-button--busy-text";
             if (FullWidth) name += " ds-button--full-width";
             if (Destructive && Variant != ButtonVariant.Destructive) name += " ds-button--destructive-text";
             if (ChildContent is null) name += " ds-button--icon-only";
@@ -141,6 +143,9 @@ else
 
     protected override void OnParametersSet()
     {
+        // Re-rendering a busy parent must not restart the delay.
+        if (_wasBusy == Busy) return;
+        _wasBusy = Busy;
         var generation = ++_generation;
         if (Busy && !_showDots)
         {

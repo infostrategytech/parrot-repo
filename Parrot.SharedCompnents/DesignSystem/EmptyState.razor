@@ -1,4 +1,5 @@
 @namespace Parrot.SharedComponents.DesignSystem
+@inject NavigationManager Nav
 
 @* One component for a pattern React drew eleven times under eleven class
    names: agents-empty, products-empty, task-request-empty, knowledge-panel-
@@ -9,8 +10,13 @@
    Empty is a designed state, not the absence of one. Every screen that can be
    empty says here what the person should do about it. *@
 
-<div class="empty-state empty-state--@Size.ToString().ToLowerInvariant()">
-    @if (GlyphContent is not null)
+<div class="empty-state empty-state--@Size.ToString().ToLowerInvariant() @(Illustrated ? "empty-state--illustrated" : null) @FillClass">
+    @* Under review (designer, 16 December 2026): the three directions draw the picture by kind; Today keeps the glyph. *@
+    @if (Look != EmptyStateDirection.Today)
+    {
+        <span class="empty-state__art"><EmptyStateArt Kind="KindNow" Subject="SubjectNow" Startable="@(Action is not null)" Direction="Look" Size="Size" Glyph="Glyph" /></span>
+    }
+    else if (GlyphContent is not null)
     {
         <span class="empty-state__icon">@GlyphContent</span>
     }
@@ -23,7 +29,7 @@
 
     @* A whole empty page reads at body size (16px title, 14px medium text); in a
        panel or card it stays compact so it never outgrows its container. *@
-    <Typography TextStyle="@(Size == EmptyStateSize.Page ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallSemibold)" As="strong">@Title</Typography>
+    <Typography TextStyle="@(Size == EmptyStateSize.Page ? (Illustrated ? TextStyle.HeadingH4Semibold : TextStyle.BodyDefaultSemibold) : TextStyle.BodySmallSemibold)" As="strong">@Title</Typography>
 
     @if (!string.IsNullOrWhiteSpace(Description))
     {
@@ -56,4 +62,33 @@
 
     /// <summary><see cref="EmptyStateSize.Panel"/> for a side panel or a card, not a whole page.</summary>
     [Parameter] public EmptyStateSize Size { get; set; } = EmptyStateSize.Page;
+
+    /// <summary>What the person is facing. Until every screen names it, it is guessed from the glyph and title.</summary>
+    [Parameter] public EmptyStateKind? Kind { get; set; }
+
+    /// <summary>What the page is about, for its picture. Worked out from the page's address unless given (a menu or a
+    /// dialog that opens anywhere names its own, such as the notifications bell).</summary>
+    [Parameter] public EmptyStateSubject? Subject { get; set; }
+
+    /// <summary>
+    /// Centre in the free space below the header instead of sitting at the top (designer, 16 December 2026). On for
+    /// a whole-view empty state; turn it off where a page-size one sits in a card beside others, such as a gallery.
+    /// </summary>
+    [Parameter] public bool? Fill { get; set; }
+
+    /// <summary>
+    /// The look for this screen when it differs from the app's (Glass). The Agents page uses Characters: its empty
+    /// states are about the agents themselves, so an agent shows the moment (designer, 16 December 2026).
+    /// </summary>
+    [Parameter] public EmptyStateDirection? Direction { get; set; }
+
+    private EmptyStateDirection Look => Direction ?? EmptyStateLooks.Current;
+    private bool Fills => Fill ?? Size == EmptyStateSize.Page;
+    // Fill grows the empty state to the free height; Fit keeps its height and empty-state-fill.js moves its card down.
+    private string? FillClass => !Fills ? null
+        : EmptyStateLooks.Height == EmptyStateHeight.Fit ? "empty-state--fit ds-fill-space" : "empty-state--fill ds-fill-space";
+    private EmptyStateKind KindNow => Kind ?? EmptyStateLooks.Guess(Glyph, Title);
+    private EmptyStateSubject SubjectNow => Subject ?? EmptyStateSubjects.FromPath(Nav.ToBaseRelativePath(Nav.Uri));
+    // A picture big enough to carry a larger title: the character and the glass, on a whole empty view.
+    private bool Illustrated => Look is EmptyStateDirection.Characters or EmptyStateDirection.Glass;
 }

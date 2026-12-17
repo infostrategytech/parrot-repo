@@ -23,7 +23,8 @@
     <header class="agents__intro">
         <div class="agents__title">
             <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1">Agents</Typography>
-            @if (Agents.CanCreate)
+            @* In the empty card instead while there are none (designer, 16 December 2026: one place, not two). *@
+            @if (Agents.CanCreate && !NoAgentsYet)
             {
                 <Button Size="ButtonSize.Small" Class="agents__create" @onclick="() => CreateAgent()">
                     <IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft>
@@ -98,9 +99,15 @@
     }
     else if (Agents.All.Count == 0)
     {
-        @* Create agent is in the header, always there: not said twice (designer, 9 December 2026). *@
-        <EmptyState Glyph="IconName.RiRobot3Fill" Title="No agents yet" Description="@(Agents.CanCreate ? "Create an agent to answer your customers and handle routine requests for you." : "Agents will show here once one is created.")" />
-        @KnowledgeRow
+        @* The web's start (designer, 16 December 2026): the team of agents saying hello, with Create agent while there
+           are none (in the header after). As the phone's other empty pages: no card, in the middle. Business knowledge
+           follows under it without moving it (designer, 16 December 2026: the empty state stays where it is). *@
+        <div class="agents__start" data-es-group>
+        <EmptyState Glyph="IconName.RiRobot3Fill" Subject="EmptyStateSubject.Agents" Kind="EmptyStateKind.FirstUse" Direction="EmptyStateDirection.Characters" Title="No agents yet" Description="@(Agents.CanCreate ? "Create an agent to answer your customers and handle routine requests for you." : "Agents will show here once one is created.")">
+            <Action>@if (Agents.CanCreate) { <Button Size="ButtonSize.Small" @onclick="() => CreateAgent()"><IconLeft><Icon Name="IconName.RiAddFill" Size="IconSize.Sm" /></IconLeft><ChildContent>Create agent</ChildContent></Button> }</Action>
+        </EmptyState>
+        <div class="agents__knowledge">@KnowledgeRow</div>
+        </div>
     }
     else
     {
@@ -241,6 +248,7 @@
 
     // The view stays as it was left while the app is open, so Back from a setting lands on Settings.
     private static bool _settingsView;
+    private bool NoAgentsYet => Agents.Available && Agents.Loaded && !Agents.Failed && Agents.All.Count == 0;
     private bool ShowSettings => Agents.Available && !Agents.IsLive && Agents.Loaded && !Agents.Failed && Agents.All.Count > 0;
     private bool SettingsOpen => ShowSettings && _settingsView;
     private void ShowView(bool settings)

@@ -51,7 +51,7 @@
     }
     @if (Url is not null)
     {
-        <audio @ref="_audio" src="@Url" preload="metadata"></audio>
+        <audio @ref="_audio" src="@_src" preload="metadata"></audio>
     }
 </div>
 
@@ -60,7 +60,16 @@
     private ElementReference _audio;
     private VoicePlayer? _player;
     private DotNetObjectReference<VoiceNotePlayer>? _self;
-    private bool _playing;
+    private bool _playing, _midway;
+    // The link it plays from. A note's link is signed again whenever the conversation refreshes; taking the new one
+    // while it plays, or sits paused part-way, reloaded the audio: it stopped, and a pause went back to the start
+    // (designer, 16 December 2026). So the new link is taken only once the note is back at its start.
+    private string? _src;
+
+    protected override void OnParametersSet()
+    {
+        if (_src is null || (!_playing && !_midway)) _src = Url;
+    }
 
     /// <summary>The audio; null when only its length and waveform are known.</summary>
     [Parameter] public string? Url { get; set; }
@@ -145,9 +154,11 @@
     });
 
     [JSInvokable]
-    public Task PlaybackChanged(bool playing) => InvokeAsync(() =>
+    public Task PlaybackChanged(bool playing, bool midway) => InvokeAsync(() =>
     {
         _playing = playing;
+        _midway = midway;
+        if (!playing && !midway) _src = Url;
         StateHasChanged();
     });
 

@@ -103,12 +103,16 @@
         @* Every movement, and the links still waiting to be paid, in one list. *@
         <section class="mobile-wallet__panel" aria-labelledby="mobile-wallet-activity">
             <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="mobile-wallet-activity">Transactions</Typography>
+            @* Nothing to sort before the first payment or link (designer, 16 December 2026). *@
+            @if (!NoMoneyYet)
+            {
             <MobileScopeTabs Label="Show">
                 <Tab Selected="@(_view == "")" OnClick="@(() => ShowAsync(""))"><Typography TextStyle="TextStyle.BodySmallMedium">All</Typography></Tab>
                 <Tab Selected="@(_view == "Credit")" OnClick="@(() => ShowAsync("Credit"))"><Typography TextStyle="TextStyle.BodySmallMedium">Money in</Typography></Tab>
                 <Tab Selected="@(_view == "Debit")" OnClick="@(() => ShowAsync("Debit"))"><Typography TextStyle="TextStyle.BodySmallMedium">Money out</Typography></Tab>
                 <Tab Selected="@(_view == WaitingView)" OnClick="@(() => ShowAsync(WaitingView))"><Typography TextStyle="TextStyle.BodySmallMedium">@(Waiting.Count == 0 ? "Waiting" : $"Waiting · {Waiting.Count}")</Typography></Tab>
             </MobileScopeTabs>
+            }
 
             @if (_view == WaitingView)
             {
@@ -258,6 +262,7 @@
 
 @code {
     private const string WaitingView = "waiting";
+    private bool NoMoneyYet => _view == "" && _entries is { Count: 0 } && _total == 0 && Waiting.Count == 0;
     private const int PageSize = 20;
 
     private MobileWalletBalance? _balance;

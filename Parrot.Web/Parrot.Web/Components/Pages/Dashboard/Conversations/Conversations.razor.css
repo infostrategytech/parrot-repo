@@ -73,6 +73,9 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* Always the stretching last row, even when a filter row above is hidden, so a short list or an empty state
+     still has the whole column (an empty state centres in it). */
+  grid-row: -2 / -1;
 }
 .inbox-list::-webkit-scrollbar { width: var(--ds-inbox-scrollbar); }
 .inbox-list::-webkit-scrollbar-track { background: transparent; }
@@ -190,9 +193,7 @@
   .inbox-customer-scrim { transition: none; }
 }
 
-/* ── Empty states: React draws the parrot looking into an empty inbox. ───── */
-.inbox-mascot { width: var(--ds-inbox-mascot); height: var(--ds-inbox-mascot); object-fit: contain; }
-
+/* ── Nothing chosen yet: the stage centres the shared empty state in the pane (designer, 16 December 2026). */
 .inbox-stage {
   display: flex;
   flex-direction: column;
@@ -203,9 +204,6 @@
   padding: var(--spacing-4xl);
   text-align: center;
 }
-.inbox-stage__mascot { width: var(--ds-inbox-stage-mascot); height: var(--ds-inbox-stage-mascot); margin-bottom: var(--spacing-md); object-fit: contain; filter: drop-shadow(0 var(--spacing-md) var(--spacing-lg) var(--colors-surface-shadow-diffuse)); }
-.inbox-stage ::deep h2 { color: var(--colors-text-primary); }
-.inbox-stage ::deep .inbox-stage__copy { max-width: var(--ds-inbox-stage-measure); color: var(--colors-text-muted); }
 
 /* ── Conversation toolbar: status, the AI agent, and who owns it. ───────── */
 .inbox-conversation__identity ::deep .inbox-open-task { font-weight: inherit; color: var(--colors-accent-teal-text); }
@@ -231,9 +229,6 @@
 
 .inbox-workspace {
   /* Gaps in the token set: no illustration, chip, status-dot or list-row hover duration. React's. */
-  --ds-inbox-mascot: 132px;
-  --ds-inbox-stage-mascot: 174px;
-  --ds-inbox-stage-measure: 470px;
   --ds-inbox-chip: 28px;
   --ds-inbox-dot: 4px;
   --ds-inbox-row-hover-motion: 100ms;

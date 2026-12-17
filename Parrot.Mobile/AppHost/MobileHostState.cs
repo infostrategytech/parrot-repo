@@ -65,5 +65,17 @@ public sealed class MobileHostState
     public bool PageFooter { get; private set; }
     public event Action? PageFooterChanged;
     public void SetPageFooter(bool taken) { if (PageFooter == taken) return; PageFooter = taken; PageFooterChanged?.Invoke(); }
+    /// <summary>
+    /// The screen whose empty card holds its main action (designer, 16 December 2026: one way to add, not two), so the
+    /// round + hides there until the list has something in it. Null when no card does.
+    /// </summary>
+    public string? ActionInCardOn { get; private set; }
+    public void SetActionInCard(string route, bool shown)
+    {
+        var next = shown ? route : ActionInCardOn == route ? null : ActionInCardOn;
+        if (next == ActionInCardOn) return;
+        ActionInCardOn = next;
+        PageFooterChanged?.Invoke();
+    }
     public bool TryScreenAction() => ScreenActionRequested?.GetInvocationList().Cast<Func<bool>>().Reverse().Any(handler => handler()) == true;
 }

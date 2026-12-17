@@ -1,0 +1,15 @@
+@namespace Parrot.SharedComponents.DesignSystem
+
+@* Centres a page's first-run block in the free space below the header, the way a whole-view EmptyState does
+   (designer, 16 December 2026), for a block of its own design such as Products' "Add what you sell" card. The
+   height is measured by empty-state-fill.js; the block inside keeps its own width and look. *@
+<div class="fill-space ds-fill-space @(Stretch && EmptyStateLooks.Height == EmptyStateHeight.Fill ? "fill-space--stretch" : null)">@ChildContent</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The block grows to the full free height (a card that fills the page, as Customers' list card does)
+    /// instead of sitting in the middle at its own height. The block centres its own content. While the
+    /// card height is under review it stretches only when Fill is picked (designer, 16 December 2026).</summary>
+    [Parameter] public bool Stretch { get; set; }
+}

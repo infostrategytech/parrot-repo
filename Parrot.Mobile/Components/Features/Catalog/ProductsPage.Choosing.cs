@@ -30,6 +30,8 @@ public partial class ProductsPage
     // ── Long-press ───────────────────────────────────────────────────────────────────────────────────────────
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Nothing yet: the card holds the ways to add, so the round + hides (designer, 16 December 2026).
+        Host.SetActionInCard(Parrot.Mobile.AppHost.MobileRoutes.Products, Connected && _items is { Count: 0 });
         if (!firstRender || !Connected) return;
         try
         {

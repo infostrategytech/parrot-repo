@@ -31,16 +31,20 @@
                 Everyone who has messaged your business, and anyone you've added or imported.
             </Typography>
         </div>
-        <div class="customers__actions">
-            <Button Variant="ButtonVariant.Secondary" @onclick="() => _importing = true">
-                <IconLeft><Icon Name="IconName.RiUploadCloud2Fill" /></IconLeft>
-                <ChildContent>Import customers</ChildContent>
-            </Button>
-            <Button @onclick="() => _adding = true">
-                <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
-                <ChildContent>Add customer</ChildContent>
-            </Button>
-        </div>
+        @* Once, not twice: while the empty card offers Import and Add, the header doesn't (designer, 16 December 2026). *@
+        @if (HeaderActions)
+        {
+            <div class="customers__actions">
+                <Button Variant="ButtonVariant.Secondary" @onclick="() => _importing = true">
+                    <IconLeft><Icon Name="IconName.RiUploadCloud2Fill" /></IconLeft>
+                    <ChildContent>Import customers</ChildContent>
+                </Button>
+                <Button @onclick="() => _adding = true">
+                    <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
+                    <ChildContent>Add customer</ChildContent>
+                </Button>
+            </div>
+        }
     </header>
 
     @if (_rows is null && _error is null)
@@ -66,12 +70,13 @@
             <Message>
             <EmptyState Glyph="IconName.RiContactsBook3Fill" Title="No customers yet"
                         Description="Everyone who messages your business on a connected channel shows up here. You can also add someone yourself, or import a list.">
+                @* Same order as the header: Import, then the main action on the right (designer, 16 December 2026). *@
                 <Action>
+                    <Button Variant="ButtonVariant.Secondary" @onclick="() => _importing = true">Import customers</Button>
                     <Button @onclick="() => _adding = true">
                         <IconLeft><Icon Name="IconName.RiAddFill" /></IconLeft>
                         <ChildContent>Add customer</ChildContent>
                     </Button>
-                    <Button Variant="ButtonVariant.Secondary" @onclick="() => _importing = true">Import customers</Button>
                 </Action>
             </EmptyState>
             </Message>
@@ -153,7 +158,7 @@
     }
 
     // In the table's card: a search that finds no one, and a refresh that failed while the last rows stay.
-    private RenderFragment NoMatch => @<EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiSearch2Fill" Title="No customers match"
+    private RenderFragment NoMatch => @<EmptyState Kind="EmptyStateKind.NoResults" Glyph="IconName.RiSearch2Fill" Title="No customers match"
                                                    Description="Try another name, number or username, or another channel.">
         <Action><Button Variant="ButtonVariant.Secondary" @onclick="ClearAsync">Clear the search</Button></Action>
     </EmptyState>;
@@ -188,6 +193,8 @@
     private string? _detailsError, _notesError;
 
     private bool Filtered => _search.Trim().Length > 0 || _channel is not null;
+    // Not while the list is first loading (it may well be empty), nor while the empty card offers the same two.
+    private bool HeaderActions => !(_rows is null && _error is null) && !(_rows is not null && _total == 0 && !Filtered);
 
     protected override async Task OnInitializedAsync()
     {

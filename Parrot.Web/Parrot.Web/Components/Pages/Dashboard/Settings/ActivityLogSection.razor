@@ -286,7 +286,7 @@
     }
 
     // In the table's card: filters that match nothing, and a refresh that failed while the last rows stay.
-    private RenderFragment NoMatch => @<EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiSearch2Fill" Title="No activity matches"
+    private RenderFragment NoMatch => @<EmptyState Kind="EmptyStateKind.NoResults" Glyph="IconName.RiSearch2Fill" Title="No activity matches"
                                                    Description="Try other words, someone else, another area or a longer time.">
         <Action><Button Variant="ButtonVariant.Secondary" @onclick="ClearAsync">Clear filters</Button></Action>
     </EmptyState>;

@@ -23,7 +23,7 @@
     {
         <InlineError Tone="InlineErrorTone.Info" Message="Changing your email isn’t available on this account yet." />
     }
-    else if (_loading) { <LoadingState Title="Checking your email details" /> }
+    else if (_loading) { <LoadingState Page Title="Checking your email details" /> }
     else if (_loadFailed)
     {
         <InlineError Message="Couldn’t check your email details."><Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action></InlineError>

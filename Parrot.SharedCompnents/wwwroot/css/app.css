@@ -86,6 +86,10 @@ html:has(.account-access-page, .account-panel-page, .landing-page, .agent-create
   --ds-viewport-floor: 768px;
 }
 
+/* "That page is not here" has no floor, shell included: a link opened on any screen can land there, and it
+   centres at the width it has instead of in a 768px page cut off by the window (designer, 16 December 2026). */
+html:has(.not-found) { --ds-viewport-floor: 0; }
+
 body {
   overflow-x: auto;
   overflow-y: hidden;
@@ -401,3 +405,15 @@ a:hover { color: var(--colors-text-link-hover); }
 @keyframes ds-float-show { to { visibility: visible; } }
 @keyframes ds-float-pop { from { opacity: 0; transform: scale(0.95); } }
 @keyframes ds-float-fade { from { opacity: 0; } }
+
+/* ---- Empty-state card height, under review (designer, 16 December 2026) ----
+   With Fit, a card (a section) that holds only an empty state is moved into the middle of the page by empty-state-fill.js.
+   Until then the whole card stays out of sight, so a page loaded fresh never shows it at the top and then moves it;
+   it shows anyway after a beat if the measuring never runs. */
+section:has(> .empty-state--fit:not([data-es-measured])),
+section:has(> * > .empty-state--fit:not([data-es-measured])) {
+  --ds-es-fit-wait: 1200ms; /* no token: how long to wait for the measurement before showing it anyway */
+  opacity: 0;
+  animation: ds-es-fit-reveal var(--ds-es-fit-wait) step-end forwards;
+}
+@keyframes ds-es-fit-reveal { to { opacity: 1; } }

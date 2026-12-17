@@ -9,3 +9,42 @@
 }
 
 .cadence-loader svg { display: block; }
+
+/* Typing and Pulse: three dots in a row, a fifth of the box each. */
+.loader-dots {
+  /* No motion tokens for a looping rhythm or its offsets: each dot starts a little after the one before. */
+  --ds-typing-cycle: 1.35s;
+  --ds-pulse-cycle: 1.2s;
+  --ds-dot-second: -.99s;
+  --ds-dot-third: -.72s;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+}
+.loader-dots i {
+  width: 20%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-radius-full);
+  background: currentColor;
+}
+.cadence-loader--typing { color: var(--colors-accent-brand-text); }
+.cadence-loader--typing .loader-dots { aspect-ratio: 2.5; }
+/* The brand's soft ease, not the browser's weak ease-in-out: a lift, a short hang, a settle. */
+.cadence-loader--typing .loader-dots i {
+  animation: typing-lift var(--ds-typing-cycle) var(--cadence-ease) infinite;
+}
+.cadence-loader--pulse .loader-dots i {
+  animation: button-pulse var(--ds-pulse-cycle) var(--cadence-ease) infinite;
+}
+.cadence-loader .loader-dots i:nth-child(2) { animation-delay: var(--ds-dot-second); }
+.cadence-loader .loader-dots i:last-child { animation-delay: var(--ds-dot-third); }
+/* The keyframes (typing-lift, button-pulse) are in cadence.css, so the phone's reduced-motion rule can name them. */
+/* Reduced motion: no lift, only the brightening, so it still reads as working. The global reduced-motion block in
+   app.css stops every animation; these few longhands are the deliberate exception. */
+@media (prefers-reduced-motion: reduce) {
+  .cadence-loader .loader-dots i {
+    animation-name: button-pulse !important;
+    animation-duration: var(--ds-pulse-cycle) !important;
+    animation-iteration-count: infinite !important;
+  }
+}
