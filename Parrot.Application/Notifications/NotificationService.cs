@@ -60,14 +60,14 @@ public sealed class NotificationService(
         return told;
     }
 
-    public async Task<IReadOnlyList<NotificationResponse>> ListAsync(string userId, string workspaceId, int? take, CancellationToken ct = default)
+    public async Task<IReadOnlyList<NotificationItem>> ListAsync(string userId, string workspaceId, int? take, CancellationToken ct = default)
     {
         int n = Math.Clamp(take ?? DefaultTake, 1, MaxTake);
         IReadOnlyList<UserNotification> found = await notifications.ListAsync(userId, workspaceId, n, ct);
-        return found.Select(NotificationResponse.From).ToList();
+        return found.Select(NotificationItems.From).ToList();
     }
 
-    public async Task<UnreadNotificationsResponse> UnreadAsync(string userId, string workspaceId, CancellationToken ct = default) =>
+    public async Task<UnreadNotifications> UnreadAsync(string userId, string workspaceId, CancellationToken ct = default) =>
         new(await notifications.CountUnreadAsync(userId, workspaceId, null, ct));
 
     /// <summary>Marks one read, or with null all of them. False when that one isn't theirs (or is gone).</summary>

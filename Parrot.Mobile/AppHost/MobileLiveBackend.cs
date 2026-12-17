@@ -17,7 +17,12 @@ public static class MobileLiveBackend
     public static IServiceCollection AddMobileLiveBackend(this IServiceCollection services)
     {
         services.AddSingleton<MobileApiSession>();
-        services.AddSingleton<IMobileInboxRealtime, MobileInboxRealtime>();
+        services.AddSingleton<MobileInboxRealtime>();
+        services.AddSingleton<IMobileInboxRealtime>(provider => provider.GetRequiredService<MobileInboxRealtime>());
+        services.AddSingleton<IMobileNotificationSignals>(provider => provider.GetRequiredService<MobileInboxRealtime>());
+        // The bell from the API; the live connection tells it when to read again.
+        services.AddScoped<Parrot.Web.Features.Notifications.INotificationFeed>(provider => new ApiMobileNotificationFeed(
+            provider.GetRequiredService<MobileApiSession>(), provider.GetRequiredService<IMobileNotificationSignals>()));
         // Push from the API: this phone's token goes to its session while push is on (started in MauiProgram).
         services.AddSingleton(provider => new MobilePushRegistration(provider.GetRequiredService<MobileApiSession>(), new PlatformServices.NativeMobilePush()));
         services.AddScoped(provider =>

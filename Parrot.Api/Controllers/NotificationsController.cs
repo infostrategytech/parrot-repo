@@ -24,13 +24,13 @@ public sealed class NotificationsController(NotificationService notifications) :
 
     /// <summary>Your newest notifications (50 unless <paramref name="take"/> says, at most 200).</summary>
     [HttpGet]
-    [ProducesResponseType<IReadOnlyList<NotificationResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<IReadOnlyList<Parrot.Web.Features.Notifications.NotificationItem>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List([FromQuery] int? take, CancellationToken cancellationToken = default) =>
         Ok(await notifications.ListAsync(Me, Workspace, take, cancellationToken));
 
     /// <summary>How many are unread and not yet done: the number on the bell.</summary>
     [HttpGet("unread-count")]
-    [ProducesResponseType<UnreadNotificationsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<Parrot.Web.Features.Notifications.UnreadNotifications>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UnreadCount(CancellationToken cancellationToken = default) =>
         Ok(await notifications.UnreadAsync(Me, Workspace, cancellationToken));
 

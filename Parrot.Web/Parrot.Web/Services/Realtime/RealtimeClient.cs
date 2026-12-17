@@ -46,6 +46,9 @@ public sealed class RealtimeClient(AuthState auth, IConfiguration configuration,
     /// <summary>A question about a task, asked or answered by or of this person, changed: the screens read it again.</summary>
     public event Func<TaskQuestionChangedEvent, Task>? TaskQuestionChanged;
 
+    /// <summary>This person's notifications changed (one added, read or done): the bell reads again.</summary>
+    public event Func<Task>? NotificationsChanged;
+
     public HubConnectionState State => _connection?.State ?? HubConnectionState.Disconnected;
 
     /// <summary>Connects once per circuit. Safe to call from every page that wants pushes.</summary>
@@ -100,6 +103,11 @@ public sealed class RealtimeClient(AuthState auth, IConfiguration configuration,
         connection.On<TaskQuestionChangedEvent>("taskQuestionChanged", async change =>
         {
             if (TaskQuestionChanged is { } handler) await handler(change);
+        });
+
+        connection.On(Parrot.Web.Features.Notifications.NotificationApi.ChangedMethod, async () =>
+        {
+            if (NotificationsChanged is { } handler) await handler();
         });
 
         connection.Reconnected += async _ =>

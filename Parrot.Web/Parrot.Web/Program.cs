@@ -283,7 +283,8 @@ builder.Services.AddScoped<Parrot.Web.Features.Auth.TwoFactor.RememberedDeviceSt
 builder.Services.AddHttpClient<Parrot.Web.Features.Auth.TwoFactor.ITwoFactorSignIn, Parrot.Web.Features.Auth.TwoFactor.ApiTwoFactorSignIn>(ToApi);
 // Pop-ups and browser notifications while yára is open; Settings asks it for a test.
 builder.Services.AddScoped<Parrot.Web.Features.Notifications.NotificationPopups>();
-builder.Services.AddSingleton<Parrot.Web.Features.Notifications.INotificationFeed, Parrot.Web.Features.Notifications.UnavailableNotificationFeed>();
+// The bell, from the API, for the person signed in; notificationsChanged on the hub tells it to read again.
+builder.Services.AddScoped<Parrot.Web.Features.Notifications.INotificationFeed, Parrot.Web.Features.Notifications.ApiNotificationFeed>();
 builder.Services.AddSingleton<Parrot.Web.Features.Settings.INotificationSettingsStore, Parrot.Web.Features.Settings.UnavailableNotificationSettings>();
 // Settings › Activity log, from the API (owner only).
 builder.Services.AddScoped<Parrot.Web.Features.Settings.IActivityLog, Parrot.Web.Features.Settings.ApiActivityLog>();

@@ -33,7 +33,7 @@ public static class MobileServiceRegistration
         services.AddScoped<MobileRecoveryDraft>();
         services.AddScoped<IMobilePasswordRecovery, UnavailableMobilePasswordRecovery>();
         services.AddScoped<IMobilePasswordChange, UnavailableMobilePasswordChange>();
-        // Notifications: none until the API sends them (the bell says they're on the way); choices aren't saved yet.
+        // Notifications: none without the API (the bell says they're on the way; live registration reads the API's); choices aren't saved yet.
         services.AddScoped<Parrot.Web.Features.Notifications.INotificationFeed, Parrot.Web.Features.Notifications.UnavailableNotificationFeed>();
         services.AddScoped<Parrot.Web.Features.Settings.INotificationSettingsStore, Parrot.Web.Features.Settings.UnavailableNotificationSettings>();
         // The phone's own notifications: the permission, a channel per group, and opening the page when tapped.

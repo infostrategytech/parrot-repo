@@ -29,10 +29,11 @@ public sealed class ApiTaskQuestions : ITaskQuestions, IDisposable
     private readonly AuthState _auth;
     private readonly RealtimeClient _realtime;
     private readonly NotificationPopups _popups;
+    private readonly INotificationFeed? _feed;
 
-    public ApiTaskQuestions(HttpClient http, AuthState auth, RealtimeClient realtime, NotificationPopups popups)
+    public ApiTaskQuestions(HttpClient http, AuthState auth, RealtimeClient realtime, NotificationPopups popups, INotificationFeed? feed = null)
     {
-        (_http, _auth, _realtime, _popups) = (http, auth, realtime, popups);
+        (_http, _auth, _realtime, _popups, _feed) = (http, auth, realtime, popups, feed);
         realtime.TaskQuestionChanged += OnPushedAsync;
         realtime.Reconnected += OnReconnectedAsync;
     }
@@ -41,10 +42,11 @@ public sealed class ApiTaskQuestions : ITaskQuestions, IDisposable
 
     public event Action? Changed;
 
-    // A teammate's change: read again, and pop up what is now this person's move.
+    // A teammate's change: read again, and pop up what is now this person's move. With the bell live, the API's
+    // notification pops up from there instead, so it isn't said twice.
     private Task OnPushedAsync(TaskQuestionChangedEvent change)
     {
-        if (Alert(change, _auth.CurrentUser?.UserId) is { } alert) _popups.Alert(alert);
+        if (_feed is not { Available: true } && Alert(change, _auth.CurrentUser?.UserId) is { } alert) _popups.Alert(alert);
         Changed?.Invoke();
         return Task.CompletedTask;
     }

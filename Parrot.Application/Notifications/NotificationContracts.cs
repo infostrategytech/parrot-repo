@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Parrot.Domain.Entities;
 using Parrot.Web.Features.Notifications;
 using Parrot.Web.Features.Settings;
@@ -25,35 +24,15 @@ public sealed record Notice(
     string? AgentName = null,
     string? Text = null);
 
-/// <summary>One line of the bell, as the web and the phone read it (their AppNotification).</summary>
-public sealed record NotificationResponse(
-    Guid Id,
-    [property: Description("NeedsYou, Chats, Tasks, Payments, Connections, Billing or Account.")] string Group,
-    [property: Description("Action (stays until done) or Update (done once seen).")] string Kind,
-    string Mark,
-    string Text,
-    string Place,
-    DateTime At,
-    bool Unread,
-    string? Href,
-    DateTime? ResolvedAt,
-    string? ResolvedNote,
-    string Type,
-    string? AgentId,
-    string? AgentName,
-    string? Detail,
-    string? SubjectId,
-    string WorkspaceId,
-    string RecipientId,
-    string? Resolution)
+/// <summary>A kept notification as the API sends it (<see cref="NotificationItem"/>, shared with the web and the phone).</summary>
+public static class NotificationItems
 {
-    public static NotificationResponse From(UserNotification n) => new(n.Id, n.Group, n.Kind, n.Mark, n.Text, n.Place, n.CreatedAt,
-        n.ReadAt is null, n.Href, n.ResolvedAt, n.ResolvedNote, n.Type, n.AgentId, n.AgentName, n.Detail, n.SubjectId, n.WorkspaceId,
-        n.UserId, n.Resolution);
-}
+    public static NotificationItem From(UserNotification n) => new(n.Id, n.Group, n.Kind, n.Mark, n.Text, n.Place, Utc(n.CreatedAt),
+        n.ReadAt is null, n.Href, n.ResolvedAt is { } resolved ? Utc(resolved) : null, n.ResolvedNote, n.Type, n.AgentId, n.AgentName,
+        n.Detail, n.SubjectId, n.WorkspaceId, n.UserId, n.Resolution);
 
-/// <summary>GET api/notifications/unread-count.</summary>
-public sealed record UnreadNotificationsResponse(int Unread);
+    private static DateTimeOffset Utc(DateTime at) => new(DateTime.SpecifyKind(at, DateTimeKind.Utc));
+}
 
 /// <summary>Where notifications are kept.</summary>
 public interface INotificationRepository
