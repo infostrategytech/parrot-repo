@@ -1,14 +1,14 @@
 namespace Parrot.SharedComponents.DesignSystem;
 
 /// <summary>
-/// The seven loaders of the brand document, each for a specific moment.
+/// Shared motion for loading, inline feedback and brand illustrations.
 /// </summary>
 public enum CadenceLoaderKind
 {
-    /// <summary>Default page and panel loader. The mark writes itself bar by bar, then clears. 2.4s loop.</summary>
+    /// <summary>Original brand study. The mark writes itself bar by bar, then clears. 2.4s loop.</summary>
     Thread,
 
-    /// <summary>An agent is composing a reply: the reply dot stretches into a bar and back. 1.2s loop. Conversations only.</summary>
+    /// <summary>An agent is composing a reply: three dots lift in sequence.</summary>
     Typing,
 
     /// <summary>Background sync, refreshing data: the three bars nudge forward in sequence. 1.6s loop.</summary>
@@ -24,5 +24,11 @@ public enum CadenceLoaderKind
     Progress,
 
     /// <summary>App launch and splash: the mark builds in conversation order and ends on the static logo. 3s, plays once.</summary>
-    Assemble
+    Assemble,
+
+    /// <summary>Pages and panels: the mark folds into three orbiting dots.</summary>
+    Orbit,
+
+    /// <summary>Button feedback: three dots brighten without moving.</summary>
+    Pulse
 }

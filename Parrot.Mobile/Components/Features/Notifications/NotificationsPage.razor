@@ -30,7 +30,8 @@
                 </div>
             }
         </div>
-        @if (Feed.Available)
+        @* No views to pick between before the first notification (designer, 16 December 2026). *@
+        @if (Feed.Available && !NoNotificationsYet)
         {
             <MobileScopeTabs Label="Which notifications">
                 <Tab Selected="@(_view == NotificationView.NeedsYou)" Count="@(NeedsYouCount > 0 ? NeedsYouCount.ToString() : null)" OnClick="() => Show(NotificationView.NeedsYou)"><Typography TextStyle="TextStyle.BodySmallMedium">Needs you</Typography></Tab>
@@ -53,11 +54,11 @@
     }
     else
     {
-        <MobileTabSwipe Index="@(_view == NotificationView.NeedsYou ? 0 : 1)" Count="2" IndexChanged="@(index => Show(index == 0 ? NotificationView.NeedsYou : NotificationView.Everything))">
+        <MobileTabSwipe Index="@(_view == NotificationView.NeedsYou ? 0 : 1)" Count="2" Disabled="NoNotificationsYet" IndexChanged="@(index => Show(index == 0 ? NotificationView.NeedsYou : NotificationView.Everything))">
             @if (Shown.Count == 0)
             {
-                <EmptyState Glyph="IconName.RiCheckboxCircleFill" Title="@(_view == NotificationView.NeedsYou ? "Nothing needs you" : "No notifications yet")"
-                            Description="@(_view == NotificationView.NeedsYou ? "You're all caught up. Updates are in Everything." : "Your agent's questions, tasks and important updates will show here.")" />
+                <EmptyState Glyph="IconName.RiCheckboxCircleFill" Title="@(_view == NotificationView.NeedsYou && !NoNotificationsYet ? "Nothing needs you" : "No notifications yet")"
+                            Description="@(_view == NotificationView.NeedsYou && !NoNotificationsYet ? "You're all caught up. Updates are in Everything." : "Your agent's questions, tasks and important updates will show here.")" />
             }
             else
             {
@@ -74,6 +75,7 @@
     private IReadOnlyList<NotificationCard>? _cards;
     private string? _error;
     private bool _busy, _disposed;
+    private bool NoNotificationsYet => _error is null && _cards is { Count: 0 };
     private int NeedsYouCount => _cards?.Count(card => card.NeedsYou) ?? 0;
     private IReadOnlyList<NotificationCard> Shown => NotificationViews.Filter(_cards ?? [], _view);
 

@@ -84,12 +84,15 @@ public partial class TasksPage
     private static DateTimeOffset LastActivity(InboxCustomerTask task) =>
         task.Updates.Select(update => update.At).DefaultIfEmpty(task.RaisedAt ?? DateTimeOffset.MinValue).Max();
 
-    private string EmptyTitle => Filtering ? "No tasks match" : _view switch
+    /// <summary>No tasks at all yet: the card says so and holds New task; no search, filters, tabs or round + (designer, 16 December 2026).</summary>
+    private bool NoTasksYet => _tasks is { Count: 0 } && !Filtering;
+    private TaskView EmptyView => NoTasksYet ? TaskView.Open : _view;
+    private string EmptyTitle => Filtering ? "No tasks match" : EmptyView switch
     {
         TaskView.Mine => "Nothing on your list", TaskView.Open => "Nothing to do right now", TaskView.Unassigned => "Everything has someone on it",
         TaskView.Waiting => "Not waiting on anyone", _ => "Nothing closed yet"
     };
-    private string EmptyText => Filtering ? "Try other words, or clear the filters." : _view switch
+    private string EmptyText => Filtering ? "Try other words, or clear the filters." : EmptyView switch
     {
         TaskView.Mine => "Tasks given to you, and questions your team asked you, show here.",
         TaskView.Open => "When an agent needs you to act on a conversation, or someone adds a task, it shows here.",
@@ -156,6 +159,7 @@ public partial class TasksPage
     private static string AnchorFor(string id) => "mobile-task-" + string.Concat(id.Where(char.IsLetterOrDigit));
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        Host.SetActionInCard(MobileRoutes.Tasks, NoTasksYet && Board.CanCreate);
         if (!firstRender) return;
         try
         {
@@ -270,7 +274,7 @@ public partial class TasksPage
 
     public async ValueTask DisposeAsync()
     {
-        _disposed = true; Board.Changed -= Changed; TaskWork.Changed -= Changed; Host.ScreenActionRequested -= AddRequested; Host.BackRequested -= BackRequested;
+        _disposed = true; Host.SetActionInCard(MobileRoutes.Tasks, false); Board.Changed -= Changed; TaskWork.Changed -= Changed; Host.ScreenActionRequested -= AddRequested; Host.BackRequested -= BackRequested;
         _life.Cancel();
         try { if (_binding is not null) { await _binding.InvokeVoidAsync("dispose"); await _binding.DisposeAsync(); } if (_module is not null) await _module.DisposeAsync(); }
         catch (Exception error) when (error is JSDisconnectedException or JSException or ObjectDisposedException or TaskCanceledException) { }

@@ -7,12 +7,9 @@
    coming, prefer a Skeleton — it holds the layout still, so the page does not
    jump when the data lands. *@
 
-<div class="loading-state" role="status" aria-live="polite">
-    @* The brand's Thread loader: the mark writes itself bar by bar, then
-       clears — the default page and panel loader. With reduced motion it
-       rests as the static mark. *@
+<div class="loading-state @(Page ? "loading-state--page" : null)" role="status" aria-live="polite">
     <span class="loading-state__icon">
-        <CadenceLoader Kind="CadenceLoaderKind.Thread" Size="48" />
+        <CadenceLoader Kind="CadenceLoaderKind.Orbit" Size="@(Page ? 88 : 48)" />
     </span>
 
     <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">@Title</Typography>
@@ -24,6 +21,9 @@
 </div>
 
 @code {
+    /// <summary>Fill the available page body. Leave off inside a table, panel or modal.</summary>
+    [Parameter] public bool Page { get; set; }
+
     /// <summary>What is being prepared. "Preparing your offers", not "Loading".</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = "";
 

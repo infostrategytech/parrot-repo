@@ -408,6 +408,9 @@ const savedRate = () => {
   return rates.includes(kept) ? kept : 1;
 };
 
+// One note plays at a time, as in WhatsApp (designer, 16 December 2026): starting one pauses the one playing.
+let playingNote = null;
+
 /**
  * Plays a voice note: host gets --progress (0 to 1) as it plays, and
  * dotnet[changed](playing) on play, pause and end. seconds is the note's
@@ -451,7 +454,8 @@ export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
     if (audio.currentTime > 0 && !audio.ended) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; }
     else delete host.dataset.elapsed;
   };
-  const tell = (playing) => dotnet.invokeMethodAsync(changed, playing).catch(() => {});
+  // Whether it plays, and whether it sits part-way (so the page keeps the link it is playing from; see VoiceNotePlayer).
+  const tell = (playing) => dotnet.invokeMethodAsync(changed, playing, audio.currentTime > 0 && !audio.ended).catch(() => {});
   // Its speed, 1×, 1.5× or 2×, kept on this device for every note, as WhatsApp's and Telegram's (designer, 14 December
   // 2026). The pill shows it while the note plays or sits paused part-way.
   const rateLabel = host?.querySelector(".ds-voice-note__rate-label");
@@ -462,7 +466,10 @@ export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
     rateLabel.closest("button")?.setAttribute("aria-label", "Playback speed, " + audio.playbackRate + " times");
   };
   showRate();
-  const onPlay = () => { showRate(); if (host && elapsed) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; } tell(true); };
+  const onPlay = () => {
+    if (playingNote && playingNote !== audio && !playingNote.paused) playingNote.pause();
+    playingNote = audio;
+    showRate(); if (host && elapsed) { elapsed.textContent = clock(audio.currentTime); host.dataset.elapsed = ""; } tell(true); };
   const onPause = () => tell(false);
   const onEnded = () => { audio.currentTime = 0; update(); tell(false); };
   audio.addEventListener("timeupdate", update);
@@ -480,6 +487,7 @@ export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
       wave.setAttribute("aria-valuenow", String(Math.floor(to)));
       wave.setAttribute("aria-valuetext", clock(to) + " of " + clock(Math.round(length())));
     }
+    tell(!audio.paused);
   };
   const seekAt = (event) => {
     const box = (wave.querySelector(".ds-voice-note__bars") ?? wave).getBoundingClientRect();
@@ -523,6 +531,7 @@ export function bindPlayer(audio, host, seconds, dotnet, changed, measured) {
     },
     dispose() {
       audio.pause();
+      if (playingNote === audio) playingNote = null;
       if (wave) {
         wave.removeEventListener("pointerdown", onDown);
         wave.removeEventListener("pointermove", onMove);

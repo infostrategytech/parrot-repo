@@ -22,7 +22,8 @@
     </header>
 
     @* The views on the left and the filter on the right, above the list's card: Tasks' and Customers' controls row. *@
-    @if (Feed.Available)
+    @* Nothing to sort yet: no views or filter until the first notification (designer, 16 December 2026). *@
+    @if (Feed.Available && !NoNotificationsYet)
     {
         <section class="notification-page__controls">
                 <Tabs Variant="TabsVariant.Tray" Label="Which notifications">
@@ -62,6 +63,8 @@
     [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
     [SupplyParameterFromQuery(Name = "unread")] public string? Unread { get; set; }
     private NotificationView _view;
+    // Loaded, and not one notification in any view (Unread on keeps the filter, so it can be turned off).
+    private bool NoNotificationsYet => !_loading && _error is null && _cards.Count == 0 && !_unread;
     private bool _unread, _loading = true, _busy, _disposed, _loadFailed;
     private int _loadVersion;
     private string? _error;

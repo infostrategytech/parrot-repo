@@ -1,0 +1,14 @@
+/* The free height below the header, measured by empty-state-fill.js, with the block in the middle of it. Out of
+   sight until measured, so it never shows at the top first; shown anyway a moment later if the measuring never runs. */
+.fill-space {
+  display: grid;
+  align-content: center;
+  min-height: var(--es-fill, auto);
+}
+.fill-space--stretch { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
+.fill-space:not([data-es-measured]) {
+  --ds-fill-space-wait: 1200ms; /* no token: how long to wait for the measurement before showing it anyway */
+  opacity: 0;
+  animation: fill-space-reveal var(--ds-fill-space-wait) step-end forwards;
+}
+@keyframes fill-space-reveal { to { opacity: 1; } }

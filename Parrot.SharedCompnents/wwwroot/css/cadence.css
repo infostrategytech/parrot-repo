@@ -132,3 +132,96 @@
   .cadence-loader__motion { display: none; }
   .cadence-loader__rest { display: block; }
 }
+
+/* ── Typing and Pulse dots (CadenceLoader) ──────────────────────────────────
+   Their keyframes live here, not in the component's stylesheet, because the
+   phone's reduced-motion rule below names them and Blazor renames a
+   component's own keyframes. */
+@keyframes typing-lift {
+  0%, 58%, 100% { opacity: .45; transform: translateY(18%); }
+  29% { opacity: 1; transform: translateY(-66%); }
+}
+@keyframes button-pulse {
+  0%, 100% { opacity: 1; }
+  54% { opacity: .23; }
+}
+
+/* ── Orbit, the page and panel loader (designer, 16 December 2026) ─────────
+   Also drawn by the phone's boot screen before Razor mounts, so it lives here
+   and not in CadenceLoader's own stylesheet. The mark keeps its footprint
+   while each bar's tail retracts into a dot (clip-path, which animates
+   without reflow), the dots turn once together, then grow back into the
+   mark. Within the brand's 2–4s idle loop, at the quick end: a faster
+   loader makes the wait feel shorter (Emil Kowalski). */
+.loader-orbit {
+  /* No motion token for a full fold, turn and return. */
+  --ds-orbit-cycle: 2.4s;
+  display: block;
+  position: relative;
+  animation: orbit-turn var(--ds-orbit-cycle) cubic-bezier(.54, 0, .28, 1) infinite;
+}
+.loader-orbit i {
+  --ds-tail: var(--radius-radius-full) var(--radius-radius-full) var(--radius-radius-full) 0;
+  --ds-cut: 73.077%;
+  --ds-travel: translate(32.692%, 1.57%);
+  position: absolute;
+  clip-path: inset(0 round var(--ds-tail));
+  left: 14%;
+  top: 22%;
+  height: 14%;
+  width: 52%;
+  background: var(--cadence-bar);
+  animation: orbit-fold var(--ds-orbit-cycle) var(--cadence-ease) infinite;
+}
+.loader-orbit i:nth-child(2) {
+  --ds-tail: var(--radius-radius-full) var(--radius-radius-full) 0 var(--radius-radius-full);
+  --ds-travel: translate(63.462%, 0);
+  left: 34%;
+  top: 43%;
+  background: var(--cadence-reply);
+}
+.loader-orbit i:last-child {
+  --ds-cut: 61.111%;
+  --ds-travel: translate(47.222%, -1.57%);
+  top: 64%;
+  width: 36%;
+}
+@keyframes orbit-fold {
+  0%, 10%, 91%, 100% {
+    transform: translate(0, 0);
+    clip-path: inset(0 round var(--ds-tail));
+  }
+  32%, 68% {
+    transform: var(--ds-travel);
+    clip-path: inset(0 var(--ds-cut) 0 0 round var(--radius-radius-full));
+  }
+}
+@keyframes orbit-turn {
+  0%, 27% { transform: rotate(0); }
+  73%, 100% { transform: rotate(360deg); }
+}
+/* Reduced motion: Orbit rests as the mark (the rule above swaps it in) and breathes, so a page that is loading
+   never looks frozen. An exception to app.css's global stop, on purpose. */
+.cadence-loader--orbit {
+  --ds-orbit-breathe: 1.8s; /* no token: the reduced-motion breath */
+}
+@keyframes orbit-breathe { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .loader-orbit, .loader-orbit i { animation: none; }
+  .cadence-loader--orbit .cadence-loader__rest {
+    animation-name: orbit-breathe !important;
+    animation-duration: var(--ds-orbit-breathe) !important;
+    animation-iteration-count: infinite !important;
+    animation-timing-function: var(--cadence-ease);
+  }
+}
+/* The phone's accessibility setting can differ from its WebView's: the same choices, keyed to the app's own flag. */
+html[data-mobile-reduced-motion="true"] .cadence-loader__motion { display: none; }
+html[data-mobile-reduced-motion="true"] .cadence-loader__rest { display: block; }
+html[data-mobile-reduced-motion="true"] .loading-state,
+html[data-mobile-reduced-motion="true"] .loader-orbit,
+html[data-mobile-reduced-motion="true"] .loader-orbit i { animation: none; }
+html[data-mobile-reduced-motion="true"] .cadence-loader--orbit .cadence-loader__rest {
+  animation: orbit-breathe var(--ds-orbit-breathe) var(--cadence-ease) infinite;
+}
+html[data-mobile-reduced-motion="true"] .cadence-loader .loader-dots i { animation-name: button-pulse; }

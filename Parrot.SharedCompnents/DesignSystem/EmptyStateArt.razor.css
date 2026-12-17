@@ -1,0 +1,192 @@
+/* The three directions' pictures (designer, 16 December 2026). Sizes are locals: the token set has no size for an
+   empty state's picture yet. Page is a whole empty view; panel sits inside a card or side panel. */
+.es-tile, .es-character, .es-glass {
+  --ds-es-tile-page: 56px;      /* no token: the tile on a whole empty view */
+  --ds-es-tile-panel: 44px;     /* no token: the tile inside a card or panel */
+  --ds-es-halo: 8px;            /* no token: the soft ring round the tile */
+  --ds-es-character-page: 96px; /* no token: the character on a whole empty view */
+  --ds-es-character-panel: 56px; /* no token: the character inside a card or panel */
+  --ds-es-badge-page: 34px;     /* no token: the kind's badge beside the character */
+  --ds-es-badge-panel: 26px;
+  --ds-es-glass-page: 144px;    /* no token: the glass illustration on a whole empty view */
+  --ds-es-glass-panel: 72px;    /* no token: the glass illustration inside a card or panel */
+}
+
+/* ── A: tinted tile ─────────────────────────────────────────────────────────── */
+.es-tile {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-radius-xl);
+  border: var(--ds-hairline) solid transparent;
+}
+.es-tile--page { width: var(--ds-es-tile-page); height: var(--ds-es-tile-page); box-shadow: 0 0 0 var(--ds-es-halo) var(--es-halo); }
+.es-tile--panel { width: var(--ds-es-tile-panel); height: var(--ds-es-tile-panel); border-radius: var(--radius-radius-lg); }
+.es-tile--brand { background: var(--colors-accent-brand-subtle); border-color: var(--colors-accent-brand-muted); color: var(--colors-icon-brand); --es-halo: var(--colors-accent-brand-subtle); }
+.es-tile--warning { background: var(--colors-feedback-warning-subtle); border-color: var(--colors-feedback-warning-border); color: var(--colors-feedback-warning-text); --es-halo: var(--colors-feedback-warning-subtle); }
+.es-tile--success { background: var(--colors-feedback-success-subtle); border-color: var(--colors-feedback-success-border); color: var(--colors-feedback-success-text); --es-halo: var(--colors-feedback-success-subtle); }
+.es-tile--neutral { background: var(--colors-surface-muted); border-color: var(--colors-surface-border); color: var(--colors-icon-secondary); --es-halo: var(--colors-surface-muted); }
+
+/* ── B: character with a badge ──────────────────────────────────────────────── */
+.es-character { position: relative; display: block; }
+.es-character--page { width: var(--ds-es-character-page); height: var(--ds-es-character-page); }
+.es-character--panel { width: var(--ds-es-character-panel); height: var(--ds-es-character-panel); }
+.es-badge {
+  position: absolute;
+  right: 0;
+  bottom: var(--spacing-xs);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-radius-full);
+  border: var(--spacing-2xs) solid var(--colors-surface-card);
+  width: var(--ds-es-badge-page);
+  height: var(--ds-es-badge-page);
+}
+.es-badge { box-shadow: 0 var(--spacing-2xs) var(--spacing-sm) var(--colors-surface-shadow); }
+.es-character--panel .es-badge { width: var(--ds-es-badge-panel); height: var(--ds-es-badge-panel); bottom: 0; }
+.es-badge--brand { background: var(--colors-accent-brand-subtle); color: var(--colors-icon-brand); }
+.es-badge--warning { background: var(--colors-feedback-warning-subtle); color: var(--colors-feedback-warning-text); }
+.es-badge--success { background: var(--colors-feedback-success-subtle); color: var(--colors-feedback-success-text); }
+.es-badge--neutral { background: var(--colors-surface-muted); color: var(--colors-icon-secondary); }
+
+/* ── B on the Agents page: the welcome card's team ──────────────────────────── */
+/* AgentGreeting at a size for an empty state: a little smaller than on the welcome card, smaller again in a panel. */
+.es-team { display: block; }
+.es-team--page ::deep .agent-greeting {
+  --ds-agent-greeting-lg: 80px;   /* no token: the middle agent on a whole empty view */
+  --ds-agent-greeting-md: 60px;
+  --ds-agent-greeting-sm: 44px;
+  --ds-agent-greeting-drop: 12px;
+}
+.es-team--panel ::deep .agent-greeting {
+  --ds-agent-greeting-lg: 48px;   /* no token: inside a card or panel */
+  --ds-agent-greeting-md: 36px;
+  --ds-agent-greeting-sm: 26px;
+  --ds-agent-greeting-drop: 6px;
+}
+
+/* ── C: frosted glass ───────────────────────────────────────────────────────── */
+/* Four layers stacked in one box. The box itself never moves or fades: the light underneath blends with the card,
+   and a moving or faded box would cut it off from the card. */
+.es-glass { position: relative; display: block; aspect-ratio: 200 / 160; }
+.es-glass--page { width: var(--ds-es-glass-page); }
+.es-glass--panel { width: var(--ds-es-glass-panel); }
+.es-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+/* The light behind it all: a soft brand glow that tints whatever surface it sits on (multiply darkens toward the
+   brand colour on a light card; screen adds light on a dark one). It is there from the first frame, like a stage
+   light, and never moves, so the blend is drawn once. */
+.es-layer--glow { mix-blend-mode: multiply; }
+[data-theme="aurora-dark"] .es-layer--glow { mix-blend-mode: screen; }
+.es-glow-core, .es-glow-mid, .es-glow-edge { stop-color: var(--colors-accent-brand-base); }
+.es-glow-core { stop-opacity: 0.34; }
+.es-glow-mid { stop-opacity: 0.2; }
+.es-glow-edge { stop-opacity: 0; }
+/* Screen adds light fast on a dark card, so the glow is much fainter there (designer, 16 December 2026: too much). */
+[data-theme="aurora-dark"] .es-glow-core { stop-opacity: 0.14; }
+[data-theme="aurora-dark"] .es-glow-mid { stop-opacity: 0.07; }
+
+.es-shadow { flood-color: var(--colors-accent-brand-solid); flood-opacity: 0.22; }
+.es-fill, .es-tab { fill: var(--colors-accent-brand-base); }
+.es-tab { fill: none; stroke: var(--colors-accent-brand-solid); stroke-width: 7; stroke-linecap: round; }
+.es-line { fill: none; stroke: var(--colors-surface-card); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.es-line--thin { stroke-width: 4; }
+.es-dot, .es-dots circle { fill: var(--colors-surface-card); }
+/* The page's objects (designer, 16 December 2026): a softer second layer behind the first, a clip or clasp cut out
+   from the object by a card-coloured edge, and an agent's eyes. */
+.es-fill--soft { fill-opacity: 0.45; }
+.es-clip { fill: var(--colors-accent-brand-base); stroke: var(--colors-surface-card); stroke-width: 3; }
+.es-tab--thin { stroke-width: 5; }
+.es-eye { fill: var(--colors-text-on-primary); }
+.es-pupil { fill: var(--colors-text-primary); }
+[data-theme="aurora-dark"] .es-pupil { fill: var(--colors-text-inverse); }
+
+/* The pane: the card colour, mostly see-through, with a bright edge, over the blurred copy of what's behind. */
+.es-pane { fill: var(--colors-surface-card); fill-opacity: 0.58; stroke: var(--colors-surface-card); stroke-opacity: 0.95; stroke-width: 1.5; }
+.es-shackle { fill: none; stroke: var(--colors-surface-card); stroke-opacity: 0.9; stroke-width: 11; stroke-linecap: round; }
+.es-shine { fill: none; stroke: var(--colors-surface-card); stroke-width: 4; stroke-linecap: round; }
+
+.es-mark { fill: none; stroke: var(--colors-accent-brand-solid); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.es-mark--thin { stroke-width: 5; }
+.es-mark--badge { stroke-width: 5.5; }
+.es-mark--badge-thin { stroke-width: 4; }
+.es-mark--sparkle { fill: var(--colors-accent-brand-solid); stroke: none; }
+.es-mark--handle { stroke: var(--colors-accent-brand-solid); stroke-width: 12; }
+.es-mark--warning { stroke: var(--colors-feedback-warning); }
+.es-mark-dot { fill: var(--colors-accent-brand-solid); }
+.es-mark-dot--warning { fill: var(--colors-feedback-warning); }
+.es-dash { fill: none; stroke: var(--colors-accent-brand-solid); stroke-width: 3; stroke-dasharray: 6 6; }
+
+.es-ink { fill: none; stroke: var(--colors-text-primary); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.es-ink--dotted { stroke-width: 3; stroke-dasharray: 0.1 9; }
+.es-ink--dashed { stroke-dasharray: 3 7; }
+
+/* Dark: the same idea at night. The pane is the dark card, a little more see-through, with a faint light edge. */
+[data-theme="aurora-dark"] .es-pane { fill-opacity: 0.5; stroke: var(--colors-text-primary); stroke-opacity: 0.18; }
+
+/* No see-through where the person asked for less of it: the pane turns nearly solid. */
+@media (prefers-reduced-transparency: reduce) {
+  .es-pane { fill-opacity: 0.92; }
+}
+
+/* ── C: arrival (designer, 16 December 2026, after Emil Kowalski's motion rules) ─────────────────────────────────
+   One entrance, about 0.6s, transform and opacity only. The object rises first; the glass, the hero, travels
+   furthest and settles onto it a beat later, sharpening as it lands; the ink line draws itself last, just before the
+   glass has settled. Ease-out throughout, never ease-in; the line uses ease-in-out, like a hand drawing. A panel's
+   picture is smaller and quicker. */
+.es-glass {
+  --ds-es-rise-object: 8px;    /* no token: how far the object rises */
+  --ds-es-rise-glass: 14px;    /* no token: how far the glass travels, the furthest */
+  --ds-es-drift-glass: 6px;    /* no token: the glass's sideways drift as it settles */
+  --ds-es-sharpen: 3px;        /* no token: the glass's blur before it lands (under 5px) */
+  --ds-es-object-time: 420ms;  /* no token: no motion scale in the token set */
+  --ds-es-glass-delay: 120ms;  /* no token: the glass arrives a beat after the object */
+  --ds-es-glass-time: 480ms;   /* no token: no motion scale */
+  --ds-es-ink-delay: 220ms;    /* no token: the line starts before the glass has landed */
+  --ds-es-ink-time: 420ms;     /* no token: no motion scale */
+  --ds-es-quiet-time: 200ms;   /* no token: the single fade when less motion is asked for */
+  --ds-es-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ds-es-ease-settle: cubic-bezier(0.32, 0.72, 0, 1);
+  --ds-es-ease-draw: cubic-bezier(0.77, 0, 0.175, 1);
+}
+.es-glass--panel {
+  --ds-es-rise-object: 4px;    /* no token: half the page distances */
+  --ds-es-rise-glass: 7px;     /* no token */
+  --ds-es-drift-glass: 3px;    /* no token */
+  --ds-es-sharpen: 2px;        /* no token */
+  --ds-es-object-time: 300ms;  /* no token: a panel's arrival is quicker */
+  --ds-es-glass-delay: 70ms;   /* no token */
+  --ds-es-glass-time: 340ms;   /* no token */
+  --ds-es-ink-delay: 140ms;    /* no token */
+  --ds-es-ink-time: 300ms;     /* no token */
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .es-layer--object { animation: es-object-in var(--ds-es-object-time) var(--ds-es-ease-out) both; }
+  .es-layer--glass { animation: es-glass-in var(--ds-es-glass-time) var(--ds-es-ease-settle) var(--ds-es-glass-delay) both; }
+  .es-layer--ink { animation: es-fade-in var(--ds-es-ink-time) var(--ds-es-ease-out) var(--ds-es-ink-delay) both; }
+  .es-ink--draw {
+    stroke-dasharray: 1 1.1;
+    animation: es-draw var(--ds-es-ink-time) var(--ds-es-ease-draw) var(--ds-es-ink-delay) both;
+  }
+  /* A drawn line shows from its first stroke; only dotted and dashed lines fade. */
+  .es-layer--ink:has(.es-ink--draw) { animation: none; }
+}
+
+/* Less motion asked for: the same arrival as one quiet fade, nothing travels or draws. */
+@media (prefers-reduced-motion: reduce) {
+  .es-layer--object, .es-layer--glass, .es-layer--ink { animation: es-fade-in var(--ds-es-quiet-time) var(--ds-es-ease-out) both; }
+}
+
+@keyframes es-object-in {
+  from { opacity: 0; transform: translateY(var(--ds-es-rise-object)) scale(0.95); }
+}
+@keyframes es-glass-in {
+  from { opacity: 0; transform: translate(var(--ds-es-drift-glass), var(--ds-es-rise-glass)) scale(0.94); filter: blur(var(--ds-es-sharpen)); }
+}
+@keyframes es-fade-in {
+  from { opacity: 0; }
+}
+@keyframes es-draw {
+  from { stroke-dashoffset: 1.05; }
+  to { stroke-dashoffset: 0; }
+}

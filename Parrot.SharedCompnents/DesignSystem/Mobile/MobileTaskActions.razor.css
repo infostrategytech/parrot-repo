@@ -1,0 +1,3 @@
+/* Only holds a menu that floats over the list, so it takes no room on the page: as an empty line it made the page
+   longer and pushed an empty state off-centre (designer, 16 December 2026). */
+.mobile-task-actions { position: absolute; }

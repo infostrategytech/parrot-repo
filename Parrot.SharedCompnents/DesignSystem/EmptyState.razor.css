@@ -11,6 +11,8 @@
 .empty-state {
   display: grid;
   justify-items: center;
+  /* Packed in the middle when a container makes it taller than its content (Inbox's list), never spread apart. */
+  align-content: center;
   gap: var(--spacing-sm);
   text-align: center;
   color: var(--colors-text-muted);
@@ -38,4 +40,37 @@
   --ds-empty-state-measure: 42ch;
 }
 
-.empty-state__action { margin-top: var(--spacing-sm); }
+/* One or two buttons side by side, lined up on the same middle whatever their icons. */
+.empty-state__action {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+}
+/* A screen that gives a button only sometimes (Notifications, while Unread is on) leaves the row empty otherwise; an
+   empty row would still take its margin and push the rest above the middle. */
+.empty-state__action:empty { display: none; }
+
+/* Under review (designer, 16 December 2026): the three directions' pictures. A picture needs more room under it
+   than a glyph; the character and the glass get a little more again. */
+.empty-state__art { display: grid; place-items: center; margin-bottom: var(--spacing-sm); }
+.empty-state--illustrated .empty-state__art { margin-bottom: var(--spacing-md); }
+
+/* Fill (designer, 16 December 2026): a whole-view empty state takes the free height below the header, measured by
+   empty-state-fill.js, and sits in the middle of it. Without the measurement it keeps its own height. */
+.empty-state--fill {
+  min-height: var(--es-fill, auto);
+  align-content: center;
+}
+
+/* Until it has its height it stays out of sight, so a page loaded fresh never shows it at the top and then moves it.
+   If the measuring never runs it appears anyway, a moment later, at its own height. */
+.empty-state--fill:not([data-es-measured]),
+.empty-state--fit:not([data-es-measured]) {
+  --ds-es-fill-wait: 1200ms; /* no token: how long to wait for the measurement before showing it anyway */
+  opacity: 0;
+  animation: es-fill-reveal var(--ds-es-fill-wait) step-end forwards;
+}
+@keyframes es-fill-reveal { to { opacity: 1; } }

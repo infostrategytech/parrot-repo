@@ -56,7 +56,7 @@
 @if (!AiAgentsState.IsLoaded && !AiAgentsState.LoadFailed)
 {
     <main class="agent-detail">
-        <LoadingState Glyph="IconName.RiRobot3Fill" Title="Opening your agent" Description="Loading its day and settings." />
+        <LoadingState Page Glyph="IconName.RiRobot3Fill" Title="Opening your agent" Description="Loading its day and settings." />
     </main>
 }
 else if (agent is null && AiAgentsState.LoadFailed)

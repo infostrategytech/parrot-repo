@@ -32,7 +32,7 @@
     }
     else if (_offered is null)
     {
-        <LoadingState Glyph="IconName.RiRobot3Fill" Title="Getting ready" Description="Checking where your business answers customers." />
+        <LoadingState Page Glyph="IconName.RiRobot3Fill" Title="Getting ready" Description="Checking where your business answers customers." />
     }
     else if (_offered.Count == 0)
     {
@@ -112,7 +112,7 @@
 }
 else if (!Agents.Loaded && !Agents.Failed && Agents.Available)
 {
-    <LoadingState Glyph="IconName.RiRobot3Fill" Title="Getting your workspace" />
+    <LoadingState Page Glyph="IconName.RiRobot3Fill" Title="Getting your workspace" />
 }
 else
 {

@@ -109,7 +109,11 @@
         <section class="wallet__panel" aria-labelledby="wallet-activity">
             <div class="wallet__panel-head">
                 <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="wallet-activity">Transactions</Typography>
-                <SegmentedControl TValue="string" Label="Show" Options="Filters" Value="_filter" ValueChanged="ShowAsync" Disabled="_refreshing" />
+                @* Nothing to sort yet: the views wait for the first payment or link (designer, 16 December 2026). *@
+                @if (!NoMoneyYet)
+                {
+                    <SegmentedControl TValue="string" Label="Show" Options="Filters" Value="_filter" ValueChanged="ShowAsync" Disabled="_refreshing" />
+                }
             </div>
 
             @if (_markResult is not null)
@@ -143,7 +147,7 @@
                 }
                 else
                 {
-                    <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiTimeFill" Title="No links waiting to be paid"
+                    <EmptyState Kind="EmptyStateKind.CaughtUp" Glyph="IconName.RiTimeFill" Title="No links waiting to be paid"
                                 Description="Checkout links your agents send show here until the customer pays." />
                 }
             }
@@ -153,7 +157,7 @@
             }
             else if (_entries is { Total: 0 })
             {
-                <EmptyState Size="EmptyStateSize.Panel" Glyph="IconName.RiBankCardFill" Title="@(_filter == "Debit" ? "No money out yet" : "No money has come in yet")"
+                <EmptyState Kind="EmptyStateKind.FirstUse" Glyph="IconName.RiBankCardFill" Title="@(_filter == "Debit" ? "No money out yet" : "No money has come in yet")"
                             Description="When a customer pays through a checkout link your agent sent, it shows here." />
             }
             else
@@ -285,6 +289,8 @@
 
     private Wallet? _wallet;
     private WalletEntries? _entries;
+    // Nothing in, nothing out and no link waiting, in the All view.
+    private bool NoMoneyYet => _filter.Length == 0 && _entries is { Total: 0 } && WaitingLinks().Count == 0;
     private IReadOnlyList<WalletEntry> _credits = [];
     private IReadOnlyList<UnconfirmedPayment> _links = [];
     private WalletEntry? _open;
