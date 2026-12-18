@@ -605,6 +605,123 @@ public class CustomerServiceTests
         Assert.Equal(manual.Id, Assert.Single(result.Links).Profile.Id);
     }
 
+    // ---- What a channel-limited teammate sees of a customer they can open ----
+
+    private Customer SeedWriter(params Guid[] connections)
+    {
+        Guid id = Guid.NewGuid();
+        Customer customer = new() { Id = id, WorkspaceId = Owner, Name = "Kemi", Stage = "Customer",
+            LastSeenAt = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc), LastSeenChannel = "instagram",
+            Identities = [.. connections.Select((c, n) => new CustomerIdentity { CustomerId = id, ConnectionId = c, Platform = n == 0 ? "whatsapp" : "instagram", Sender = $"sender-{n}" })] };
+        _repository.Seed(customer);
+        return customer;
+    }
+
+    [Fact]
+    public async Task GetAsync_CustomerAlsoOnAHiddenChannel_ShowsOnlyReachableIdentitiesAndNoLastSeen()
+    {
+        Customer customer = SeedWriter(ConnectionId, Guid.NewGuid());
+
+        CustomerDetailResponse result = await _service.GetAsync(Owner, customer.Id, CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Equal(ConnectionId, Assert.Single(result.Identities).ConnectionId);
+        Assert.Null(result.LastSeenAt);
+        Assert.Null(result.LastSeenChannel);
+    }
+
+    [Fact]
+    public async Task GetAsync_EveryOwnChannelReachable_ShowsLastSeen()
+    {
+        Customer customer = SeedWriter(ConnectionId);
+
+        CustomerDetailResponse result = await _service.GetAsync(Owner, customer.Id, CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Equal(customer.LastSeenAt, result.LastSeenAt);
+        Assert.Equal("instagram", result.LastSeenChannel);
+    }
+
+    [Fact]
+    public async Task GetAsync_Owner_SeesEveryIdentityAndLastSeen()
+    {
+        Customer customer = SeedWriter(ConnectionId, Guid.NewGuid());
+
+        CustomerDetailResponse result = await _service.GetAsync(Owner, customer.Id, CancellationToken.None);
+
+        Assert.Equal(2, result.Identities.Count);
+        Assert.Equal(customer.LastSeenAt, result.LastSeenAt);
+    }
+
+    [Fact]
+    public async Task ListAsync_CustomerAlsoOnAHiddenChannel_ShowsOnlyReachableIdentitiesAndNoLastSeen()
+    {
+        SeedWriter(ConnectionId, Guid.NewGuid());
+
+        CustomerPageResponse page = await _service.ListAsync(Owner, null, null, null, 0, 20, CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        CustomerListItemResponse row = Assert.Single(page.Items);
+        Assert.Equal(ConnectionId, Assert.Single(row.Identities).ConnectionId);
+        Assert.Null(row.LastSeenAt);
+    }
+
+    [Fact]
+    public async Task UpdateStageAsync_CustomerOutsideReach_ThrowsNotFoundAndChangesNothing()
+    {
+        Customer customer = SeedWriter(Guid.NewGuid());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.UpdateStageAsync(Owner, customer.Id, "Vip", CancellationToken.None, ReachOf(ConnectionId, "whatsapp")));
+
+        Assert.Equal("Customer", customer.Stage);
+    }
+
+    [Fact]
+    public async Task UpdateTagsAsync_CustomerOutsideReach_ThrowsNotFoundAndChangesNothing()
+    {
+        Customer customer = SeedWriter(Guid.NewGuid());
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.UpdateTagsAsync(Owner, customer.Id, ["VIP"], CancellationToken.None, ReachOf(ConnectionId, "whatsapp")));
+
+        Assert.Empty(customer.Tags);
+    }
+
+    [Fact]
+    public async Task UpdateStageAsync_CustomerAlsoOnAHiddenChannel_ReturnsOnlyReachableIdentities()
+    {
+        Customer customer = SeedWriter(ConnectionId, Guid.NewGuid());
+
+        CustomerDetailResponse result = await _service.UpdateStageAsync(Owner, customer.Id, "Vip", CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Single(result.Identities);
+        Assert.Null(result.LastSeenAt);
+    }
+
+    [Fact]
+    public async Task FindByIdentityAsync_ConnectionOutsideReach_AnswersLikeNoCustomer()
+    {
+        Guid hidden = Guid.NewGuid();
+        SeedWriter(hidden);
+
+        CustomerLinkLookupResponse result = await _service.FindByIdentityAsync(Owner, hidden, "sender-0", CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+        CustomerLinkLookupResponse unknown = await _service.FindByIdentityAsync(Owner, hidden, "nobody", CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Null(result.Profile);
+        Assert.Equal(unknown, result);
+    }
+
+    [Fact]
+    public async Task FindByIdentityAsync_LinkedProfileOnAHiddenChannel_IsLeftOut()
+    {
+        Customer primary = SeedWriter(ConnectionId);
+        Customer linked = SeedWriter(Guid.NewGuid());
+        _repository.SeedLink(new CustomerLink { Id = Guid.NewGuid(), WorkspaceId = Owner, PrimaryCustomerId = primary.Id, LinkedCustomerId = linked.Id, LinkedCustomer = linked });
+
+        CustomerLinkLookupResponse result = await _service.FindByIdentityAsync(Owner, ConnectionId, "sender-0", CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.NotNull(result.Profile);
+        Assert.Empty(result.Profile.Links);
+    }
+
     // ---- Activity log ----
 
     [Fact]

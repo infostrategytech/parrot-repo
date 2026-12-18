@@ -35,11 +35,12 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
             .Include(c => c.Identities)
             .Where(c => c.WorkspaceId == ownerUserId && !linkedIds.Contains(c.Id));
 
-        // Same rule as CustomerReach.Reaches, in SQL.
-        if (reach is not null)
+        // Same rules as CustomerReach, in SQL: what's searched, filtered and sorted on is only what the person may see.
+        bool everyone = reach is null;
+        List<Guid> reachable = everyone ? [] : [.. reach!.Connections];
+        if (!everyone)
         {
-            List<Guid> reachable = [.. reach.Connections];
-            List<string> channels = [.. reach.Channels];
+            List<string> channels = [.. reach!.Channels];
             query = query.Where(c => c.Identities.Any()
                 ? c.Identities.Any(i => reachable.Contains(i.ConnectionId))
                 : c.ChannelPlatform != null && channels.Contains(c.ChannelPlatform.Trim().ToLower()));
@@ -51,20 +52,22 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
             string pattern = $"%{escaped}%";
             query = query.Where(c =>
                 EF.Functions.ILike(c.Name, pattern, @"\") ||
-                c.Identities.Any(i =>
+                c.Identities.Any(i => (everyone || reachable.Contains(i.ConnectionId)) && (
                     EF.Functions.ILike(i.Sender, pattern, @"\") ||
-                    (i.Username != null && EF.Functions.ILike(i.Username, pattern, @"\"))));
+                    (i.Username != null && EF.Functions.ILike(i.Username, pattern, @"\")))));
         }
 
         if (!string.IsNullOrWhiteSpace(stage))
             query = query.Where(c => c.Stage == stage);
 
         if (!string.IsNullOrWhiteSpace(channel))
-            query = query.Where(c => c.Identities.Any(i => i.Platform == channel));
+            query = query.Where(c => c.Identities.Any(i => i.Platform == channel && (everyone || reachable.Contains(i.ConnectionId))));
 
         int total = await query.CountAsync(ct);
         List<Customer> items = await query
-            .OrderByDescending(c => c.LastSeenAt ?? c.CreatedAt)
+            .OrderByDescending(c => everyone || c.Identities.All(i => reachable.Contains(i.ConnectionId))
+                ? c.LastSeenAt ?? c.CreatedAt
+                : c.CreatedAt)
             .Skip(skip)
             .Take(take)
             .ToListAsync(ct);

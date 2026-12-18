@@ -67,6 +67,71 @@ public sealed class EfCustomerRepositoryPostgresTests : IAsyncLifetime
         Assert.Equal(2, total);
     }
 
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task ListAsync_LimitedTeammate_SearchAndChannelFilterIgnoreHiddenIdentities()
+    {
+        Guid mine = Guid.NewGuid();
+        Guid theirs = Guid.NewGuid();
+        Guid id = Guid.NewGuid();
+        await using (ApplicationDbContext db = new(_options!))
+        {
+            db.Customers.Add(new Customer
+            {
+                Id = id, WorkspaceId = "ws-1", Name = "Kemi",
+                Identities =
+                [
+                    new CustomerIdentity { ConnectionId = mine, Platform = "whatsapp", Sender = "2348012345678" },
+                    new CustomerIdentity { ConnectionId = theirs, Platform = "instagram", Sender = "ig_1", Username = "kemi.bakes" },
+                ],
+            });
+            await db.SaveChangesAsync();
+        }
+
+        EfCustomerRepository repository = new(new Contexts(_options!));
+        CustomerReach reach = new(new HashSet<Guid> { mine }, new HashSet<string> { "whatsapp" });
+
+        Assert.Equal(0, (await repository.ListAsync("ws-1", "kemi.bakes", null, null, 0, 20, reach, default)).Total);
+        Assert.Equal(0, (await repository.ListAsync("ws-1", null, null, "instagram", 0, 20, reach, default)).Total);
+        Assert.Equal(1, (await repository.ListAsync("ws-1", "8012345", null, "whatsapp", 0, 20, reach, default)).Total);
+        Assert.Equal(1, (await repository.ListAsync("ws-1", "kemi.bakes", null, "instagram", 0, 20, null, default)).Total);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task ListAsync_LimitedTeammate_ActivityOnAHiddenChannelDoesNotMoveACustomerUp()
+    {
+        Guid mine = Guid.NewGuid();
+        Guid theirs = Guid.NewGuid();
+        DateTime now = DateTime.UtcNow;
+        await using (ApplicationDbContext db = new(_options!))
+        {
+            db.Customers.AddRange(
+                new Customer
+                {
+                    WorkspaceId = "ws-1", Name = "Wrote elsewhere just now", CreatedAt = now.AddDays(-10), LastSeenAt = now,
+                    Identities =
+                    [
+                        new CustomerIdentity { ConnectionId = mine, Platform = "whatsapp", Sender = "a" },
+                        new CustomerIdentity { ConnectionId = theirs, Platform = "instagram", Sender = "b" },
+                    ],
+                },
+                new Customer
+                {
+                    WorkspaceId = "ws-1", Name = "Wrote here yesterday", CreatedAt = now.AddDays(-5), LastSeenAt = now.AddDays(-1),
+                    Identities = [new CustomerIdentity { ConnectionId = mine, Platform = "whatsapp", Sender = "c" }],
+                });
+            await db.SaveChangesAsync();
+        }
+
+        EfCustomerRepository repository = new(new Contexts(_options!));
+        CustomerReach reach = new(new HashSet<Guid> { mine }, new HashSet<string> { "whatsapp" });
+
+        (List<Customer> limited, _) = await repository.ListAsync("ws-1", null, null, null, 0, 20, reach, default);
+        (List<Customer> everyone, _) = await repository.ListAsync("ws-1", null, null, null, 0, 20, null, default);
+
+        Assert.Equal(["Wrote here yesterday", "Wrote elsewhere just now"], limited.Select(c => c.Name));
+        Assert.Equal(["Wrote elsewhere just now", "Wrote here yesterday"], everyone.Select(c => c.Name));
+    }
+
     private static Customer Manual(string name, string? platform) => new()
     {
         WorkspaceId = "ws-1", Name = name, ChannelPlatform = platform, ChannelIdentifier = "+2348012345678",

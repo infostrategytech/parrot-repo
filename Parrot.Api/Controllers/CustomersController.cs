@@ -60,8 +60,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromBody] UpdateStageRequest request,
         CancellationToken cancellationToken = default)
     {
-        await customers.GetAsync(Owner, id, cancellationToken, Reach);
-        CustomerDetailResponse response = await customers.UpdateStageAsync(Owner, id, request.Stage, cancellationToken);
+        CustomerDetailResponse response = await customers.UpdateStageAsync(Owner, id, request.Stage, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -72,8 +71,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromBody] UpdateTagsRequest request,
         CancellationToken cancellationToken = default)
     {
-        await customers.GetAsync(Owner, id, cancellationToken, Reach);
-        CustomerDetailResponse response = await customers.UpdateTagsAsync(Owner, id, request.Tags, cancellationToken);
+        CustomerDetailResponse response = await customers.UpdateTagsAsync(Owner, id, request.Tags, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -143,7 +141,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromQuery] string sender,
         CancellationToken cancellationToken = default)
     {
-        CustomerLinkLookupResponse response = await customers.FindByIdentityAsync(Owner, connectionId, sender, cancellationToken);
+        CustomerLinkLookupResponse response = await customers.FindByIdentityAsync(Owner, connectionId, sender, cancellationToken, Reach);
         return Ok(response);
     }
 

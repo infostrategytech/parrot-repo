@@ -17,4 +17,13 @@ public sealed record CustomerReach(IReadOnlySet<Guid> Connections, IReadOnlySet<
         customer.Identities.Count == 0
             ? customer.ChannelPlatform is { } platform && Channels.Contains(platform.Trim().ToLowerInvariant())
             : customer.Identities.Any(i => Connections.Contains(i.ConnectionId));
+
+    public bool Reaches(CustomerIdentity identity) => Connections.Contains(identity.ConnectionId);
+
+    /// <summary>
+    /// A customer's last-seen time covers their own channels, not linked profiles'. It is shown only when
+    /// every one of those channels is reachable, so it can't hint at activity elsewhere.
+    /// </summary>
+    public bool SeesLatestActivity(Customer customer) =>
+        customer.Identities.Where(i => i.CustomerId == customer.Id).All(Reaches);
 }
