@@ -37,7 +37,11 @@
 
     private bool _asking;
 
-    protected override void OnInitialized() => Host.BackRequested += BackRequested;
+    protected override void OnInitialized()
+    {
+        Host.BackRequested += BackRequested;
+        MobileNotificationOffer.MarkOffered();
+    }
 
     private async Task TurnOnAsync()
     {

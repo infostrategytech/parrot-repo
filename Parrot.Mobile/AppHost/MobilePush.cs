@@ -36,6 +36,15 @@ public interface IMobilePush
     void SetEnabled(bool on);
 }
 
+/// <summary>Whether this phone has been offered notifications (the page with the reasons) since it was installed, so
+/// the Overview offers them once to someone who signed in rather than signed up, and never again after "Not now".</summary>
+public static class MobileNotificationOffer
+{
+    private const string OfferedKey = "yara.notifications.offered";
+    public static bool Offered => Preferences.Default.Get(OfferedKey, false);
+    public static void MarkOffered() => Preferences.Default.Set(OfferedKey, true);
+}
+
 public sealed class UnavailableMobilePush : IMobilePush
 {
     public bool Available => false;
