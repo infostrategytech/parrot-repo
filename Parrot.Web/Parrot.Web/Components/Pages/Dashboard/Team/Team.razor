@@ -24,20 +24,18 @@
             </Message>
         </DataTable>
     }
+    else if ((_team is null || _catalog is null) && _error is null)
+    {
+        @* The whole section waits, so the loader sits in the middle of it; the card comes with the rows. *@
+        <LoadingState Page Glyph="IconName.RiTeamFill" Title="Getting your team" />
+    }
     else if (_team is null || _catalog is null)
     {
         <DataTable Label="Your team">
             <Message>
-                @if (_error is null)
-                {
-                    <LoadingState Glyph="IconName.RiTeamFill" Title="Getting your team" />
-                }
-                else
-                {
-                    <EmptyState Glyph="IconName.RiAlertFill" Title="Your team couldn't be loaded" Description="@_error">
-                        <Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
-                    </EmptyState>
-                }
+                <EmptyState Glyph="IconName.RiAlertFill" Title="Your team couldn't be loaded" Description="@_error">
+                    <Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+                </EmptyState>
             </Message>
         </DataTable>
     }

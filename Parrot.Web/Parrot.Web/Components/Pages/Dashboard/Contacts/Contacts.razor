@@ -49,9 +49,8 @@
 
     @if (_rows is null && _error is null)
     {
-        <DataTable Label="Customers">
-            <Message><LoadingState Glyph="IconName.RiContactsBook3Fill" Title="Getting your customers" /></Message>
-        </DataTable>
+        @* The whole page waits, so the loader sits in the middle of it, as on every other page; the card comes with the rows. *@
+        <LoadingState Page Glyph="IconName.RiContactsBook3Fill" Title="Getting your customers" />
     }
     else if (_rows is null)
     {

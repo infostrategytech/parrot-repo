@@ -63,9 +63,8 @@
     }
     else if (_tasks is null)
     {
-        <DataTable Label="Tasks">
-            <Message><LoadingState Glyph="IconName.RiClipboardFill" Title="Getting your tasks" /></Message>
-        </DataTable>
+        @* The whole page waits, so the loader sits in the middle of it, as on every other page; the card comes with the rows. *@
+        <LoadingState Page Glyph="IconName.RiClipboardFill" Title="Getting your tasks" />
     }
     else
     {
