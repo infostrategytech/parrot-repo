@@ -389,7 +389,7 @@ public class CustomerServiceTests
         Customer customer = new() { Id = id, WorkspaceId = Owner, Name = "Ada", Stage = "Customer",
             Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "whatsapp", Sender = "+234" }] };
         _repository.Seed(customer);
-        IReadOnlySet<Guid> allowed = new HashSet<Guid> { Guid.NewGuid() };
+        CustomerReach allowed = ReachOf(Guid.NewGuid());
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             _service.GetLinksAsync(Owner, id, CancellationToken.None, allowed));
@@ -409,7 +409,7 @@ public class CustomerServiceTests
         _repository.Seed(primary);
         _repository.Seed(linked);
         _repository.SeedLink(new CustomerLink { Id = Guid.NewGuid(), WorkspaceId = Owner, PrimaryCustomerId = primaryId, LinkedCustomerId = linkedId, LinkedCustomer = linked });
-        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+        CustomerReach allowed = ReachOf(myConnection);
 
         LinkedCustomerProfileResponse result = await _service.GetLinksAsync(Owner, primaryId, CancellationToken.None, allowed);
 
@@ -430,7 +430,7 @@ public class CustomerServiceTests
             Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "whatsapp", Sender = "+234" }] });
         _repository.Seed(new Customer { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
             Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "instagram", Sender = "ig_id" }] });
-        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+        CustomerReach allowed = ReachOf(myConnection);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             _service.LinkAsync(Owner, primaryId, linkedId, CancellationToken.None, allowed));
@@ -447,7 +447,7 @@ public class CustomerServiceTests
             Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "whatsapp", Sender = "+234" }] });
         _repository.Seed(new Customer { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
             Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "instagram", Sender = "ig_id" }] });
-        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+        CustomerReach allowed = ReachOf(myConnection);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             _service.LinkAsync(Owner, primaryId, linkedId, CancellationToken.None, allowed));
@@ -470,7 +470,7 @@ public class CustomerServiceTests
         _repository.Seed(primary);
         _repository.Seed(linked);
         _repository.SeedLink(new CustomerLink { Id = linkId, WorkspaceId = Owner, PrimaryCustomerId = primaryId, LinkedCustomerId = linkedId, LinkedCustomer = linked });
-        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+        CustomerReach allowed = ReachOf(myConnection);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             _service.UnlinkAsync(Owner, primaryId, linkId, CancellationToken.None, allowed));
@@ -491,10 +491,118 @@ public class CustomerServiceTests
         _repository.Seed(primary);
         _repository.Seed(linked);
         _repository.SeedLink(new CustomerLink { Id = linkId, WorkspaceId = Owner, PrimaryCustomerId = primaryId, LinkedCustomerId = linkedId, LinkedCustomer = linked });
-        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+        CustomerReach allowed = ReachOf(myConnection);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             _service.UnlinkAsync(Owner, primaryId, linkId, CancellationToken.None, allowed));
+    }
+
+    // ---- Customers added by hand (no messages yet) ----
+
+    private static CustomerReach ReachOf(Guid connection, params string[] channels) =>
+        new(new HashSet<Guid> { connection }, new HashSet<string>(channels));
+
+    private Customer SeedManual(string? platform, string workspace = Owner)
+    {
+        Customer customer = new() { Id = Guid.NewGuid(), WorkspaceId = workspace, Name = "Tolu", Stage = "Customer",
+            ChannelPlatform = platform, ChannelIdentifier = "+2348012345678" };
+        _repository.Seed(customer);
+        return customer;
+    }
+
+    [Theory]
+    [InlineData("whatsapp")]
+    [InlineData("WhatsApp")]
+    public async Task GetAsync_ManualCustomerOnTeammatesChannel_ReturnsIt(string platform)
+    {
+        Customer customer = SeedManual(platform);
+
+        CustomerDetailResponse result = await _service.GetAsync(Owner, customer.Id, CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Equal(customer.Id, result.Id);
+    }
+
+    [Theory]
+    [InlineData("instagram")]
+    [InlineData(null)]
+    public async Task GetAsync_ManualCustomerOutsideTeammatesChannels_LooksLikeARandomId(string? platform)
+    {
+        Customer customer = SeedManual(platform);
+        CustomerReach reach = ReachOf(ConnectionId, "whatsapp");
+
+        NotFoundException hidden = await Assert.ThrowsAsync<NotFoundException>(() => _service.GetAsync(Owner, customer.Id, CancellationToken.None, reach));
+        NotFoundException missing = await Assert.ThrowsAsync<NotFoundException>(() => _service.GetAsync(Owner, Guid.NewGuid(), CancellationToken.None, reach));
+
+        Assert.Equal(missing.Message, hidden.Message);
+    }
+
+    [Fact]
+    public async Task GetAsync_AnotherWorkspacesManualCustomer_LooksLikeARandomId()
+    {
+        Customer customer = SeedManual("whatsapp", workspace: "other");
+        CustomerReach reach = ReachOf(ConnectionId, "whatsapp");
+
+        NotFoundException hidden = await Assert.ThrowsAsync<NotFoundException>(() => _service.GetAsync(Owner, customer.Id, CancellationToken.None, reach));
+        NotFoundException missing = await Assert.ThrowsAsync<NotFoundException>(() => _service.GetAsync(Owner, Guid.NewGuid(), CancellationToken.None, reach));
+
+        Assert.Equal(missing.Message, hidden.Message);
+    }
+
+    [Fact]
+    public async Task GetAsync_ManualCustomerWhoHasSinceWrittenElsewhere_FollowsTheirMessagesNotTheAddedChannel()
+    {
+        Customer customer = SeedManual("whatsapp");
+        customer.Identities.Add(new CustomerIdentity { ConnectionId = Guid.NewGuid(), Platform = "instagram", Sender = "ig_id" });
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.GetAsync(Owner, customer.Id, CancellationToken.None, ReachOf(ConnectionId, "whatsapp")));
+    }
+
+    [Fact]
+    public async Task GetAsync_TeammateOnEveryChannel_SeesManualCustomerWithNoChannel()
+    {
+        Customer customer = SeedManual(null);
+
+        CustomerDetailResponse result = await _service.GetAsync(Owner, customer.Id, CancellationToken.None);
+
+        Assert.Equal(customer.Id, result.Id);
+    }
+
+    [Fact]
+    public async Task ListAsync_LimitedTeammate_SeesManualCustomersOnTheirChannelsOnly()
+    {
+        Customer whatsApp = SeedManual("whatsapp");
+        SeedManual("instagram");
+        SeedManual(null);
+
+        CustomerPageResponse page = await _service.ListAsync(Owner, null, null, null, 0, 20, CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Equal(whatsApp.Id, Assert.Single(page.Items).Id);
+    }
+
+    [Fact]
+    public async Task UpdateChannelIdentifierAsync_CustomerOutsideReach_ThrowsNotFoundAndChangesNothing()
+    {
+        Customer customer = SeedManual("instagram");
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _service.UpdateChannelIdentifierAsync(
+            Owner, customer.Id, "whatsapp", "+2348000000000", CancellationToken.None, ReachOf(ConnectionId, "whatsapp")));
+
+        Assert.Equal("instagram", customer.ChannelPlatform);
+        Assert.Equal("+2348012345678", customer.ChannelIdentifier);
+    }
+
+    [Fact]
+    public async Task LinkAsync_ManualCustomerOnTeammatesChannel_Links()
+    {
+        Customer manual = SeedManual("whatsapp");
+        Customer messaged = new() { Id = Guid.NewGuid(), WorkspaceId = Owner, Name = "Tolu WA", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = ConnectionId, Platform = "whatsapp", Sender = "+2348012345678" }] };
+        _repository.Seed(messaged);
+
+        LinkedCustomerProfileResponse result = await _service.LinkAsync(Owner, messaged.Id, manual.Id, CancellationToken.None, ReachOf(ConnectionId, "whatsapp"));
+
+        Assert.Equal(manual.Id, Assert.Single(result.Links).Profile.Id);
     }
 
     // ---- Activity log ----
@@ -688,9 +796,9 @@ public class CustomerServiceTests
         }
 
         public Task<(List<Customer> Items, int Total)> ListAsync(
-            string ownerUserId, string? search, string? stage, string? channel, int skip, int take, IReadOnlySet<Guid>? connections, CancellationToken ct)
+            string ownerUserId, string? search, string? stage, string? channel, int skip, int take, CustomerReach? reach, CancellationToken ct)
         {
-            List<Customer> results = [.. Store.Where(c => c.WorkspaceId == ownerUserId).Skip(skip).Take(take)];
+            List<Customer> results = [.. Store.Where(c => c.WorkspaceId == ownerUserId && (reach is null || reach.Reaches(c))).Skip(skip).Take(take)];
             return Task.FromResult((results, results.Count));
         }
 

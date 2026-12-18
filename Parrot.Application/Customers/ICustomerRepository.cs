@@ -28,7 +28,7 @@ public interface ICustomerRepository
         string? channel,
         int skip,
         int take,
-        IReadOnlySet<Guid>? connections,
+        CustomerReach? reach,
         CancellationToken ct);
 
     Task<Customer?> FindAsync(string ownerUserId, Guid id, CancellationToken ct);

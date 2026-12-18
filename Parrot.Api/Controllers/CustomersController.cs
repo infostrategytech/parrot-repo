@@ -18,8 +18,8 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     private string Owner => User.WorkspaceId()
         ?? throw new UnauthorizedException("Sign in to continue.");
 
-    // The connections a channel-limited team member reaches; null for everyone else.
-    private IReadOnlySet<Guid>? Reach => HttpContext.WorkspaceAccess().AllowedConnections;
+    // The customers a channel-limited team member reaches; null for everyone else.
+    private CustomerReach? Reach => CustomerReach.For(HttpContext.WorkspaceAccess());
 
     [HttpGet]
     public async Task<IActionResult> List(
@@ -84,7 +84,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         CancellationToken cancellationToken = default)
     {
         CustomerDetailResponse response = await customers.UpdateChannelIdentifierAsync(
-            Owner, id, request.ChannelPlatform, request.ChannelIdentifier, cancellationToken);
+            Owner, id, request.ChannelPlatform, request.ChannelIdentifier, cancellationToken, Reach);
         return Ok(response);
     }
 

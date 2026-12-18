@@ -21,7 +21,7 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
         string? channel,
         int skip,
         int take,
-        IReadOnlySet<Guid>? connections,
+        CustomerReach? reach,
         CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
@@ -35,11 +35,14 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
             .Include(c => c.Identities)
             .Where(c => c.WorkspaceId == ownerUserId && !linkedIds.Contains(c.Id));
 
-        // A team member limited to some channels sees the customers who wrote on them.
-        if (connections is not null)
+        // Same rule as CustomerReach.Reaches, in SQL.
+        if (reach is not null)
         {
-            List<Guid> reachable = [.. connections];
-            query = query.Where(c => c.Identities.Any(i => reachable.Contains(i.ConnectionId)));
+            List<Guid> reachable = [.. reach.Connections];
+            List<string> channels = [.. reach.Channels];
+            query = query.Where(c => c.Identities.Any()
+                ? c.Identities.Any(i => reachable.Contains(i.ConnectionId))
+                : c.ChannelPlatform != null && channels.Contains(c.ChannelPlatform.Trim().ToLower()));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
