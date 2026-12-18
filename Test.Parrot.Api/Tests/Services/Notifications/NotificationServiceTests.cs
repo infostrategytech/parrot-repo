@@ -254,6 +254,46 @@ public class NotificationServiceTests
             return Task.CompletedTask;
         }
     }
+
+    [Fact]
+    public async Task A_test_push_goes_to_my_phones_only_and_leaves_the_bell_alone()
+    {
+        Phone("u1", "tok-a");
+        Phone("u1", "tok-b");
+        Phone("u2", "tok-c");
+
+        PushTestResult result = await Service().TestPushAsync("u1", Ws);
+
+        Assert.Equal(("sent", null, 2, 0), (result.Status, result.Reason, result.Phones, result.Gone));
+        (IReadOnlyList<string> tokens, PushPayload payload) = Assert.Single(push.Sent);
+        Assert.Equal(["tok-a", "tok-b"], tokens.Order());
+        Assert.Equal(NotificationService.TestHeadline, payload.Title);
+        Assert.Equal(PushChannel.NeedsYou, payload.Channel);
+        Assert.Empty(store.Items);
+        Assert.Empty(live.Calls);
+    }
+
+    [Fact]
+    public async Task A_test_push_says_why_it_was_not_sent()
+    {
+        push.On = false;
+        Assert.Equal(("skipped", "no_firebase_key"), Outcome(await Service().TestPushAsync("u1", Ws)));
+
+        push.On = true;
+        Assert.Equal(("skipped", "no_phones"), Outcome(await Service().TestPushAsync("u1", Ws)));
+
+        Phone("u1", "tok-a");
+        push.Fail = true;
+        Assert.Equal(("failed", "firebase_error"), Outcome(await Service().TestPushAsync("u1", Ws)));
+
+        push.Fail = false;
+        push.Dead.Add("tok-a");
+        PushTestResult gone = await Service().TestPushAsync("u1", Ws);
+        Assert.Equal(("failed", "phones_gone", 1), (gone.Status, gone.Reason, gone.Gone));
+        Assert.Equal(("skipped", "no_phones"), Outcome(await Service().TestPushAsync("u1", Ws)));
+
+        static (string, string?) Outcome(PushTestResult r) => (r.Status, r.Reason);
+    }
 }
 
 /// <summary>The bell kept in memory, as EfNotificationRepository keeps it in the database.</summary>
