@@ -32,6 +32,9 @@ public sealed class CustomerClient(HttpClient http, AuthState auth)
     public Task<CustomerDetailDto> UpdateChannelIdentifierAsync(Guid id, string? channelPlatform, string? channelIdentifier, CancellationToken ct) =>
         RequestAsync<CustomerDetailDto>(HttpMethod.Put, $"api/customers/{id}/channel", new UpdateChannelIdentifierDto(channelPlatform, channelIdentifier), ct);
 
+    public Task<CheckImportDuplicatesResultDto> CheckImportDuplicatesAsync(List<string> phones, List<string> emails, CancellationToken ct) =>
+        RequestAsync<CheckImportDuplicatesResultDto>(HttpMethod.Post, "api/customers/import-duplicates", new CheckImportDuplicatesDto(phones, emails), ct);
+
     private static readonly JsonSerializerOptions WriteOptions = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,

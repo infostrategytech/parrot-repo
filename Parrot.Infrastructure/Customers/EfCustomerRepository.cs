@@ -21,7 +21,7 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
         string? channel,
         int skip,
         int take,
-        IReadOnlySet<Guid>? connections,
+        CustomerReach? reach,
         CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
@@ -35,11 +35,15 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
             .Include(c => c.Identities)
             .Where(c => c.WorkspaceId == ownerUserId && !linkedIds.Contains(c.Id));
 
-        // A team member limited to some channels sees the customers who wrote on them.
-        if (connections is not null)
+        // Same rules as CustomerReach, in SQL: what's searched, filtered and sorted on is only what the person may see.
+        bool everyone = reach is null;
+        List<Guid> reachable = everyone ? [] : [.. reach!.Connections];
+        if (!everyone)
         {
-            List<Guid> reachable = [.. connections];
-            query = query.Where(c => c.Identities.Any(i => reachable.Contains(i.ConnectionId)));
+            List<string> channels = [.. reach!.Channels];
+            query = query.Where(c => c.Identities.Any()
+                ? c.Identities.Any(i => reachable.Contains(i.ConnectionId))
+                : c.ChannelPlatform != null && channels.Contains(c.ChannelPlatform.Trim().ToLower()));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -48,20 +52,22 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
             string pattern = $"%{escaped}%";
             query = query.Where(c =>
                 EF.Functions.ILike(c.Name, pattern, @"\") ||
-                c.Identities.Any(i =>
+                c.Identities.Any(i => (everyone || reachable.Contains(i.ConnectionId)) && (
                     EF.Functions.ILike(i.Sender, pattern, @"\") ||
-                    (i.Username != null && EF.Functions.ILike(i.Username, pattern, @"\"))));
+                    (i.Username != null && EF.Functions.ILike(i.Username, pattern, @"\")))));
         }
 
         if (!string.IsNullOrWhiteSpace(stage))
             query = query.Where(c => c.Stage == stage);
 
         if (!string.IsNullOrWhiteSpace(channel))
-            query = query.Where(c => c.Identities.Any(i => i.Platform == channel));
+            query = query.Where(c => c.Identities.Any(i => i.Platform == channel && (everyone || reachable.Contains(i.ConnectionId))));
 
         int total = await query.CountAsync(ct);
         List<Customer> items = await query
-            .OrderByDescending(c => c.LastSeenAt ?? c.CreatedAt)
+            .OrderByDescending(c => everyone || c.Identities.All(i => reachable.Contains(i.ConnectionId))
+                ? c.LastSeenAt ?? c.CreatedAt
+                : c.CreatedAt)
             .Skip(skip)
             .Take(take)
             .ToListAsync(ct);
@@ -380,6 +386,56 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
             primary.Identities.AddRange(links
                 .Where(l => l.PrimaryCustomerId == primary.Id)
                 .SelectMany(l => l.LinkedCustomer.Identities));
+    }
+
+    public async Task<(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails)> FindMatchingContactsAsync(
+        string ownerUserId,
+        IReadOnlyList<string> phones,
+        IReadOnlyList<string> emails,
+        CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+
+        HashSet<string> matchedPhones = [];
+        HashSet<string> matchedEmails = [];
+
+        if (phones.Count > 0)
+        {
+            List<string> phoneList = [.. phones];
+
+            // Customer.Phone stores "+2348035551234"; strip "+" for comparison.
+            List<string> fromPhone = await db.Customers
+                .Where(c => c.WorkspaceId == ownerUserId && c.Phone != null &&
+                            phoneList.Contains(c.Phone.Replace("+", "")))
+                .Select(c => c.Phone!.Replace("+", ""))
+                .ToListAsync(ct);
+
+            // CustomerIdentity.Sender for WhatsApp is also the normalized number.
+            List<string> fromIdentity = await db.CustomerIdentities
+                .Where(i => i.Customer.WorkspaceId == ownerUserId &&
+                            i.Platform == "whatsapp" &&
+                            phoneList.Contains(i.Sender.Replace("+", "")))
+                .Select(i => i.Sender.Replace("+", ""))
+                .ToListAsync(ct);
+
+            foreach (string p in fromPhone) matchedPhones.Add(p);
+            foreach (string p in fromIdentity) matchedPhones.Add(p);
+        }
+
+        if (emails.Count > 0)
+        {
+            List<string> emailList = [.. emails.Select(e => e.ToLowerInvariant())];
+
+            List<string> found = await db.Customers
+                .Where(c => c.WorkspaceId == ownerUserId && c.Email != null &&
+                            emailList.Contains(c.Email.ToLower()))
+                .Select(c => c.Email!.ToLower())
+                .ToListAsync(ct);
+
+            foreach (string e in found) matchedEmails.Add(e);
+        }
+
+        return (matchedPhones, matchedEmails);
     }
 
     private static bool IsIdentityConflict(DbUpdateException ex) =>

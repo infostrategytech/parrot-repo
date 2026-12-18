@@ -39,23 +39,29 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         int skip,
         int take,
         CancellationToken ct,
-        IReadOnlySet<Guid>? connections = null)
+        CustomerReach? reach = null)
     {
-        (List<Customer> items, int total) = await repository.ListAsync(ownerUserId, search, stage, channel, skip, take, connections, ct);
-        return new CustomerPageResponse([.. items.Select(ToListItem)], total);
+        (List<Customer> items, int total) = await repository.ListAsync(ownerUserId, search, stage, channel, skip, take, reach, ct);
+        return new CustomerPageResponse([.. items.Select(c => ToListItem(c, reach))], total);
     }
 
-    /// <param name="connections">
-    /// For a team member limited to some channels: a customer who has written on
-    /// none of these is not found. Null is every connection.
+    /// <param name="reach">
+    /// For a team member limited to some channels: a customer outside it is not found. Null is every channel.
     /// </param>
-    public async Task<CustomerDetailResponse> GetAsync(string ownerUserId, Guid id, CancellationToken ct, IReadOnlySet<Guid>? connections = null)
+    public async Task<CustomerDetailResponse> GetAsync(string ownerUserId, Guid id, CancellationToken ct, CustomerReach? reach = null) =>
+        ToDetail(await FindReachableAsync(ownerUserId, id, reach, ct), reach);
+
+    // Outside the caller's reach looks exactly like missing.
+    private async Task<Customer> FindReachableAsync(string ownerUserId, Guid id, CustomerReach? reach, CancellationToken ct)
     {
         Customer? customer = await repository.FindAsync(ownerUserId, id, ct);
-        if (customer is null || connections is not null && !customer.Identities.Any(i => connections.Contains(i.ConnectionId)))
+        if (customer is null || reach is not null && !reach.Reaches(customer))
             throw new NotFoundException("Customer not found.");
-        return ToDetail(customer);
+        return customer;
     }
+
+    // The same as the largest import the apps allow.
+    private const int MaxImportCheck = 1000;
 
     private static readonly string[] ValidStages = ["New Lead", "Interested", "Customer", "Vip"];
     public static readonly string[] ValidTags = ["Business", "Consumer", "New client", "Returning client", "VIP", "VVIP"];
@@ -73,12 +79,27 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
 
         if (errors.Count > 0) throw new ValidationException(errors);
 
+        string? phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim();
+        string? email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
+
+        List<string> checkPhones = phone is not null ? [phone.Replace("+", "")] : [];
+        List<string> checkEmails = email is not null ? [email.ToLowerInvariant()] : [];
+        if (checkPhones.Count > 0 || checkEmails.Count > 0)
+        {
+            (IReadOnlySet<string> matchedPhones, IReadOnlySet<string> matchedEmails) =
+                await repository.FindMatchingContactsAsync(ownerUserId, checkPhones, checkEmails, ct);
+            if (matchedPhones.Count > 0)
+                throw new ConflictException("A customer with this phone number is already in your list.");
+            if (matchedEmails.Count > 0)
+                throw new ConflictException("A customer with this email is already in your list.");
+        }
+
         Customer customer = new()
         {
             WorkspaceId = ownerUserId,
             Name = request.Name.Trim(),
-            Email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim(),
-            Phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim(),
+            Email = email,
+            Phone = phone,
             ChannelPlatform = string.IsNullOrWhiteSpace(request.ChannelPlatform) ? null : request.ChannelPlatform.Trim(),
             ChannelIdentifier = string.IsNullOrWhiteSpace(request.ChannelIdentifier) ? null : request.ChannelIdentifier.Trim(),
             Stage = stage,
@@ -90,24 +111,42 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         return ToDetail(customer);
     }
 
+    public async Task<CheckImportDuplicatesResponse> CheckImportDuplicatesAsync(
+        string ownerUserId, CheckImportDuplicatesRequest request, CancellationToken ct)
+    {
+        List<string> phones = [.. (request.Phones ?? []).Select(p => p.Replace("+", "").Trim()).Where(p => p.Length > 0).Distinct()];
+        List<string> emails = [.. (request.Emails ?? []).Select(e => e.ToLowerInvariant().Trim()).Where(e => e.Length > 0).Distinct()];
+        if (phones.Count > MaxImportCheck || emails.Count > MaxImportCheck)
+            throw new ValidationException($"Check up to {MaxImportCheck:N0} phone numbers and {MaxImportCheck:N0} emails at a time.");
+
+        if (phones.Count == 0 && emails.Count == 0)
+            return new CheckImportDuplicatesResponse(new HashSet<string>(), new HashSet<string>());
+
+        (IReadOnlySet<string> matchedPhones, IReadOnlySet<string> matchedEmails) =
+            await repository.FindMatchingContactsAsync(ownerUserId, phones, emails, ct);
+        return new CheckImportDuplicatesResponse(matchedPhones, matchedEmails);
+    }
+
     public async Task<CustomerDetailResponse> UpdateStageAsync(
-        string ownerUserId, Guid id, string stage, CancellationToken ct)
+        string ownerUserId, Guid id, string stage, CancellationToken ct, CustomerReach? reach = null)
     {
         if (!ValidStages.Contains(stage)) throw new ValidationException("Stage is not valid.");
+        if (reach is not null) await FindReachableAsync(ownerUserId, id, reach, ct);
         Customer? customer = await repository.UpdateStageAsync(ownerUserId, id, stage, ct);
         if (customer is null) throw new NotFoundException("Customer not found.");
-        return ToDetail(customer);
+        return ToDetail(customer, reach);
     }
 
     public async Task<CustomerDetailResponse> UpdateTagsAsync(
-        string ownerUserId, Guid id, List<string> tags, CancellationToken ct)
+        string ownerUserId, Guid id, List<string> tags, CancellationToken ct, CustomerReach? reach = null)
     {
         List<string> errors = [];
         List<string> normalized = NormalizeTags(tags, errors);
         if (errors.Count > 0) throw new ValidationException(errors);
+        if (reach is not null) await FindReachableAsync(ownerUserId, id, reach, ct);
         Customer? customer = await repository.UpdateTagsAsync(ownerUserId, id, normalized, ct);
         if (customer is null) throw new NotFoundException("Customer not found.");
-        return ToDetail(customer);
+        return ToDetail(customer, reach);
     }
 
     // Deduplicates case-insensitively, normalises to canonical casing, and
@@ -123,80 +162,120 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         return [.. deduped.Select(t => ValidTags.First(v => v.Equals(t, StringComparison.OrdinalIgnoreCase)))];
     }
 
-    private static CustomerListItemResponse ToListItem(Customer c) => new(
-        c.Id, c.Name, c.Stage, c.Tags,
-        [.. c.Identities.Select(ToIdentityResponse)],
-        c.LastSeenAt, c.LastSeenChannel, c.CreatedAt);
-
-    public async Task<CustomerDetailResponse> UpdateChannelIdentifierAsync(
-        string ownerUserId, Guid id, string? channelPlatform, string? channelIdentifier, CancellationToken ct)
+    private static CustomerListItemResponse ToListItem(Customer c, CustomerReach? reach)
     {
-        Customer? customer = await repository.UpdateChannelIdentifierAsync(ownerUserId, id, channelPlatform, channelIdentifier, ct);
-        if (customer is null) throw new NotFoundException("Customer not found.");
-        return ToDetail(customer);
+        bool seesActivity = reach is null || reach.SeesLatestActivity(c);
+        return new(c.Id, c.Name, c.Stage, c.Tags, VisibleIdentities(c, reach),
+            seesActivity ? c.LastSeenAt : null, seesActivity ? c.LastSeenChannel : null, c.CreatedAt);
     }
 
-    private static CustomerDetailResponse ToDetail(Customer c) => new(
-        c.Id, c.Name, c.Email, c.Stage, c.Tags,
-        [.. c.Identities.Select(ToIdentityResponse)],
-        c.LastSeenAt, c.LastSeenChannel, c.CreatedAt,
-        c.Phone, c.ChannelPlatform, c.ChannelIdentifier);
+    public async Task<CustomerDetailResponse> UpdateChannelIdentifierAsync(
+        string ownerUserId, Guid id, string? channelPlatform, string? channelIdentifier, CancellationToken ct, CustomerReach? reach = null)
+    {
+        // The platform decides who sees a customer who hasn't written yet, so it is checked before it changes.
+        if (reach is not null) await FindReachableAsync(ownerUserId, id, reach, ct);
+        Customer? customer = await repository.UpdateChannelIdentifierAsync(ownerUserId, id, channelPlatform, channelIdentifier, ct);
+        if (customer is null) throw new NotFoundException("Customer not found.");
+        return ToDetail(customer, reach);
+    }
+
+    // A channel-limited person sees only the identities and activity on their channels.
+    private static CustomerDetailResponse ToDetail(Customer c, CustomerReach? reach = null)
+    {
+        bool seesActivity = reach is null || reach.SeesLatestActivity(c);
+        return new(c.Id, c.Name, c.Email, c.Stage, c.Tags, VisibleIdentities(c, reach),
+            seesActivity ? c.LastSeenAt : null, seesActivity ? c.LastSeenChannel : null, c.CreatedAt,
+            c.Phone, c.ChannelPlatform, c.ChannelIdentifier);
+    }
+
+    private static List<CustomerIdentityResponse> VisibleIdentities(Customer c, CustomerReach? reach) =>
+        [.. c.Identities.Where(i => reach is null || reach.Reaches(i)).Select(ToIdentityResponse)];
 
     // ── Profile links ────────────────────────────────────────────────────
 
-    public async Task<LinkedCustomerProfileResponse> GetLinksAsync(string ownerUserId, Guid id, CancellationToken ct)
+    public async Task<LinkedCustomerProfileResponse> GetLinksAsync(
+        string ownerUserId, Guid id, CancellationToken ct, CustomerReach? reach = null)
     {
         (Customer Primary, List<CustomerLink> Links)? result = await repository.GetLinksAsync(ownerUserId, id, ct);
-        if (result is null) throw new NotFoundException("Customer not found.");
-        return ToLinkedProfile(result.Value.Primary, result.Value.Links);
+        if (result is null || reach is not null && !reach.Reaches(result.Value.Primary))
+            throw new NotFoundException("Customer not found.");
+        List<CustomerLink> links = reach is null
+            ? result.Value.Links
+            : [.. result.Value.Links.Where(l => reach.Reaches(l.LinkedCustomer))];
+        return ToLinkedProfile(result.Value.Primary, links, reach);
     }
 
-    public async Task<CustomerLinkLookupResponse> FindByIdentityAsync(string ownerUserId, Guid connectionId, string sender, CancellationToken ct)
+    public async Task<CustomerLinkLookupResponse> FindByIdentityAsync(
+        string ownerUserId, Guid connectionId, string sender, CancellationToken ct, CustomerReach? reach = null)
     {
+        // A conversation on a connection outside reach answers like one with no customer yet.
+        if (reach is not null && !reach.Connections.Contains(connectionId)) return new CustomerLinkLookupResponse(null);
         (Customer Primary, List<CustomerLink> Links)? result = await repository.FindByIdentityAsync(ownerUserId, connectionId, sender, ct);
-        return new CustomerLinkLookupResponse(result is null ? null : ToLinkedProfile(result.Value.Primary, result.Value.Links));
+        if (result is null) return new CustomerLinkLookupResponse(null);
+        List<CustomerLink> links = reach is null
+            ? result.Value.Links
+            : [.. result.Value.Links.Where(l => reach.Reaches(l.LinkedCustomer))];
+        return new CustomerLinkLookupResponse(ToLinkedProfile(result.Value.Primary, links, reach));
     }
 
-    public async Task<LinkedCustomerProfileResponse> LinkAsync(string ownerUserId, Guid primaryId, Guid linkedId, CancellationToken ct)
+    public async Task<LinkedCustomerProfileResponse> LinkAsync(
+        string ownerUserId, Guid primaryId, Guid linkedId, CancellationToken ct, CustomerReach? reach = null)
     {
         if (primaryId == linkedId) throw new ValidationException("A customer cannot be linked to itself.");
+
+        if (reach is not null)
+        {
+            await FindReachableAsync(ownerUserId, primaryId, reach, ct);
+            await FindReachableAsync(ownerUserId, linkedId, reach, ct);
+        }
+
         (Customer Primary, List<CustomerLink> Links) result = await repository.LinkAsync(ownerUserId, primaryId, linkedId, ct);
         if (result.Links.FirstOrDefault(l => l.LinkedCustomerId == linkedId)?.LinkedCustomer is { } linked)
         {
             await AuditAsync(ownerUserId, AuditActions.CustomersMerged, $"{linked.Name} into {result.Primary.Name}", ct);
         }
 
-        return ToLinkedProfile(result.Primary, result.Links);
+        return ToLinkedProfile(result.Primary, result.Links, reach);
     }
 
-    public async Task<LinkedCustomerProfileResponse> UnlinkAsync(string ownerUserId, Guid primaryId, Guid linkId, CancellationToken ct)
+    public async Task<LinkedCustomerProfileResponse> UnlinkAsync(
+        string ownerUserId, Guid primaryId, Guid linkId, CancellationToken ct, CustomerReach? reach = null)
     {
-        // Who is being separated, named before the link goes.
+        // Loaded for the reach check and to name who is separated before the link goes.
         string? separated = null;
-        if (audit is not null && await repository.GetLinksAsync(ownerUserId, primaryId, ct) is { } before)
+        (Customer Primary, List<CustomerLink> Links)? before = reach is not null || audit is not null
+            ? await repository.GetLinksAsync(ownerUserId, primaryId, ct)
+            : null;
+
+        if (reach is not null)
         {
-            separated = before.Links.FirstOrDefault(l => l.Id == linkId)?.LinkedCustomer?.Name;
+            if (!before.HasValue || !reach.Reaches(before.Value.Primary))
+                throw new NotFoundException("Customer not found.");
+            CustomerLink? targetLink = before.Value.Links.FirstOrDefault(l => l.Id == linkId);
+            if (targetLink is not null && !reach.Reaches(targetLink.LinkedCustomer))
+                throw new NotFoundException("Customer not found.");
         }
+
+        if (audit is not null && before.HasValue)
+            separated = before.Value.Links.FirstOrDefault(l => l.Id == linkId)?.LinkedCustomer?.Name;
 
         (Customer Primary, List<CustomerLink> Links) result = await repository.UnlinkAsync(ownerUserId, primaryId, linkId, ct);
         if (separated is not null)
-        {
             await AuditAsync(ownerUserId, AuditActions.CustomersSeparated, $"{separated} from {result.Primary.Name}", ct);
-        }
 
-        return ToLinkedProfile(result.Primary, result.Links);
+        return ToLinkedProfile(result.Primary, result.Links, reach);
     }
 
     // By whoever is signed in, in the workspace the customers belong to (what callers pass as ownerUserId).
     private Task AuditAsync(string workspaceId, string action, string subject, CancellationToken ct) =>
         audit?.RecordWorkspaceChangeAsync(workspaceId, action, subject, ct: ct) ?? Task.CompletedTask;
 
-    private static LinkedCustomerProfileResponse ToLinkedProfile(Customer primary, List<CustomerLink> links)
+    private static LinkedCustomerProfileResponse ToLinkedProfile(Customer primary, List<CustomerLink> links, CustomerReach? reach)
     {
         // The primary's Identities already include the linked customers' identities (merged by the repository).
-        CustomerDetailResponse primaryDetail = ToDetail(primary);
+        CustomerDetailResponse primaryDetail = ToDetail(primary, reach);
         List<CustomerLinkResponse> linkResponses = [.. links.Select(l =>
-            new CustomerLinkResponse(l.Id, ToDetail(l.LinkedCustomer), l.LinkedAt))];
+            new CustomerLinkResponse(l.Id, ToDetail(l.LinkedCustomer, reach), l.LinkedAt))];
         return new LinkedCustomerProfileResponse(primaryDetail, linkResponses);
     }
 

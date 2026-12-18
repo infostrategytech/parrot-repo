@@ -52,3 +52,7 @@ public sealed record UpdateStageDto(string Stage);
 public sealed record UpdateTagsDto(List<string> Tags);
 
 public sealed record UpdateChannelIdentifierDto(string? ChannelPlatform, string? ChannelIdentifier);
+
+public sealed record CheckImportDuplicatesDto(List<string> Phones, List<string> Emails);
+
+public sealed record CheckImportDuplicatesResultDto(List<string>? MatchedPhones, List<string>? MatchedEmails);

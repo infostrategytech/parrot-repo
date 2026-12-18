@@ -201,7 +201,8 @@
     // being corrected doesn't jump away mid-edit.
     private HashSet<int> _lookIds = [];
     private int? _editing;
-    private IReadOnlySet<string> _known = new HashSet<string>();
+    private IReadOnlySet<string> _knownPhones = new HashSet<string>();
+    private IReadOnlySet<string> _knownEmails = new HashSet<string>();
     private List<ImportDraft> _queue = [];
     private int _done, _added;
     private List<(ImportDraft Draft, string Why)> _failed = [];
@@ -227,6 +228,8 @@
         _problems = [];
         _lookIds = [];
         _editing = null;
+        _knownPhones = new HashSet<string>();
+        _knownEmails = new HashSet<string>();
         _queue = [];
         _failed = [];
         _done = _added = 0;
@@ -379,7 +382,7 @@
 
     private async Task ReviewAsync(IReadOnlyList<ImportEntry> entries)
     {
-        _known = await KnownPhonesAsync();
+        (_knownPhones, _knownEmails) = await CheckDuplicatesAsync(entries);
         _drafts = entries.Select((entry, index) => new ImportDraft(index + 1, entry)).ToList();
         _editing = null;
         _showAllReady = false;
@@ -387,26 +390,36 @@
         _stage = Stage.Review;
     }
 
-    // The numbers of customers already in the list (digits only), so a row for one of them isn't added twice.
-    // Read page by page, up to 2,000; a whole-list import in the API would check this itself.
-    private async Task<IReadOnlySet<string>> KnownPhonesAsync()
+    private async Task<(IReadOnlySet<string> Phones, IReadOnlySet<string> Emails)> CheckDuplicatesAsync(IReadOnlyList<ImportEntry> entries)
     {
-        var known = new HashSet<string>();
-        for (var skip = 0; skip < 2000; skip += 100)
+        var phones = entries
+            .Select(e => CustomerImport.Phone(e.Phone ?? "").Number)
+            .Where(n => n is not null)
+            .Select(n => n!.TrimStart('+'))
+            .Distinct().ToList();
+        var emails = entries
+            .Select(e => e.Email?.Trim().ToLowerInvariant())
+            .Where(e => !string.IsNullOrEmpty(e) && CustomerImport.IsEmail(e!))
+            .Distinct().ToList();
+        if (phones.Count == 0 && emails.Count == 0)
+            return (new HashSet<string>(), new HashSet<string>());
+        try
         {
-            var page = await CustomerClient.ListAsync(null, null, null, skip, 100, CancellationToken.None);
-            foreach (var identity in page.Items.SelectMany(item => item.Identities).Where(identity => identity.Platform == "whatsapp"))
-                known.Add(identity.Sender.TrimStart('+'));
-            if (skip + 100 >= page.Total) break;
+            var result = await CustomerClient.CheckImportDuplicatesAsync(phones, emails!, CancellationToken.None);
+            return (new HashSet<string>(result.MatchedPhones ?? []), new HashSet<string>(result.MatchedEmails ?? []));
         }
-        return known;
+        catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException)
+        {
+            // The check is advisory: if it fails, return empty sets and let save-time backend dedup catch it.
+            return (new HashSet<string>(), new HashSet<string>());
+        }
     }
 
     // ── Reviewing ──
 
     private void Recheck(bool regroup = false)
     {
-        _problems = ImportReview.Problems(_drafts, _known);
+        _problems = ImportReview.Problems(_drafts, _knownPhones, _knownEmails);
         if (regroup) _lookIds = [.. _drafts.Where(draft => ProblemsOf(draft).Count > 0).Select(draft => draft.Id)];
     }
 
@@ -546,10 +559,12 @@
                 addedNow++;
             }
             catch (ApiException exception) { _failed.Add((draft, exception.UserMessage)); }
+            catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Conflict)
+            { _failed.Add((draft, "These details may already belong to a customer. Check Customers.")); }
+            catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+            { _failed.Add((draft, error.Message)); }
             catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
-            {
-                _failed.Add((draft, "Couldn't reach the server"));
-            }
+            { _failed.Add((draft, "Couldn't reach the server. Try again.")); }
             _done++;
             StateHasChanged();
         }

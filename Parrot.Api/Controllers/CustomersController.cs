@@ -18,8 +18,8 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     private string Owner => User.WorkspaceId()
         ?? throw new UnauthorizedException("Sign in to continue.");
 
-    // The connections a channel-limited team member reaches; null for everyone else.
-    private IReadOnlySet<Guid>? Reach => HttpContext.WorkspaceAccess().AllowedConnections;
+    // The customers a channel-limited team member reaches; null for everyone else.
+    private CustomerReach? Reach => CustomerReach.For(HttpContext.WorkspaceAccess());
 
     [HttpGet]
     public async Task<IActionResult> List(
@@ -60,8 +60,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromBody] UpdateStageRequest request,
         CancellationToken cancellationToken = default)
     {
-        await customers.GetAsync(Owner, id, cancellationToken, Reach);
-        CustomerDetailResponse response = await customers.UpdateStageAsync(Owner, id, request.Stage, cancellationToken);
+        CustomerDetailResponse response = await customers.UpdateStageAsync(Owner, id, request.Stage, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -72,8 +71,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromBody] UpdateTagsRequest request,
         CancellationToken cancellationToken = default)
     {
-        await customers.GetAsync(Owner, id, cancellationToken, Reach);
-        CustomerDetailResponse response = await customers.UpdateTagsAsync(Owner, id, request.Tags, cancellationToken);
+        CustomerDetailResponse response = await customers.UpdateTagsAsync(Owner, id, request.Tags, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -84,7 +82,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         CancellationToken cancellationToken = default)
     {
         CustomerDetailResponse response = await customers.UpdateChannelIdentifierAsync(
-            Owner, id, request.ChannelPlatform, request.ChannelIdentifier, cancellationToken);
+            Owner, id, request.ChannelPlatform, request.ChannelIdentifier, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -98,7 +96,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     [HttpGet("{id:guid}/links")]
     public async Task<IActionResult> GetLinks(Guid id, CancellationToken cancellationToken = default)
     {
-        LinkedCustomerProfileResponse response = await customers.GetLinksAsync(Owner, id, cancellationToken);
+        LinkedCustomerProfileResponse response = await customers.GetLinksAsync(Owner, id, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -113,7 +111,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromBody] LinkCustomerRequest request,
         CancellationToken cancellationToken = default)
     {
-        LinkedCustomerProfileResponse response = await customers.LinkAsync(Owner, request.CustomerId, id, cancellationToken);
+        LinkedCustomerProfileResponse response = await customers.LinkAsync(Owner, request.CustomerId, id, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -128,7 +126,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         Guid linkId,
         CancellationToken cancellationToken = default)
     {
-        LinkedCustomerProfileResponse response = await customers.UnlinkAsync(Owner, id, linkId, cancellationToken);
+        LinkedCustomerProfileResponse response = await customers.UnlinkAsync(Owner, id, linkId, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -143,7 +141,21 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromQuery] string sender,
         CancellationToken cancellationToken = default)
     {
-        CustomerLinkLookupResponse response = await customers.FindByIdentityAsync(Owner, connectionId, sender, cancellationToken);
+        CustomerLinkLookupResponse response = await customers.FindByIdentityAsync(Owner, connectionId, sender, cancellationToken, Reach);
+        return Ok(response);
+    }
+
+    /// <summary>
+    /// Returns which of the supplied phones and emails are already held by a customer in this workspace.
+    /// Call this during import review to flag rows before the user tries to save them.
+    /// Phones must be supplied as digit-only strings (no <c>+</c>); emails are compared case-insensitively.
+    /// </summary>
+    [HttpPost("import-duplicates")]
+    public async Task<IActionResult> CheckImportDuplicates(
+        [FromBody] CheckImportDuplicatesRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        CheckImportDuplicatesResponse response = await customers.CheckImportDuplicatesAsync(Owner, request, cancellationToken);
         return Ok(response);
     }
 }
