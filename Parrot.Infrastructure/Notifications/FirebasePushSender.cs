@@ -16,6 +16,9 @@ public sealed class FirebaseSettings
     /// <summary>The key's name in .env / .env.prod, read as it is when the file is passed straight to the container.</summary>
     public const string EnvName = "FIREBASE_SERVICE_ACCOUNT_JSON";
 
+    /// <summary>Or the key file's path under its .env.prod name: the file must be mounted into the container there.</summary>
+    public const string FileEnvName = "FIREBASE_SERVICE_ACCOUNT_FILE";
+
     /// <summary>The service account's JSON itself (FIREBASE_SERVICE_ACCOUNT_JSON on the server). A secret: never in the repo.</summary>
     public string? ServiceAccountJson { get; set; }
 
@@ -28,12 +31,19 @@ public sealed class FirebaseSettings
         if (!string.IsNullOrWhiteSpace(settings.ServiceAccountJson)) return settings.ServiceAccountJson;
         // The production server hands .env.prod to the container as it is (env_file), so the key arrives under its
         // .env name. Some env-file readers keep the single quotes around it: those aren't part of the JSON.
-        if (configuration[EnvName]?.Trim() is { Length: > 0 } raw)
-            return raw.Length > 1 && raw[0] == '\'' && raw[^1] == '\'' ? raw[1..^1] : raw;
-        if (string.IsNullOrWhiteSpace(settings.ServiceAccountPath) || !File.Exists(settings.ServiceAccountPath)) return null;
+        if (Unquote(configuration[EnvName]) is { } raw) return raw;
+        string? path = Unquote(settings.ServiceAccountPath) ?? Unquote(configuration[FileEnvName]);
+        if (path is null || !File.Exists(path)) return null;
         // Compose mounts /dev/null there when no key file is set: empty means push is off, not a broken key.
-        string json = File.ReadAllText(settings.ServiceAccountPath);
+        string json = File.ReadAllText(path);
         return string.IsNullOrWhiteSpace(json) ? null : json;
+    }
+
+    private static string? Unquote(string? value)
+    {
+        string trimmed = value?.Trim() ?? "";
+        if (trimmed.Length > 1 && trimmed[0] is '\'' or '"' && trimmed[^1] == trimmed[0]) trimmed = trimmed[1..^1].Trim();
+        return trimmed.Length > 0 ? trimmed : null;
     }
 }
 

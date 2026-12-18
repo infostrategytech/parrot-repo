@@ -57,6 +57,17 @@ public class FirebaseSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Reads_the_file_named_by_its_env_prod_name()
+    {
+        File.WriteAllText(_file, """{"type":"service_account"}""");
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [FirebaseSettings.FileEnvName] = $"\"{_file}\"" })
+            .Build();
+
+        Assert.Equal("""{"type":"service_account"}""", FirebaseSettings.ReadJson(config));
+    }
+
+    [Fact]
     public void The_section_wins_over_the_env_prod_name()
     {
         IConfiguration config = new ConfigurationBuilder()
