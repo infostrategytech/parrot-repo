@@ -13,6 +13,9 @@ public sealed class FirebaseSettings
 {
     public const string SectionName = "Firebase";
 
+    /// <summary>The key's name in .env / .env.prod, read as it is when the file is passed straight to the container.</summary>
+    public const string EnvName = "FIREBASE_SERVICE_ACCOUNT_JSON";
+
     /// <summary>The service account's JSON itself (FIREBASE_SERVICE_ACCOUNT_JSON on the server). A secret: never in the repo.</summary>
     public string? ServiceAccountJson { get; set; }
 
@@ -23,6 +26,10 @@ public sealed class FirebaseSettings
     {
         FirebaseSettings settings = configuration.GetSection(SectionName).Get<FirebaseSettings>() ?? new();
         if (!string.IsNullOrWhiteSpace(settings.ServiceAccountJson)) return settings.ServiceAccountJson;
+        // The production server hands .env.prod to the container as it is (env_file), so the key arrives under its
+        // .env name. Some env-file readers keep the single quotes around it: those aren't part of the JSON.
+        if (configuration[EnvName]?.Trim() is { Length: > 0 } raw)
+            return raw.Length > 1 && raw[0] == '\'' && raw[^1] == '\'' ? raw[1..^1] : raw;
         if (string.IsNullOrWhiteSpace(settings.ServiceAccountPath) || !File.Exists(settings.ServiceAccountPath)) return null;
         // Compose mounts /dev/null there when no key file is set: empty means push is off, not a broken key.
         string json = File.ReadAllText(settings.ServiceAccountPath);
