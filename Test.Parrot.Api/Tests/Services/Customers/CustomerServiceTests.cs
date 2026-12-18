@@ -213,6 +213,15 @@ public class CustomerServiceTests
     }
 
     [Fact]
+    public async Task CheckImportDuplicatesAsync_MoreThanAnImportsWorth_ThrowsValidationException()
+    {
+        List<string> phones = [.. Enumerable.Range(0, 1001).Select(n => $"234801{n:D7}")];
+
+        await Assert.ThrowsAsync<ValidationException>(() => _service.CheckImportDuplicatesAsync(
+            Owner, new CheckImportDuplicatesRequest(phones, []), CancellationToken.None));
+    }
+
+    [Fact]
     public async Task CreateAsync_NullStage_DefaultsToCustomer()
     {
         CreateCustomerRequest request = new("Buyer", null, null, null, null, null, null);

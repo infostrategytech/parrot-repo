@@ -110,7 +110,7 @@ public sealed class ApiMobileCustomerDirectory(MobileApiSession api) : ICustomer
                 new { Phones = phones, Emails = emails }, token);
             return (new HashSet<string>(response.MatchedPhones ?? []), new HashSet<string>(response.MatchedEmails ?? []));
         }
-        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException)
         {
             // The check is advisory: if it fails, return empty sets and let save-time backend dedup catch it.
             return (new HashSet<string>(), new HashSet<string>());

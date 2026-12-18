@@ -416,7 +416,10 @@ public static class ImportReview
             if (email.Length > 0)
             {
                 if (!CustomerImport.IsEmail(email)) list.Add("Check this email");
-                else if (knownEmails is not null && knownEmails.Contains(email.ToLowerInvariant())) list.Add("Already one of your customers");
+                else if (knownEmails is not null && knownEmails.Contains(email.ToLowerInvariant()))
+                {
+                    if (!list.Contains("Already one of your customers")) list.Add("Already one of your customers");
+                }
                 else if (emails.TryGetValue(email, out var first)) list.Add(first.Name.Trim().Length > 0 ? $"Same email as {first.Name.Trim()}" : "Same email as another row");
                 else emails[email] = draft;
             }

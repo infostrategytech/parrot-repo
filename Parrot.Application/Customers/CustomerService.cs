@@ -60,6 +60,9 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         return customer;
     }
 
+    // The same as the largest import the apps allow.
+    private const int MaxImportCheck = 1000;
+
     private static readonly string[] ValidStages = ["New Lead", "Interested", "Customer", "Vip"];
     public static readonly string[] ValidTags = ["Business", "Consumer", "New client", "Returning client", "VIP", "VVIP"];
 
@@ -113,6 +116,8 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
     {
         List<string> phones = [.. (request.Phones ?? []).Select(p => p.Replace("+", "").Trim()).Where(p => p.Length > 0).Distinct()];
         List<string> emails = [.. (request.Emails ?? []).Select(e => e.ToLowerInvariant().Trim()).Where(e => e.Length > 0).Distinct()];
+        if (phones.Count > MaxImportCheck || emails.Count > MaxImportCheck)
+            throw new ValidationException($"Check up to {MaxImportCheck:N0} phone numbers and {MaxImportCheck:N0} emails at a time.");
 
         if (phones.Count == 0 && emails.Count == 0)
             return new CheckImportDuplicatesResponse(new HashSet<string>(), new HashSet<string>());
