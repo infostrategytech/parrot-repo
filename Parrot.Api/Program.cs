@@ -477,6 +477,15 @@ builder.Services.AddRateLimiter(options =>
                 ?? "unknown",
             _ => PerIp(60, 10)));
 
+    // 10 test pushes per person per 10 minutes: enough to try things, not enough to buzz a phone all day.
+    options.AddPolicy(RateLimitPolicies.PushTest, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? ctx.User.FindFirst("sub")?.Value
+                ?? ctx.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+            _ => PerIp(10, 10)));
+
     // 20 profile or logo image uploads per IP per 10 minutes
     options.AddPolicy(RateLimitPolicies.ImageUpload, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(

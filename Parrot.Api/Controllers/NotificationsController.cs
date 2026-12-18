@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Parrot.Api.Security;
+using Parrot.Api.Utils;
 using Parrot.Application.Notifications;
 using Parrot.Domain.Exceptions;
 
@@ -41,6 +43,16 @@ public sealed class NotificationsController(NotificationService notifications) :
         await notifications.MarkReadAsync(Me, Workspace, id, cancellationToken)
             ? NoContent()
             : throw new NotFoundException("That notification isn't yours, or it's gone.");
+
+    /// <summary>
+    /// Pushes a test notification to your own phones now and says what happened (sent, or why not). Nothing is added
+    /// to the bell. For checking push end to end: the server's Firebase key, your phone's registration, Firebase.
+    /// </summary>
+    [HttpPost("test")]
+    [EnableRateLimiting(RateLimitPolicies.PushTest)]
+    [ProducesResponseType<PushTestResult>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> TestPush(CancellationToken cancellationToken = default) =>
+        Ok(await notifications.TestPushAsync(Me, Workspace, cancellationToken));
 
     [HttpPost("read-all")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

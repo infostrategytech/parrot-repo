@@ -145,6 +145,46 @@ public sealed class NotificationService(
         }
     }
 
+    /// <summary>
+    /// Pushes a test notification to this person's own phones, now, and says what happened: whether the server has a
+    /// Firebase key, how many phones they have signed in, and what Firebase said. Only the push: nothing is kept for
+    /// the bell, so trying it leaves nothing behind.
+    /// </summary>
+    public async Task<PushTestResult> TestPushAsync(string userId, string workspaceId, CancellationToken ct = default)
+    {
+        if (!push.Configured) return Tested(PushTestResult.Skipped("no_firebase_key", "The server has no Firebase key, so it can't push."));
+        IReadOnlyList<string> tokens = await sessions.ListPushTokensAsync(userId, workspaceId, Now, ct);
+        if (tokens.Count == 0)
+            return Tested(PushTestResult.Skipped("no_phones", "No phone has registered for push on this account. Sign in again in the app."));
+
+        try
+        {
+            PushPayload payload = new(PushChannel.NeedsYou, TestGroupKey, TestHeadline, TestHref, 1, "If you can see this, push to this phone works.");
+            IReadOnlyList<string> dead = await push.SendAsync(tokens, payload, ct);
+            foreach (string token in dead) await sessions.ForgetPushTokenAsync(token, Now, ct);
+            return Tested(dead.Count == tokens.Count
+                ? new PushTestResult("failed", "phones_gone", tokens.Count, dead.Count,
+                    "Firebase no longer knows this account's phones; they've been forgotten. Sign in again in the app.")
+                : new PushTestResult("sent", null, tokens.Count, dead.Count, "Firebase accepted it. It should be on the phone now."));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "notifications.test_failed UserId={UserId}", userId);
+            return Tested(new PushTestResult("failed", "firebase_error", tokens.Count, 0, $"Firebase refused it ({ex.GetType().Name}). The API log has the details."));
+        }
+
+        PushTestResult Tested(PushTestResult result)
+        {
+            logger.LogInformation("notifications.test Status={Status} Reason={Reason} Workspace={WorkspaceId} UserId={UserId} Phones={Phones} Gone={Gone}",
+                result.Status, result.Reason, workspaceId, userId, result.Phones, result.Gone);
+            return result;
+        }
+    }
+
+    public const string TestHeadline = "Test notification from yára.";
+    public const string TestGroupKey = "test";
+    public const string TestHref = "/dashboard";
+
     private void Skipped(Notice notice, string userId, string reason) =>
         logger.LogInformation("notifications.push_skipped Reason={Reason} Type={Type} Workspace={WorkspaceId} UserId={UserId}",
             reason, notice.Type, notice.WorkspaceId, userId);
@@ -156,6 +196,12 @@ public sealed class NotificationService(
         string line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         return line.Length <= UserNotificationLimits.Detail ? line : line[..(UserNotificationLimits.Detail - 1)] + "…";
     }
+}
+
+/// <summary>What a test push did. Status: sent, skipped or failed; Reason says why when it wasn't sent.</summary>
+public sealed record PushTestResult(string Status, string? Reason, int Phones, int Gone, string Message)
+{
+    public static PushTestResult Skipped(string reason, string message) => new("skipped", reason, 0, 0, message);
 }
 
 /// <summary>The longest each text of a notification is kept.</summary>

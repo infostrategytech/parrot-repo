@@ -22,4 +22,5 @@ public static class RateLimitPolicies
     public const string TeamInvite = "team:invite";
     public const string Checkout = "checkout";
     public const string AgentTest = "agents:test";
+    public const string PushTest = "notifications:test";
 }
