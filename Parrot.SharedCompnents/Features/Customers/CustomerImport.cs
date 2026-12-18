@@ -380,10 +380,13 @@ public static class ImportReview
 {
     /// <summary>
     /// What needs a look on each row, by id: no name, a name with a number in it, a number or email that can't be right, someone already a
-    /// customer (<paramref name="knownPhones"/>, digits only), the same number or email twice, or a number a photo
+    /// customer (<paramref name="knownPhones"/> digits only, <paramref name="knownEmails"/> lowercase), the same number or email twice, or a number a photo
     /// made hard to read. A row with none is ready to add.
     /// </summary>
-    public static Dictionary<int, List<string>> Problems(IReadOnlyList<ImportDraft> drafts, IReadOnlySet<string> knownPhones)
+    public static Dictionary<int, List<string>> Problems(
+        IReadOnlyList<ImportDraft> drafts,
+        IReadOnlySet<string> knownPhones,
+        IReadOnlySet<string>? knownEmails = null)
     {
         var problems = drafts.ToDictionary(draft => draft.Id, _ => new List<string>());
         var phones = new Dictionary<string, ImportDraft>();
@@ -413,6 +416,7 @@ public static class ImportReview
             if (email.Length > 0)
             {
                 if (!CustomerImport.IsEmail(email)) list.Add("Check this email");
+                else if (knownEmails is not null && knownEmails.Contains(email.ToLowerInvariant())) list.Add("Already one of your customers");
                 else if (emails.TryGetValue(email, out var first)) list.Add(first.Name.Trim().Length > 0 ? $"Same email as {first.Name.Trim()}" : "Same email as another row");
                 else emails[email] = draft;
             }

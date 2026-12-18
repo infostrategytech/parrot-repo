@@ -73,12 +73,27 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
 
         if (errors.Count > 0) throw new ValidationException(errors);
 
+        string? phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim();
+        string? email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
+
+        List<string> checkPhones = phone is not null ? [phone.Replace("+", "")] : [];
+        List<string> checkEmails = email is not null ? [email.ToLowerInvariant()] : [];
+        if (checkPhones.Count > 0 || checkEmails.Count > 0)
+        {
+            (IReadOnlySet<string> matchedPhones, IReadOnlySet<string> matchedEmails) =
+                await repository.FindMatchingContactsAsync(ownerUserId, checkPhones, checkEmails, ct);
+            if (matchedPhones.Count > 0)
+                throw new ConflictException("A customer with this phone number is already in your list.");
+            if (matchedEmails.Count > 0)
+                throw new ConflictException("A customer with this email is already in your list.");
+        }
+
         Customer customer = new()
         {
             WorkspaceId = ownerUserId,
             Name = request.Name.Trim(),
-            Email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim(),
-            Phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim(),
+            Email = email,
+            Phone = phone,
             ChannelPlatform = string.IsNullOrWhiteSpace(request.ChannelPlatform) ? null : request.ChannelPlatform.Trim(),
             ChannelIdentifier = string.IsNullOrWhiteSpace(request.ChannelIdentifier) ? null : request.ChannelIdentifier.Trim(),
             Stage = stage,
@@ -88,6 +103,20 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         await repository.CreateAsync(customer, ct);
         await AuditAsync(ownerUserId, AuditActions.CustomerAdded, customer.Name, ct);
         return ToDetail(customer);
+    }
+
+    public async Task<CheckImportDuplicatesResponse> CheckImportDuplicatesAsync(
+        string ownerUserId, CheckImportDuplicatesRequest request, CancellationToken ct)
+    {
+        List<string> phones = [.. (request.Phones ?? []).Select(p => p.Replace("+", "").Trim()).Where(p => p.Length > 0).Distinct()];
+        List<string> emails = [.. (request.Emails ?? []).Select(e => e.ToLowerInvariant().Trim()).Where(e => e.Length > 0).Distinct()];
+
+        if (phones.Count == 0 && emails.Count == 0)
+            return new CheckImportDuplicatesResponse(new HashSet<string>(), new HashSet<string>());
+
+        (IReadOnlySet<string> matchedPhones, IReadOnlySet<string> matchedEmails) =
+            await repository.FindMatchingContactsAsync(ownerUserId, phones, emails, ct);
+        return new CheckImportDuplicatesResponse(matchedPhones, matchedEmails);
     }
 
     public async Task<CustomerDetailResponse> UpdateStageAsync(

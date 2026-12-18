@@ -59,7 +59,8 @@ public partial class CustomerImportPage
     // corrected doesn't jump away mid-edit (as the web).
     private HashSet<int> _lookIds = [];
     private int? _editing;
-    private IReadOnlySet<string> _known = new HashSet<string>();
+    private IReadOnlySet<string> _knownPhones = new HashSet<string>();
+    private IReadOnlySet<string> _knownEmails = new HashSet<string>();
     private List<ImportDraft> _queue = [];
     private int _done, _added;
     private IReadOnlyList<CustomerImportResult> _results = [];
@@ -127,6 +128,7 @@ public partial class CustomerImportPage
         _pasted = _contactSearch = "";
         _contacts = null; _chosenContacts.Clear(); _contactsDenied = false;
         _drafts = []; _problems = []; _lookIds = []; _editing = null;
+        _knownPhones = new HashSet<string>(); _knownEmails = new HashSet<string>();
         _queue = []; _results = []; _done = _added = 0; _showAllReady = false;
         _sheet = ImportSheet.None;
     }
@@ -320,7 +322,7 @@ public partial class CustomerImportPage
             _error = $"Import up to {limit:N0} customers at a time. Split this list and try again.";
             return;
         }
-        _known = entries.Any(entry => CustomerImport.Phone(entry.Phone ?? "").Number is not null) ? await KnownPhonesAsync() : new HashSet<string>();
+        (_knownPhones, _knownEmails) = await CheckDuplicatesAsync(entries);
         _drafts = entries.Select((entry, index) => new ImportDraft(index + 1, entry)).ToList();
         _editing = null;
         _showAllReady = false;
@@ -328,25 +330,25 @@ public partial class CustomerImportPage
         _stage = Stage.Review;
     }
 
-    // The numbers of customers already there (digits only), so one of them isn't added twice. Up to 2,000, as the
-    // web; a whole-list import in the API would check this itself (customers-backend-requests).
-    private async Task<IReadOnlySet<string>> KnownPhonesAsync()
+    private async Task<(IReadOnlySet<string> Phones, IReadOnlySet<string> Emails)> CheckDuplicatesAsync(IReadOnlyList<ImportEntry> entries)
     {
-        var known = new HashSet<string>();
-        for (var skip = 0; skip < 2000;)
-        {
-            var page = await Directory.ListAsync(_workspace, null, "whatsapp", skip, 100, _life.Token);
-            foreach (var channel in page.Items.SelectMany(customer => customer.Channels).Where(channel => channel.Platform == "whatsapp" && channel.Handle is not null))
-                known.Add(new string(channel.Handle!.Where(char.IsAsciiDigit).ToArray()));
-            if (page.NextSkip is not { } next || next <= skip) break;
-            skip = next;
-        }
-        return known;
+        List<string> phones = [.. entries
+            .Select(e => CustomerImport.Phone(e.Phone ?? "").Number)
+            .Where(n => n is not null)
+            .Select(n => n!.TrimStart('+'))
+            .Distinct()];
+        List<string> emails = [.. entries
+            .Select(e => e.Email?.Trim().ToLowerInvariant())
+            .Where(e => !string.IsNullOrEmpty(e) && CustomerImport.IsEmail(e!))
+            .Distinct()];
+        if (phones.Count == 0 && emails.Count == 0)
+            return (new HashSet<string>(), new HashSet<string>());
+        return await Directory.CheckImportDuplicatesAsync(_workspace, phones, emails, _life.Token);
     }
 
     private void Recheck(bool regroup = false)
     {
-        _problems = ImportReview.Problems(_drafts, _known);
+        _problems = ImportReview.Problems(_drafts, _knownPhones, _knownEmails);
         if (Directory.ImportRequiresContactDetails)
         {
             foreach (var draft in _drafts)

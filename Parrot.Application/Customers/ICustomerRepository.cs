@@ -68,4 +68,15 @@ public interface ICustomerRepository
     /// the link or either customer is not found.
     /// </summary>
     Task<(Customer Primary, List<Domain.Entities.CustomerLink> Links)> UnlinkAsync(string ownerUserId, Guid primaryId, Guid linkId, CancellationToken ct);
+
+    /// <summary>
+    /// Returns which of the supplied phones and emails are already held by a customer in this workspace.
+    /// Phones are compared as digit-only strings (no <c>+</c>) against <c>Customer.Phone</c> and WhatsApp
+    /// <c>CustomerIdentity.Sender</c>. Emails are compared case-insensitively against <c>Customer.Email</c>.
+    /// </summary>
+    Task<(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails)> FindMatchingContactsAsync(
+        string ownerUserId,
+        IReadOnlyList<string> phones,
+        IReadOnlyList<string> emails,
+        CancellationToken ct);
 }

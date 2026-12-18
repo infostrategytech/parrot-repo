@@ -146,4 +146,18 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         CustomerLinkLookupResponse response = await customers.FindByIdentityAsync(Owner, connectionId, sender, cancellationToken);
         return Ok(response);
     }
+
+    /// <summary>
+    /// Returns which of the supplied phones and emails are already held by a customer in this workspace.
+    /// Call this during import review to flag rows before the user tries to save them.
+    /// Phones must be supplied as digit-only strings (no <c>+</c>); emails are compared case-insensitively.
+    /// </summary>
+    [HttpPost("import-duplicates")]
+    public async Task<IActionResult> CheckImportDuplicates(
+        [FromBody] CheckImportDuplicatesRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        CheckImportDuplicatesResponse response = await customers.CheckImportDuplicatesAsync(Owner, request, cancellationToken);
+        return Ok(response);
+    }
 }

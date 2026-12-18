@@ -382,6 +382,56 @@ public sealed class EfCustomerRepository(IDbContextFactory<ApplicationDbContext>
                 .SelectMany(l => l.LinkedCustomer.Identities));
     }
 
+    public async Task<(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails)> FindMatchingContactsAsync(
+        string ownerUserId,
+        IReadOnlyList<string> phones,
+        IReadOnlyList<string> emails,
+        CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+
+        HashSet<string> matchedPhones = [];
+        HashSet<string> matchedEmails = [];
+
+        if (phones.Count > 0)
+        {
+            List<string> phoneList = [.. phones];
+
+            // Customer.Phone stores "+2348035551234"; strip "+" for comparison.
+            List<string> fromPhone = await db.Customers
+                .Where(c => c.WorkspaceId == ownerUserId && c.Phone != null &&
+                            phoneList.Contains(c.Phone.Replace("+", "")))
+                .Select(c => c.Phone!.Replace("+", ""))
+                .ToListAsync(ct);
+
+            // CustomerIdentity.Sender for WhatsApp is also the normalized number.
+            List<string> fromIdentity = await db.CustomerIdentities
+                .Where(i => i.Customer.WorkspaceId == ownerUserId &&
+                            i.Platform == "whatsapp" &&
+                            phoneList.Contains(i.Sender.Replace("+", "")))
+                .Select(i => i.Sender.Replace("+", ""))
+                .ToListAsync(ct);
+
+            foreach (string p in fromPhone) matchedPhones.Add(p);
+            foreach (string p in fromIdentity) matchedPhones.Add(p);
+        }
+
+        if (emails.Count > 0)
+        {
+            List<string> emailList = [.. emails.Select(e => e.ToLowerInvariant())];
+
+            List<string> found = await db.Customers
+                .Where(c => c.WorkspaceId == ownerUserId && c.Email != null &&
+                            emailList.Contains(c.Email.ToLower()))
+                .Select(c => c.Email!.ToLower())
+                .ToListAsync(ct);
+
+            foreach (string e in found) matchedEmails.Add(e);
+        }
+
+        return (matchedPhones, matchedEmails);
+    }
+
     private static bool IsIdentityConflict(DbUpdateException ex) =>
         ex.InnerException is PostgresException
         {

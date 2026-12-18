@@ -74,6 +74,15 @@ public interface ICustomerDirectory
     Task<DirectoryCustomer> AddAsync(string workspace, Guid requestId, NewCustomer customer, CancellationToken token);
     Task<DirectoryCustomer> AddImportRowAsync(string workspace, Guid requestId, NewCustomer customer, CancellationToken token) =>
         AddAsync(workspace, requestId, customer, token);
+
+    /// <summary>
+    /// Returns which of the supplied phones (digit-only, no <c>+</c>) and emails (lowercase) are already
+    /// held by a customer in this workspace. Used during import review to flag rows before saving.
+    /// Returns empty sets when the check is unavailable.
+    /// </summary>
+    Task<(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails)> CheckImportDuplicatesAsync(
+        string workspace, IReadOnlyList<string> phones, IReadOnlyList<string> emails, CancellationToken token) =>
+        Task.FromResult<(IReadOnlySet<string>, IReadOnlySet<string>)>((new HashSet<string>(), new HashSet<string>()));
 }
 
 public sealed class UnavailableCustomerDirectory : ICustomerDirectory

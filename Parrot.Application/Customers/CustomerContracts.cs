@@ -65,3 +65,13 @@ public sealed record LinkedCustomerProfileResponse(CustomerDetailResponse Custom
 
 /// <summary>Result of a resolve lookup: the profile if found, null if the identity is unknown.</summary>
 public sealed record CustomerLinkLookupResponse(LinkedCustomerProfileResponse? Profile);
+
+/// <summary>
+/// Phones as digit-only strings (no <c>+</c>) and emails (lowercase) to test against existing customers.
+/// </summary>
+public sealed record CheckImportDuplicatesRequest(List<string> Phones, List<string> Emails);
+
+/// <summary>
+/// Subset of the requested phones and emails that already belong to a customer in this workspace.
+/// </summary>
+public sealed record CheckImportDuplicatesResponse(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails);

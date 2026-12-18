@@ -98,6 +98,25 @@ public sealed class ApiMobileCustomerDirectory(MobileApiSession api) : ICustomer
     public Task<DirectoryCustomer> AddImportRowAsync(string workspace, Guid requestId, NewCustomer customer, CancellationToken token) =>
         AddCoreAsync(workspace, requestId, customer, importing: true, token);
 
+    public async Task<(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails)> CheckImportDuplicatesAsync(
+        string workspace, IReadOnlyList<string> phones, IReadOnlyList<string> emails, CancellationToken token)
+    {
+        if (phones.Count == 0 && emails.Count == 0)
+            return (new HashSet<string>(), new HashSet<string>());
+        var session = Scope(workspace);
+        try
+        {
+            var response = await api.RequestAsync<CheckDuplicatesResponseDto>(HttpMethod.Post, "api/customers/import-duplicates",
+                new { Phones = phones, Emails = emails }, token);
+            return (new HashSet<string>(response.MatchedPhones ?? []), new HashSet<string>(response.MatchedEmails ?? []));
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            // The check is advisory: if it fails, return empty sets and let save-time backend dedup catch it.
+            return (new HashSet<string>(), new HashSet<string>());
+        }
+    }
+
     private async Task<DirectoryCustomer> AddCoreAsync(string workspace, Guid requestId, NewCustomer customer, bool importing, CancellationToken token)
     {
         var session = Scope(workspace);
@@ -275,4 +294,5 @@ public sealed class ApiMobileCustomerDirectory(MobileApiSession api) : ICustomer
         string? LastSeenChannel, DateTimeOffset CreatedAt, string? Email, string? Phone, string? ChannelPlatform, string? ChannelIdentifier);
     private sealed record IdentityDto(Guid ConnectionId, string Platform, string Sender, string? Username);
     private sealed record ConnectionDto(Guid Id);
+    private sealed record CheckDuplicatesResponseDto(List<string>? MatchedPhones, List<string>? MatchedEmails);
 }

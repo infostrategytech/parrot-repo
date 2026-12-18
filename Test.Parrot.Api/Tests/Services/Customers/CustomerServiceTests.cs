@@ -133,6 +133,86 @@ public class CustomerServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_DuplicatePhone_ThrowsConflictException()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = Owner, Name = "Existing", Stage = "Customer", Phone = "+2348012345678" });
+
+        CreateCustomerRequest request = new("New Person", null, "+2348012345678", null, null, null, null);
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.CreateAsync(Owner, request, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CreateAsync_DuplicateEmail_ThrowsConflictException()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = Owner, Name = "Existing", Stage = "Customer", Email = "ada@example.com" });
+
+        CreateCustomerRequest request = new("New Person", "Ada@Example.com", null, null, null, null, null);
+
+        await Assert.ThrowsAsync<ConflictException>(() => _service.CreateAsync(Owner, request, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CreateAsync_DuplicatePhoneInAnotherWorkspace_CreatesSuccessfully()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = "other-workspace", Name = "Theirs", Stage = "Customer", Phone = "+2348012345678" });
+
+        CreateCustomerRequest request = new("New Person", null, "+2348012345678", null, null, null, null);
+
+        CustomerDetailResponse result = await _service.CreateAsync(Owner, request, CancellationToken.None);
+
+        Assert.Equal("New Person", result.Name);
+    }
+
+    // ---- CheckImportDuplicatesAsync ----
+
+    [Fact]
+    public async Task CheckImportDuplicatesAsync_MatchedPhone_ReturnsIt()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = Owner, Name = "Ada", Stage = "Customer", Phone = "+2348012345678" });
+
+        CheckImportDuplicatesResponse result = await _service.CheckImportDuplicatesAsync(
+            Owner, new CheckImportDuplicatesRequest(["2348012345678"], []), CancellationToken.None);
+
+        Assert.Contains("2348012345678", result.MatchedPhones);
+        Assert.Empty(result.MatchedEmails);
+    }
+
+    [Fact]
+    public async Task CheckImportDuplicatesAsync_MatchedEmail_ReturnsIt()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = Owner, Name = "Ada", Stage = "Customer", Email = "ada@example.com" });
+
+        CheckImportDuplicatesResponse result = await _service.CheckImportDuplicatesAsync(
+            Owner, new CheckImportDuplicatesRequest([], ["ada@example.com"]), CancellationToken.None);
+
+        Assert.Empty(result.MatchedPhones);
+        Assert.Contains("ada@example.com", result.MatchedEmails);
+    }
+
+    [Fact]
+    public async Task CheckImportDuplicatesAsync_EmailMatchedCaseInsensitively()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = Owner, Name = "Ada", Stage = "Customer", Email = "Ada@Example.com" });
+
+        CheckImportDuplicatesResponse result = await _service.CheckImportDuplicatesAsync(
+            Owner, new CheckImportDuplicatesRequest([], ["ada@example.com"]), CancellationToken.None);
+
+        Assert.Contains("ada@example.com", result.MatchedEmails);
+    }
+
+    [Fact]
+    public async Task CheckImportDuplicatesAsync_AnotherWorkspacesPhone_NotMatched()
+    {
+        _repository.Seed(new Customer { Id = Guid.NewGuid(), WorkspaceId = "other", Name = "Theirs", Stage = "Customer", Phone = "+2348012345678" });
+
+        CheckImportDuplicatesResponse result = await _service.CheckImportDuplicatesAsync(
+            Owner, new CheckImportDuplicatesRequest(["2348012345678"], []), CancellationToken.None);
+
+        Assert.Empty(result.MatchedPhones);
+    }
+
+    [Fact]
     public async Task CreateAsync_NullStage_DefaultsToCustomer()
     {
         CreateCustomerRequest request = new("Buyer", null, null, null, null, null, null);
@@ -584,6 +664,27 @@ public class CustomerServiceTests
             Links.Remove(link);
             List<CustomerLink> remaining = [.. Links.Where(l => l.PrimaryCustomerId == primaryId)];
             return Task.FromResult((primary, remaining));
+        }
+
+        public Task<(IReadOnlySet<string> MatchedPhones, IReadOnlySet<string> MatchedEmails)> FindMatchingContactsAsync(
+            string ownerUserId, IReadOnlyList<string> phones, IReadOnlyList<string> emails, CancellationToken ct)
+        {
+            HashSet<string> matchedPhones = [];
+            HashSet<string> matchedEmails = [];
+            foreach (Customer c in Store.Where(c => c.WorkspaceId == ownerUserId))
+            {
+                if (c.Phone is not null)
+                {
+                    string key = c.Phone.Replace("+", "");
+                    if (phones.Contains(key)) matchedPhones.Add(key);
+                }
+                if (c.Email is not null)
+                {
+                    string key = c.Email.ToLowerInvariant();
+                    if (emails.Any(e => string.Equals(e, key, StringComparison.OrdinalIgnoreCase))) matchedEmails.Add(key);
+                }
+            }
+            return Task.FromResult<(IReadOnlySet<string>, IReadOnlySet<string>)>((matchedPhones, matchedEmails));
         }
 
         public sealed record UpsertCall(string OwnerUserId, Guid ConnectionId, string Platform,
