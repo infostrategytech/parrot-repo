@@ -170,3 +170,49 @@
 /* Pay on delivery: owed, nothing wrong yet, so quiet (the truck in the secondary colour). Two actions sit together. */
 .task-panel__payment.is-delivery .task-panel__payment-mark { color: var(--colors-icon-secondary); }
 .task-panel__payment-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); justify-content: flex-end; }
+
+/* A deposit and the rest as a payment schedule (MVP, designer, 17 December 2026): one tinted row per part, coloured
+   by its state so it reads at a glance: paid green (a solid tick, as the Paid card), link sent blue, not asked yet
+   grey, late amber. */
+.task-panel__schedule { --ds-task-panel-tick: 28px; display: grid; gap: var(--spacing-xs); }
+.task-panel__schedule-rows { display: grid; gap: var(--spacing-xs); margin: 0; padding: 0; list-style: none; }
+.task-panel__schedule-rows li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--spacing-md);
+  align-items: center;
+  padding: var(--spacing-md);
+  border-radius: var(--radius-radius-lg);
+  background: var(--colors-surface-muted);
+  border: var(--ds-task-panel-hairline) solid var(--colors-surface-border);
+  color: var(--colors-text-primary);
+}
+.task-panel__schedule-mark {
+  display: grid;
+  place-items: center;
+  width: var(--ds-task-panel-tick);
+  height: var(--ds-task-panel-tick);
+  border-radius: var(--radius-radius-full);
+  color: var(--colors-icon-secondary);
+}
+.task-panel__schedule-words { display: grid; gap: var(--spacing-2xs); min-width: 0; }
+.task-panel__schedule-words ::deep .task-panel__schedule-note { color: var(--colors-text-secondary); }
+
+.task-panel__schedule-rows li.is-done { background: var(--colors-accent-emerald-subtle); border-color: var(--colors-accent-emerald-border); color: var(--colors-accent-emerald-text); }
+.task-panel__schedule-rows li.is-done .task-panel__schedule-mark { color: var(--colors-accent-emerald-on-solid); background: var(--colors-accent-emerald-solid); }
+.task-panel__schedule-rows li.is-done ::deep .task-panel__schedule-note { color: var(--colors-accent-emerald-text); }
+
+.task-panel__schedule-rows li.is-sent { background: var(--colors-feedback-info-subtle); border-color: var(--colors-feedback-info-border); color: var(--colors-feedback-info-text); }
+.task-panel__schedule-rows li.is-sent .task-panel__schedule-mark { color: var(--colors-feedback-info-text); }
+.task-panel__schedule-rows li.is-sent ::deep .task-panel__schedule-note { color: var(--colors-feedback-info-text); }
+
+.task-panel__schedule-rows li.is-late { background: var(--colors-feedback-warning-subtle); border-color: var(--colors-feedback-warning-border); color: var(--colors-feedback-warning-text); }
+.task-panel__schedule-rows li.is-late .task-panel__schedule-mark { color: var(--colors-feedback-warning-text); }
+.task-panel__schedule-rows li.is-late ::deep .task-panel__schedule-note { color: var(--colors-feedback-warning-text); }
+
+.task-panel__schedule-foot { display: flex; justify-content: flex-end; }
+
+/* A payment link sent and not paid yet: blue, as a schedule's sent row. */
+.task-panel__payment.is-sent { background: var(--colors-feedback-info-subtle); border-color: var(--colors-feedback-info-border); }
+.task-panel__payment.is-sent .task-panel__payment-mark { color: var(--colors-feedback-info-text); }
+.task-panel__payment.is-sent ::deep .task-panel__payment-title { color: var(--colors-feedback-info-text); }

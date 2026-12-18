@@ -65,6 +65,11 @@ else
                 </RowButton>
                 <span class="offer-row__meta">
                     <Typography TextStyle="TextStyle.Small12Medium" As="span">@ItemType</Typography>
+                    @if (Item.Payment is not null && Parrot.Web.Features.Dashboard.Paying.PayRule.AppliesTo(Item))
+                    {
+                        @* An item with its own payment rule says so; the rest follow the business's (designer, 17 December 2026). *@
+                        <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="offer-row__updating">Own payment rule</Typography>
+                    }
                     @if (!ReviewOnly && AgentMark is { } mark)
                     {
                         @if (mark.Badge)

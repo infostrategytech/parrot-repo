@@ -4,6 +4,8 @@
 @using Parrot.Web.Features.Dashboard.Catalog.ConceptE
 @inject AuroraInterop Interop
 @inject NavigationManager Navigation
+@inject IServiceProvider Services
+@using Parrot.Web.Features.Dashboard.Paying
 
 @* One item, plainly (designer, 26 October 2026). Products & Services is what the agent knows about what the
    business sells, so it can answer, suggest and take payment: not a shop listing. So there's no "on sale":
@@ -122,7 +124,7 @@ else
     public sealed record VersionDraft(string Name, string? Price, bool SoldOut);
     public sealed record DraftValues(List<string> Photos, string Name, CatalogKind Kind, string Description,
         string Category, string PriceType, string? Price, string Unit, string Availability,
-        string Time, string? Stock, bool Update, bool HasVersions, List<VersionDraft> Versions, string? CurrencyCode = null);
+        string Time, string? Stock, bool Update, bool HasVersions, List<VersionDraft> Versions, string? CurrencyCode = null, PayRule? Payment = null, bool PaymentForAll = true);
 
     /// <summary>In a side panel (reviewing): no page around it; name and price first, the rest under More details.
     /// The panel's own button saves it (<see cref="SubmitAsync"/>).</summary>
@@ -336,6 +338,11 @@ else
         }
     </section>
 
+    }
+
+    @if (!InPanel && TakesPayment && PayStore is not null && _payLoaded)
+    {
+        @PaymentCard
     }
 
     @if (InPanel)
@@ -559,6 +566,87 @@ else
         _ => [new("now", "Available now"), new("order", "Made to order"), new("out", "Sold out for now")],
     };
 
+    // ── Payment (designer, 17 December 2026) ─────────────────────────────────────────────────────────────────────
+    // Services and made-to-order products or food follow the business's default payment rule unless they have their
+    // own. The payment says how it works (a deposit, the whole price, or later), so nobody is asked whether a service
+    // is booked or ordered. People add items before they ever open Settings, so the first one sets the default: nothing
+    // is chosen for them (designer, 17 December 2026), and once they choose, "Use for all my services" shows. Ready-made and digital items are paid in full at checkout, as
+    // before. Kept for the session until the API stores payment rules (payment-rules backend request).
+    // Null-safe: tests render the form without services.
+    private IPayRulesStore? PayStore => Services?.GetService<IPayRulesStore>();
+    private PayRule? _defaultRule, _ownRule;
+    private bool _payLoaded, _payInvalid, _useForAll = true;
+
+    private bool TakesPayment => PayRule.AppliesTo(_kind, _now == "order");
+
+    // No default yet: this item is where it's set.
+    private bool FirstRule => _defaultRule is null;
+    private PayRule ShownRule => _ownRule ?? _defaultRule ?? PayRule.Start;
+    private decimal? PayPrice => Pricing == PriceSingle && _priceType == "fixed" ? Money(_price) : null;
+    private string ThisItem => _kind == CatalogKind.Service ? "this service" : "this item";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PayStore is { } store)
+        {
+            try { _defaultRule = await store.ReadAsync(); } catch (HttpRequestException) { }
+            _ownRule = Item?.Payment;
+            _useForAll = Item?.Payment is null;
+            _payLoaded = true;
+            _initialDraft = System.Text.Json.JsonSerializer.Serialize(CaptureState());
+        }
+    }
+
+    private void SetOwn(PayRule? rule) { _ownRule = rule; _error = null; }
+
+    private RenderFragment PaymentCard => __builder =>
+    {
+        <section class="item-form__card" aria-labelledby="item-form-payment">
+            <div class="item-form__pay-head">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" id="item-form-payment">Payment</Typography>
+                @if (!FirstRule)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="item-form__muted">@(_ownRule is null ? "Your default" : $"Only for {ThisItem}")</Typography>
+                }
+            </div>
+            @if (!FirstRule && _ownRule is null)
+            {
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@PayWords.Summary(ShownRule, _entryCurrency, _kind != CatalogKind.Service)</Typography>
+                <div class="item-form__pay-actions">
+                    <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" disabled="@_saving" @onclick="() => SetOwn(ShownRule)">@($"Change for {ThisItem}")</Button>
+                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_saving" @onclick="@(() => Navigation.NavigateTo("/dashboard/settings/payments"))">Change default</Button>
+                </div>
+            }
+            else
+            {
+                <PayRuleFields Rule="ShownRule" RuleChanged="SetOwn" InvalidChanged="invalid => _payInvalid = invalid" Disabled="_saving" Price="PayPrice" Currency="@_entryCurrency" MadeToOrder="@(_kind != CatalogKind.Service)" />
+                @if (FirstRule && !ShownRule.IsEmpty)
+                {
+                    <Checkbox State="@(_useForAll ? CheckboxState.Checked : CheckboxState.Unchecked)" StateChanged="state => _useForAll = state == CheckboxState.Checked"
+                              Label="@(_kind == CatalogKind.Service ? "Use for all my services" : "Use for all my services and made-to-order items")" Disabled="_saving" />
+                }
+                else
+                {
+                    <div class="item-form__pay-actions">
+                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" disabled="@_saving" @onclick="() => { _ownRule = null; _payInvalid = false; _error = null; }">Use my default</Button>
+                    </div>
+                }
+            }
+        </section>
+    };
+
+    private string? PaymentIssue => TakesPayment && _payInvalid ? "Finish the payment details first." : null;
+
+    // Saving the first item with "Use for all my services" makes its rule the business's.
+    private async Task SavePayRulesAsync()
+    {
+        if (PayStore is { } store && _payLoaded && FirstRule && _useForAll && TakesPayment && ShownRule.IsComplete)
+            _defaultRule = await store.SaveAsync(ShownRule);
+    }
+
+    // What the item keeps: its own rule, or null to follow the default (or when nothing is chosen).
+    private PayRule? PaymentToKeep => !TakesPayment ? null : FirstRule ? (_useForAll || ShownRule.IsEmpty ? null : ShownRule) : _ownRule;
+
     protected override void OnInitialized()
     {
         var item = Item ?? new CatalogEntry();
@@ -690,6 +778,8 @@ else
             return;
         }
 
+        if (PaymentIssue is { } payment) { _error = payment; return; }
+
         var entry = CaptureDraft();
         if (CatalogReadiness.Issue(entry) is { } issue) { _error = issue; return; }
         entry.Status = CatalogStatus.Live;
@@ -697,6 +787,7 @@ else
         _saving = true;
         try
         {
+            await SavePayRulesAsync();
             var error = await Save(entry, false);
             if (error is not null) _error = error;
             else _allowNavigation = true;
@@ -735,7 +826,7 @@ else
 
     public DraftValues CaptureState() => new([.. _photos], _name, _kind, _description, _category,
         _priceType, _price, _unit, _now, _time, _stock, _update, _hasVersions,
-        [.. _versions.Select(row => new VersionDraft(row.Name, row.Price, row.SoldOut))], _entryCurrency);
+        [.. _versions.Select(row => new VersionDraft(row.Name, row.Price, row.SoldOut))], _entryCurrency, _ownRule, _useForAll);
 
     public bool HasChanges => _initialDraft != System.Text.Json.JsonSerializer.Serialize(CaptureState());
 
@@ -831,6 +922,10 @@ else
             entry.Stock = null;
             foreach (var variant in entry.Variants) variant.Stock = null;
         }
+
+        // Its own payment rule, or null to follow the business's; a ready-made or digital item has none.
+        if (PayStore is not null && _payLoaded) entry.Payment = PaymentToKeep;
+        else if (!PayRule.AppliesTo(entry)) entry.Payment = null;
 
         // Capturing values never approves them. The explicit Add/Save action validates and marks them live.
         entry.Status = CatalogStatus.Draft;

@@ -201,18 +201,78 @@
                                claimed by the wallet. Collected is good news, so it's the green card. *@
                             var collected = onDelivery.State == TaskPaymentState.Collected;
                             var owed = CurrencyAmount.Format(onDelivery.Amount, onDelivery.CurrencyCode ?? task.CurrencyCode);
+                            // A booking paid on the day (designer, 17 December 2026): the same, in a booking's words.
+                            var booking = task.Kind == TaskKind.Booking;
+                            var when = booking ? "on the day" : "on delivery";
                             <div class="task-panel__payment @(collected ? "is-paid" : "is-delivery")">
                                 <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="@(collected ? IconName.RiCheckFill : IconName.RiTruckFill)" Size="IconSize.Sm" /></span>
                                 <div class="task-panel__payment-words">
-                                    <Typography TextStyle="@(collected ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallSemibold)" As="p" Prose Class="task-panel__payment-title">@(collected ? $"Paid {owed} on delivery" : $"Pay on delivery · {owed}")</Typography>
+                                    <Typography TextStyle="@(collected ? TextStyle.BodyDefaultSemibold : TextStyle.BodySmallSemibold)" As="p" Prose Class="task-panel__payment-title">@(collected ? $"Paid {owed} {when}" : $"Pay {when} · {owed}")</Typography>
                                     <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">
-                                        @(collected ? $"Marked paid by {onDelivery.CollectedBy ?? "your team"}" : task.State == TaskState.Done ? "Delivered, and still to collect." : "The customer pays when it's delivered.")
+                                        @(collected ? $"Marked paid by {onDelivery.CollectedBy ?? "your team"}" : task.State == TaskState.Done ? (booking ? "Done, and still to collect." : "Delivered, and still to collect.") : booking ? "The customer pays at the booking." : "The customer pays when it's delivered.")
                                     </Typography>
                                 </div>
                                 @if (!collected)
                                 {
                                     <Button Variant="ButtonVariant.Secondary" Size="ButtonSize.Small" Busy="@_saving.Contains("payment")" @onclick="() => MarkCollectedAsync(task, onDelivery)">Mark paid</Button>
                                 }
+                            </div>
+                        }
+                        else if (task.Payment is { Rest: > 0 } schedule && schedule.State is TaskPaymentState.Paid or TaskPaymentState.Requested)
+                        {
+                            @* A deposit and the rest, as a payment schedule (MVP, designer, 17 December 2026, as Airbnb and
+                               Booking.com show it): each part with its own state. The agent sends the link for the rest
+                               itself, a booking's on its due date and a made-to-order item's once it's ready or on its
+                               way. Late, the rest turns amber; nothing is cancelled, the business decides. Paid in full,
+                               it becomes the green Paid card. *@
+                            var money = schedule.CurrencyCode ?? task.CurrencyCode;
+                            var depositPaid = schedule.State == TaskPaymentState.Paid;
+                            var late = depositPaid && schedule.RestLate(Now) && !task.IsClosed;
+                            var agentName = task.RaisedByAgent ? task.RaisedBy : "Your agent";
+                            // Each part in its own colour (designer, 17 December 2026): paid green, link sent blue, not
+                            // asked yet grey, late amber, so the state reads at a glance.
+                            var restLook = late ? "is-late" : schedule.RestRequestedAt is not null ? "is-sent" : "is-upcoming";
+                            <div class="task-panel__schedule">
+                                <ul class="task-panel__schedule-rows">
+                                    <li class="@(depositPaid ? "is-done" : "is-sent")">
+                                        <span class="task-panel__schedule-mark" aria-hidden="true"><Icon Name="@(depositPaid ? IconName.RiCheckFill : IconName.RiSendPlaneFill)" Size="IconSize.Sm" /></span>
+                                        <span class="task-panel__schedule-words">
+                                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">Deposit</Typography>
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="task-panel__schedule-note">@(depositPaid ? $"Paid {Clock.ToLocal(schedule.PaidAt ?? task.RaisedAt):d MMM}" : $"{agentName} sent the link {TaskWords.Ago(schedule.PaidAt ?? task.RaisedAt, Now, Clock.Zone).ToLowerInvariant()}")</Typography>
+                                        </span>
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="task-panel__amount">@CurrencyAmount.Format(schedule.Amount, money)</Typography>
+                                    </li>
+                                    <li class="@restLook">
+                                        <span class="task-panel__schedule-mark" aria-hidden="true"><Icon Name="@(late ? IconName.RiErrorWarningFill : schedule.RestRequestedAt is not null ? IconName.RiSendPlaneFill : IconName.RiTimeFill)" Size="IconSize.Sm" /></span>
+                                        <span class="task-panel__schedule-words">
+                                            <Typography TextStyle="TextStyle.BodySmallSemibold" As="span">The rest</Typography>
+                                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="task-panel__schedule-note">@RestNote(task, schedule, late, agentName)</Typography>
+                                        </span>
+                                        <Typography TextStyle="TextStyle.BodySmallSemibold" As="span" Class="task-panel__amount">@CurrencyAmount.Format(schedule.Rest!.Value, money)</Typography>
+                                    </li>
+                                </ul>
+                                @if (depositPaid)
+                                {
+                                    <div class="task-panel__schedule-foot">
+                                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" aria-label="View the deposit in your wallet" @onclick="() => ViewTransactionAsync(schedule)">
+                                            <ChildContent>View transaction</ChildContent>
+                                            <IconRight><Icon Name="IconName.RiExternalLinkLine" /></IconRight>
+                                        </Button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        else if (task.Payment is { State: TaskPaymentState.Requested } requested)
+                        {
+                            @* A payment link sent and not paid yet (designer, 17 December 2026), usually a booking's deposit:
+                               nothing to do but wait, so it's the quiet card. The booking waits on the customer. *@
+                            var asked = CurrencyAmount.Format(requested.Amount, requested.CurrencyCode ?? task.CurrencyCode);
+                            <div class="task-panel__payment is-sent">
+                                <span class="task-panel__payment-mark" aria-hidden="true"><Icon Name="IconName.RiSendPlaneFill" Size="IconSize.Sm" /></span>
+                                <div class="task-panel__payment-words">
+                                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" Prose Class="task-panel__payment-title">@(requested.Rest is > 0 ? $"Waiting for the {asked} deposit" : $"Waiting for payment · {asked}")</Typography>
+                                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">@($"{task.RaisedBy} sent the payment link {TaskWords.Ago(requested.PaidAt ?? task.RaisedAt, Now, Clock.Zone).ToLowerInvariant()}.")</Typography>
+                                </div>
                             </div>
                         }
                         else if (task.Payment is { } payment)
@@ -466,6 +526,17 @@
     }
 
     private string? Eyebrow => Item is { } task ? $"{TaskWords.Label(task.Kind)} · {task.Id}" : null;
+
+    // The rest's line in the payment schedule: when it's due, that the agent sent its link, or that it's late.
+    private string RestNote(TaskRequest task, TaskPayment payment, bool late, string agent)
+    {
+        if (payment.RestRequestedAt is { } asked)
+            return late ? $"Link sent {Clock.ToLocal(asked):d MMM} · overdue" : $"{agent} sent the link {TaskWords.Ago(asked, Now, Clock.Zone).ToLowerInvariant()}";
+        if (payment.RestDueAt is not { } due) return "Due before it's sent or collected";
+        var day = Clock.ToLocal(due).Date;
+        if (late) return $"Was due {day:d MMM} · overdue";
+        return task.DueAt is { } booked && Clock.ToLocal(booked).Date == day ? "Due on the day" : $"Due {day:ddd d MMM}";
+    }
 
     private DateOnly? DueDay(TaskRequest task) => task.DueAt is { } due ? DateOnly.FromDateTime(Clock.ToLocal(due)) : null;
     private TimeOnly? DueTime(TaskRequest task) => task.DueAt is { } due && task.DueHasTime ? TimeOnly.FromDateTime(Clock.ToLocal(due)) : null;
