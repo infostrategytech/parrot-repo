@@ -340,6 +340,7 @@ public partial class CustomerImportPage
         List<string> emails = [.. entries
             .Select(e => e.Email?.Trim().ToLowerInvariant())
             .Where(e => !string.IsNullOrEmpty(e) && CustomerImport.IsEmail(e!))
+            .Select(e => e!)
             .Distinct()];
         if (phones.Count == 0 && emails.Count == 0)
             return (new HashSet<string>(), new HashSet<string>());
