@@ -23,9 +23,10 @@ public sealed class FirebaseSettings
     {
         FirebaseSettings settings = configuration.GetSection(SectionName).Get<FirebaseSettings>() ?? new();
         if (!string.IsNullOrWhiteSpace(settings.ServiceAccountJson)) return settings.ServiceAccountJson;
-        return !string.IsNullOrWhiteSpace(settings.ServiceAccountPath) && File.Exists(settings.ServiceAccountPath)
-            ? File.ReadAllText(settings.ServiceAccountPath)
-            : null;
+        if (string.IsNullOrWhiteSpace(settings.ServiceAccountPath) || !File.Exists(settings.ServiceAccountPath)) return null;
+        // Compose mounts /dev/null there when no key file is set: empty means push is off, not a broken key.
+        string json = File.ReadAllText(settings.ServiceAccountPath);
+        return string.IsNullOrWhiteSpace(json) ? null : json;
     }
 }
 
