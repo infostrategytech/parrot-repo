@@ -37,6 +37,51 @@ public class FirebaseSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Reads_the_key_under_its_env_prod_name()
+    {
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [FirebaseSettings.EnvName] = """{"type":"service_account"}""" })
+            .Build();
+
+        Assert.Equal("""{"type":"service_account"}""", FirebaseSettings.ReadJson(config));
+    }
+
+    [Fact]
+    public void Drops_single_quotes_an_env_file_reader_kept()
+    {
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [FirebaseSettings.EnvName] = """ '{"type":"service_account"}' """ })
+            .Build();
+
+        Assert.Equal("""{"type":"service_account"}""", FirebaseSettings.ReadJson(config));
+    }
+
+    [Fact]
+    public void Reads_the_file_named_by_its_env_prod_name()
+    {
+        File.WriteAllText(_file, """{"type":"service_account"}""");
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [FirebaseSettings.FileEnvName] = $"\"{_file}\"" })
+            .Build();
+
+        Assert.Equal("""{"type":"service_account"}""", FirebaseSettings.ReadJson(config));
+    }
+
+    [Fact]
+    public void The_section_wins_over_the_env_prod_name()
+    {
+        IConfiguration config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Firebase:ServiceAccountJson"] = """{"from":"section"}""",
+                [FirebaseSettings.EnvName] = """{"from":"env"}""",
+            })
+            .Build();
+
+        Assert.Equal("""{"from":"section"}""", FirebaseSettings.ReadJson(config));
+    }
+
+    [Fact]
     public void An_empty_or_missing_file_means_no_key()
     {
         File.WriteAllText(_file, "\n");
