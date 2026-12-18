@@ -173,11 +173,17 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
 
     // ── Profile links ────────────────────────────────────────────────────
 
-    public async Task<LinkedCustomerProfileResponse> GetLinksAsync(string ownerUserId, Guid id, CancellationToken ct)
+    public async Task<LinkedCustomerProfileResponse> GetLinksAsync(
+        string ownerUserId, Guid id, CancellationToken ct, IReadOnlySet<Guid>? connections = null)
     {
         (Customer Primary, List<CustomerLink> Links)? result = await repository.GetLinksAsync(ownerUserId, id, ct);
         if (result is null) throw new NotFoundException("Customer not found.");
-        return ToLinkedProfile(result.Value.Primary, result.Value.Links);
+        if (connections is not null && !result.Value.Primary.Identities.Any(i => connections.Contains(i.ConnectionId)))
+            throw new NotFoundException("Customer not found.");
+        List<CustomerLink> links = connections is null
+            ? result.Value.Links
+            : [.. result.Value.Links.Where(l => l.LinkedCustomer.Identities.Any(i => connections.Contains(i.ConnectionId)))];
+        return ToLinkedProfile(result.Value.Primary, links);
     }
 
     public async Task<CustomerLinkLookupResponse> FindByIdentityAsync(string ownerUserId, Guid connectionId, string sender, CancellationToken ct)
@@ -186,9 +192,21 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         return new CustomerLinkLookupResponse(result is null ? null : ToLinkedProfile(result.Value.Primary, result.Value.Links));
     }
 
-    public async Task<LinkedCustomerProfileResponse> LinkAsync(string ownerUserId, Guid primaryId, Guid linkedId, CancellationToken ct)
+    public async Task<LinkedCustomerProfileResponse> LinkAsync(
+        string ownerUserId, Guid primaryId, Guid linkedId, CancellationToken ct, IReadOnlySet<Guid>? connections = null)
     {
         if (primaryId == linkedId) throw new ValidationException("A customer cannot be linked to itself.");
+
+        if (connections is not null)
+        {
+            Customer? primaryCustomer = await repository.FindAsync(ownerUserId, primaryId, ct);
+            if (primaryCustomer is null || !primaryCustomer.Identities.Any(i => connections.Contains(i.ConnectionId)))
+                throw new NotFoundException("Customer not found.");
+            Customer? linkedCustomer = await repository.FindAsync(ownerUserId, linkedId, ct);
+            if (linkedCustomer is null || !linkedCustomer.Identities.Any(i => connections.Contains(i.ConnectionId)))
+                throw new NotFoundException("Customer not found.");
+        }
+
         (Customer Primary, List<CustomerLink> Links) result = await repository.LinkAsync(ownerUserId, primaryId, linkedId, ct);
         if (result.Links.FirstOrDefault(l => l.LinkedCustomerId == linkedId)?.LinkedCustomer is { } linked)
         {
@@ -198,20 +216,30 @@ public sealed class CustomerService(ICustomerRepository repository, IAuditTrail?
         return ToLinkedProfile(result.Primary, result.Links);
     }
 
-    public async Task<LinkedCustomerProfileResponse> UnlinkAsync(string ownerUserId, Guid primaryId, Guid linkId, CancellationToken ct)
+    public async Task<LinkedCustomerProfileResponse> UnlinkAsync(
+        string ownerUserId, Guid primaryId, Guid linkId, CancellationToken ct, IReadOnlySet<Guid>? connections = null)
     {
-        // Who is being separated, named before the link goes.
+        // Load before-state for audit naming and/or connection scope check.
         string? separated = null;
-        if (audit is not null && await repository.GetLinksAsync(ownerUserId, primaryId, ct) is { } before)
+        (Customer Primary, List<CustomerLink> Links)? before = connections is not null || audit is not null
+            ? await repository.GetLinksAsync(ownerUserId, primaryId, ct)
+            : null;
+
+        if (connections is not null)
         {
-            separated = before.Links.FirstOrDefault(l => l.Id == linkId)?.LinkedCustomer?.Name;
+            if (!before.HasValue || !before.Value.Primary.Identities.Any(i => connections.Contains(i.ConnectionId)))
+                throw new NotFoundException("Customer not found.");
+            CustomerLink? targetLink = before.Value.Links.FirstOrDefault(l => l.Id == linkId);
+            if (targetLink is not null && !targetLink.LinkedCustomer.Identities.Any(i => connections.Contains(i.ConnectionId)))
+                throw new NotFoundException("Customer not found.");
         }
+
+        if (audit is not null && before.HasValue)
+            separated = before.Value.Links.FirstOrDefault(l => l.Id == linkId)?.LinkedCustomer?.Name;
 
         (Customer Primary, List<CustomerLink> Links) result = await repository.UnlinkAsync(ownerUserId, primaryId, linkId, ct);
         if (separated is not null)
-        {
             await AuditAsync(ownerUserId, AuditActions.CustomersSeparated, $"{separated} from {result.Primary.Name}", ct);
-        }
 
         return ToLinkedProfile(result.Primary, result.Links);
     }

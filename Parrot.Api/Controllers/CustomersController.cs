@@ -98,7 +98,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     [HttpGet("{id:guid}/links")]
     public async Task<IActionResult> GetLinks(Guid id, CancellationToken cancellationToken = default)
     {
-        LinkedCustomerProfileResponse response = await customers.GetLinksAsync(Owner, id, cancellationToken);
+        LinkedCustomerProfileResponse response = await customers.GetLinksAsync(Owner, id, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -113,7 +113,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         [FromBody] LinkCustomerRequest request,
         CancellationToken cancellationToken = default)
     {
-        LinkedCustomerProfileResponse response = await customers.LinkAsync(Owner, request.CustomerId, id, cancellationToken);
+        LinkedCustomerProfileResponse response = await customers.LinkAsync(Owner, request.CustomerId, id, cancellationToken, Reach);
         return Ok(response);
     }
 
@@ -128,7 +128,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         Guid linkId,
         CancellationToken cancellationToken = default)
     {
-        LinkedCustomerProfileResponse response = await customers.UnlinkAsync(Owner, id, linkId, cancellationToken);
+        LinkedCustomerProfileResponse response = await customers.UnlinkAsync(Owner, id, linkId, cancellationToken, Reach);
         return Ok(response);
     }
 

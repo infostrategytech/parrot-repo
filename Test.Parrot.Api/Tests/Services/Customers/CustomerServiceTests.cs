@@ -379,6 +379,124 @@ public class CustomerServiceTests
             _service.GetLinksAsync(Owner, id, CancellationToken.None));
     }
 
+    // ---- GetLinksAsync — connection scope ----
+
+    [Fact]
+    public async Task GetLinksAsync_TeamMemberCannotSeePrimary_ThrowsNotFoundException()
+    {
+        Guid id = Guid.NewGuid();
+        Guid otherConnection = Guid.NewGuid();
+        Customer customer = new() { Id = id, WorkspaceId = Owner, Name = "Ada", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "whatsapp", Sender = "+234" }] };
+        _repository.Seed(customer);
+        IReadOnlySet<Guid> allowed = new HashSet<Guid> { Guid.NewGuid() };
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.GetLinksAsync(Owner, id, CancellationToken.None, allowed));
+    }
+
+    [Fact]
+    public async Task GetLinksAsync_TeamMemberCanSeePrimary_FiltersInaccessibleLinks()
+    {
+        Guid primaryId = Guid.NewGuid();
+        Guid linkedId = Guid.NewGuid();
+        Guid myConnection = Guid.NewGuid();
+        Guid otherConnection = Guid.NewGuid();
+        Customer primary = new() { Id = primaryId, WorkspaceId = Owner, Name = "Ada", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "whatsapp", Sender = "+234" }] };
+        Customer linked = new() { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "instagram", Sender = "ig_id" }] };
+        _repository.Seed(primary);
+        _repository.Seed(linked);
+        _repository.SeedLink(new CustomerLink { Id = Guid.NewGuid(), WorkspaceId = Owner, PrimaryCustomerId = primaryId, LinkedCustomerId = linkedId, LinkedCustomer = linked });
+        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+
+        LinkedCustomerProfileResponse result = await _service.GetLinksAsync(Owner, primaryId, CancellationToken.None, allowed);
+
+        Assert.Equal(primaryId, result.Customer.Id);
+        Assert.Empty(result.Links);
+    }
+
+    // ---- LinkAsync — connection scope ----
+
+    [Fact]
+    public async Task LinkAsync_TeamMemberCannotSeeSource_ThrowsNotFoundException()
+    {
+        Guid primaryId = Guid.NewGuid();
+        Guid linkedId = Guid.NewGuid();
+        Guid myConnection = Guid.NewGuid();
+        Guid otherConnection = Guid.NewGuid();
+        _repository.Seed(new Customer { Id = primaryId, WorkspaceId = Owner, Name = "Ada WA", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "whatsapp", Sender = "+234" }] });
+        _repository.Seed(new Customer { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "instagram", Sender = "ig_id" }] });
+        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.LinkAsync(Owner, primaryId, linkedId, CancellationToken.None, allowed));
+    }
+
+    [Fact]
+    public async Task LinkAsync_TeamMemberCannotSeeTarget_ThrowsNotFoundException()
+    {
+        Guid primaryId = Guid.NewGuid();
+        Guid linkedId = Guid.NewGuid();
+        Guid myConnection = Guid.NewGuid();
+        Guid otherConnection = Guid.NewGuid();
+        _repository.Seed(new Customer { Id = primaryId, WorkspaceId = Owner, Name = "Ada WA", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "whatsapp", Sender = "+234" }] });
+        _repository.Seed(new Customer { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "instagram", Sender = "ig_id" }] });
+        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.LinkAsync(Owner, primaryId, linkedId, CancellationToken.None, allowed));
+    }
+
+    // ---- UnlinkAsync — connection scope ----
+
+    [Fact]
+    public async Task UnlinkAsync_TeamMemberCannotSeePrimary_ThrowsNotFoundException()
+    {
+        Guid primaryId = Guid.NewGuid();
+        Guid linkedId = Guid.NewGuid();
+        Guid linkId = Guid.NewGuid();
+        Guid myConnection = Guid.NewGuid();
+        Guid otherConnection = Guid.NewGuid();
+        Customer primary = new() { Id = primaryId, WorkspaceId = Owner, Name = "Ada", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "whatsapp", Sender = "+234" }] };
+        Customer linked = new() { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "instagram", Sender = "ig_id" }] };
+        _repository.Seed(primary);
+        _repository.Seed(linked);
+        _repository.SeedLink(new CustomerLink { Id = linkId, WorkspaceId = Owner, PrimaryCustomerId = primaryId, LinkedCustomerId = linkedId, LinkedCustomer = linked });
+        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.UnlinkAsync(Owner, primaryId, linkId, CancellationToken.None, allowed));
+    }
+
+    [Fact]
+    public async Task UnlinkAsync_TeamMemberCannotSeeLinkedProfile_ThrowsNotFoundException()
+    {
+        Guid primaryId = Guid.NewGuid();
+        Guid linkedId = Guid.NewGuid();
+        Guid linkId = Guid.NewGuid();
+        Guid myConnection = Guid.NewGuid();
+        Guid otherConnection = Guid.NewGuid();
+        Customer primary = new() { Id = primaryId, WorkspaceId = Owner, Name = "Ada", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = myConnection, Platform = "whatsapp", Sender = "+234" }] };
+        Customer linked = new() { Id = linkedId, WorkspaceId = Owner, Name = "Ada IG", Stage = "Customer",
+            Identities = [new CustomerIdentity { ConnectionId = otherConnection, Platform = "instagram", Sender = "ig_id" }] };
+        _repository.Seed(primary);
+        _repository.Seed(linked);
+        _repository.SeedLink(new CustomerLink { Id = linkId, WorkspaceId = Owner, PrimaryCustomerId = primaryId, LinkedCustomerId = linkedId, LinkedCustomer = linked });
+        IReadOnlySet<Guid> allowed = new HashSet<Guid> { myConnection };
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            _service.UnlinkAsync(Owner, primaryId, linkId, CancellationToken.None, allowed));
+    }
+
     // ---- Activity log ----
 
     [Fact]
