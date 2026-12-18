@@ -62,14 +62,18 @@
   overflow-wrap: anywhere;
 }
 /* Fill the scrollable area after the frame reserves the bars and safe insets.
-   A page's own heading stays in flow. Never stretch a nested sheet or list. */
+   A page's own heading stays in flow. Never stretch a nested sheet or list. However deep the page puts its
+   loader, each wrapper on the way down passes the free height on, so it sits in the middle (17 December 2026). */
 .mobile-frame__content ::deep > .loading-state--page,
-.mobile-frame__content ::deep > :has(> .loading-state--page) {
+.mobile-frame__content ::deep > :has(.loading-state--page) {
   min-height: 100%;
 }
-.mobile-frame__content ::deep > :has(> .loading-state--page) {
+.mobile-frame__content ::deep :has(.loading-state--page):not(:has(> aside, > nav)) {
   display: flex;
   flex-direction: column;
+}
+.mobile-frame__content ::deep :has(.loading-state--page) > :has(.loading-state--page) {
+  flex: 1 0 auto;
 }
 .mobile-frame ::deep :is(.ds-button, .toggle) {
   min-height: var(--ds-mobile-touch-target);

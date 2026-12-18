@@ -193,14 +193,14 @@
 .message-bubble {
   /* Missing from the token set: a bubble's media width and the room its corner time needs on the last line. */
   --ds-bubble-media: 280px;
-  --ds-bubble-meta-space: 56px;
+  --ds-bubble-meta-space: 60px;
   --bubble-bg: var(--colors-surface-card);
   --bubble-border: var(--colors-surface-border);
   --bubble-ink: var(--colors-text-secondary);
   --bubble-meta: var(--colors-text-subtle);
   --bubble-inset: var(--colors-surface-muted);
 }
-.message-bubble.is-outbound { --ds-bubble-meta-space: 76px; }
+.message-bubble.is-outbound { --ds-bubble-meta-space: 80px; }
 .message-bubble.is-human {
   --bubble-bg: var(--colors-brand-primary);
   --bubble-border: var(--colors-brand-primary);
@@ -280,7 +280,9 @@
 .message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box::before { left: calc(var(--ds-hairline) - var(--ds-bubble-tail)); transform: scale(-1, -1); }
 .message-row .message-bubble.is-inbound:not(.is-continued) .message-bubble__box { --bubble-corner-tl: 0; border-top-left-radius: 0; }
 .message-row .message-bubble.is-outbound:not(.is-continued) .message-bubble__box { --bubble-corner-tr: 0; border-top-right-radius: 0; }
-.message-row .message-bubble__meta { position: absolute; right: var(--spacing-sm); bottom: var(--spacing-xs); order: 2; display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--bubble-meta); white-space: nowrap; pointer-events: none; }
+/* The time sits in the words' own padding, clear of the rounded corner and level with the last line, as on the phone
+   (designer, 17 December 2026). */
+.message-row .message-bubble__meta { position: absolute; right: var(--spacing-md); bottom: var(--spacing-sm); order: 2; display: inline-flex; gap: var(--spacing-2xs); align-items: center; color: var(--bubble-meta); white-space: nowrap; pointer-events: none; }
 /* The last line keeps room for it, so a short message has its time beside the words, as WhatsApp does. */
 .message-row .message-bubble__box.has-text.has-meta ::deep .message-bubble__body::after { display: inline-block; width: var(--ds-bubble-meta-space); content: ""; }
 /* No words: the time on its own line at the foot; over a photo, on a dark pill. */
