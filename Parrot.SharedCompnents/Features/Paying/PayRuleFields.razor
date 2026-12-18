@@ -1,0 +1,235 @@
+@namespace Parrot.Web.Features.Dashboard.Paying
+@using System.Globalization
+
+@* A payment rule's controls (designer, 17 December 2026), shared by Checkout & payments and an item's own rule in
+   Products & Services. Kept to the fewest choices: what customers pay to confirm, with one line saying what it
+   means. Nothing is chosen for the business: each part starts empty until it sets it. A deposit asks its amount (a
+   percentage, or an amount in the workspace's currency, picked at the start of the field, as a phone number's country
+   code is) and when the rest is due. Anything paid upfront asks the cancellation policy. One row per rule; both day
+   choices end with "Set number of days", which splits that row to open a days field beside it, so nothing else moves
+   (designer, 17 December 2026: some refund up to 30 days before; a date wouldn't fit every booking). Agents never give
+   refunds: the policy is what they tell customers, and every refund request goes to the business. *@
+<div class="pay-fields">
+    <SegmentedControl TValue="Upfront?" Label="What customers pay to confirm" Options="Upfronts" Value="@Rule.Upfront"
+                      ValueChanged="value => Change(Rule with { Upfront = value })" Disabled="Disabled" />
+    @if (Rule.Upfront is { } upfront)
+    {
+        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="pay-fields__line">@PayWords.UpfrontLine(upfront)</Typography>
+    }
+    @if (Rule.Pays)
+    {
+        <div class="pay-fields__rows">
+            @if (Rule.Upfront == Upfront.Deposit)
+            {
+                <Input FloatingLabel="Deposit" Numeric="NumericInputKind.Decimal" maxlength="12" Disabled="Disabled"
+                       Value="@_depositText" ValueChanged="EditDeposit" Error="_depositInvalid" HelperText="@DepositHelp" HelperTextStyle="TextStyle.Small12Medium" PrefixIcon="UnitPicker" />
+                @* A made-to-order item has no day (MVP, designer, 17 December 2026): its rest is due before it's sent or
+                   collected, when the agent sends the link, so there's nothing to choose. *@
+                @if (MadeToOrder)
+                {
+                    <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="pay-fields__line">The rest is due before it's sent or collected.</Typography>
+                }
+                else
+                {
+                <div class="@Row(_restCustom)">
+                    <SelectField FloatingLabel="The rest is due" Value="@RestValue" Disabled="Disabled" HelperText="@RestHelp" HelperTextStyle="TextStyle.Small12Medium"
+                                 Open="@(_open == "rest")" OpenChanged="@(open => _open = open ? "rest" : null)">
+                        @foreach (var days in PayWords.RestDays)
+                        { var value = days; <PopoverOption Label="@PayWords.Rest(value)" Active="@(!_restCustom && Rule.RestDaysBefore == value)" OnSelect="() => PickRest(value)" /> }
+                        <PopoverOption Label="@SetDays" Active="_restCustom" OnSelect="() => PickRest(null)" />
+                    </SelectField>
+                    @if (_restCustom)
+                    {
+                        <Input FloatingLabel="Days before" Numeric="NumericInputKind.Integer" maxlength="3" Disabled="Disabled"
+                               Value="@_restText" ValueChanged="EditRestDays" Error="_restInvalid"
+                               HelperText="@(_restInvalid ? DaysProblem : null)" HelperTextStyle="TextStyle.Small12Medium" />
+                    }
+                </div>
+                }
+            }
+            <div class="@Row(_cancelCustom)">
+                <SelectField FloatingLabel="Cancellation policy" Value="@CancelValue" Disabled="Disabled"
+                             Open="@(_open == "cancel")" OpenChanged="@(open => _open = open ? "cancel" : null)">
+                    @foreach (var hours in PayWords.CancelHours.Where(hours => hours != PayRule.NoRefunds))
+                    { var value = hours; <PopoverOption Label="@PayWords.Cancel(value)" Active="@(!_cancelCustom && Rule.FreeCancelHours == value)" OnSelect="() => PickCancel(value)" /> }
+                    <PopoverOption Label="@SetDays" Active="_cancelCustom" OnSelect="() => PickCancel(null)" />
+                    <PopoverOption Label="@PayWords.Cancel(PayRule.NoRefunds)" Active="@(Rule.FreeCancelHours == PayRule.NoRefunds)" OnSelect="() => PickCancel(PayRule.NoRefunds)" />
+                </SelectField>
+                @if (_cancelCustom)
+                {
+                    <Input FloatingLabel="Days before" Numeric="NumericInputKind.Integer" maxlength="3" Disabled="Disabled"
+                           Value="@_cancelText" ValueChanged="EditCancelDays" Error="_cancelInvalid"
+                           HelperText="@(_cancelInvalid ? DaysProblem : null)" HelperTextStyle="TextStyle.Small12Medium" />
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly IReadOnlyList<SegmentedOption<Upfront?>> Upfronts =
+        [new(Upfront.Full, PayWords.Upfront(Upfront.Full)), new(Upfront.Deposit, PayWords.Upfront(Upfront.Deposit)), new(Upfront.Later, PayWords.Upfront(Upfront.Later))];
+    private const string SetDays = "Set number of days";
+    private static readonly string DaysProblem = $"Enter 1 to {PayWords.MaxDays} days.";
+
+    [Parameter, EditorRequired] public PayRule Rule { get; set; } = PayRule.Start;
+    [Parameter] public EventCallback<PayRule> RuleChanged { get; set; }
+
+    /// <summary>Whether the rule can't be saved yet: something its choice asks is empty, or typed and can't be used.</summary>
+    [Parameter] public EventCallback<bool> InvalidChanged { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>The item's set price, to show what a percentage comes to; null when it has none.</summary>
+    [Parameter] public decimal? Price { get; set; }
+
+    /// <summary>The workspace's (or the item's) currency, for an amount deposit.</summary>
+    [Parameter] public string? Currency { get; set; }
+
+    /// <summary>A made-to-order product or food: its rest is due before it's sent or collected, not on a day.</summary>
+    [Parameter] public bool MadeToOrder { get; set; }
+
+    /// <summary>The default for services and items both (Settings): the rest field says how items differ.</summary>
+    [Parameter] public bool ForItemsToo { get; set; }
+
+    private string? RestHelp => ForItemsToo ? "Made-to-order items: before they're sent or collected." : null;
+
+    private string? _open, _depositText, _restText, _cancelText;
+    private bool _depositInvalid, _restInvalid, _cancelInvalid, _restCustom, _cancelCustom, _reported;
+    // What the fields last showed, so a rule from elsewhere (Discard, Use my default) is shown again; -1 is "not yet".
+    private decimal? _shownDeposit = -1;
+    private int? _shownRest = -1, _shownCancel = -1;
+
+    private string Symbol => CurrencyAmount.Symbol(Currency);
+    private string? RestValue => _restCustom ? SetDays : Rule.RestDaysBefore is { } days ? PayWords.Rest(days) : null;
+    private string? CancelValue => _cancelCustom ? SetDays : Rule.FreeCancelHours is { } hours ? PayWords.Cancel(hours) : null;
+
+    // A rule's row: its choice fills it, or shares it with the days field when a set number is chosen.
+    private static string Row(bool custom) => custom ? "pay-fields__row pay-fields__row--days" : "pay-fields__row";
+
+    // The % or currency picker at the start of the deposit field.
+    private RenderFragment UnitPicker => __builder =>
+    {
+        <Popover Title="Deposit as" Role="menu" Open="@(_open == "unit")" OpenChanged="@(open => _open = open ? "unit" : null)">
+            <Anchor>
+                <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="pay-fields__unit" disabled="@Disabled"
+                        aria-label="@($"Deposit as {(Rule.DepositIsPercent ? "a percentage" : "an amount")}")" aria-haspopup="menu"
+                        @onclick="@(() => _open = _open == "unit" ? null : "unit")">
+                    <ChildContent>@(Rule.DepositIsPercent ? "%" : Symbol)</ChildContent>
+                    <IconRight><Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Sm" /></IconRight>
+                </Button>
+            </Anchor>
+            <ChildContent>
+                <PopoverOption Label="Percentage (%)" Active="Rule.DepositIsPercent" OnSelect="() => EditUnit(true)" />
+                <PopoverOption Label="@($"Amount ({Symbol})")" Active="!Rule.DepositIsPercent" OnSelect="() => EditUnit(false)" />
+            </ChildContent>
+        </Popover>
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Typed text stays as typed; a rule from elsewhere shows its own values, and a number of days that isn't one
+        // of the choices shows as a set number.
+        if (!_depositInvalid && Rule.Deposit != _shownDeposit) { _shownDeposit = Rule.Deposit; _depositText = Rule.Deposit is { } deposit ? Amount(deposit) : null; }
+        if (!_restInvalid && Rule.RestDaysBefore != _shownRest)
+        {
+            _shownRest = Rule.RestDaysBefore;
+            _restCustom = Rule.RestDaysBefore is { } days && !PayWords.RestDays.Contains(days);
+            _restText = Rule.RestDaysBefore is { } shown ? Days(shown) : null;
+        }
+        if (!_cancelInvalid && Rule.FreeCancelHours != _shownCancel)
+        {
+            _shownCancel = Rule.FreeCancelHours;
+            _cancelCustom = Rule.FreeCancelHours is { } hours && !PayWords.CancelHours.Contains(hours);
+            _cancelText = Rule.FreeCancelHours is { } shown ? Days(shown / 24) : null;
+        }
+        await Report(Rule);
+    }
+
+    private static string Amount(decimal value) => value.ToString("#,0.##", CultureInfo.InvariantCulture);
+    private static string Days(int days) => days.ToString(CultureInfo.InvariantCulture);
+    private static int? DaysIn(string? text) =>
+        int.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days is >= 1 and <= PayWords.MaxDays ? days : null;
+
+    private string? DepositHelp => _depositInvalid
+        ? (Rule.DepositIsPercent ? "Enter a percentage from 1 to 100." : "Enter an amount, such as 10,000.")
+        : PayWords.DepositOn(Rule, Price) is { } amount ? CurrencyAmount.Format(amount, Currency) : null;
+
+    // Only what's showing can stop a save: a bad deposit doesn't matter once Pay in full is chosen. Nothing chosen at
+    // all is fine (the rule is simply not set); something chosen and left half done isn't.
+    private async Task Report(PayRule rule)
+    {
+        var invalid = rule.Upfront == Upfront.Deposit && (_depositInvalid || _restCustom && _restInvalid)
+            || rule.Pays && _cancelCustom && _cancelInvalid
+            || !rule.IsEmpty && !rule.IsComplete;
+        if (invalid != _reported) { _reported = invalid; await InvalidChanged.InvokeAsync(invalid); }
+    }
+
+    private async Task Change(PayRule next)
+    {
+        _open = null;
+        // Made to order, the rest has no day to choose: "on the day" stands for before it's sent or collected.
+        if (MadeToOrder && next.Upfront == Upfront.Deposit && next.RestDaysBefore is null) next = next with { RestDaysBefore = 0 };
+        await Report(next);
+        await RuleChanged.InvokeAsync(next);
+    }
+
+    private async Task PickRest(int? days)
+    {
+        _restCustom = days is null;
+        _restInvalid = false;
+        // A set number starts from what's there when it isn't on the list, otherwise from 2 days.
+        var value = days ?? (Rule.RestDaysBefore is { } now && !PayWords.RestDays.Contains(now) ? now : 2);
+        _shownRest = value; _restText = Days(value);
+        await Change(Rule with { RestDaysBefore = value });
+    }
+
+    private async Task PickCancel(int? hours)
+    {
+        _cancelCustom = hours is null;
+        _cancelInvalid = false;
+        // A set number of days starts from 30, the window people asked for.
+        var value = hours ?? (Rule.FreeCancelHours is { } now && !PayWords.CancelHours.Contains(now) ? now : 30 * 24);
+        _shownCancel = value; _cancelText = Days(value / 24);
+        await Change(Rule with { FreeCancelHours = value });
+    }
+
+    private async Task EditRestDays(string? text)
+    {
+        _restText = text;
+        var days = DaysIn(text);
+        _restInvalid = days is null;
+        if (days is { } value) { _shownRest = value; await Change(Rule with { RestDaysBefore = value }); }
+        else await Report(Rule);
+    }
+
+    private async Task EditCancelDays(string? text)
+    {
+        _cancelText = text;
+        var days = DaysIn(text);
+        _cancelInvalid = days is null;
+        if (days is { } value) { _shownCancel = value * 24; await Change(Rule with { FreeCancelHours = value * 24 }); }
+        else await Report(Rule);
+    }
+
+    private async Task EditDeposit(string? text)
+    {
+        _depositText = text;
+        // Emptied again: not filled in, as at the start.
+        if (string.IsNullOrWhiteSpace(text)) { _depositInvalid = false; _shownDeposit = null; await Change(Rule with { Deposit = null }); return; }
+        var value = decimal.TryParse(text.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number : (decimal?)null;
+        _depositInvalid = value is not > 0 || (Rule.DepositIsPercent && value > 100);
+        if (!_depositInvalid) { _shownDeposit = value; await Change(Rule with { Deposit = value }); }
+        else await Report(Rule);
+    }
+
+    private async Task EditUnit(bool percent)
+    {
+        _open = null;
+        if (percent == Rule.DepositIsPercent) return;
+        // A different unit empties the field rather than turning 50% into ₦50, or picking an amount for them.
+        _depositInvalid = false;
+        _shownDeposit = null; _depositText = null;
+        await Change(Rule with { DepositIsPercent = percent, Deposit = null });
+    }
+}

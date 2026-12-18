@@ -4,3 +4,7 @@
 @media (max-width: 760px) {
   .payments__grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Paying upfront: the way to change it for one item. */
+.payments__note { color: var(--colors-text-muted); }
+.payments__note a { color: inherit; text-decoration: underline; }

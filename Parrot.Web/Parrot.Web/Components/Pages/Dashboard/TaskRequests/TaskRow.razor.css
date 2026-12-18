@@ -49,6 +49,8 @@
 .task-row__words ::deep .task-row__urgent { color: var(--colors-text-destructive); }
 .task-row__words ::deep .task-row__paid { color: var(--colors-accent-emerald-text); }
 .task-row__words ::deep .task-row__check { color: var(--colors-feedback-warning-text); }
+/* A payment link sent and waiting on the customer (designer, 17 December 2026). */
+.task-row__words ::deep .task-row__sent { color: var(--colors-feedback-info-text); }
 
 .task-row__customer { display: grid; gap: var(--spacing-xs); }
 .task-row__customer ::deep .task-row__name { overflow: hidden; color: var(--colors-text-primary); text-overflow: ellipsis; white-space: nowrap; }

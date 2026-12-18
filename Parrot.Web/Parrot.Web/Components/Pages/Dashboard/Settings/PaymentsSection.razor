@@ -2,6 +2,9 @@
 @inject PaymentSettingsClient Payments
 @inject ToastService Toasts
 @inject NavigationManager Navigation
+@inject IServiceProvider Services
+@inject Parrot.Web.Features.Settings.WorkspaceCurrency WorkspaceMoney
+@using Parrot.Web.Features.Dashboard.Paying
 
 @* How the checkout links agents send behave: how long a checkout and its payment link last, when stock is kept
    aside, and what a price change does. Four choices, each with its consequence under it; changes wait for the
@@ -68,6 +71,24 @@ else
         </ChildContent>
     </SettingsCard>
 
+    @* Paying upfront (designer, 17 December 2026): the default for services and made-to-order items, what customers
+       pay before the business starts or keeps their time. Kept for the session until the API stores it (payment-rules
+       backend request). Each item follows it unless it has its own, set in Products & Services. Nothing is chosen until the
+       business chooses it (designer, 17 December 2026: we don't set it for them). *@
+    @if (_payLoaded)
+    {
+        <SettingsCard Title="Paying upfront" Description="@UpfrontDescription">
+            <ChildContent>
+                <PayRuleFields Rule="Shown" ForItemsToo Disabled="_saving" RuleChanged="EditPay" InvalidChanged="invalid => _payInvalid = invalid"
+                               Currency="@(WorkspaceMoney.Current.Ready ? WorkspaceMoney.Current.Code : null)" />
+                @* Inside the card, so it reads as part of this setting, not a word about the whole page (designer, 17 December 2026). *@
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="payments__note">
+                    To change it for one service or item, open it in <a href="/dashboard/products">Products &amp; Services</a>.
+                </Typography>
+            </ChildContent>
+        </SettingsCard>
+    }
+
     @if (_dirty)
     {
         <SaveBar Error="@_error" Saving="_saving" OnDiscard="Discard" OnSave="SaveAsync" />
@@ -90,6 +111,25 @@ else
         ? "How long the customer has to pay after pressing Pay."
         : "How long the customer has to pay after pressing Pay. Stock is kept aside for this long.";
 
+    // ── Paying upfront (designer, 17 December 2026) ──────────────────────────────────────────────────────────────
+    // Null-safe: tests render the form without services.
+    private IPayRulesStore? PayStore => Services?.GetService<IPayRulesStore>();
+    private PayRule? _pay, _paySaved;
+    private bool _payLoaded, _payInvalid;
+
+    private PayRule Shown => _pay ?? PayRule.Start;
+
+    private const string UpfrontDescription = "For your services and made-to-order items.";
+
+    private void EditPay(PayRule rule)
+    {
+        _pay = rule;
+        _dirty = _settings != _saved || PayChanged;
+        _error = null;
+    }
+
+    private bool PayChanged => (_pay ?? PayRule.Start) != (_paySaved ?? PayRule.Start);
+
     protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
@@ -98,23 +138,33 @@ else
         try { _settings = _saved = await Payments.ReadAsync(); }
         catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.Forbidden) { _forbidden = true; }
         catch (HttpRequestException) { _loadError = "Your checkout settings couldn't be loaded. Try again."; }
+        if (PayStore is { } store && !_forbidden)
+        {
+            try { _pay = _paySaved = await store.ReadAsync(); } catch (HttpRequestException) { }
+            try { await WorkspaceMoney.EnsureAsync(); } catch (HttpRequestException) { }
+            _payLoaded = true;
+        }
     }
 
-    private void Edit(PaymentSettings next) { _open = null; _settings = next; _dirty = next != _saved; _error = null; }
+    private void Edit(PaymentSettings next) { _open = null; _settings = next; _dirty = next != _saved || PayChanged; _error = null; }
 
     private void Discard()
     {
         if (_saving) return;
-        _settings = _saved; _dirty = false; _error = null; _open = null;
+        _settings = _saved; _pay = _paySaved; _payInvalid = false; _dirty = false; _error = null; _open = null;
     }
 
     private async Task SaveAsync()
     {
         if (_settings is null || _saving) return;
+        if (_payInvalid) { _error = "Finish Paying upfront first."; return; }
         _saving = true; _error = null;
         try
         {
-            _settings = _saved = await Payments.SaveAsync(_settings);
+            // Without payment rules (real mode) Save always means checkout's, as before.
+            if (_settings != _saved || PayStore is null) _settings = _saved = await Payments.SaveAsync(_settings);
+            // Only what the business chose: nothing chosen stays not set.
+            if (PayStore is { } store && _payLoaded && PayChanged && !Shown.IsEmpty) _pay = _paySaved = await store.SaveAsync(Shown);
             _dirty = false;
             Toasts.Show("Checkout settings saved.");
         }

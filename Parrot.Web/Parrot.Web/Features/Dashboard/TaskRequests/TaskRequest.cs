@@ -43,8 +43,15 @@ public sealed record TaskItem(string Name, decimal? Price, string? CurrencyCode 
 /// Kept apart from the task's status: a paid order can still be waiting to go out, and a cancelled one isn't refunded.
 /// Pay on delivery (designer, 2 December 2026: some vendors offer it): the customer pays the rider, so nothing is
 /// owed until it's delivered, and it's only paid once a person says so (Collected). Never claimed by the wallet.
+/// Bookings (designer, 17 December 2026, with the payment rules): Requested is a payment link the agent sent that isn't
+/// paid yet, often a deposit; Paid with a <see cref="TaskPayment.Rest"/> is a deposit paid, with the rest still due by
+/// <see cref="TaskPayment.RestDueAt"/>. The agent sends the link for the rest itself (MVP, designer, 17 December 2026): a
+/// booking's on its due date, a made-to-order item's when it's ready for pickup or on its way
+/// (<see cref="TaskPayment.RestRequestedAt"/>). Nothing is cancelled when it's late: the task says so and the business
+/// decides. A booking paid on the day uses PayOnDelivery, in a booking's words. The API doesn't
+/// send these yet (payment-rules-backend-requests).
 /// </summary>
-public enum TaskPaymentState { Paid, ToCheck, PayOnDelivery, Collected }
+public enum TaskPaymentState { Paid, ToCheck, PayOnDelivery, Collected, Requested }
 
 /// <summary>A payment on a task: confirmed by the wallet (with what identifies it there), or paid on delivery.</summary>
 public sealed record TaskPayment(
@@ -58,7 +65,31 @@ public sealed record TaskPayment(
     /// <summary>The transaction's page in the wallet, which "View transaction" opens.</summary>
     string? TransactionUrl = null,
     /// <summary>Who said a pay-on-delivery order was paid.</summary>
-    string? CollectedBy = null);
+    string? CollectedBy = null,
+    /// <summary>What's still to pay after a deposit; null when it's paid in full.</summary>
+    decimal? Rest = null,
+    /// <summary>When the rest is due: on the day, or the days before it the business set. Null for a made-to-order
+    /// item: before it's sent or collected.</summary>
+    DateTime? RestDueAt = null,
+    /// <summary>When the agent sent the link for the rest; null until it has.</summary>
+    DateTime? RestRequestedAt = null)
+{
+    /// <summary>A deposit paid, with the rest still to come.</summary>
+    public bool IsDeposit => State == TaskPaymentState.Paid && Rest is > 0;
+
+    /// <summary>A deposit whose rest was due before now: someone should ask for it.</summary>
+    public bool RestLate(DateTime now) => IsDeposit && RestDueAt < now;
+
+    /// <summary>The payment's word in a task row, in the task type's words.</summary>
+    public string RowLabel(TaskKind kind, bool restLate = false) => State switch
+    {
+        TaskPaymentState.Paid => restLate ? "Rest overdue" : IsDeposit ? (RestRequestedAt is null ? "Deposit paid" : "Rest requested") : "Paid",
+        TaskPaymentState.Collected => "Paid",
+        TaskPaymentState.ToCheck => "Check payment",
+        TaskPaymentState.Requested => Rest is > 0 ? "Awaiting deposit" : "Awaiting payment",
+        _ => kind == TaskKind.Booking ? "Pays on the day" : "Pay on delivery",
+    };
+}
 
 /// <summary>A person on the team: who a task is assigned to.</summary>
 public sealed record TaskPerson(string Id, string Name);
