@@ -195,3 +195,7 @@
 @media (prefers-reduced-motion: reduce) {
   .item-form ::deep .item-form__more svg { transition: none; }
 }
+
+/* Payment (designer, 17 December 2026): its title with where the rule comes from. */
+.item-form__pay-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacing-md); flex-wrap: wrap; }
+.item-form__pay-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); }

@@ -1,0 +1,14 @@
+.pay-fields { display: grid; gap: var(--spacing-lg); }
+.pay-fields__line { color: var(--colors-text-muted); margin-block-start: calc(var(--spacing-sm) * -1); }
+
+/* One full-width row per rule; a set number of days shares its row with the choice. One a row on a phone. */
+.pay-fields__rows { display: grid; gap: var(--spacing-lg); }
+.pay-fields__row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-lg); align-items: start; }
+.pay-fields__row--days { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* The % or currency picker at the start of the deposit field, sized to sit inside it. */
+.pay-fields ::deep .pay-fields__unit { padding-inline: var(--spacing-xs); min-block-size: auto; }
+
+@media (max-width: 760px) {
+  .pay-fields__row--days { grid-template-columns: minmax(0, 1fr); }
+}

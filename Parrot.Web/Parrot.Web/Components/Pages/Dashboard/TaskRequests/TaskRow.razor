@@ -42,8 +42,9 @@ else
                     @* Paid through a yára checkout, apart from the status: a paid order can still be waiting to go out. *@
                     @if (Item.Payment is { } payment)
                     {
+                        var restLate = payment.RestLate(DateTime.UtcNow) && !Item.IsClosed;
                         <span aria-hidden="true">·</span>
-                        <span class="@(payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "task-row__paid", TaskPaymentState.ToCheck => "task-row__check", _ => "task-row__owed" })">@(payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "Paid", TaskPaymentState.ToCheck => "Check payment", _ => "Pay on delivery" })</span>
+                        <span class="@(restLate ? "task-row__check" : payment.State == TaskPaymentState.Requested || payment.RestRequestedAt is not null ? "task-row__sent" : payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "task-row__paid", TaskPaymentState.ToCheck => "task-row__check", _ => "task-row__owed" })">@payment.RowLabel(Item.Kind, restLate)</span>
                     }
                     @if (QuestionNote is { } note) { <span aria-hidden="true">·</span><span class="task-row__question">@note</span> }
                     <span aria-hidden="true">·</span>

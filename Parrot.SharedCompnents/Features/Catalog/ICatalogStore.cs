@@ -208,6 +208,10 @@ public sealed class CatalogEntry
 
     public ServicePlace Place { get; set; } = ServicePlace.NotSaid;
 
+    /// <summary>Its own payment rule (designer, 17 December 2026): a service, or a made-to-order product or food. Null
+    /// follows the business's default. Not sent to the catalog API yet: see payment-rules-backend-requests.</summary>
+    public Parrot.Web.Features.Dashboard.Paying.PayRule? Payment { get; set; }
+
     public DigitalDelivery Delivery { get; set; } = DigitalDelivery.NotSaid;
 
     // ── Options and extras ──────────────────────────────────────────────────
@@ -302,7 +306,7 @@ public sealed class CatalogEntry
         Id = Id, Kind = Kind, Status = Status, EditorDraft = EditorDraft?.Copy(), Name = Name, Description = Description, Group = Group,
         Photos = [.. Photos], PriceType = PriceType, Price = Price, PriceUnit = PriceUnit, CurrencyCode = CurrencyCode,
         IsAvailable = IsAvailable, AvailabilityIsUnconfirmed = AvailabilityIsUnconfirmed, IsHidden = IsHidden, TracksStock = TracksStock, Stock = Stock, MadeToOrder = MadeToOrder, LeadTime = LeadTime,
-        Duration = Duration, Place = Place, Delivery = Delivery,
+        Duration = Duration, Place = Place, Payment = Payment, Delivery = Delivery,
         Options = [.. Options.Select(option => option.Copy())], Variants = [.. Variants.Select(variant => variant.Copy())],
         Extras = [.. Extras.Select(extra => extra.Copy())], Facts = [.. Facts.Select(fact => fact.Copy())],
         OtherNames = [.. OtherNames], Answers = [.. Answers.Select(answer => answer.Copy())], ForWho = ForWho,
