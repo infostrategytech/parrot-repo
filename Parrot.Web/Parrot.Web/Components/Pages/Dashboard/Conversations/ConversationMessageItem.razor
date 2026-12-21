@@ -117,7 +117,8 @@ else
 
             @if (Message.Text.Length > 0)
             {
-                <Typography TextStyle="TextStyle.BodyDefaultMedium" As="p" Prose Class="message-bubble__body">@BodyText</Typography>
+                @* 14px, as the notes beside it and desktop chat apps (designer, 17 December 2026); the phone keeps 16px. *@
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="message-bubble__body">@BodyText</Typography>
             }
 
             @if (Message.Attachment is { } attachment)

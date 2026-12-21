@@ -53,12 +53,18 @@
   overflow-y: auto;
 }
 
-/* Only full-page waits fill this pane. A header above the loader keeps its height. */
+/* Only full-page waits fill this pane, however deep the page puts them (designer, 17 December 2026: every loader
+   sits in the middle of its page). Each wrapper on the way down becomes a column and passes the free height on;
+   a header above the loader keeps its height. A layout with a side menu (Settings) keeps its columns: its content
+   column already stretches to the full height, and passes it on from there. */
 .app-main ::deep > .loading-state--page,
-.app-main ::deep > :has(> .loading-state--page) {
+.app-main ::deep > :has(.loading-state--page) {
   min-height: 100%;
 }
-.app-main ::deep > :has(> .loading-state--page) {
+.app-main ::deep :has(.loading-state--page):not(:has(> aside, > nav)) {
   display: flex;
   flex-direction: column;
+}
+.app-main ::deep :has(.loading-state--page) > :has(.loading-state--page) {
+  flex: 1 0 auto;
 }

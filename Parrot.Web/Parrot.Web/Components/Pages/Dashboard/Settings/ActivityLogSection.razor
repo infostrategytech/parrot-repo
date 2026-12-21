@@ -25,9 +25,8 @@
     }
     else if (_page is null && _error is null)
     {
-        <DataTable Label="Activity log">
-            <Message><LoadingState Glyph="IconName.RiFileList3Fill" Title="Getting the activity log" /></Message>
-        </DataTable>
+        @* The whole section waits, so the loader sits in the middle of it; the card comes with the rows. *@
+        <LoadingState Page Glyph="IconName.RiFileList3Fill" Title="Getting the activity log" />
     }
     else if (_page is null)
     {

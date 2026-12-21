@@ -48,7 +48,22 @@
   --ds-settings-gutter: clamp(28px, 4vw, 66px);
 }
 
-.settings-shell__main { min-width: 0; padding: var(--spacing-4xl) var(--ds-settings-gutter) var(--spacing-6xl); }
+/* A column, so a section that's still loading can hand its loader the free height: the loader then sits in the
+   middle of the space under the heading, as on the app's pages (designer, 17 December 2026). */
+.settings-shell__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--spacing-4xl) var(--ds-settings-gutter) var(--spacing-6xl);
+}
+.settings-shell__main ::deep > :has(.loading-state--page),
+.settings-shell__main ::deep :has(.loading-state--page) > :has(.loading-state--page) {
+  flex: 1 0 auto;
+}
+.settings-shell__main ::deep :has(.loading-state--page) {
+  display: flex;
+  flex-direction: column;
+}
 .settings-shell__column { width: min(var(--ds-settings-column), 100%); margin-inline: auto; }
 .settings-shell__to-list { display: none; }
 
