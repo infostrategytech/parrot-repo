@@ -71,6 +71,25 @@ else
         </ChildContent>
     </SettingsCard>
 
+    @* Bookings (designer, 20 December 2026): a booked time is held on its own clock, so a business selling products
+       too can keep its links long and its slots short. A checkout with a booking closes when the slot is released, so
+       nobody pays for a time someone else has booked. Shown only when the API reports the setting (the demo does). *@
+    @if (settings.BookingHoldMinutes is { } bookingHold)
+    {
+        <SettingsCard Title="Bookings" Description="For services booked at a set time.">
+            <ChildContent>
+                @* One field, so it runs the card's full width (designer, 20 December 2026). A hold can't outlast the checkout link:
+                   longer ones aren't offered, and shortening the link below the hold shows why Save stops. *@
+                <SelectField FloatingLabel="Hold a booked slot for" Value="@PaymentChoices.Duration(bookingHold)" Disabled="_saving" Error="@(bookingHold > settings.CheckoutMinutes)"
+                             HelperText="@PaymentChoices.BookingHoldHelp(bookingHold, settings.CheckoutMinutes)" HelperTextStyle="TextStyle.Small12Medium"
+                             Open="@(_open == "booking")" OpenChanged="@(open => _open = open ? "booking" : null)">
+                    @foreach (var minutes in PaymentChoices.Options(PaymentChoices.BookingHoldPresets, limits.MinBookingHoldMinutes, Math.Min(limits.MaxBookingHoldMinutes, settings.CheckoutMinutes), bookingHold))
+                    { var value = minutes; <PopoverOption Label="@PaymentChoices.Duration(value)" Active="@(bookingHold == value)" OnSelect="() => Edit(_settings! with { BookingHoldMinutes = value })" /> }
+                </SelectField>
+            </ChildContent>
+        </SettingsCard>
+    }
+
     @* Paying upfront (designer, 17 December 2026): the default for services and made-to-order items, what customers
        pay before the business starts or keeps their time. Kept for the session until the API stores it (payment-rules
        backend request). Each item follows it unless it has its own, set in Products & Services. Nothing is chosen until the
@@ -158,6 +177,7 @@ else
     {
         if (_settings is null || _saving) return;
         if (_payInvalid) { _error = "Finish Paying upfront first."; return; }
+        if (_settings is { BookingHoldMinutes: { } hold } && hold > _settings.CheckoutMinutes) { _error = "Shorten the booking hold first."; return; }
         _saving = true; _error = null;
         try
         {

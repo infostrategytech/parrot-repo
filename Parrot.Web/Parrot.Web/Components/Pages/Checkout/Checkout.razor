@@ -380,14 +380,15 @@
         }
     };
 
-    // "Link expires in 44:12": amber in its last ten minutes, so there's a reason to pay now.
+    // "Link expires in 44:12": amber in its last ten minutes, so there's a reason to pay now. With a booking whose slot
+    // is released first, it says so: "Your slot is held for 12:30" (designer, 20 December 2026).
     private RenderFragment Expiry(CheckoutView view) => __builder =>
     {
         if (view.State != "open" || view.ExpiresAt is not { } expires) return;
         var left = Left(expires);
         <span class="@($"checkout__expiry{(left <= TimeSpan.FromMinutes(10) ? " is-soon" : null)}")" role="timer" aria-live="off">
             <Icon Name="IconName.RiTimerFill" Size="IconSize.Sm" />
-            <Typography TextStyle="TextStyle.Small12Semibold" As="span">@(left <= TimeSpan.Zero ? "This link has expired" : $"Link expires in {Countdown(left)}")</Typography>
+            <Typography TextStyle="TextStyle.Small12Semibold" As="span">@ExpiryWords(view, left)</Typography>
         </span>
     };
 
@@ -585,6 +586,10 @@
     private static string Countdown(TimeSpan left) => left.TotalHours >= 1
         ? $"{(int)left.TotalHours} h {left.Minutes:00} min"
         : $"{(int)left.TotalMinutes}:{left.Seconds:00}";
+
+    private static string ExpiryWords(CheckoutView view, TimeSpan left) => view.SlotHeldUntil is null
+        ? left <= TimeSpan.Zero ? "This link has expired" : $"Link expires in {Countdown(left)}"
+        : left <= TimeSpan.Zero ? "Your slot has been released" : $"Your slot is held for {Countdown(left)}";
 
     // "3 Dec 2026, 1:42 pm", in the customer's own time.
     private string When(DateTime at)

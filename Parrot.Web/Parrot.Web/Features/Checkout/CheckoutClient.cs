@@ -24,12 +24,14 @@ public sealed record CheckoutChange(CheckoutView Checkout, string? Message = nul
 /// A checkout as its customer sees it, from GET api/checkout/{token}. State is "open", "paying", "paid", "expired",
 /// "replaced" or "unavailable". QuotedTotal is what the business sent; Total is what it costs now. ChatUrl opens the
 /// chat the checkout came from (wa.me, ig.me, m.me), when its channel has such a link. PaidAt and Reference make a
-/// paid one a receipt: when it was paid and the payment's reference (see checkout-backend-requests).
+/// paid one a receipt: when it was paid and the payment's reference (see checkout-backend-requests). SlotHeldUntil: set
+/// when the checkout has a booking and closes because its slot is released then, not because its link runs out (the
+/// same moment as ExpiresAt), so the page can say why (designer, 20 December 2026; see checkout-backend-requests).
 /// </summary>
 public sealed record CheckoutView(string State, string Business, string? LogoUrl, string? CustomerName, string Currency,
     IReadOnlyList<CheckoutLine> Lines, decimal QuotedTotal, decimal Total, bool PriceChanged, string PriceChangeRule,
     bool CanPay, string? Message, DateTime? ExpiresAt, string? PaymentUrl, string? ChatUrl = null,
-    DateTime? PaidAt = null, string? Reference = null);
+    DateTime? PaidAt = null, string? Reference = null, DateTime? SlotHeldUntil = null);
 
 /// <summary>
 /// What pressing Pay led to: a payment page to go to (PaymentUrl), or the checkout as it is now (Checkout) with why
