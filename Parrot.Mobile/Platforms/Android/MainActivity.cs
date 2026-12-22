@@ -65,6 +65,12 @@ namespace Parrot.Mobile
         {
             if (intent?.GetStringExtra(PlatformServices.NativeMobilePush.RouteExtra) is not { Length: > 0 } route) return;
             intent.RemoveExtra(PlatformServices.NativeMobilePush.RouteExtra);
+            // Opened from a notification's button (Open chat, Review): off the tray, as tapping the notification does.
+            if (intent.GetStringExtra(PlatformServices.NativeMobilePush.DismissExtra) is { Length: > 0 } shown)
+            {
+                intent.RemoveExtra(PlatformServices.NativeMobilePush.DismissExtra);
+                PlatformServices.NativeMobilePush.Dismiss(Android.App.Application.Context, shown);
+            }
             Host()?.RequestRoute(route);
         }
 

@@ -29,6 +29,11 @@ public static class MobileRoutes
     /// <summary>A chat opened at one of its messages (a search result, as the web's, 13 December 2026).</summary>
     public static string Thread(Guid connectionId, string sender, string? messageId) => messageId is { Length: > 0 }
         ? $"{Thread(connectionId, sender)}&message={Uri.EscapeDataString(messageId)}" : Thread(connectionId, sender);
+    /// <summary>A chat opened from the phone's notification of an agent's request, with the request open to decide there
+    /// (designer, 21 December 2026: never decided on the notification, as a mistaken tap can cost the business).</summary>
+    public const string FromPush = "push";
+    public static string ThreadToDecide(Guid connectionId, string sender, string? approvalId) => approvalId is { Length: > 0 }
+        ? $"{Thread(connectionId, sender)}&from={FromPush}&approval={Uri.EscapeDataString(approvalId)}" : Thread(connectionId, sender);
     public const string Tasks = "/dashboard/tasks";
     /// <summary>One task, as its own page one level under Tasks (designer, 19 November 2026).</summary>
     public const string TaskDetail = "/dashboard/tasks/task";

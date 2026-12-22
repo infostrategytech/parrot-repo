@@ -62,7 +62,9 @@ public static class MobileServiceRegistration
             provider.GetRequiredService<Parrot.Web.Features.Notifications.INotificationFeed>(),
             provider.GetRequiredService<Parrot.Web.Features.Settings.INotificationSettingsStore>(),
             provider.GetRequiredService<IMobilePush>(), provider.GetRequiredService<MobileHostState>(),
-            postsOnPhone: provider.GetService<IMobileNotificationSamples>() is not null));
+            postsOnPhone: provider.GetService<IMobileNotificationSamples>() is not null,
+            agents: provider.GetService<Parrot.SharedComponents.Features.Inbox.IInboxAgentActions>(),
+            inbox: provider.GetService<Parrot.SharedComponents.Features.Inbox.IInboxData>()));
         services.AddScoped<IMobileSignIn, UnavailableMobileSignIn>();
         services.AddScoped<IMobileShellData, UnavailableMobileShellData>();
         services.AddScoped<IInboxData, UnavailableInboxData>();
