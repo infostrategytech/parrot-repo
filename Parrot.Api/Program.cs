@@ -852,6 +852,7 @@ Parrot.Domain.Entities.Messages.MessageSerializationRegistry.Register();
 builder.Services.AddScoped<TikTokAccessTokens>();
 builder.Services.AddScoped<TikTokReplyService>();
 builder.Services.AddScoped<ConversationService>();
+builder.Services.AddScoped<MessageAuthors>();
 builder.Services.AddScoped<ChannelReadReceipts>();
 builder.Services.AddSingleton<IVoiceTranscoder, FfmpegVoiceTranscoder>();
 builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>();

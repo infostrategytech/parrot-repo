@@ -94,6 +94,11 @@ public abstract class MessageDocument
     [BsonIgnoreIfNull]
     public bool? IsAiReply { get; set; }
 
+    // The teammate who sent this reply from the inbox, so it shows their name. Left out for everything else: customers'
+    // messages, AI replies, replies sent from the channel's own app, and replies from before it was kept.
+    [BsonIgnoreIfNull]
+    public string? SentByUserId { get; set; }
+
     // The agents the AI service's super agent asked for this reply, when it wrote it from several (three at most).
     // Left out for every other message, and for an AI reply one agent wrote alone.
     [BsonIgnoreIfNull]

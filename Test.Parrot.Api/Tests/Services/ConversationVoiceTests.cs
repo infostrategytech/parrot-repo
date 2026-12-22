@@ -114,6 +114,19 @@ public class ConversationVoiceTests
     }
 
     [Fact]
+    public async Task SendVoiceAsync_ByATeammate_KeepsWhoSentIt()
+    {
+        _store.LastIncoming = WhatsAppIncoming(DateTime.UtcNow);
+        _sender.Setup(x => x.SendMediaAsync("123", "connection-token", Recipient, "audio",
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Stream>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wamid.voice1");
+
+        ConversationMessage sent = await Create().SendVoiceAsync(Owner, _connection.Id, Recipient, Guid.NewGuid(), AudioFile(), default, sentBy: "user-ada");
+
+        Assert.Equal("user-ada", _store.Messages[sent.Id].SentByUserId);
+    }
+
+    [Fact]
     public async Task AVoiceNote_ForAMessengerCustomer_IsStoredAsVoiceKind_AndSentAsAudio()
     {
         _connections.Setup(x => x.GetByOwnerAndIdAsync(Owner, It.IsAny<Guid>())).ReturnsAsync((WhatsAppConnection?)null);

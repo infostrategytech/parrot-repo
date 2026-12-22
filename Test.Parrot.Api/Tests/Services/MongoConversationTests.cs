@@ -21,6 +21,40 @@ public class MongoConversationTests
         }
     }
 
+    // A teammate's reply keeps who sent it; one stored before that (no field at all) still reads, naming no one.
+    [MongoFact]
+    public async Task RealMongo_ATeammatesReply_ReadsBackWithWhoSentIt_AndAnOlderReplyStillReads()
+    {
+        MongoClient client = new(Environment.GetEnvironmentVariable("PARROT_TEST_MONGO"));
+        string database = "parrot_test_" + Guid.NewGuid().ToString("N");
+        IOptions<MongoDbSettings> settings = Options.Create(new MongoDbSettings { Database = database, Collection = "messages" });
+        try
+        {
+            MongoConversationStore store = new(client, settings);
+            Guid connection = Guid.NewGuid();
+            WhatsAppMessageDocument Reply(string text, string? sentBy, int secondsAgo) => new()
+            {
+                MessageId = ConversationService.RequestKey("owner", Guid.NewGuid()), OwnerUserId = "owner", ConnectionId = connection,
+                Platform = MessagingPlatform.WhatsApp, ExternalAccountId = "456", ChannelId = "123", ChannelDisplayName = "123",
+                From = "2348012345678", Type = "text", TextBody = text, Timestamp = "1790589123",
+                ReceivedAt = DateTime.UtcNow.AddSeconds(-secondsAgo), Outgoing = true, SendStatus = "accepted", SentByUserId = sentBy,
+            };
+            await store.ReserveAsync(Reply("Before names were kept", null, 60), default);
+            await store.ReserveAsync(Reply("On its way", "user-ada", 0), default);
+
+            IReadOnlyList<ConversationMessage> thread = (await store.ReadAsync("owner", connection, "2348012345678", null, default)).Messages;
+
+            Assert.Equal([null, "human"], thread.Select(m => m.Kind));
+            Assert.Equal([null, "user-ada"], thread.Select(m => m.Author?.Id));
+            Assert.False((await client.GetDatabase(database).GetCollection<MongoDB.Bson.BsonDocument>("messages")
+                .Find(Builders<MongoDB.Bson.BsonDocument>.Filter.Eq("TextBody", "Before names were kept")).SingleAsync()).Contains("SentByUserId"));
+        }
+        finally
+        {
+            await client.DropDatabaseAsync(database);
+        }
+    }
+
     [MongoFact]
     public async Task RealMongoKeepsTheAgentsThatHelpedOnThatOwnersReplyOnly()
     {
