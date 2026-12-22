@@ -51,7 +51,7 @@
     private void Change(ReplyVoice voice)
     {
         _draft = voice;
-        _problem = OmniReplySettings.FindProblem(voice);
+        _problem = ReplySettingsWire.FindProblem(voice);
     }
 
     private async Task CloseAsync()
@@ -65,7 +65,7 @@
     // True once saved (or nothing needed saving); false keeps the dialog open with the reason showing.
     private async Task<bool> SaveAsync(ReplyVoice draft)
     {
-        if (OmniReplySettings.FindProblem(draft) is { } problem)
+        if (ReplySettingsWire.FindProblem(draft) is { } problem)
         {
             _problem = problem;
             return false;

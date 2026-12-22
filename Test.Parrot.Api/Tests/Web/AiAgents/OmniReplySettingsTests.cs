@@ -170,7 +170,7 @@ public sealed class OmniReplySettingsTests
     {
         Fixture f = new();
 
-        Assert.Equal(message, OmniReplySettings.FindProblem(voice));
+        Assert.Equal(message, ReplySettingsWire.FindProblem(voice));
         await Assert.ThrowsAsync<ArgumentException>(() => f.Settings.UpdateAsync(new(ReplyVoice.Default, 1), voice));
         Assert.Empty(f.Omni.Requests);
     }
@@ -185,7 +185,7 @@ public sealed class OmniReplySettingsTests
             AvoidPhrases = [.. Enumerable.Range(1, 49).Select(n => $"phrase {n}"), new string('b', 100), "phrase 1"],
         };
 
-        Assert.Null(OmniReplySettings.FindProblem(voice));
+        Assert.Null(ReplySettingsWire.FindProblem(voice));
     }
 
     private sealed class Fixture
