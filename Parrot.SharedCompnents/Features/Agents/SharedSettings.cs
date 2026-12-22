@@ -63,6 +63,15 @@ public static class SharedSettings
         _ => IconName.RiUserSharedFill,
     };
 
+    /// <summary>The Agents page with its Settings tab open on this setting, for a link from an agent's page.</summary>
+    public static string Link(AgentSetting setting) => "/dashboard/ai-operations?settings=" + setting switch
+    {
+        AgentSetting.Voice => "voice",
+        AgentSetting.FirstMessage => "first-message",
+        AgentSetting.Avoid => "avoid",
+        _ => "fallback",
+    };
+
     /// <summary>?settings=voice and the like, from a link elsewhere (an agent's page).</summary>
     public static AgentSetting? FromQuery(string? value) => value switch
     {

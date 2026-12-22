@@ -24,6 +24,7 @@
 @inject VoiceInterop Voice
 @inject Parrot.Web.Features.Dashboard.Team.TeamClient TeamApi
 @inject OrientationApi Orientation
+@inject OmniReplySettings ReplySettings
 @implements IDisposable
 
 @* One agent: who it is and whether it is on, then its day (what it did,
@@ -526,7 +527,28 @@ else
                         break;
                     case "personality":
                         <AgentBasics Form="_form" Others="OthersThan(agent)" Channels="_channels" Tried="_tried" OnChange="StateHasChanged" ShowChannels="false" ShowSafety="false" />
-                        <AgentAdvanced Form="_form" Cards="_cards" OnChange="StateHasChanged" Only="AgentTopic.Talk" MoreOptions />
+                        @* With the workspace's reply settings on, how replies sound is set once for every agent on the
+                           Agents page's Settings tab, and the AI service no longer uses an agent's own tone, length or
+                           emoji, so they aren't offered here. *@
+                        @if (ReplySettings.Enabled)
+                        {
+                            <section class="agent-detail__group" aria-labelledby="agent-talks-title">
+                                <div class="agent-detail__group-row">
+                                    <div class="agent-detail__group-head">
+                                        <Typography TextStyle="TextStyle.HeadingH4Semibold" As="h2" id="agent-talks-title">How it talks</Typography>
+                                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>Tone, reply length, first message and words to avoid are set once for all your agents, so every reply sounds like your business.</Typography>
+                                    </div>
+                                    <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Class="ds-no-shrink" @onclick="@(() => Nav.NavigateTo(SharedSettings.Link(AgentSetting.Voice)))">
+                                        <ChildContent>Agents settings</ChildContent>
+                                        <IconRight><Icon Name="IconName.RiArrowRightLine" /></IconRight>
+                                    </Button>
+                                </div>
+                            </section>
+                        }
+                        else
+                        {
+                            <AgentAdvanced Form="_form" Cards="_cards" OnChange="StateHasChanged" Only="AgentTopic.Talk" MoreOptions />
+                        }
                         break;
                     case "handover":
                         <section class="agent-detail__group" aria-labelledby="agent-handover-title">
