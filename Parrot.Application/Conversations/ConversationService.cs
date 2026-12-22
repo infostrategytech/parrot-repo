@@ -37,9 +37,9 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     // A reply goes out on whichever channel the thread is on: a WhatsApp number, a Facebook Page,
     // TikTok or an Instagram account.
     public async Task<ConversationMessage> SendAsync(string owner, Guid connectionId, string recipient,
-        SendReplyRequest request, CancellationToken ct)
+        SendReplyRequest request, CancellationToken ct, string? sentBy = null)
     {
-        ConversationMessage result = await SendCoreAsync(owner, connectionId, recipient, request, ct);
+        ConversationMessage result = await SendCoreAsync(owner, connectionId, recipient, request, ct, sentBy: sentBy);
 
         // Best-effort: a human sent this reply, so mark the conversation as under human control.
         // TouchAsync preserves any existing ControlUntil so a timed takeover is not overwritten.
@@ -147,7 +147,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendCoreAsync(string owner, Guid connectionId, string recipient,
-        SendReplyRequest request, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         // A TikTok customer's id is not a phone number, so the reply is routed before WhatsApp's checks.
         if (tikTok is not null && await tikTok.FindConnectionAsync(owner, connectionId, ct) is { } tikTokConnection)
@@ -156,7 +156,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
             // told; an agent's reply goes without it.
             if (request.ReplyToMessageId is not null && !isAiReply)
                 throw new ValidationException("TikTok can't show which message you're replying to. Send it without the quote.");
-            return await tikTok.SendAsync(tikTokConnection, recipient, request with { ReplyToMessageId = null }, ct, isAiReply);
+            return await tikTok.SendAsync(tikTokConnection, recipient, request with { ReplyToMessageId = null }, ct, isAiReply, sentBy);
         }
 
         if (request.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 4096
@@ -168,7 +168,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         {
             if (recipient.Length > 20)
                 throw new ValidationException("Supply a request ID, a numeric recipient and text of 1–4096 characters.");
-            return await SendWhatsAppAsync(owner, whatsApp, recipient, request, ct, isAiReply);
+            return await SendWhatsAppAsync(owner, whatsApp, recipient, request, ct, isAiReply, sentBy);
         }
 
         FacebookConnection? page = await facebookConnections.GetByOwnerAsync(owner, ct);
@@ -176,7 +176,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         {
             if (request.Text.Length > FacebookMaxText)
                 throw new ValidationException($"Messenger replies can be up to {FacebookMaxText} characters.");
-            return await SendFacebookAsync(owner, page, recipient, request, ct, isAiReply);
+            return await SendFacebookAsync(owner, page, recipient, request, ct, isAiReply, sentBy);
         }
 
         InstagramConnection? account = await instagramConnections.GetByOwnerAsync(owner, ct);
@@ -184,7 +184,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         {
             if (System.Text.Encoding.UTF8.GetByteCount(request.Text) > InstagramMaxBytes)
                 throw new ValidationException("Instagram replies can be up to 1000 bytes, about 1000 letters or fewer with emoji.");
-            return await SendInstagramAsync(owner, account, recipient, request, ct, isAiReply);
+            return await SendInstagramAsync(owner, account, recipient, request, ct, isAiReply, sentBy);
         }
 
         throw new NotFoundException("Connection not found.");
@@ -214,16 +214,16 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     // A picture or file goes out on WhatsApp or Messenger. Instagram's API takes only a public address and TikTok's
     // no files at all, so those say so rather than failing at the channel.
     public async Task<ConversationMessage> SendFileAsync(string owner, Guid connectionId, string recipient,
-        Guid requestId, string? caption, OutgoingFile file, CancellationToken ct, string? replyToMessageId = null)
+        Guid requestId, string? caption, OutgoingFile file, CancellationToken ct, string? replyToMessageId = null, string? sentBy = null)
     {
-        ConversationMessage result = await SendFileCoreAsync(owner, connectionId, recipient, requestId, caption, file, ct, replyToMessageId);
+        ConversationMessage result = await SendFileCoreAsync(owner, connectionId, recipient, requestId, caption, file, ct, replyToMessageId, sentBy: sentBy);
         // A queued file is published as pending, as the AI's own files are: the send worker settles it later.
         await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
         return result;
     }
 
     private async Task<ConversationMessage> SendFileCoreAsync(string owner, Guid connectionId, string recipient,
-        Guid requestId, string? caption, OutgoingFile file, CancellationToken ct, string? replyToMessageId = null, bool isAiReply = false)
+        Guid requestId, string? caption, OutgoingFile file, CancellationToken ct, string? replyToMessageId = null, bool isAiReply = false, string? sentBy = null)
     {
         caption =string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
         if (requestId == Guid.Empty || recipient.Length is < 1 or > 32 || !recipient.All(char.IsAsciiDigit))
@@ -247,7 +247,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         if (whatsApp is not null)
         {
             if (recipient.Length > 20) throw new ValidationException("Supply a request ID, a numeric recipient and a file.");
-            return await SendWhatsAppFileAsync(owner, whatsApp, recipient, request, caption, allowed.Kind, safe, ct, isAiReply);
+            return await SendWhatsAppFileAsync(owner, whatsApp, recipient, request, caption, allowed.Kind, safe, ct, isAiReply, sentBy);
         }
 
         FacebookConnection? page = await facebookConnections.GetByOwnerAsync(owner, ct);
@@ -260,7 +260,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
                 request = request with { Text = "" };
             }
             if (caption is not null) throw new ValidationException("Messenger cannot send text with a file. Send the file on its own, then your message.");
-            return await SendFacebookFileAsync(owner, page, recipient, request, allowed.Kind, safe, ct, isAiReply);
+            return await SendFacebookFileAsync(owner, page, recipient, request, allowed.Kind, safe, ct, isAiReply, sentBy);
         }
 
         if ((tikTok is not null && await tikTok.FindConnectionAsync(owner, connectionId, ct) is not null)
@@ -386,7 +386,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendWhatsAppFileAsync(string owner, WhatsAppConnection connection, string recipient,
-        SendReplyRequest request, string? caption, string kind, OutgoingFile file, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, string? caption, string kind, OutgoingFile file, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         if (connection.DisabledAt.HasValue || connection.WebhookVerifiedAt is null)
             throw new ConflictException("This connection is disabled or unverified.");
@@ -405,7 +405,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         WhatsAppMessageDocument doc = new WhatsAppMessageDocument
         {
-            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = connection.Id,
             Platform = MessagingPlatform.WhatsApp, ExternalAccountId = connection.WhatsAppBusinessAccountId!,
             ChannelId = connection.PhoneNumberId!, ChannelDisplayName = connection.DisplayPhoneNumber ?? "",
             From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeSeconds().ToString(), SentAt = now,
@@ -435,7 +435,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendFacebookFileAsync(string owner, FacebookConnection page, string recipient,
-        SendReplyRequest request, string kind, OutgoingFile file, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, string kind, OutgoingFile file, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         if (page.DisabledAt.HasValue || page.WebhookVerifiedAt is null)
             throw new ConflictException("This connection is disabled or unverified.");
@@ -453,7 +453,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         FacebookMessageDocument doc = new FacebookMessageDocument
         {
-            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, ConnectionId = page.Id,
+            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = page.Id,
             Platform = MessagingPlatform.Facebook, ExternalAccountId = page.PageId!,
             ChannelId = page.PageId!, ChannelDisplayName = page.PageName ?? "",
             From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeMilliseconds().ToString(), SentAt = now,
@@ -482,7 +482,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendWhatsAppAsync(string owner, WhatsAppConnection connection, string recipient,
-        SendReplyRequest request, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         if (connection.DisabledAt.HasValue || connection.WebhookVerifiedAt is null)
             throw new ConflictException("This connection is disabled or unverified.");
@@ -500,7 +500,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         WhatsAppMessageDocument doc = new WhatsAppMessageDocument
         {
-            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = connection.Id,
             Platform = MessagingPlatform.WhatsApp, ExternalAccountId = connection.WhatsAppBusinessAccountId!,
             ChannelId = connection.PhoneNumberId!, ChannelDisplayName = connection.DisplayPhoneNumber ?? "",
             // Outgoing replies never pass through a webhook, so SentAt is our own clock.
@@ -527,7 +527,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendFacebookAsync(string owner, FacebookConnection page, string recipient,
-        SendReplyRequest request, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         if (page.DisabledAt.HasValue || page.WebhookVerifiedAt is null)
             throw new ConflictException("This connection is disabled or unverified.");
@@ -544,7 +544,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         FacebookMessageDocument doc = new FacebookMessageDocument
         {
-            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, ConnectionId = page.Id,
+            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = page.Id,
             Platform = MessagingPlatform.Facebook, ExternalAccountId = page.PageId!,
             ChannelId = page.PageId!, ChannelDisplayName = page.PageName ?? "",
             // From is the customer for both directions, as the inbox groups by it. Messenger counts in milliseconds.
@@ -571,7 +571,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendInstagramAsync(string owner, InstagramConnection account, string recipient,
-        SendReplyRequest request, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         if (account.DisabledAt.HasValue || account.WebhookVerifiedAt is null)
             throw new ConflictException("This connection is disabled or unverified.");
@@ -588,7 +588,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         InstagramMessageDocument doc = new InstagramMessageDocument
         {
-            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, ConnectionId = account.Id,
+            MessageId = RequestKey(owner, request.RequestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = account.Id,
             Platform = MessagingPlatform.Instagram, ExternalAccountId = account.AccountId!,
             ChannelId = account.AccountId!, ChannelDisplayName = account.Username ?? "",
             // From is the customer for both directions, as the inbox groups by it. Instagram counts in milliseconds.
@@ -734,7 +734,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     /// it is sent to the channel as an audio attachment.
     /// </summary>
     public async Task<ConversationMessage> SendVoiceAsync(string owner, Guid connectionId, string recipient,
-        Guid requestId, OutgoingFile file, CancellationToken ct)
+        Guid requestId, OutgoingFile file, CancellationToken ct, string? sentBy = null)
     {
         if (mediaStorage is null) throw new ConflictException("Sending files is not set up on this server.");
         if (file.Length <= 0) throw new ValidationException("That audio file is empty.");
@@ -759,7 +759,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
             if (string.IsNullOrWhiteSpace(whatsApp.AccessTokenEncrypted)
                 || string.IsNullOrWhiteSpace(whatsApp.PhoneNumberId) || string.IsNullOrWhiteSpace(whatsApp.WhatsAppBusinessAccountId))
                 throw new ConflictException("Save the account IDs and access token in this WhatsApp connection's setup before sending.");
-            ConversationMessage result = await SendWhatsAppVoiceAsync(owner, whatsApp, recipient, requestId, file, ct);
+            ConversationMessage result = await SendWhatsAppVoiceAsync(owner, whatsApp, recipient, requestId, file, ct, sentBy);
             await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
             return result;
         }
@@ -771,7 +771,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
                 throw new ConflictException("This connection is disabled or unverified.");
             if (string.IsNullOrWhiteSpace(page.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(page.PageId))
                 throw new ConflictException("Save the Page and its access token in this Facebook connection's setup before sending.");
-            ConversationMessage result = await SendFacebookVoiceAsync(owner, page, recipient, requestId, file, ct);
+            ConversationMessage result = await SendFacebookVoiceAsync(owner, page, recipient, requestId, file, ct, sentBy);
             await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
             return result;
         }
@@ -783,7 +783,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
                 throw new ConflictException("This connection is disabled or unverified.");
             if (string.IsNullOrWhiteSpace(instagram.AccessTokenEncrypted) || string.IsNullOrWhiteSpace(instagram.AccountId))
                 throw new ConflictException("Save the account and access token in this Instagram connection's setup before sending.");
-            ConversationMessage result = await SendInstagramVoiceAsync(owner, instagram, recipient, requestId, file, ct);
+            ConversationMessage result = await SendInstagramVoiceAsync(owner, instagram, recipient, requestId, file, ct, sentBy);
             await PublishTeammateReplyAsync(owner, connectionId, requestId, result);
             return result;
         }
@@ -792,7 +792,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendWhatsAppVoiceAsync(string owner, WhatsAppConnection connection,
-        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct)
+        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct, string? sentBy = null)
     {
         MessageDocument? existing = await store.FindRequestAsync(owner, requestId, ct);
         if (existing is not null) return MatchVoice(existing, connection.Id, recipient);
@@ -805,7 +805,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         WhatsAppMessageDocument doc = new WhatsAppMessageDocument
         {
-            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = connection.Id,
             Platform = MessagingPlatform.WhatsApp, ExternalAccountId = connection.WhatsAppBusinessAccountId!,
             ChannelId = connection.PhoneNumberId!, ChannelDisplayName = connection.DisplayPhoneNumber ?? "",
             From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeSeconds().ToString(), SentAt = now,
@@ -857,7 +857,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendFacebookVoiceAsync(string owner, FacebookConnection page,
-        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct)
+        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct, string? sentBy = null)
     {
         MessageDocument? existing = await store.FindRequestAsync(owner, requestId, ct);
         if (existing is not null) return MatchVoice(existing, page.Id, recipient);
@@ -869,7 +869,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         FacebookMessageDocument doc = new FacebookMessageDocument
         {
-            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, ConnectionId = page.Id,
+            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = page.Id,
             Platform = MessagingPlatform.Facebook, ExternalAccountId = page.PageId!,
             ChannelId = page.PageId!, ChannelDisplayName = page.PageName ?? "",
             From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeMilliseconds().ToString(), SentAt = now,
@@ -892,7 +892,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
     }
 
     private async Task<ConversationMessage> SendInstagramVoiceAsync(string owner, InstagramConnection connection,
-        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct)
+        string recipient, Guid requestId, OutgoingFile file, CancellationToken ct, string? sentBy = null)
     {
         MessageDocument? existing = await store.FindRequestAsync(owner, requestId, ct);
         if (existing is not null) return MatchVoice(existing, connection.Id, recipient);
@@ -904,7 +904,7 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         DateTime now = DateTime.UtcNow;
         InstagramMessageDocument doc = new InstagramMessageDocument
         {
-            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            MessageId = RequestKey(owner, requestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = connection.Id,
             Platform = MessagingPlatform.Instagram, ExternalAccountId = connection.AccountId!,
             ChannelId = connection.AccountId!, ChannelDisplayName = connection.Username ?? "",
             From = recipient, Timestamp = new DateTimeOffset(now).ToUnixTimeMilliseconds().ToString(), SentAt = now,
@@ -956,12 +956,14 @@ public sealed class ConversationService(IConversationStore store, IWhatsAppConne
         return new ConversationMessage(doc.MessageId,
             doc.TextBody ?? (doc.Attachments is { Count: > 0 } ? "" : $"[{doc.Type} message]"), doc.Outgoing, DisplayStatus(doc), doc.ReceivedAt)
         {
-            Kind = doc.IsAiReply == true ? "ai" : null,
+            Kind = doc.IsAiReply == true ? "ai" : doc.SentByUserId is not null ? "human" : null,
             Attachments = doc.Attachments is { Count: > 0 } attachments ? [.. attachments.Select(ToMedia)] : null,
             ReplyTo = ToQuote(doc.ReplyTo),
             Agents = doc.Contributors is { Count: > 0 } contributors
                 ? [.. contributors.Select(c => new ReplyAgent(c.AgentId, c.Name, c.Avatar, c.Question, c.Answer, c.Status))]
                 : null,
+            // Named by MessageAuthors from the teammate's profile before it is answered.
+            Author = doc.IsAiReply != true && doc.SentByUserId is { } sentBy ? new MessageAuthor(sentBy, "") : null,
         };
     }
 

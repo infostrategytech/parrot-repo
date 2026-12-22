@@ -72,7 +72,13 @@ public record ConversationMessage(string Id, string Text, bool Outgoing, string 
     /// Only those with status answered shaped the text.
     /// </summary>
     public IReadOnlyList<ReplyAgent>? Agents { get; init; }
+
+    /// <summary>The teammate who sent this reply from the inbox (kind human); null for anyone else, and for replies from before it was kept.</summary>
+    public MessageAuthor? Author { get; init; }
 }
+
+/// <summary>A teammate, by user id, with the name from their profile.</summary>
+public sealed record MessageAuthor(string Id, string Name);
 
 /// <summary>
 /// An agent asked for one AI reply: what it was asked, what it answered (empty when it didn't), and its status
