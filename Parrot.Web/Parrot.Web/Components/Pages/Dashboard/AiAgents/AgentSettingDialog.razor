@@ -1,5 +1,4 @@
 @namespace Parrot.Web.Components.Pages.Dashboard.AiAgents
-@using System.Net
 @using Parrot.Web.Features.Dashboard.AiAgents
 @using Parrot.Web.Features.Dashboard.AiAgents.State
 @using Parrot.Web.Services
@@ -76,21 +75,12 @@
             await SavedChanged.InvokeAsync(await ReplySettings.UpdateAsync(Saved, draft));
             return true;
         }
-        catch (ApiException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+        catch (ApiException exception) when (exception.StatusCode is { } status && ReplySettingsWire.RefusalFor(status, exception.UserMessage) is { } refusal)
         {
-            // Someone else saved a change since these were read. Their settings show, and the owner makes theirs on top,
-            // rather than one change silently replacing the other.
-            await ReloadAfterConflictAsync();
-            return false;
-        }
-        catch (ApiException exception) when (exception.StatusCode == HttpStatusCode.Forbidden)
-        {
-            _problem = "You don't have permission to change these settings. Ask the workspace owner to change them.";
-            return false;
-        }
-        catch (ApiException exception) when (exception.StatusCode == HttpStatusCode.UnprocessableEntity)
-        {
-            _problem = exception.UserMessage;
+            // The service refused, in the owner's words. After a conflict (someone else saved first) their settings show,
+            // and the owner makes theirs on top, rather than one change silently replacing the other.
+            if (refusal.ReadAgain) await ReadAgainAsync(refusal.Message);
+            else _problem = refusal.Message;
             return false;
         }
         catch (Exception exception) when (AiAgentsState.IsFailure(exception))
@@ -105,13 +95,13 @@
         }
     }
 
-    private async Task ReloadAfterConflictAsync()
+    private async Task ReadAgainAsync(string problem)
     {
         try
         {
             await SavedChanged.InvokeAsync(await ReplySettings.GetAsync());
             _draft = null;
-            _problem = "Someone else changed these settings just now. Here they are as saved: make your change again.";
+            _problem = problem;
         }
         catch (Exception exception) when (AiAgentsState.IsFailure(exception))
         {
