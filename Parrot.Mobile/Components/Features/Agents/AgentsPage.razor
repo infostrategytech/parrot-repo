@@ -9,6 +9,7 @@
 @inject MobileHostState Host
 @inject IJSRuntime JS
 @inject IAgentCapabilities Capabilities
+@inject IMobileReplySettings ReplySettings
 @using Parrot.Web.Components.Pages.Dashboard.AiAgents
 @using Parrot.Web.Features.Dashboard.AiAgents
 
@@ -36,13 +37,12 @@
     </header>
 
     @* The page's two views, as the web's (designer, 13 December 2026, from the web's 10 December): its agents, and the
-       settings every agent shares. Drawn as the phone's list views are (Products, Inbox), with the count of agents. Demo
-       only, as on the web: the AI service has nowhere to keep a workspace voice yet. *@
+       settings every agent shares. Drawn as the phone's list views are (Products, Inbox), with the count of agents. *@
     @if (ShowSettings)
     {
         <MobileScopeTabs Label="Agents page">
-            <Tab Selected="@(!SettingsOpen)" Count="@Agents.All.Count.ToString()" OnClick="() => ShowView(settings: false)"><Typography TextStyle="TextStyle.BodySmallMedium">Your agents</Typography></Tab>
-            <Tab Selected="SettingsOpen" OnClick="() => ShowView(settings: true)"><Typography TextStyle="TextStyle.BodySmallMedium">Settings</Typography></Tab>
+            <Tab Selected="@(!SettingsOpen)" Count="@Agents.All.Count.ToString()" OnClick="() => ShowViewAsync(settings: false)"><Typography TextStyle="TextStyle.BodySmallMedium">Your agents</Typography></Tab>
+            <Tab Selected="SettingsOpen" OnClick="() => ShowViewAsync(settings: true)"><Typography TextStyle="TextStyle.BodySmallMedium">Settings</Typography></Tab>
         </MobileScopeTabs>
     }
 
@@ -230,16 +230,44 @@
 
     // ── The settings every agent shares, in two short groups (the web's AgentSettingsList): each row its value in a
     //    line, and its own page. ──
+    //    The handover group is the demo's only: the AI service keeps who steps in for each agent, not for the workspace.
     private RenderFragment SettingsView() => @<text>
-        <MobileGroup Title="Replies" Note="Every reply follows these, whichever agents helped.">
-            @foreach (var setting in SharedSettings.Replies) { @SettingRow(setting) }
-        </MobileGroup>
-        <MobileGroup Title="Handovers">
-            @foreach (var setting in SharedSettings.Handovers) { @SettingRow(setting) }
-        </MobileGroup>
+        @if (_replySettingsFailed)
+        {
+            <EmptyState Glyph="IconName.RiRobot3Fill" Title="Your settings didn't load" Description="Check your connection and try again.">
+                <Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadReplySettingsAsync">Try again</Button></Action>
+            </EmptyState>
+        }
+        else
+        {
+            <MobileGroup Title="Replies" Note="Every reply follows these, whichever agents helped.">
+                @foreach (var setting in SharedSettings.Replies) { @SettingRow(setting) }
+            </MobileGroup>
+            @if (!Agents.IsLive)
+            {
+                <MobileGroup Title="Handovers">
+                    @foreach (var setting in SharedSettings.Handovers) { @SettingRow(setting) }
+                </MobileGroup>
+            }
+        }
     </text>;
+    // The value in a line once read; the row still opens its page before then.
     private RenderFragment SettingRow(AgentSetting setting) =>
-        @<MobileMenuRow Label="@SharedSettings.Title(setting)" Description="@SharedSettings.Summary(setting)" Glyph="@SharedSettings.Icon(setting)" Href="@AgentsSettingPage.Link(setting)" />;
+        @<MobileMenuRow Label="@SharedSettings.Title(setting)" Description="@(_replySettings is { } read ? SharedSettings.Summary(setting, read.Voice) : setting == AgentSetting.Fallback ? SharedSettings.Summary(setting) : null)" Glyph="@SharedSettings.Icon(setting)" Href="@AgentsSettingPage.Link(setting)" />;
+
+    private WorkspaceReplySettings? _replySettings;
+    private bool _replySettingsFailed;
+
+    // Read each time the view opens: someone else may have changed them on the web.
+    private async Task LoadReplySettingsAsync()
+    {
+        _replySettingsFailed = false;
+        try { _replySettings = await ReplySettings.GetAsync(); }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _replySettingsFailed = true;
+        }
+    }
 
     // What every agent answers from (as the web's card): to Knowledge, not a list of what's left by topic.
     private RenderFragment KnowledgeRow => @<MobileGroup>
@@ -249,13 +277,14 @@
     // The view stays as it was left while the app is open, so Back from a setting lands on Settings.
     private static bool _settingsView;
     private bool NoAgentsYet => Agents.Available && Agents.Loaded && !Agents.Failed && Agents.All.Count == 0;
-    private bool ShowSettings => Agents.Available && !Agents.IsLive && Agents.Loaded && !Agents.Failed && Agents.All.Count > 0;
+    private bool ShowSettings => Agents.Available && ReplySettings.Available && Agents.Loaded && !Agents.Failed && Agents.All.Count > 0;
     private bool SettingsOpen => ShowSettings && _settingsView;
-    private void ShowView(bool settings)
+    private async Task ShowViewAsync(bool settings)
     {
         if (_settingsView == settings) return;
         Haptics.Play(MobileHaptic.Tick);
         _settingsView = settings;
+        if (settings) await LoadReplySettingsAsync();
     }
 
     // ── Search and status, the web's words ──
@@ -302,9 +331,10 @@
     protected override async Task OnInitializedAsync()
     {
         Agents.Changed += Redraw;
-        ReplyVoiceDemo.Changed += Redraw;
         Host.ScreenActionRequested += CreateAgent;
         await Agents.LoadAsync(again: Agents.IsLive);
+        // Back from a setting lands on Settings, with what was just saved.
+        if (_settingsView) await LoadReplySettingsAsync();
     }
 
     private string StatusLine(AiAgent agent, AgentState state) => state switch
@@ -386,7 +416,6 @@
     public async ValueTask DisposeAsync()
     {
         Agents.Changed -= Redraw;
-        ReplyVoiceDemo.Changed -= Redraw;
         Host.ScreenActionRequested -= CreateAgent;
         try { if (_motion is not null) await _motion.DisposeAsync(); }
         catch (Exception) { }

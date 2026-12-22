@@ -1,15 +1,16 @@
 @attribute [Route(MobileRoutes.AgentsSetting)]
 @layout MainLayout
-@implements IDisposable
 @inject MobileAgents Agents
+@inject IMobileReplySettings ReplySettings
 @inject IMobileHaptics Haptics
+@using System.Text.Json
 @using Parrot.Web.Components.Pages.Dashboard.AiAgents
 
 @* One of the settings every agent shares (designer, 13 December 2026: the web's Settings tab on the Agents page, from
    10 December), a page of its own one level under Agents, as an agent's settings are on the phone. Only its controls,
-   and the sample reply where it shows what they do. Every change saves as it is made; Back only leaves. The same values
-   as the web's: a change on one shows on the other. Demo only, as on the web: the AI service has nowhere to keep a
-   workspace voice yet (agents-backend-requests), so the real app keeps each agent's own "How it talks". *@
+   and the sample reply where it shows what they do. A choice saves as it is made, the first message when its box is
+   left; Back only leaves. The same values as the web's, kept on the AI service: a change on one shows on the other.
+   Someone who can't edit agents reads them only. *@
 <PageTitle>@MobileBrand.PageTitle(_setting is { } titled ? SharedSettings.Title(titled) : "Agent settings")</PageTitle>
 
 <section class="shared-setting" aria-label="@(_setting is { } named ? SharedSettings.Title(named) : "Agent settings")">
@@ -17,12 +18,29 @@
     {
         <EmptyState Glyph="IconName.RiRobot3Fill" Title="Setting not found" Description="Go back to see the settings your agents share." />
     }
+    else if (_saver is null)
+    {
+        @if (_loadFailed)
+        {
+            <EmptyState Glyph="IconName.RiRobot3Fill" Title="Your settings didn't load" Description="Check your connection and try again.">
+                <Action><Button Variant="ButtonVariant.Secondary" @onclick="LoadAsync">Try again</Button></Action>
+            </EmptyState>
+        }
+    }
     else
     {
         <header class="shared-setting__header">
             <Typography TextStyle="TextStyle.HeadingH1Semibold" As="h1" Prose>@SharedSettings.Title(setting)</Typography>
             <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="shared-setting__muted">@SharedSettings.Note(setting)</Typography>
+            @if (!CanChange)
+            {
+                <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="shared-setting__muted">Only people who can edit agents can change this. Ask the workspace owner.</Typography>
+            }
         </header>
+        @if (_problem is not null)
+        {
+            <InlineError Message="@_problem" />
+        }
         @switch (setting)
         {
             case AgentSetting.Voice:
@@ -30,31 +48,41 @@
                 <MobileGroup Divided>
                     <div class="mobile-group__row">
                         <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Tone</Typography>
-                        <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@Voice.Tone" ValueChanged="v => Save(Voice with { Tone = v })" />
+                        <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@Voice.Tone" Disabled="!CanChange" ValueChanged="v => ChooseAsync(Voice with { Tone = v })" />
                     </div>
                     <div class="mobile-group__row">
                         <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Reply length</Typography>
-                        <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@Voice.Length" ValueChanged="v => Save(Voice with { Length = v })" />
+                        <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@Voice.Length" Disabled="!CanChange" ValueChanged="v => ChooseAsync(Voice with { Length = v })" />
                     </div>
                     <div class="mobile-group__row">
                         <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Emoji</Typography>
-                        <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@Voice.Emoji" ValueChanged="v => Save(Voice with { Emoji = v })" />
+                        <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@Voice.Emoji" Disabled="!CanChange" ValueChanged="v => ChooseAsync(Voice with { Emoji = v })" />
                     </div>
                 </MobileGroup>
                 break;
             case AgentSetting.FirstMessage:
                 <MobileGroup Padded>
-                    <TextArea Value="@Voice.Greeting" ValueChanged="v => ReplyVoiceDemo.Save(Voice with { Greeting = v ?? string.Empty })" AriaLabel="First message"
-                              Placeholder="Leave it empty and each conversation starts with a greeting in your voice."
-                              Rows="2" MaxLength="300" AutoGrow StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" autocapitalize="sentences" />
+                    <div @onfocusout="SaveGreetingAsync">
+                        <TextArea Value="@Voice.Greeting" ValueChanged="v => _greeting = v ?? string.Empty" AriaLabel="First message" Disabled="!CanChange"
+                                  Placeholder="Leave it empty and each conversation starts with a greeting in your voice."
+                                  Rows="2" MaxLength="ReplySettingsWire.MaxGreetingLength" AutoGrow StableInitialValue TextStyle="TextStyle.BodyDefaultMedium" autocapitalize="sentences" />
+                    </div>
                 </MobileGroup>
                 @Preview
                 break;
             case AgentSetting.Avoid:
                 <MobileGroup Padded>
-                    <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => ReplyVoiceDemo.Save(Voice with { AvoidPhrases = v.ToList() })"
-                              Placeholder="Type a phrase and press Enter" HelperText="Press Enter or type a comma to add one."
-                              Suggestions="ReplyVoiceSamples.AvoidSuggestions" />
+                    @if (CanChange)
+                    {
+                        <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => SaveAsync(Voice with { AvoidPhrases = v.ToList() })"
+                                  Placeholder="Type a phrase and press Enter" HelperText="Press Enter or type a comma to add one."
+                                  Suggestions="ReplyVoiceSamples.AvoidSuggestions"
+                                  MaxLength="ReplySettingsWire.MaxAvoidPhraseLength" MaxItems="ReplySettingsWire.MaxAvoidPhrases" />
+                    }
+                    else
+                    {
+                        <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose>@SharedSettings.Summary(AgentSetting.Avoid, Voice)</Typography>
+                    }
                 </MobileGroup>
                 break;
             default:
@@ -77,9 +105,18 @@
     });
 
     private AgentSetting? _setting;
-    // As the web's: only where the shared settings are kept (the demo), and once there are agents to share them.
-    private bool Shown => Agents.Available && !Agents.IsLive;
-    private static ReplyVoice Voice => ReplyVoiceDemo.Voice;
+    // Where the settings are kept, once there are agents to share them. The handover one is the demo's only: the AI
+    // service keeps who steps in for each agent, not for the workspace.
+    private bool Shown => Agents.Available && ReplySettings.Available && (_setting != AgentSetting.Fallback || !Agents.IsLive);
+    private bool CanChange => Agents.CanEdit;
+
+    // The settings as read, saving changes one at a time; the first message being typed, until its box is left.
+    private ReplySettingsSaver? _saver;
+    private string? _greeting;
+    private bool _loadFailed;
+    private string? _problem;
+
+    private ReplyVoice Voice => _saver?.Voice ?? ReplyVoice.Default;
 
     // The web's choices, in the web's order and words.
     private static readonly IReadOnlyList<SegmentedOption<AgentVoicePreset>> Tones =
@@ -89,14 +126,53 @@
     private static readonly IReadOnlyList<SegmentedOption<AgentEmojiUsage>> Emojis =
         [new(AgentEmojiUsage.None, "None"), new(AgentEmojiUsage.Light, "A little"), new(AgentEmojiUsage.Expressive, "More")];
 
-    protected override void OnInitialized() => ReplyVoiceDemo.Changed += Refresh;
     protected override void OnParametersSet() => _setting = SharedSettings.FromQuery(Key);
 
+    // Read each time the page opens: someone else may have changed them on the web.
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loadFailed = false;
+        try { _saver = new(await ReplySettings.GetAsync(), ReplySettings.UpdateAsync); }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            _loadFailed = true;
+        }
+    }
+
     /// <summary>A choice: felt, then saved.</summary>
-    private void Save(ReplyVoice voice)
+    private Task ChooseAsync(ReplyVoice voice)
     {
         Haptics.Play(MobileHaptic.Tick);
-        ReplyVoiceDemo.Save(voice);
+        return SaveAsync(voice);
+    }
+
+    private Task SaveGreetingAsync()
+    {
+        if (_greeting is not { } greeting) return Task.CompletedTask;
+        _greeting = null;
+        return SaveAsync(Voice with { Greeting = greeting });
+    }
+
+    private async Task SaveAsync(ReplyVoice voice)
+    {
+        if (_saver is null || !CanChange) return;
+        _problem = ReplySettingsWire.FindProblem(voice);
+        if (_problem is not null) return;
+        try { await _saver.SaveAsync(voice); }
+        catch (ReplySettingsRefusedException refused)
+        {
+            _problem = refused.Message;
+            // Someone else saved first: their settings show, and the owner makes theirs on top.
+            if (refused.ReadAgain) await LoadAsync();
+            else _saver.Reset(_saver.Saved);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            // Kept on screen as chosen, to send with the next change.
+            _problem = "Your change couldn't be saved. Check your connection and try again.";
+        }
     }
 
     // The voice on a sample conversation, in the phone's own bubbles (as the web's ReplyVoicePreview): the customer's
@@ -121,7 +197,4 @@
             }
         </figure>
     };
-
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
-    public void Dispose() => ReplyVoiceDemo.Changed -= Refresh;
 }

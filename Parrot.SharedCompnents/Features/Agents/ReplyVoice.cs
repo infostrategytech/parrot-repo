@@ -21,8 +21,8 @@ public sealed record ReplyVoice(AgentVoicePreset Tone, AgentResponseLength Lengt
 public enum HandoverFallback { Owner, Team }
 
 /// <summary>
-/// The demo's copy of the workspace voice and the handover fallback. The AI service has nowhere to keep them yet
-/// (agents-backend-requests: the workspace reply voice), so real mode keeps each agent's own "How it talks".
+/// The demo's copy of the workspace voice and the handover fallback, kept while the app is open. The real app keeps the
+/// voice on the AI service (<see cref="ReplySettingsWire"/>); the AI service keeps no workspace handover fallback.
 /// </summary>
 public static class ReplyVoiceDemo
 {
