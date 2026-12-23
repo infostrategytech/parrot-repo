@@ -27,10 +27,11 @@
     <ProjectReference Include="..\Parrot.Web\Parrot.Web\Parrot.Web.csproj" />
   </ItemGroup>
 
-  <!-- The phone app (MAUI) can't be referenced from here; its plain routing code is compiled in to be tested. -->
+  <!-- The phone app (MAUI) can't be referenced from here; its plain code is compiled in to be tested. -->
   <ItemGroup>
     <Compile Include="..\Parrot.Mobile\AppHost\MobileRoutes.cs" Link="Mobile\MobileRoutes.cs" />
     <Compile Include="..\Parrot.Mobile\AppHost\MobileNotificationLinks.cs" Link="Mobile\MobileNotificationLinks.cs" />
+    <Compile Include="..\Parrot.Mobile\Components\Features\Agents\OrientationCallMicrophone.cs" Link="Mobile\OrientationCallMicrophone.cs" />
   </ItemGroup>
 
   <ItemGroup>

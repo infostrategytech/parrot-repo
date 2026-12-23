@@ -88,6 +88,53 @@ public class OrientationApiTests
     }
 
     [Fact]
+    public async Task ReadMessagesAsync_AfterAReconnect_SendsWhereItGotToAndReadsThisAgentsMessagesOnly()
+    {
+        // The middle event is the AI team's sample (messages stream, 23 December 2026).
+        const string stream = """
+            : connected
+
+            id: 1-0
+            event: orientation.message.agt_other
+            data: {"kind":"resume","message_id":"resume:prices:1-0","text":"Not yours.","channel":"text"}
+
+            : keep-alive
+
+            id: 1734954123456-0
+            event: orientation.message.agt_1
+            data: {"kind":"resume","message_id":"resume:opening_hours:1734954100000-0","topic":"opening_hours","text":"Thanks for confirming your opening hours! Where do you deliver?","channel":"text","required":["products_services","opening_hours","handover_contact"],"reviewed":["opening_hours"],"remaining_required":["products_services","handover_contact"],"complete":false,"ready":false,"required_count":3,"reviewed_count":1}
+
+            id: 2-0
+            event: orientation.message.agt_1
+            data: not json
+
+            """;
+        (OrientationApi api, Routes routes) = Build();
+        routes.On("GET", "api/v1/orientation/messages/stream/agt_1", stream.Replace("\r\n", "\n"));
+
+        List<OrientationMessage> messages = [];
+        await foreach (OrientationMessage message in api.ReadMessagesAsync("agt_1", "1734954000000-0")) messages.Add(message);
+
+        OrientationMessage only = Assert.Single(messages);
+        Assert.Equal("resume:opening_hours:1734954100000-0", only.MessageId);
+        Recorded request = routes.Single("GET", "api/v1/orientation/messages/stream/agt_1");
+        Assert.Equal("1734954000000-0", request.Header("Last-Event-ID"));
+        Assert.Equal("text/event-stream", request.Header("Accept"));
+        Assert.Equal("Bearer session-token", request.Header("Authorization"));
+    }
+
+    [Fact]
+    public async Task ReadMessagesAsync_OnFirstConnecting_SendsNoLastEventId()
+    {
+        (OrientationApi api, Routes routes) = Build();
+        routes.On("GET", "api/v1/orientation/messages/stream/agt_1", ": connected\n\n");
+
+        await foreach (OrientationMessage _ in api.ReadMessagesAsync("agt_1", null)) { }
+
+        Assert.Null(routes.Single("GET", "api/v1/orientation/messages/stream/agt_1").Header("Last-Event-ID"));
+    }
+
+    [Fact]
     public async Task GetProgressAsync_WhenAsked_ReadsTheProgressNowAsTheSignedInOwner()
     {
         (OrientationApi api, Routes routes) = Build();
