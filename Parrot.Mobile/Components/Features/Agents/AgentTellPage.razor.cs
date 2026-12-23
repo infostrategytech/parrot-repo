@@ -25,6 +25,9 @@ public partial class AgentTellPage
     private MobileOrientationProgress? _orientation;
     private readonly List<OrientationAsk> _orientationAsks = [];
     private readonly HashSet<string> _orientationSeen = [];
+    private readonly HashSet<string> _orientationSaid = [];
+    // Where the messages stream got to, so a reconnect gets what came since.
+    private string? _orientationMessagesUpTo;
     private CancellationTokenSource? _orientationFollow;
     private bool _orientationBusy, _orientationReadySaid;
     private string? _orientationError;
@@ -51,7 +54,7 @@ public partial class AgentTellPage
         }))]
         : [];
 
-    // Opened: how far along it is, and the forms and progress it sends while the page is open.
+    // Opened: how far along it is, and the forms, progress and messages it sends while the page is open.
     private void FollowOrientation(string agentId)
     {
         if (_orientationFollow is not null) return;
@@ -60,6 +63,7 @@ public partial class AgentTellPage
         _ = OrientationNowAsync(agentId, token);
         _ = FollowAsync(read => Orientation.FormsAsync(agentId, read), FormArrivedAsync, token);
         _ = FollowAsync(read => Orientation.ProgressStreamAsync(agentId, read), ProgressedAsync, token);
+        _ = FollowAsync(read => Orientation.MessagesAsync(agentId, _orientationMessagesUpTo, read), MessageArrivedAsync, token);
     }
 
     // Read once as well: a stream's first snapshot can fail to come. It never replaces a newer one from the stream.
@@ -128,6 +132,18 @@ public partial class AgentTellPage
         _scroll = true;
         await MuteWhileAskingAsync();
         StateHasChanged();
+    }
+
+    // What the AI says once a form is approved outside a call: the next topic, without waiting for them to type. In a
+    // call it is said aloud and the transcript has it already. Each is kept once.
+    private Task MessageArrivedAsync(OrientationMessage message)
+    {
+        _orientationMessagesUpTo = message.EventId;
+        if (!message.ShowsInChat || !_orientationSaid.Add(message.MessageId)) return Task.CompletedTask;
+        Say(message.Text);
+        _spokenUpTo = _key;
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     // Starting: with nothing said yet it speaks first; otherwise it carries on where it was.

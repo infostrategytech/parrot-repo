@@ -98,6 +98,35 @@ public sealed class OmniJobConversationTests
         Assert.DoesNotContain("Message Kemi", html);
     }
 
+    [Fact]
+    public async Task MessageArrivedAsync_AfterApprovingByText_ShowsTheNextTopicOnce()
+    {
+        await using Conversation conversation = await Conversation.OpenAsync();
+        await conversation.FormArrivesAsync("1-0");
+        await conversation.ApproveAsync();
+
+        await conversation.MessageArrivesAsync("5-0", "text");
+        await conversation.MessageArrivesAsync("6-0", "text");
+
+        string html = await conversation.HtmlAsync();
+        Assert.Equal(1, Count(html, "Where do you deliver?"));
+        Assert.Equal("6-0", conversation.MessagesUpTo());
+    }
+
+    [Fact]
+    public async Task MessageArrivedAsync_SaidAloudInACall_LeavesItToTheTranscript()
+    {
+        await using Conversation conversation = await Conversation.OpenAsync();
+        await conversation.TalkAsync();
+
+        await conversation.MessageArrivesAsync("5-0", "voice");
+
+        Assert.DoesNotContain("Where do you deliver?", await conversation.HtmlAsync());
+        Assert.Equal("5-0", conversation.MessagesUpTo());
+    }
+
+    private static int Count(string text, string part) => (text.Length - text.Replace(part, "").Length) / part.Length;
+
     private sealed class Conversation : IAsyncDisposable
     {
         private readonly ServiceProvider _services;
@@ -159,6 +188,15 @@ public sealed class OmniJobConversationTests
             OrientationForm delivery = new(eventId, $"review-{eventId}", form.RootElement.Clone());
             return Run(c => (Task)Method("ArrivedAsync").Invoke(c, [delivery])!);
         }
+
+        // The same message can come twice (a reconnect); each copy has its own place in the stream.
+        public Task MessageArrivesAsync(string eventId, string channel)
+        {
+            OrientationMessage message = new(eventId, "resume:prices:1-0", "Thanks! Where do you deliver?", channel);
+            return Run(c => (Task)Method("MessageArrivedAsync").Invoke(c, [message])!);
+        }
+
+        public string? MessagesUpTo() => (string?)Field("_messagesUpTo").GetValue(_component);
 
         // Approves the form on show, as "let the AI decide" does: the same path to the AI service as Approve.
         // The form's button is an EventCallback, which renders the conversation again once it is done.

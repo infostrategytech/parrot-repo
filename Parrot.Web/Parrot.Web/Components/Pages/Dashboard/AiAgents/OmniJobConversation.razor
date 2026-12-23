@@ -136,6 +136,9 @@
     private readonly List<Message> _messages = [];
     private readonly List<ArrivedForm> _forms = [];
     private readonly HashSet<string> _seenForms = [];
+    private readonly HashSet<string> _seenMessages = [];
+    // Where the messages stream got to, so a reconnect gets what came since.
+    private string? _messagesUpTo;
     // Unknown until the AI service says: no bar until then.
     private OrientationProgress? _progress;
     private bool _showTopics;
@@ -733,13 +736,14 @@
         _ => null,
     };
 
-    // The AI's form and progress streams, read while the conversation is open.
+    // The AI's form, progress and message streams, read while the conversation is open.
     private void Listen()
     {
         if (string.IsNullOrEmpty(AgentId) || _listening is not null) return;
         _listening = new CancellationTokenSource();
         _ = FollowAsync(token => Orientation.ReadFormsAsync(AgentId, token), ArrivedAsync, _listening.Token);
         _ = FollowAsync(token => Orientation.ReadProgressAsync(AgentId, token), ProgressedAsync, _listening.Token);
+        _ = FollowAsync(token => Orientation.ReadMessagesAsync(AgentId, _messagesUpTo, token), MessageArrivedAsync, _listening.Token);
         _ = ProgressNowAsync(_listening.Token);
     }
 
@@ -813,6 +817,18 @@
         _scroll = true;
         await MuteWhileAskingAsync();
         StateHasChanged();
+    }
+
+    // What the AI says once a form is approved outside a call: the next topic, without waiting for the owner to type.
+    // In a call it is said aloud and the transcript has it already. Each is kept once.
+    private Task MessageArrivedAsync(OrientationMessage message)
+    {
+        _messagesUpTo = message.EventId;
+        if (!message.ShowsInChat || !_seenMessages.Add(message.MessageId)) return Task.CompletedTask;
+        Add(new Message(Who.Agent, message.Text));
+        _started = true;
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     public async ValueTask DisposeAsync()
