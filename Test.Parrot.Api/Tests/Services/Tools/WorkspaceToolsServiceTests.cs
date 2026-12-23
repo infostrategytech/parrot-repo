@@ -130,7 +130,7 @@ public sealed class WorkspaceToolsServiceTests
         _repository.Connections.Add(calCom);
         _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar, "google-sheets"];
 
-        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", calCom.Id, Grant("create-bookings"), default);
+        await Service().SetAgentAccessAsync(Mine, "agent-1", calCom.Id, Grant("create-bookings"), default);
 
         Assert.Equal(["google-sheets", ToolCatalog.CalCom], _orchestrator.Specialists["agent-1"]);
         Assert.Equal([("agent-1", ToolCatalog.GoogleCalendar)], _orchestrator.Disconnected);
@@ -141,7 +141,7 @@ public sealed class WorkspaceToolsServiceTests
     {
         _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar];
 
-        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", _calendar.Id, Grant("create-events"), default);
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant("create-events"), default);
 
         Assert.Equal([ToolCatalog.GoogleCalendar], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
@@ -155,7 +155,7 @@ public sealed class WorkspaceToolsServiceTests
         _repository.Connections.Add(sheets);
         _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
 
-        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", sheets.Id, Grant("find-information"), default);
+        await Service().SetAgentAccessAsync(Mine, "agent-1", sheets.Id, Grant("find-information"), default);
 
         Assert.Equal([ToolCatalog.Calendly, "google-sheets"], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
@@ -166,7 +166,7 @@ public sealed class WorkspaceToolsServiceTests
     {
         _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar, ToolCatalog.Calendly];
 
-        await Service().SetAgentAccessAsync(Mine, "owner", "agent-1", _calendar.Id, Grant(), default);
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant(), default);
 
         Assert.Equal([ToolCatalog.Calendly], _orchestrator.Specialists["agent-1"]);
     }
@@ -177,13 +177,38 @@ public sealed class WorkspaceToolsServiceTests
         _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
 
         NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
-            Service().SetAgentAccessAsync(Mine, "owner", "agent-1", _theirCalendar.Id, Grant("create-events"), default));
+            Service().SetAgentAccessAsync(Mine, "agent-1", _theirCalendar.Id, Grant("create-events"), default));
         NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() =>
-            Service().SetAgentAccessAsync(Mine, "owner", "agent-1", Guid.NewGuid(), Grant("create-events"), default));
+            Service().SetAgentAccessAsync(Mine, "agent-1", Guid.NewGuid(), Grant("create-events"), default));
 
         Assert.Equal(random.Message, foreign.Message);
         Assert.Equal([ToolCatalog.Calendly], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
+    }
+
+    // The AI service keeps agents under the workspace they were made in. Asking as the owner's user id named their
+    // first workspace instead, so in any other workspace every agent read as "no record" (404).
+    [Fact]
+    public async Task SetAgentAccessAsync_InAnyWorkspace_AsksTheAiServiceAsThatWorkspace()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
+
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant("create-events"), default);
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant(), default);
+
+        Assert.NotEmpty(_orchestrator.CalledAs);
+        Assert.All(_orchestrator.CalledAs, calledAs => Assert.Equal(Mine, calledAs));
+    }
+
+    [Fact]
+    public async Task GetAsync_ForAnAgent_ReadsItsToolsAsThisWorkspace()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar];
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        Assert.Equal([Mine], _orchestrator.CalledAs);
+        Assert.Equal(_calendar.Id, Assert.Single(tools.AgentAccess!).ConnectionId);
     }
 
     private static SetAgentAccessRequest Grant(params string[] actions) => new(actions, "AskFirst");

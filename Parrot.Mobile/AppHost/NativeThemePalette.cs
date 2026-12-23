@@ -9,7 +9,8 @@ internal static class NativeThemePalette
     public static Color Background(bool dark) => Token("--colors-surface-background", dark);
     /// <summary>The brand colour, for what the phone draws itself (a notification's accent).</summary>
     public static Color Brand(bool dark = false) => Token("--colors-icon-brand", dark);
-    private static Color Token(string name, bool dark)
+    /// <summary>Any colour from the export, for what the phone draws itself (a notification's avatar).</summary>
+    public static Color Token(string name, bool dark)
     {
         var darkStart = Source.IndexOf(":root[data-theme=\"aurora-dark\"]", StringComparison.Ordinal);
         if (darkStart < 0) throw new InvalidOperationException("The shared theme export is missing its dark mode.");

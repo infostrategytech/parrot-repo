@@ -27,7 +27,7 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
     [EndpointDescription("connections: the tools connected. agentId (optional): also return agentAccess for that agent, populated from the orchestrator — the specialist tool ids currently connected to it.")]
     [ProducesResponseType(typeof(WorkspaceToolsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<WorkspaceToolsResponse>> GetTools([FromQuery] string? agentId, CancellationToken ct) =>
-        Ok(await tools.GetAsync(WorkspaceId, ct, User.UserId(), agentId));
+        Ok(await tools.GetAsync(WorkspaceId, ct, agentId));
 
     [HttpPut("agents/{agentId}/{connectionId:guid}")]
     [EndpointSummary("Connect or disconnect a tool for an agent")]
@@ -38,7 +38,7 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
     public async Task<IActionResult> SetAgentAccess(string agentId, Guid connectionId,
         [FromBody] SetAgentAccessRequest request, CancellationToken ct)
     {
-        await tools.SetAgentAccessAsync(WorkspaceId, User.UserId()!, agentId, connectionId, request, ct);
+        await tools.SetAgentAccessAsync(WorkspaceId, agentId, connectionId, request, ct);
         return NoContent();
     }
 
