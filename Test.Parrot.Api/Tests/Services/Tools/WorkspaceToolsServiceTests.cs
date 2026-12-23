@@ -17,6 +17,7 @@ public sealed class WorkspaceToolsServiceTests
     private readonly GoogleCalendarSettings _settings = new();
     private readonly CalComSettings _calComSettings = new();
     private readonly FakeAgentOrchestratorClient _orchestrator = new();
+    private readonly FakeAgentBookingToolRepository _bookingTools = new();
     private readonly ToolConnection _calendar = Connection(Mine);
     private readonly ToolConnection _theirCalendar = Connection(Theirs);
 
@@ -139,6 +140,7 @@ public sealed class WorkspaceToolsServiceTests
 
         Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
+        Assert.Equal(toolId, _bookingTools.Tools[(Mine, "agent-1")]);
     }
 
     [Fact]
@@ -188,12 +190,90 @@ public sealed class WorkspaceToolsServiceTests
         Assert.Equal((_calendar.Id, "AskFirst"), (access.ConnectionId, access.Mode));
     }
 
-    // Until Parrot keeps each agent's booking tool (phase 2), a workspace with several can't say which one it is.
+    // An agent from before Parrot kept its choice: with several booking tools, which one it is can't be told.
     [Fact]
-    public async Task GetAsync_WhenTheAgentHasBookingsAndTheWorkspaceHasSeveralBookingTools_ShowsNoBookingTool()
+    public async Task GetAsync_WhenTheAgentHasBookingsButNoChoiceAndTheWorkspaceHasSeveral_ShowsNoBookingTool()
     {
         _repository.Connections.Add(CalCom(Mine, pending: false));
         _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        Assert.Empty(tools.AgentAccess!);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_GivingAnotherBookingTool_ReplacesTheAgentsChoice()
+    {
+        ToolConnection calCom = CalCom(Mine, pending: false);
+        _repository.Connections.Add(calCom);
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.GoogleCalendar;
+
+        await Service().SetAgentAccessAsync(Mine, "agent-1", calCom.Id, Grant("create-bookings"), default);
+
+        Assert.Equal(ToolCatalog.CalCom, _bookingTools.Tools[(Mine, "agent-1")]);
+        Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
+        Assert.Empty(_orchestrator.Disconnected);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_TakingAwayTheAgentsBookingTool_DisconnectsBookingsAndForgetsIt()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.GoogleCalendar;
+
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant(), default);
+
+        Assert.Equal([("agent-1", ToolCatalog.BookingsSpecialist)], _orchestrator.Disconnected);
+        Assert.Empty(_bookingTools.Tools);
+    }
+
+    // Bookings is one switch for every booking tool: switching off a tool the agent doesn't book through must not
+    // take away the one it does.
+    [Fact]
+    public async Task SetAgentAccessAsync_TakingAwayABookingToolTheAgentDoesntUse_ChangesNothing()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.CalCom;
+
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant(), default);
+
+        Assert.Empty(_orchestrator.Disconnected);
+        Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal(ToolCatalog.CalCom, _bookingTools.Tools[(Mine, "agent-1")]);
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenTheAgentChoseOneOfSeveralBookingTools_ShowsThatOne()
+    {
+        ToolConnection calCom = CalCom(Mine, pending: false);
+        _repository.Connections.Add(calCom);
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.CalCom;
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        Assert.Equal(calCom.Id, Assert.Single(tools.AgentAccess!).ConnectionId);
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenTheAgentsChosenToolIsNoLongerConnected_ShowsTheWorkspacesOnlyBookingTool()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.Calendly;
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        Assert.Equal(_calendar.Id, Assert.Single(tools.AgentAccess!).ConnectionId);
+    }
+
+    [Fact]
+    public async Task GetAsync_ReadsOnlyThisWorkspacesChoiceForTheAgent()
+    {
+        _repository.Connections.Add(CalCom(Mine, pending: false));
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+        _bookingTools.Tools[(Theirs, "agent-1")] = ToolCatalog.CalCom;
 
         WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
 
@@ -221,6 +301,7 @@ public sealed class WorkspaceToolsServiceTests
         Assert.Equal(random.Message, foreign.Message);
         Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
+        Assert.Empty(_bookingTools.Tools);
     }
 
     // The AI service keeps agents under the workspace they were made in. Asking as the owner's user id named their
@@ -280,5 +361,5 @@ public sealed class WorkspaceToolsServiceTests
     private readonly Test.Parrot.Api.Tests.Audit.RecordingAuditTrail _audit = new();
 
     private WorkspaceToolsService Service() =>
-        new(_repository, _orchestrator, ToolConnectors.For(_settings, new CalendlySettings(), _calComSettings), new NullAppLogger<WorkspaceToolsService>(), _audit);
+        new(_repository, _bookingTools, _orchestrator, ToolConnectors.For(_settings, new CalendlySettings(), _calComSettings), new NullAppLogger<WorkspaceToolsService>(), _audit);
 }

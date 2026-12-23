@@ -11,6 +11,24 @@ using Parrot.Domain.Exceptions;
 
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
+/// <summary>In memory, keyed by workspace and agent like the real table: one booking tool per agent.</summary>
+internal sealed class FakeAgentBookingToolRepository : IAgentBookingToolRepository
+{
+    public Dictionary<(string WorkspaceId, string AgentId), string> Tools { get; } = [];
+
+    public Task<string?> FindAsync(string workspaceId, string agentId, CancellationToken ct) =>
+        Task.FromResult(Tools.TryGetValue((workspaceId, agentId), out string? toolId) ? toolId : null);
+
+    public Task SetAsync(string workspaceId, string agentId, string toolId, DateTime now, CancellationToken ct)
+    {
+        Tools[(workspaceId, agentId)] = toolId;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> TryDeleteAsync(string workspaceId, string agentId, string toolId, CancellationToken ct) =>
+        Task.FromResult(Tools.TryGetValue((workspaceId, agentId), out string? held) && held == toolId && Tools.Remove((workspaceId, agentId)));
+}
+
 /// <summary>In memory, with the real repository's rules: every lookup by workspace, every guarded change by revision.</summary>
 internal sealed class FakeToolConnectionRepository : IToolConnectionRepository
 {

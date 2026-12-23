@@ -12,6 +12,7 @@ namespace Parrot.Application.Tools;
 /// </summary>
 public sealed class WorkspaceToolsService(
     IToolConnectionRepository connections,
+    IAgentBookingToolRepository bookingTools,
     IAgentOrchestratorClient orchestrator,
     IEnumerable<IToolConnector> connectors,
     IAppLogger<WorkspaceToolsService> logger,
@@ -34,7 +35,10 @@ public sealed class WorkspaceToolsService(
             try
             {
                 IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);
-                agentAccess = [.. specialists.SelectMany(specialistId => ToolsFor(specialistId, found))
+                string? chosen = specialists.Contains(ToolCatalog.BookingsSpecialist)
+                    ? await bookingTools.FindAsync(workspaceId, agentId, ct)
+                    : null;
+                agentAccess = [.. specialists.SelectMany(specialistId => ToolsFor(specialistId, chosen, found))
                     .Where(c => c.Status == ToolConnectionStatus.Connected)
                     .Select(c => new AgentAccessResponse(agentId, c.Id, c.GrantedActions,
                         IsScheduling(c.ToolId) ? "AskFirst" : "Automatic"))];
@@ -52,42 +56,57 @@ public sealed class WorkspaceToolsService(
 
     private static bool IsScheduling(string toolId) => ToolCatalog.Find(toolId)?.Kind == ToolKind.Bookings;
 
-    // The workspace's connections a specialist stands for. Bookings says only that the agent has a booking tool, so it
-    // is the workspace's one booking tool; with several, which one isn't known here (the agent books through none).
-    private static IEnumerable<ToolConnection> ToolsFor(string specialistId, IReadOnlyList<ToolConnection> found)
-    {
-        if (specialistId != ToolCatalog.BookingsSpecialist)
-            return found.Where(c => c.ToolId == specialistId);
+    // The workspace's connections a specialist stands for. Bookings says only that the agent has a booking tool; which
+    // one is the agent's own choice, or the workspace's only booking tool (the same rule booking calls follow).
+    private static IEnumerable<ToolConnection> ToolsFor(string specialistId, string? chosen, IReadOnlyList<ToolConnection> found) =>
+        specialistId == ToolCatalog.BookingsSpecialist
+            ? ToolCatalog.BookingToolFor(chosen, found) is { } booking ? [booking] : []
+            : found.Where(c => c.ToolId == specialistId);
 
-        List<ToolConnection> booking = [.. found.Where(c => IsScheduling(c.ToolId)
-            && c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention)];
-        return booking.Count == 1 ? booking : [];
-    }
-
-    /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator.
-    /// Empty actions disconnect the specialist; any actions connect it. Every booking tool is the one bookings
-    /// specialist there, so an agent never holds two. The AI service keeps agents under the workspace
-    /// they were made in, so every call names this workspace, never the person.</summary>
+    /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator. Empty actions take
+    /// the tool away; any actions give it. Every booking tool is the AI service's one bookings specialist, so Parrot keeps
+    /// which booking tool the agent uses: giving one replaces the last, and taking away one the agent doesn't book
+    /// through changes nothing. The AI service keeps agents under the workspace they were made in, so every call names
+    /// this workspace, never the person.</summary>
     public async Task SetAgentAccessAsync(string workspaceId, string agentId,
         Guid connectionId, SetAgentAccessRequest request, CancellationToken ct)
     {
         ToolConnection connection = await connections.FindAsync(workspaceId, connectionId, ct)
             ?? throw new NotFoundException(ConnectionNotFound);
 
+        bool booking = IsScheduling(connection.ToolId);
         string specialistId = ToolCatalog.SpecialistFor(connection.ToolId);
         if (request.Actions.Count == 0)
         {
+            string? chosen = booking ? await bookingTools.FindAsync(workspaceId, agentId, ct) : null;
+            if (chosen is not null && chosen != connection.ToolId)
+            {
+                logger.LogInformation(
+                    "agent.specialist.kept WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} BooksThrough={BooksThrough}",
+                    workspaceId, agentId, connection.ToolId, chosen);
+                return;
+            }
+
             await orchestrator.DisconnectSpecialistAsync(workspaceId, agentId, specialistId, ct);
+            if (chosen is not null) await bookingTools.TryDeleteAsync(workspaceId, agentId, chosen, ct);
             logger.LogInformation(
                 "agent.specialist.disconnected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} SpecialistId={SpecialistId}",
                 workspaceId, agentId, connection.ToolId, specialistId);
             return;
         }
 
+        // The AI service first: it answers 404 for an agent that isn't this workspace's, so nothing is kept for it.
         await orchestrator.ConnectSpecialistAsync(workspaceId, agentId, specialistId, ct);
+        string? replaced = null;
+        if (booking)
+        {
+            replaced = await bookingTools.FindAsync(workspaceId, agentId, ct);
+            await bookingTools.SetAsync(workspaceId, agentId, connection.ToolId, DateTime.UtcNow, ct);
+        }
+
         logger.LogInformation(
-            "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} SpecialistId={SpecialistId}",
-            workspaceId, agentId, connection.ToolId, specialistId);
+            "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} SpecialistId={SpecialistId} ReplacedToolId={ReplacedToolId}",
+            workspaceId, agentId, connection.ToolId, specialistId, replaced == connection.ToolId ? null : replaced);
     }
 
     /// <summary>Removes the connection and its token, so Parrot can't use the account any more. Events already made

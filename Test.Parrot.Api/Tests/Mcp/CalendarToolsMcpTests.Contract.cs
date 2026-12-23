@@ -177,9 +177,9 @@ public sealed partial class SchedulingToolsMcpTests
         ConnectCalendar(Workspace);
         ConnectCalendly(Workspace);
         _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
-        _orchestrator.Specialists["agent-google"] = [ToolCatalog.GoogleCalendar];
-        _orchestrator.Specialists["agent-calendly"] = [ToolCatalog.Calendly];
-        _orchestrator.Specialists["agent-cal"] = [ToolCatalog.CalCom];
+        _bookingTools.Tools[(Workspace, "agent-google")] = ToolCatalog.GoogleCalendar;
+        _bookingTools.Tools[(Workspace, "agent-calendly")] = ToolCatalog.Calendly;
+        _bookingTools.Tools[(Workspace, "agent-cal")] = ToolCatalog.CalCom;
 
         foreach (string? agent in new[] { "agent-google", "agent-calendly", "agent-cal", "agent-without-tools", null })
         {
@@ -200,7 +200,7 @@ public sealed partial class SchedulingToolsMcpTests
         _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
         await using (McpClient mine = await ConnectAsync(Workspace, "agent-cal"))
         {
-            _orchestrator.Specialists["agent-cal"] = [ToolCatalog.CalCom];
+            _bookingTools.Tools[(Workspace, "agent-cal")] = ToolCatalog.CalCom;
             await mine.CallToolAsync("create_appointment", ToArguments(CalComBooking(FirstRequest)));
         }
 
