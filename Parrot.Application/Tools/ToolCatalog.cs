@@ -1,6 +1,8 @@
+using Parrot.Domain.Entities;
+
 namespace Parrot.Application.Tools;
 
-/// <summary>What a tool is for. An agent holds one tool of a kind that's one per agent (see ToolCatalog.ReplacedBy).</summary>
+/// <summary>What a tool is for. An agent holds one tool of a kind that's one per agent (see AgentBookingTool).</summary>
 public enum ToolKind
 {
     /// <summary>Books appointments: one per agent (owner, 14 December 2026).</summary>
@@ -35,15 +37,27 @@ public static class ToolCatalog
 
     public static ToolDefinition? Find(string toolId) => All.FirstOrDefault(tool => tool.Id == toolId);
 
+    /// <summary>The one specialist the AI service gives an agent for every booking tool (Omni, 23 December 2026). It
+    /// doesn't know which tool the agent books through; Parrot does, and routes each booking call to it.</summary>
+    public const string BookingsSpecialist = "bookings";
+
+    /// <summary>The specialist the AI service knows a tool by: bookings for any booking tool, else the tool itself.</summary>
+    public static string SpecialistFor(string toolId) => Find(toolId)?.Kind == ToolKind.Bookings ? BookingsSpecialist : toolId;
+
     /// <summary>Whether an agent holds only one tool of this one's kind.</summary>
     public static bool IsOnePerAgent(string toolId) => Find(toolId) is { } tool && OnePerAgentKinds.Contains(tool.Kind);
 
-    /// <summary>The tools an agent loses when it's given this one: the others of its kind, when that kind is one per
-    /// agent. The one place the rule lives; giving an agent access applies it.</summary>
-    public static IReadOnlyList<string> ReplacedBy(string toolId, IEnumerable<string> agentToolIds) =>
-        IsOnePerAgent(toolId)
-            ? [.. agentToolIds.Where(other => other != toolId && Find(other)?.Kind == Find(toolId)!.Kind).Distinct()]
-            : [];
+    /// <summary>
+    /// The booking tool an agent books through: the one Parrot keeps for it (<paramref name="chosenToolId"/>) while it
+    /// is still connected, otherwise the workspace's only booking tool. With several and no choice of its own, none:
+    /// picking one would be a guess. A tool that needs reconnecting still counts, so the agent can say so.
+    /// </summary>
+    public static ToolConnection? BookingToolFor(string? chosenToolId, IEnumerable<ToolConnection> connections)
+    {
+        List<ToolConnection> usable = [.. connections.Where(c => Find(c.ToolId)?.Kind == ToolKind.Bookings
+            && c.Status is ToolConnectionStatus.Connected or ToolConnectionStatus.NeedsAttention)];
+        return usable.FirstOrDefault(c => c.ToolId == chosenToolId) ?? (usable.Count == 1 ? usable[0] : null);
+    }
 
     /// <summary>The tool as people call it, with the account it's connected to: "Google Calendar (ada@shop.ng)".</summary>
     public static string DisplayName(string toolId, string? account)

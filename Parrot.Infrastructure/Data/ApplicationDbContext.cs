@@ -57,6 +57,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PaymentEventOutbox> PaymentEventOutbox => Set<PaymentEventOutbox>();
 
     public DbSet<ToolConnection> ToolConnections => Set<ToolConnection>();
+    public DbSet<AgentBookingTool> AgentBookingTools => Set<AgentBookingTool>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
 
     // A task's payment as JSON: its state by name, so the column reads on its own.
@@ -664,6 +665,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(c => c.GrantedActions).HasConversion(KeyListConverter, KeyListComparer).HasColumnType("text").IsRequired();
             entity.Property(c => c.SettingsJson).HasColumnType("text");
             entity.HasIndex(c => new { c.WorkspaceId, c.ToolId }).IsUnique().HasDatabaseName("UQ_ToolConnections_Workspace_Tool");
+        });
+
+        // The booking tool each agent books through: the AI service knows only that it has bookings. One row per agent.
+        builder.Entity<AgentBookingTool>(entity =>
+        {
+            entity.HasKey(t => new { t.WorkspaceId, t.AgentId });
+            entity.Property(t => t.WorkspaceId).HasMaxLength(450);
+            entity.HasOne<Workspace>().WithMany().HasForeignKey(t => t.WorkspaceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(t => t.AgentId).HasMaxLength(128);
+            entity.Property(t => t.ToolId).IsRequired().HasMaxLength(64);
         });
 
         // An event the team added to the workspace's Google Calendar from a conversation. The notes stay in Google.
