@@ -51,6 +51,15 @@ public sealed class EfCalendarEventRepository(IDbContextFactory<ApplicationDbCon
         return rows > 0;
     }
 
+    public async Task<bool> TrySetProductAsync(string workspaceId, Guid id, Guid productId, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        int rows = await db.CalendarEvents
+            .Where(e => e.WorkspaceId == workspaceId && e.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.ProductId, productId), ct);
+        return rows > 0;
+    }
+
     public async Task<bool> TrySetBookingAsync(string workspaceId, Guid id, string externalId, DateTime startsAt, DateTime endsAt, string? link, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

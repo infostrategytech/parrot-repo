@@ -66,6 +66,14 @@ public sealed class OrderActivity(IAuditTrail audit, ITaskAgentDirectory? agents
     public Task ExpiredAsync(PaymentOrder order, PaymentOrderStatus before, CancellationToken ct = default) =>
         System(order, before == PaymentOrderStatus.Pending ? AuditActions.PaymentLinkExpired : AuditActions.OrderCheckoutExpired, Money(order.TotalMinor), ct);
 
+    /// <summary>The checkout ran out unpaid and the slot booked for it was let go.</summary>
+    public Task SlotReleasedAsync(PaymentOrder order, string? when, CancellationToken ct = default) =>
+        System(order, AuditActions.OrderSlotReleased, when, ct);
+
+    /// <summary>The checkout ran out unpaid, but its booking couldn't be cancelled.</summary>
+    public Task SlotNotReleasedAsync(PaymentOrder order, string why, CancellationToken ct = default) =>
+        System(order, AuditActions.OrderSlotNotReleased, why, ct);
+
     /// <summary>The checkout or its payment link couldn't be made.</summary>
     public Task FailedAsync(PaymentOrder order, CancellationToken ct = default) =>
         System(order, AuditActions.PaymentFailed, order.FailureReason, ct);

@@ -68,7 +68,85 @@ public sealed record PaymentConfirmedPayload(
     [property: JsonPropertyName("paid_at")] DateTime? PaidAt,
     [property: JsonPropertyName("lines")] IReadOnlyList<PaymentEventLine> Lines,
     [property: JsonPropertyName("reply_window_closes_at")] DateTime? ReplyWindowClosesAt,
+    [property: JsonPropertyName("guidance")] string Guidance,
+    [property: JsonPropertyName("instalment")] string Instalment = "full",
+    [property: JsonPropertyName("order_total")] decimal? OrderTotal = null,
+    [property: JsonPropertyName("remaining")] decimal Remaining = 0,
+    [property: JsonPropertyName("rest_due_at")] DateTime? RestDueAt = null,
+    [property: JsonPropertyName("rest_due")] string? RestDue = null,
+    [property: JsonPropertyName("rest_checkout_url")] string? RestCheckoutUrl = null,
+    [property: JsonPropertyName("deposit_order_id")] Guid? DepositOrderId = null);
+
+/// <summary>
+/// What <c>payment.rest_due</c> says: a deposit's rest is due, and the link to pay it. Sent once per deposit, on the
+/// day the rest falls due (or straight away when it's already late). The channel's reply window has usually closed by
+/// then, so the agent needs a template message to reach the customer.
+/// </summary>
+public sealed record PaymentRestDuePayload(
+    [property: JsonPropertyName("order_id")] Guid OrderId,
+    [property: JsonPropertyName("deposit_order_id")] Guid DepositOrderId,
+    [property: JsonPropertyName("reference")] string Reference,
+    [property: JsonPropertyName("agent_id")] string? AgentId,
+    [property: JsonPropertyName("conversation_key")] string? ConversationKey,
+    [property: JsonPropertyName("connection_id")] Guid ConnectionId,
+    [property: JsonPropertyName("platform")] string? Platform,
+    [property: JsonPropertyName("customer_ref")] string CustomerRef,
+    [property: JsonPropertyName("customer_first_name")] string? CustomerFirstName,
+    [property: JsonPropertyName("currency")] string Currency,
+    [property: JsonPropertyName("order_total")] decimal OrderTotal,
+    [property: JsonPropertyName("deposit_paid")] decimal DepositPaid,
+    [property: JsonPropertyName("rest")] decimal Rest,
+    [property: JsonPropertyName("rest_due_at")] DateTime? RestDueAt,
+    [property: JsonPropertyName("appointment_at")] DateTime? AppointmentAt,
+    [property: JsonPropertyName("checkout_url")] string? CheckoutUrl,
+    [property: JsonPropertyName("checkout_expires_at")] DateTime? CheckoutExpiresAt,
+    [property: JsonPropertyName("lines")] IReadOnlyList<PaymentEventLine> Lines,
+    [property: JsonPropertyName("reply_window_closes_at")] DateTime? ReplyWindowClosesAt,
     [property: JsonPropertyName("guidance")] string Guidance);
+
+/// <summary>The <c>payment.rest_due</c> message: the same envelope as payment.confirmed.</summary>
+public sealed record PaymentRestDueMessage(
+    [property: JsonPropertyName("event_id")] Guid EventId,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("schema_version")] int SchemaVersion,
+    [property: JsonPropertyName("occurred_at")] DateTime OccurredAt,
+    [property: JsonPropertyName("tenant_id")] string TenantId,
+    [property: JsonPropertyName("workspace_id")] string WorkspaceId,
+    [property: JsonPropertyName("correlation_id")] string CorrelationId,
+    [property: JsonPropertyName("payload")] PaymentRestDuePayload Payload);
+
+/// <summary>
+/// What <c>payment.slot_released</c> says: a checkout for a booked slot ran out unpaid, so the booking was cancelled and
+/// the time is free again. Sent once per order. booking_cancelled is false when the booking couldn't be cancelled (the
+/// business was told to): the slot may still show as taken.
+/// </summary>
+public sealed record PaymentSlotReleasedPayload(
+    [property: JsonPropertyName("order_id")] Guid OrderId,
+    [property: JsonPropertyName("reference")] string Reference,
+    [property: JsonPropertyName("agent_id")] string? AgentId,
+    [property: JsonPropertyName("conversation_key")] string? ConversationKey,
+    [property: JsonPropertyName("connection_id")] Guid ConnectionId,
+    [property: JsonPropertyName("platform")] string? Platform,
+    [property: JsonPropertyName("customer_ref")] string CustomerRef,
+    [property: JsonPropertyName("customer_first_name")] string? CustomerFirstName,
+    [property: JsonPropertyName("appointment_id")] Guid AppointmentId,
+    [property: JsonPropertyName("appointment_at")] DateTime? AppointmentAt,
+    [property: JsonPropertyName("held_until")] DateTime? HeldUntil,
+    [property: JsonPropertyName("booking_cancelled")] bool BookingCancelled,
+    [property: JsonPropertyName("lines")] IReadOnlyList<PaymentEventLine> Lines,
+    [property: JsonPropertyName("reply_window_closes_at")] DateTime? ReplyWindowClosesAt,
+    [property: JsonPropertyName("guidance")] string Guidance);
+
+/// <summary>The <c>payment.slot_released</c> message: the same envelope as payment.confirmed.</summary>
+public sealed record PaymentSlotReleasedMessage(
+    [property: JsonPropertyName("event_id")] Guid EventId,
+    [property: JsonPropertyName("type")] string Type,
+    [property: JsonPropertyName("schema_version")] int SchemaVersion,
+    [property: JsonPropertyName("occurred_at")] DateTime OccurredAt,
+    [property: JsonPropertyName("tenant_id")] string TenantId,
+    [property: JsonPropertyName("workspace_id")] string WorkspaceId,
+    [property: JsonPropertyName("correlation_id")] string CorrelationId,
+    [property: JsonPropertyName("payload")] PaymentSlotReleasedPayload Payload);
 
 public sealed record PaymentEventLine(
     [property: JsonPropertyName("name")] string Name,
@@ -80,6 +158,8 @@ public sealed record PaymentEventLine(
 public static class PaymentEvents
 {
     public const string Confirmed = "payment.confirmed";
+    public const string RestDue = "payment.rest_due";
+    public const string SlotReleased = "payment.slot_released";
     public const int SchemaVersion = 1;
 
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
@@ -105,13 +185,24 @@ public static class PaymentEvents
     }
 
     /// <summary>The <c>payment.confirmed</c> message for an order whose payment is being recorded.</summary>
+    /// <param name="restCheckoutUrl">For a deposit paid as asked: the link to pay the rest, made with it.</param>
     public static PaymentEventMessage ConfirmedMessage(
-        PaymentOrder order, PaymentConfirmedVia via, PaymentConversation? conversation, DateTime now, string correlationId)
+        PaymentOrder order, PaymentConfirmedVia via, PaymentConversation? conversation, DateTime now, string correlationId, string? restCheckoutUrl = null)
     {
         (string word, string guidance) = PaymentStatusWords.For(order.Status);
-        DateTime? windowCloses = conversation?.LastCustomerMessageAt is { } last
-            ? last + Conversations.ReplyWindow.For(conversation.Platform)
-            : null;
+        DateTime? windowCloses = WindowCloses(conversation);
+        string money(long minor) => $"{order.Currency} {CheckoutService.FromMinor(minor):N2}";
+        if (order.Instalment == PaymentInstalment.Deposit && order.Status == PaymentOrderStatus.Paid)
+        {
+            guidance = $"The deposit is paid. Tell the customer, and that the rest, {money(order.RemainingMinor)}, is due {Instalments.RestDueWords(order)}. "
+                + (restCheckoutUrl is null ? "" : "Send them rest_checkout_url now, while you can still message them: they can pay the rest there any time before it's due. ")
+                + "You'll get payment.rest_due when it falls due.";
+        }
+        else if (order.Instalment == PaymentInstalment.Rest && order.Status == PaymentOrderStatus.Paid)
+        {
+            guidance = "The rest is paid, so the order is now paid in full. Thank the customer.";
+        }
+
         PaymentConfirmedPayload payload = new(
             order.Id,
             order.Reference,
@@ -131,12 +222,110 @@ public static class PaymentEvents
             order.PaidAt,
             order.Lines.Select(l => new PaymentEventLine(l.Name, l.VariantName, l.Quantity, CheckoutService.FromMinor(l.UnitPriceMinor))).ToList(),
             windowCloses,
-            guidance);
+            guidance,
+            order.Instalment.ToString().ToLowerInvariant(),
+            order.AgreedTotalMinor is { } agreed ? CheckoutService.FromMinor(agreed) : null,
+            order.Status == PaymentOrderStatus.Paid ? CheckoutService.FromMinor(order.RemainingMinor) : 0,
+            order.Instalment == PaymentInstalment.Deposit ? order.RestDueAt : null,
+            order.Instalment == PaymentInstalment.Deposit ? Instalments.RestDueWords(order) : null,
+            restCheckoutUrl,
+            order.Instalment == PaymentInstalment.Rest ? order.ParentOrderId : null);
 
         // The workspace is Omni's tenant, as on messages.persisted (ownerUserId).
         return new PaymentEventMessage(EventId(order.Id, Confirmed), Confirmed, SchemaVersion, now,
             order.WorkspaceId, order.WorkspaceId, correlationId, payload);
     }
+
+    /// <summary>
+    /// The <c>payment.rest_due</c> message for a deposit whose rest has fallen due, with the rest order to pay it.
+    /// Its event id is the rest order's, so a rest made again after the last ran out is a new event.
+    /// </summary>
+    public static PaymentRestDueMessage RestDueMessage(PaymentOrder deposit, PaymentOrder rest, string? checkoutUrl, PaymentConversation? conversation, DateTime now, string correlationId)
+    {
+        DateTime? windowCloses = WindowCloses(conversation);
+        bool windowOpen = windowCloses > now;
+        string money = $"{rest.Currency} {CheckoutService.FromMinor(rest.TotalMinor):N2}";
+        string guidance = (windowOpen
+                ? $"The rest of this customer's order, {money}, is due. Send them checkout_url to pay it."
+                : $"The rest of this customer's order, {money}, is due. The chat's reply window has closed, so reach them with the rest-due template message and checkout_url.")
+            + " Don't cancel anything if they don't pay: the business decides.";
+        PaymentRestDuePayload payload = new(
+            rest.Id,
+            deposit.Id,
+            rest.Reference,
+            deposit.AgentId,
+            conversation?.ConversationKey,
+            deposit.ConnectionId,
+            conversation?.Platform.ToString().ToLowerInvariant(),
+            deposit.CustomerSender,
+            FirstName(deposit.CustomerName) ?? FirstName(conversation?.ContactName),
+            rest.Currency,
+            CheckoutService.FromMinor(deposit.AgreedTotalMinor ?? deposit.TotalMinor + rest.TotalMinor),
+            CheckoutService.FromMinor(deposit.PaidMinor ?? deposit.TotalMinor),
+            CheckoutService.FromMinor(rest.TotalMinor),
+            deposit.RestDueAt,
+            deposit.AppointmentAt,
+            checkoutUrl,
+            rest.ExpiresAt,
+            rest.Lines.Select(l => new PaymentEventLine(l.Name, l.VariantName, l.Quantity, CheckoutService.FromMinor(l.UnitPriceMinor))).ToList(),
+            windowCloses,
+            guidance);
+        return new PaymentRestDueMessage(EventId(rest.Id, RestDue), RestDue, SchemaVersion, now, deposit.WorkspaceId, deposit.WorkspaceId, correlationId, payload);
+    }
+
+    public static PaymentEventOutbox ToOutbox(PaymentRestDueMessage message, DateTime now) => new()
+    {
+        Id = message.EventId,
+        WorkspaceId = message.WorkspaceId,
+        OrderId = message.Payload.OrderId,
+        Type = message.Type,
+        Key = message.Payload.ConversationKey ?? message.Payload.DepositOrderId.ToString("D"),
+        Payload = JsonSerializer.Serialize(message, Json),
+        CreatedAt = now,
+    };
+
+    /// <summary>The <c>payment.slot_released</c> message for an order whose held slot was let go (or couldn't be).</summary>
+    public static PaymentSlotReleasedMessage SlotReleasedMessage(PaymentOrder order, bool cancelled, PaymentConversation? conversation, DateTime now, string correlationId)
+    {
+        DateTime? windowCloses = WindowCloses(conversation);
+        string guidance = cancelled
+            ? "This customer's checkout ran out unpaid, so their booking was cancelled and the time is free again. "
+              + (windowCloses > now
+                  ? "Let them know, and if they still want it, check availability, book again with create_appointment and send a new cart."
+                  : "The chat's reply window has closed, so don't message them about it unless they write again.")
+            : "This customer's checkout ran out unpaid. Their booking couldn't be cancelled automatically, so the business will deal with it. Don't tell the customer it was cancelled.";
+        PaymentSlotReleasedPayload payload = new(
+            order.Id,
+            order.Reference,
+            order.AgentId,
+            conversation?.ConversationKey,
+            order.ConnectionId,
+            conversation?.Platform.ToString().ToLowerInvariant(),
+            order.CustomerSender,
+            FirstName(order.CustomerName) ?? FirstName(conversation?.ContactName),
+            order.AppointmentId!.Value,
+            order.AppointmentAt,
+            order.ExpiresAt,
+            cancelled,
+            order.Lines.Select(l => new PaymentEventLine(l.Name, l.VariantName, l.Quantity, CheckoutService.FromMinor(l.UnitPriceMinor))).ToList(),
+            windowCloses,
+            guidance);
+        return new PaymentSlotReleasedMessage(EventId(order.Id, SlotReleased), SlotReleased, SchemaVersion, now, order.WorkspaceId, order.WorkspaceId, correlationId, payload);
+    }
+
+    public static PaymentEventOutbox ToOutbox(PaymentSlotReleasedMessage message, DateTime now) => new()
+    {
+        Id = message.EventId,
+        WorkspaceId = message.WorkspaceId,
+        OrderId = message.Payload.OrderId,
+        Type = message.Type,
+        Key = message.Payload.ConversationKey ?? message.Payload.OrderId.ToString("D"),
+        Payload = JsonSerializer.Serialize(message, Json),
+        CreatedAt = now,
+    };
+
+    private static DateTime? WindowCloses(PaymentConversation? conversation) =>
+        conversation?.LastCustomerMessageAt is { } last ? last + Conversations.ReplyWindow.For(conversation.Platform) : null;
 
     /// <summary>The outbox row that carries <paramref name="message"/> to the topic.</summary>
     public static PaymentEventOutbox ToOutbox(PaymentEventMessage message, DateTime now) => new()

@@ -16,6 +16,9 @@ public interface ICalendarEventRepository
     /// <summary>Updates start, end and time zone. False when the event wasn't found or is cancelled.</summary>
     Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct);
 
+    /// <summary>Names the catalog service a booking is for. False when there's no such booking.</summary>
+    Task<bool> TrySetProductAsync(string workspaceId, Guid id, Guid productId, CancellationToken ct);
+
     /// <summary>Records the provider's booking (its id and times) on an active appointment: after a Cal.com booking is
     /// made, or moved (Cal.com gives a moved booking a new id). False when it wasn't found or is cancelled.</summary>
     Task<bool> TrySetBookingAsync(string workspaceId, Guid id, string externalId, DateTime startsAt, DateTime endsAt, string? link, CancellationToken ct);

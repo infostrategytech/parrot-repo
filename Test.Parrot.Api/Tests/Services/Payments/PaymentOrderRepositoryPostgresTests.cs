@@ -3,6 +3,7 @@ using Npgsql;
 using Parrot.Application.Models;
 using Parrot.Domain.Entities;
 using Parrot.Infrastructure.Data;
+using Parrot.Application.Payments;
 using Parrot.Infrastructure.Payments;
 using Test.Parrot.Api.Tests.Services.Integrations;
 
@@ -57,6 +58,108 @@ public sealed class PaymentOrderRepositoryPostgresTests : IAsyncLifetime
         Lines = [new PaymentOrderLine(Guid.NewGuid(), null, "Quilted bag", null, 2, 400_000, 800_000)],
         Provider = "accelerate",
     };
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task A_rest_is_never_the_conversations_cart_nor_replaced_by_a_new_one()
+    {
+        EfPaymentOrderRepository repository = Repository();
+        Guid connection = Guid.NewGuid();
+        PaymentOrder deposit = Order("ws-1", "deposit", connection, status: PaymentOrderStatus.Paid);
+        deposit.Instalment = PaymentInstalment.Deposit;
+        deposit.AgreedTotalMinor = 2_000_000;
+        deposit.PaidAt = DateTime.UtcNow;
+        Assert.True(await repository.TryAddAsync(deposit, default));
+        PaymentOrder rest = Instalments.RestFor(deposit, DateTime.UtcNow);
+        Assert.True(await repository.TryAddAsync(rest, default));
+
+        Assert.Null(await repository.FindOpenCartAsync("ws-1", connection, "234801", DateTime.UtcNow, default));
+        Assert.Equal(deposit.Id, (await repository.FindLatestCartAsync("ws-1", connection, "234801", default))!.Id);
+        Assert.Empty(await repository.CancelOpenAsync("ws-1", connection, "234801", Guid.NewGuid(), DateTime.UtcNow, default));
+        Assert.Equal(rest.Id, (await repository.FindRestAsync("ws-1", deposit.Id, default))!.Id);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task Rests_coming_due_are_asked_for_once_and_a_moved_booking_moves_their_due_date()
+    {
+        EfPaymentOrderRepository repository = Repository();
+        DateTime now = DateTime.UtcNow;
+        Guid booking = Guid.NewGuid();
+        PaymentOrder Deposit(string key, DateTime? due, PaymentOrderStatus status = PaymentOrderStatus.Paid)
+        {
+            PaymentOrder order = Order("ws-1", key, Guid.NewGuid(), status: status);
+            (order.Instalment, order.AgreedTotalMinor, order.RestDaysBefore, order.RestDueAt) = (PaymentInstalment.Deposit, 2_000_000, 1, due);
+            return order;
+        }
+
+        PaymentOrder soon = Deposit("soon", now.AddHours(12));
+        soon.AppointmentId = booking;
+        soon.AppointmentAt = now.AddDays(1).AddHours(12);
+        PaymentOrder later = Deposit("later", now.AddDays(5));
+        PaymentOrder unknown = Deposit("unknown", null);
+        PaymentOrder unpaid = Deposit("unpaid", now.AddHours(1), PaymentOrderStatus.Pending);
+        foreach (PaymentOrder order in new[] { soon, later, unknown, unpaid })
+            Assert.True(await repository.TryAddAsync(order, default));
+
+        Assert.Equal([soon.Id], (await repository.ListRestsDueAsync(now.AddDays(1), 50, default)).Select(o => o.Id));
+
+        PaymentOrder rest = Instalments.RestFor(soon, now);
+        PaymentEventOutbox restDue = PaymentEvents.ToOutbox(PaymentEvents.RestDueMessage(soon, rest, null, null, now, "trace"), now);
+        Assert.True(await repository.TryMarkRestRequestedAsync(soon, now, restDue, rest, default));
+        Assert.False(await repository.TryMarkRestRequestedAsync(soon, now, restDue, null, default));
+        Assert.Empty(await repository.ListRestsDueAsync(now.AddDays(1), 50, default));
+        await using (ApplicationDbContext db = new(_options!))
+        {
+            Assert.Equal(PaymentEvents.RestDue, (await db.PaymentEventOutbox.SingleAsync()).Type);
+        }
+
+        // The booking moves a week on: the deposit and its rest follow, and the rest is asked for again then.
+        DateTime moved = soon.AppointmentAt!.Value.AddDays(7);
+        Assert.Equal(2, await repository.MoveAppointmentAsync("ws-1", booking, moved, default));
+        PaymentOrder after = (await repository.FindAsync("ws-1", soon.Id, default))!;
+        Assert.Equal(((DateTime?)moved, (DateTime?)moved.AddDays(-1), (DateTime?)null), (after.AppointmentAt, after.RestDueAt, after.RestRequestedAt));
+        Assert.Equal(moved, (await repository.FindRestAsync("ws-1", soon.Id, default))!.AppointmentAt);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task Held_slots_to_let_go_are_the_expired_unpaid_ones_and_each_is_let_go_once()
+    {
+        EfPaymentOrderRepository repository = Repository();
+        DateTime now = DateTime.UtcNow;
+        Guid booking = Guid.NewGuid();
+        PaymentOrder Held(string key, PaymentOrderStatus status, Guid? appointment)
+        {
+            PaymentOrder order = Order("ws-1", key, Guid.NewGuid(), status: status);
+            (order.AppointmentId, order.SlotHeldUntil, order.ExpiresAt) = (appointment, now.AddMinutes(-5), now.AddMinutes(-5));
+            return order;
+        }
+
+        PaymentOrder expired = Held("expired", PaymentOrderStatus.Expired, booking);
+        PaymentOrder open = Held("open", PaymentOrderStatus.AwaitingCheckout, Guid.NewGuid());
+        open.ExpiresAt = now.AddMinutes(10);
+        PaymentOrder unheld = Held("unheld", PaymentOrderStatus.Expired, Guid.NewGuid());
+        unheld.SlotHeldUntil = null;
+        foreach (PaymentOrder order in new[] { expired, open, unheld })
+            Assert.True(await repository.TryAddAsync(order, default));
+
+        Assert.Equal([expired.Id], (await repository.ListSlotsToReleaseAsync(50, default)).Select(o => o.Id));
+        Assert.False(await repository.IsAppointmentWantedAsync("ws-1", booking, expired.Id, now, default));
+
+        // A new cart for the same booking wants it while it's open.
+        PaymentOrder again = Held("again", PaymentOrderStatus.AwaitingCheckout, booking);
+        again.ExpiresAt = now.AddMinutes(10);
+        Assert.True(await repository.TryAddAsync(again, default));
+        Assert.True(await repository.IsAppointmentWantedAsync("ws-1", booking, expired.Id, now, default));
+        Assert.False(await repository.IsAppointmentWantedAsync("ws-1", booking, expired.Id, now.AddMinutes(20), default));
+
+        Assert.True(await repository.TryMarkSlotReleasedAsync(expired, now, default));
+        Assert.False(await repository.TryMarkSlotReleasedAsync(expired, now, default));
+        Assert.Empty(await repository.ListSlotsToReleaseAsync(50, default));
+
+        await repository.PassSlotOnAsync(unheld, default);
+        await repository.QueueEventAsync(PaymentEvents.ToOutbox(PaymentEvents.SlotReleasedMessage(expired, true, null, now, "trace"), now), default);
+        await using ApplicationDbContext db = new(_options!);
+        Assert.Equal(PaymentEvents.SlotReleased, (await db.PaymentEventOutbox.SingleAsync()).Type);
+    }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
     public async Task The_payments_to_confirm_are_the_workspaces_recent_unpaid_ones_with_a_link()

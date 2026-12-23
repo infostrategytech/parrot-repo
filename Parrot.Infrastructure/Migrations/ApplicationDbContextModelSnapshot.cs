@@ -646,6 +646,9 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("StartsAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1125,6 +1128,15 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<long?>("AgreedTotalMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("AppointmentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("AttentionReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -1177,6 +1189,11 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("Instalment")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("LastChangeKey")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -1198,6 +1215,9 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.Property<long?>("PaidMinor")
                         .HasColumnType("bigint");
+
+                    b.Property<Guid?>("ParentOrderId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("PaymentStartedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1226,6 +1246,21 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int?>("RestDaysBefore")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("RestDueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RestRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SlotHeldUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SlotReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1244,13 +1279,26 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("IX_PaymentOrders_AppointmentId");
+
                     b.HasIndex("LinkCode")
                         .IsUnique()
                         .HasDatabaseName("UQ_PaymentOrders_LinkCode");
 
+                    b.HasIndex("ParentOrderId")
+                        .HasDatabaseName("IX_PaymentOrders_ParentOrderId");
+
                     b.HasIndex("Reference")
                         .IsUnique()
                         .HasDatabaseName("UQ_PaymentOrders_Reference");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("IX_PaymentOrders_SlotsToRelease")
+                        .HasFilter("\"SlotHeldUntil\" IS NOT NULL AND \"SlotReleasedAt\" IS NULL");
+
+                    b.HasIndex("Instalment", "RestDueAt")
+                        .HasDatabaseName("IX_PaymentOrders_Instalment_RestDueAt");
 
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("IX_PaymentOrders_Status_ExpiresAt");
@@ -2117,6 +2165,9 @@ namespace Parrot.Infrastructure.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("character varying(450)");
 
+                    b.Property<int?>("BookingHoldMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<int>("CheckoutMinutes")
                         .HasColumnType("integer");
 
@@ -2144,6 +2195,8 @@ namespace Parrot.Infrastructure.Migrations
 
                     b.ToTable("WorkspacePaymentSettings", t =>
                         {
+                            t.HasCheckConstraint("CK_WorkspacePaymentSettings_BookingHoldMinutes", "\"BookingHoldMinutes\" IS NULL OR (\"BookingHoldMinutes\" BETWEEN 5 AND 120 AND \"BookingHoldMinutes\" <= \"CheckoutMinutes\")");
+
                             t.HasCheckConstraint("CK_WorkspacePaymentSettings_CheckoutMinutes", "\"CheckoutMinutes\" BETWEEN 5 AND 1440");
 
                             t.HasCheckConstraint("CK_WorkspacePaymentSettings_PaymentMinutes", "\"PaymentMinutes\" BETWEEN 5 AND 120");

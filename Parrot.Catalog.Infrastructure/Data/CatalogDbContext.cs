@@ -82,6 +82,8 @@ public class CatalogDbContext : DbContext
             e.Property(c => c.Key).HasMaxLength(64);
             e.Property(c => c.Name).HasMaxLength(256);
             e.Property(c => c.DefaultCurrency).HasMaxLength(3).IsFixedLength();
+            e.Property(c => c.PaymentRule).HasColumnType("jsonb");
+            e.ToTable(t => t.HasCheckConstraint("ck_catalogs_payment_rule_object", "payment_rule IS NULL OR jsonb_typeof(payment_rule) = 'object'"));
             e.HasIndex(c => new { c.TenantId, c.Key }).IsUnique();
             e.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -139,6 +141,7 @@ public class CatalogDbContext : DbContext
             e.Property(p => p.Duration).HasMaxLength(64);
             e.Property(p => p.LeadTime).HasMaxLength(64);
             e.Property(p => p.FormDraft).HasColumnType("jsonb");
+            e.Property(p => p.PaymentRule).HasColumnType("jsonb");
             e.Property(p => p.CreatedBy).HasMaxLength(256);
             e.Property(p => p.UpdatedBy).HasMaxLength(256);
             e.Property<NpgsqlTsVector>("SearchTsv").HasComputedColumnSql("to_tsvector('simple', search_text)", stored: true);
@@ -156,6 +159,7 @@ public class CatalogDbContext : DbContext
                 t.HasCheckConstraint("ck_products_type_version", "type_version >= 1");
                 t.HasCheckConstraint("ck_products_attributes_object", "jsonb_typeof(attributes) = 'object'");
                 t.HasCheckConstraint("ck_products_form_draft_object", "form_draft IS NULL OR jsonb_typeof(form_draft) = 'object'");
+                t.HasCheckConstraint("ck_products_payment_rule_object", "payment_rule IS NULL OR jsonb_typeof(payment_rule) = 'object'");
                 t.HasCheckConstraint("ck_products_attributes_size", "pg_column_size(attributes) <= 65536");
             });
         });

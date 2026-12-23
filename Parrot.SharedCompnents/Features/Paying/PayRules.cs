@@ -15,13 +15,26 @@ public enum Upfront { Full, Deposit, Later }
 /// choices (designer, 17 December 2026: the first versions confused people): three options; for a deposit, its amount
 /// (a percentage or an amount in the workspace's currency) and when the rest is due; and a cancellation policy.
 /// Nothing is chosen for the business: it sets each part itself. Ready-made and digital items are paid in full at checkout, as before.
-/// Every payment goes to the business's yára wallet, so there's no choice of how. Not stored by the API yet: see
-/// payment-rules-backend-requests.
+/// Every payment goes to the business's yára wallet, so there's no choice of how. Kept by the catalog service (the
+/// default on its catalog, an item's own on the item); see PayRuleBody for how it's sent.
 /// </summary>
 public sealed record PayRule
 {
     /// <summary>Null until the business chooses (designer, 17 December 2026: nothing is set for them).</summary>
     public Upfront? Upfront { get; init; }
+
+    /// <summary>With a deposit: customers may pay the whole price instead, and choose which (team, 22 December 2026: the
+    /// business decides what it accepts, the customer picks from that). Pay later is only ever offered on its own, as
+    /// customers would all take it.</summary>
+    public bool AlsoFull { get; init; }
+
+    /// <summary>The ways customers may pay, as the catalog keeps them: full, deposit, both, or later.</summary>
+    public IReadOnlyList<Upfront> Accepted => Upfront switch
+    {
+        null => [],
+        Paying.Upfront.Deposit when AlsoFull => [Paying.Upfront.Full, Paying.Upfront.Deposit],
+        { } one => [one],
+    };
 
     /// <summary>A deposit as a percentage of the price agreed with the customer (true) or an amount (false).</summary>
     public bool DepositIsPercent { get; init; } = true;
@@ -109,13 +122,18 @@ public static class PayWords
         var paying = rule.Upfront switch
         {
             null => "",
-            Paying.Upfront.Deposit => $"{DepositText(rule, currency)} deposit, rest {(madeToOrder ? "before it's sent or collected" : rule.RestDaysBefore is { } days ? Rest(days).ToLowerInvariant() : "later")}",
+            Paying.Upfront.Deposit => rule.AlsoFull
+                ? $"Pay in full, or a {DepositText(rule, currency)} deposit with the rest {RestWhen(rule, madeToOrder)}"
+                : $"{DepositText(rule, currency)} deposit, rest {RestWhen(rule, madeToOrder)}",
             Paying.Upfront.Later => "Pay later",
             _ => "Pay in full",
         };
         if (!rule.Pays || rule.FreeCancelHours is not { } hours) return paying;
         return $"{paying} · {(hours == PayRule.NoRefunds ? "no refunds" : $"free cancellation {Window(hours)}")}";
     }
+
+    private static string RestWhen(PayRule rule, bool madeToOrder) =>
+        madeToOrder ? "before it's sent or collected" : rule.RestDaysBefore is { } days ? Rest(days).ToLowerInvariant() : "later";
 
     public static string DepositText(PayRule rule, string? currency = null) => rule.Deposit is not { } deposit ? ""
         : rule.DepositIsPercent ? $"{deposit.ToString("0.##", CultureInfo.InvariantCulture)}%" : CurrencyAmount.Format(deposit, currency);
@@ -125,8 +143,8 @@ public static class PayWords
         ? Math.Round(value * deposit / 100m, 0, MidpointRounding.AwayFromZero) : null;
 }
 
-/// <summary>Where the business's default payment rule is kept. The API doesn't store it yet, so it's kept for
-/// the session (SessionPayRules); connecting it means one implementation registered in Program.cs.</summary>
+/// <summary>Where the business's default payment rule is kept: the catalog service (ApiPayRules), or the session
+/// (SessionPayRules) when no catalog is set up.</summary>
 public interface IPayRulesStore
 {
     /// <summary>The default, or null until it's set (with the first service or made-to-order item, or in Settings).</summary>
@@ -134,7 +152,7 @@ public interface IPayRulesStore
     Task<PayRule> SaveAsync(PayRule rule, CancellationToken cancellationToken = default);
 }
 
-/// <summary>The session's default payment rule, until the API keeps it.</summary>
+/// <summary>The session's default payment rule, for when no catalog service is set up.</summary>
 public sealed class SessionPayRules : IPayRulesStore
 {
     // Not set at first: the business sets it with its first service or in Settings.

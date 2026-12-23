@@ -163,6 +163,10 @@ public static class AuditActions
     public const string PaymentVerified = "orders.paid";
     /// <summary>Money arrived but the order needs a look (the wrong amount, or out of stock by then). Detail: why.</summary>
     public const string PaymentNeedsAttention = "orders.payment_needs_attention";
+    /// <summary>The checkout ran out unpaid, so the slot booked for it was let go: its booking cancelled. Detail: when the slot was.</summary>
+    public const string OrderSlotReleased = "orders.slot_released";
+    /// <summary>The checkout ran out unpaid, but its booking couldn't be cancelled: someone has to. Detail: why.</summary>
+    public const string OrderSlotNotReleased = "orders.slot_not_released";
 
     // Bookings: appointments put in the business's Google Calendar from a conversation. Subject: the appointment;
     // detail: when.

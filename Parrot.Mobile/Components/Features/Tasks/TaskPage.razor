@@ -199,6 +199,9 @@
                 var amount = CurrencyAmount.Format(payment.Amount, payment.CurrencyCode ?? task.CurrencyCode);
                 var (tone, mark, title, line) = payment.State switch
                 {
+                    InboxTaskPayment.Paid when payment.IsDeposit => (payment.RestLate(DateTimeOffset.Now) ? "is-check" : "is-delivery", IconName.RiCheckFill,
+                        $"{payment.DepositWord(DateTimeOffset.Now)} · {amount}",
+                        $"Rest {CurrencyAmount.Format(payment.Rest!.Value, payment.CurrencyCode ?? task.CurrencyCode)} " + (payment.RestDueAt is { } restDue ? $"due {restDue.LocalDateTime:ddd d MMM}" : "due before it's sent or collected")),
                     InboxTaskPayment.Paid => ("is-paid", IconName.RiCheckFill, $"Paid {amount}", "Confirmed by your wallet" + (payment.PaidAt is { } at ? $" {TaskBoardWords.Ago(at, DateTime.Now).ToLowerInvariant()}" : "")),
                     InboxTaskPayment.Collected => ("is-paid", IconName.RiCheckFill, $"Paid {amount} on delivery", $"Marked paid by {payment.CollectedBy ?? "your team"}"),
                     InboxTaskPayment.PayOnDelivery => ("is-delivery", IconName.RiTruckFill, $"Pay on delivery · {amount}", task.Status == "Done" ? "Delivered, and still to collect." : "The customer pays when it's delivered."),

@@ -374,18 +374,77 @@ public sealed class TaskServiceTests
     }
 
     [Fact]
-    public async Task PayOnDelivery_IsRefused_OverTheWalletsPayment_OnAnythingButAnOrder_AndCollectedFirst()
+    public async Task PayOnDelivery_IsRefused_OverTheWalletsPayment_OnAnythingButAnOrderOrBooking_AndCollectedFirst()
     {
         WorkTaskPayment wallet = new(WorkTaskPaymentState.Paid, 10m, "NGN", DateTime.UtcNow, "prt_1", "txn_1", Guid.NewGuid());
         TaskResponse paid = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Order", "Paid", _whatsApp, "234"), default, wallet);
-        TaskResponse booking = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Booking" }, default);
+        TaskResponse issue = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Issue" }, default);
         TaskResponse order = await _service.CreateAsync(Ws, Owner, null, Draft() with { Kind = "Order" }, default);
 
         await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, paid.Number, null, default));
-        await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, booking.Number, "PayOnDelivery", default));
+        await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, issue.Number, "PayOnDelivery", default));
         await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, order.Number, "Collected", default));
         await Assert.ThrowsAsync<ValidationException>(() => _service.SetPaymentAsync(Ws, Owner, null, order.Number, "Paid", default));
         Assert.Equal(wallet, _tasks.Rows.Single(t => t.Number == paid.Number).Payment);
+    }
+
+    [Fact]
+    public async Task PaysOnTheDay_PastItsAppointmentUnmarked_GetsOneReminder_AndCollectedAnswersIt()
+    {
+        DateTime threeHoursAgo = DateTime.UtcNow.AddHours(-3);
+        TaskResponse past = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Booking", "Braids", _whatsApp, "234", Total: 20_000m, DueAt: threeHoursAgo, DueHasTime: true), default);
+        TaskResponse soon = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Booking", "Nails", _whatsApp, "234", Total: 8_000m, DueAt: DateTime.UtcNow.AddHours(-1), DueHasTime: true), default);
+        TaskResponse untracked = await _service.RaiseAsync(Ws, new RaiseTaskRequest(null, "Booking", "Wig", _whatsApp, "234", Total: 5_000m, DueAt: threeHoursAgo, DueHasTime: true), default);
+        await _service.SetPaymentAsync(Ws, Owner, null, past.Number, "PayOnDelivery", default);
+        await _service.SetPaymentAsync(Ws, Owner, null, soon.Number, "PayOnDelivery", default);
+
+        Assert.Equal(1, await _service.RemindUncollectedAsync(default));
+        Assert.Equal(0, await _service.RemindUncollectedAsync(default));
+
+        WorkTask reminded = _tasks.Rows.Single(t => t.Number == past.Number);
+        Assert.NotNull(reminded.Payment!.CollectRemindedAt);
+        Assert.Contains(reminded.History, e => e.Action == WorkTaskActions.Payment && e.Value == WorkTaskActions.CollectReminder);
+        Assert.Null(_tasks.Rows.Single(t => t.Number == soon.Number).Payment!.CollectRemindedAt);
+        Assert.Null(_tasks.Rows.Single(t => t.Number == untracked.Number).Payment);
+
+        TaskResponse collected = await _service.SetPaymentAsync(Ws, Owner, null, past.Number, "Collected", default);
+        Assert.Equal("Collected", collected.Payment!.State);
+    }
+
+    [Fact]
+    public async Task A_paid_deposit_raises_its_task_with_the_rest_and_the_rest_updates_that_same_task()
+    {
+        global::Parrot.Application.Payments.TaskPaymentNotifier notifier = new(_service);
+        Guid depositId = Guid.NewGuid();
+        DateTime due = DateTime.UtcNow.AddDays(5);
+        PaymentOrder deposit = new()
+        {
+            Id = depositId, WorkspaceId = Ws, ConnectionId = _whatsApp, CustomerSender = "234", Reference = "prt_dep", IdempotencyKey = "k1", Currency = "NGN",
+            Provider = "accelerate", Status = PaymentOrderStatus.Paid, Instalment = PaymentInstalment.Deposit, TotalMinor = 500_000, AgreedTotalMinor = 2_000_000,
+            PaidMinor = 500_000, PaidAt = DateTime.UtcNow, RestDaysBefore = 0, RestDueAt = due,
+            Lines = [new PaymentOrderLine(Guid.NewGuid(), null, "Box braids", null, 1, 2_000_000, 2_000_000, DepositUnitMinor: 500_000)],
+        };
+
+        await notifier.PaidAsync(deposit, default);
+        WorkTask task = Assert.Single(_tasks.Rows);
+        Assert.StartsWith("Deposit paid: ", task.Title);
+        Assert.Equal((5_000m, (decimal?)15_000m, (DateTime?)due, 20_000m), (task.Payment!.Amount, task.Payment.Rest, task.Payment.RestDueAt, task.Total!.Value));
+
+        DateTime asked = DateTime.UtcNow;
+        await notifier.RestRequestedAsync(deposit, asked, default);
+        Assert.Equal(asked, _tasks.Rows.Single().Payment!.RestRequestedAt);
+
+        PaymentOrder rest = new()
+        {
+            WorkspaceId = Ws, ConnectionId = _whatsApp, CustomerSender = "234", Reference = "prt_rest", IdempotencyKey = "k2", Currency = "NGN", Provider = "accelerate",
+            Status = PaymentOrderStatus.Paid, Instalment = PaymentInstalment.Rest, ParentOrderId = depositId, TotalMinor = 1_500_000, PaidMinor = 1_500_000,
+            PaidAt = DateTime.UtcNow, Lines = deposit.Lines,
+        };
+        await notifier.PaidAsync(rest, default);
+
+        WorkTask after = Assert.Single(_tasks.Rows);
+        Assert.Equal((20_000m, (decimal?)0m), (after.Payment!.Amount, after.Payment.Rest));
+        Assert.Equal([WorkTaskActions.RestRequested, WorkTaskActions.RestPaid], after.History.Where(e => e.Action == WorkTaskActions.Payment).OrderBy(e => e.At).Select(e => e.Value));
     }
 
     [Fact]
@@ -649,6 +708,12 @@ public sealed class FakeWorkTaskRepository : IWorkTaskRepository
 
     public Task<WorkTask?> FindAsync(string workspaceId, int number, CancellationToken ct) =>
         Task.FromResult(Rows.FirstOrDefault(t => t.WorkspaceId == workspaceId && t.Number == number));
+
+    public Task<List<(string WorkspaceId, int Number)>> ListUncollectedAsync(DateTime appointmentBefore, int limit, CancellationToken ct) =>
+        Task.FromResult(Rows
+            .Where(t => t.Kind == WorkTaskKind.Booking && t.State != WorkTaskState.Cancelled && t.DueAt < appointmentBefore
+                && t.Payment is { State: WorkTaskPaymentState.PayOnDelivery, CollectRemindedAt: null })
+            .OrderBy(t => t.DueAt).Take(limit).Select(t => (t.WorkspaceId, t.Number)).ToList());
 
     public Task AddAsync(WorkTask task, CancellationToken ct)
     {

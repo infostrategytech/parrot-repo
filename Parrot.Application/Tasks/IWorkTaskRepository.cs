@@ -21,6 +21,12 @@ public interface IWorkTaskRepository
     /// </summary>
     Task<List<WorkTask>> ListForCustomerAsync(string workspaceId, Guid connectionId, string sender, DateTime closedSince, int limit, CancellationToken ct);
 
+    /// <summary>
+    /// Bookings paid on the day whose appointment (their due time) was before <paramref name="appointmentBefore"/>, still
+    /// to collect and not yet reminded about, in any workspace: the earliest first, at most <paramref name="limit"/>.
+    /// </summary>
+    Task<List<(string WorkspaceId, int Number)>> ListUncollectedAsync(DateTime appointmentBefore, int limit, CancellationToken ct);
+
     /// <summary>One task with its history; null when the workspace has no task of that number.</summary>
     Task<WorkTask?> FindAsync(string workspaceId, int number, CancellationToken ct);
 

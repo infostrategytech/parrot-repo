@@ -99,4 +99,17 @@ public sealed class ItemsController : ControllerBase
     [EnableRateLimiting(RateLimiting.Write)]
     public async Task<ActionResult<ItemCategory>> CreateCategory([FromBody] CreateItemCategoryRequest request, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await _items.CreateCategoryAsync(request, ct));
+
+    [HttpGet("payment-rule")]
+    [Authorize(Policy = CatalogPolicies.Read)]
+    [EnableRateLimiting(RateLimiting.Read)]
+    [EndpointSummary("The workspace's default payment rule for services and made-to-order items; rule is null until it's set.")]
+    public async Task<ActionResult<PaymentDefaultResponse>> PaymentDefault(CancellationToken ct) => Ok(await _items.GetPaymentDefaultAsync(ct));
+
+    [HttpPut("payment-rule")]
+    [Authorize(Policy = CatalogPolicies.Write)]
+    [EnableRateLimiting(RateLimiting.Write)]
+    [EndpointSummary("Set the default payment rule. Items without their own rule follow it, and are sent to the AI again with the new terms.")]
+    public async Task<ActionResult<PaymentDefaultResponse>> SetPaymentDefault([FromBody] PaymentRule rule, CancellationToken ct)
+        => Ok(await _items.SetPaymentDefaultAsync(rule, ct));
 }

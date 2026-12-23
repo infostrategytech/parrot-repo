@@ -240,8 +240,14 @@ else
 // The backend does not expose owned social content or extraction yet: posts and post links are not offered.
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Catalog.IOfferingDiscovery, Parrot.Web.Features.Dashboard.Catalog.UnavailableOfferingDiscovery>();
 builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Catalog.IOfferingDraftReader, Parrot.Web.Features.Dashboard.Catalog.UnavailableOfferingDraftReader>();
-// The default payment rule: kept for the session until the API stores it (payment-rules backend request).
-builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Paying.IPayRulesStore, Parrot.Web.Features.Dashboard.Paying.SessionPayRules>();
+// The default payment rule: kept by the catalog service with the items (for the session when no catalog is set up).
+if (catalogUri is not null)
+    builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Paying.IPayRulesStore>(sp => new Parrot.Web.Features.Dashboard.Catalog.ApiPayRules(
+        new HttpClient(new SessionExpiryHandler(sp.GetRequiredService<AuthState>()) { InnerHandler = SharedConnections.To(sp, SharedConnections.Catalog) })
+        { BaseAddress = catalogUri },
+        sp.GetRequiredService<AuthState>()));
+else
+    builder.Services.AddScoped<Parrot.Web.Features.Dashboard.Paying.IPayRulesStore, Parrot.Web.Features.Dashboard.Paying.SessionPayRules>();
 // No service reads a photo of a price list yet, so "Snap a photo" is not offered.
 builder.Services.AddSingleton<Parrot.Web.Features.Dashboard.Catalog.IPriceListReader, Parrot.Web.Features.Dashboard.Catalog.UnavailablePriceListReader>();
 builder.Services.AddScoped<ChannelsState>();

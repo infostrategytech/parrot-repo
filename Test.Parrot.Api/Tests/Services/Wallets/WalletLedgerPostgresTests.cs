@@ -91,6 +91,22 @@ public sealed class WalletLedgerPostgresTests : IAsyncLifetime
         return paid;
     }
 
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task A_paid_deposit_saves_its_rest_with_the_payment_and_only_once()
+    {
+        PaymentOrder order = await PendingAsync(total: 500_000);
+        PaymentOrder paid = PaidCopy(order);
+        paid.Instalment = PaymentInstalment.Deposit;
+        paid.AgreedTotalMinor = 2_000_000;
+        PaymentOrder rest = Instalments.RestFor(paid, DateTime.UtcNow);
+
+        Assert.True(await Orders().TryRecordPaymentAsync(paid, PaymentOrderStatus.Pending, Credit(order), Event(order), default, rest));
+        Assert.False(await Orders().TryRecordPaymentAsync(paid, PaymentOrderStatus.Pending, Credit(order), Event(order), default, Instalments.RestFor(paid, DateTime.UtcNow)));
+
+        PaymentOrder? saved = await Orders().FindRestAsync("ws-1", order.Id, default);
+        Assert.Equal((rest.Id, 1_500_000L, PaymentInstalment.Rest, PaymentOrderStatus.AwaitingCheckout), (saved!.Id, saved.TotalMinor, saved.Instalment, saved.Status));
+    }
+
     private static PaymentEventOutbox Event(PaymentOrder order) =>
         PaymentEvents.ToOutbox(PaymentEvents.ConfirmedMessage(PaidCopy(order), PaymentConfirmedVia.Webhook, null, DateTime.UtcNow, "trace"), DateTime.UtcNow);
 

@@ -291,6 +291,8 @@ public static class ActivityWords
             "orders.link_expired" => $"{s}'s payment link ran out unpaid",
             "orders.payment_failed" => d.Length > 0 ? $"{s}'s payment couldn't be started: {d}" : $"{s}'s payment couldn't be started",
             "orders.paid" => d.Length > 0 ? $"Received {s}'s payment: {d}" : $"Received {s}'s payment",
+            "orders.slot_released" => d.Length > 0 ? $"Let go of {s}'s unpaid booking ({d})" : $"Let go of {s}'s unpaid booking",
+            "orders.slot_not_released" => d.Length > 0 ? $"{s}'s unpaid booking couldn't be cancelled: {d}" : $"{s}'s unpaid booking couldn't be cancelled",
             "orders.payment_needs_attention" => d.Length > 0 ? $"{s}'s payment needs a look: {d}" : $"{s}'s payment needs a look",
             "bookings.created" => d.Length > 0 ? $"Booked {s} for {d}" : $"Booked {s}",
             "bookings.rescheduled" => d.Length > 0 ? $"Moved {s} to {d}" : $"Moved {s}",

@@ -159,6 +159,15 @@
             "null"
           ],
           "default": null
+        },
+        "product_id": {
+          "description": "The catalog service this is a booking for: its product_id from search_products or get_prices. Pass it for every booking of a service, then pass the returned event_id to create_cart as appointment_id.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "default": null
         }
       },
       "required": [

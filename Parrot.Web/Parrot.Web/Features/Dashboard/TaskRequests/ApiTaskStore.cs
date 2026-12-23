@@ -236,7 +236,12 @@ public sealed class ApiTaskStore(HttpClient http, AuthState auth, CustomerClient
         paid.Problem,
         // The wallet lists every payment in and out; a transaction has no page of its own yet.
         TransactionUrl: paid.OrderId is null ? null : "/dashboard/settings/wallet",
-        CollectedBy: paid.CollectedBy);
+        CollectedBy: paid.CollectedBy,
+        // A deposit paid: what's left, and when; 0 once the rest is in, which reads as paid in full.
+        Rest: paid.Rest,
+        RestDueAt: paid.RestDueAt,
+        RestRequestedAt: paid.RestRequestedAt,
+        CollectRemindedAt: paid.CollectRemindedAt);
 
     private async Task<T?> RequestAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {

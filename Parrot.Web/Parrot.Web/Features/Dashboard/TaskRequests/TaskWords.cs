@@ -218,6 +218,9 @@ public static partial class TaskWords
         {
             "PayOnDelivery" => "Set it to pay on delivery",
             "Collected" => "Marked it paid on delivery",
+            WorkTaskActions.RestRequested => "Asked the customer for the rest",
+            WorkTaskActions.RestPaid => "The rest was paid",
+            WorkTaskActions.CollectReminder => "Reminded the team the appointment had passed unpaid",
             _ => "Took pay on delivery off",
         },
         WorkTaskActions.ValidUntil => DateTime.TryParseExact(entry.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var until)

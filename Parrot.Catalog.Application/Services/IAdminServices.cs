@@ -150,6 +150,12 @@ public interface IItemService
     Task<IReadOnlyList<ItemCategory>> ListCategoriesAsync(CancellationToken ct);
 
     Task<ItemCategory> CreateCategoryAsync(CreateItemCategoryRequest request, CancellationToken ct);
+
+    /// <summary>The workspace's default payment rule; its rule is null until set.</summary>
+    Task<PaymentDefaultResponse> GetPaymentDefaultAsync(CancellationToken ct);
+
+    /// <summary>Sets the default payment rule. Items that follow it are sent again, so the AI has the new terms.</summary>
+    Task<PaymentDefaultResponse> SetPaymentDefaultAsync(PaymentRule rule, CancellationToken ct);
 }
 
 /// <summary>Stock kept for payment orders: placed when a link is made, committed when it's paid, released when it isn't.</summary>

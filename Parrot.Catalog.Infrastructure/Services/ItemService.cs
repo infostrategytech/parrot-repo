@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Parrot.Catalog.Application.Audit;
 using Parrot.Catalog.Application.Contracts;
 using Parrot.Catalog.Application.Events;
 using Parrot.Catalog.Application.Pagination;
@@ -486,6 +487,15 @@ public sealed class ItemService : AdminServiceBase, IItemService
         product.LeadTime = Words(request.LeadTime);
         product.Hidden = request.Hidden;
         product.FormDraft = request.Status == ProductStatus.Draft && request.FormDraft is { } draft ? draft.GetRawText() : null;
+        string? payment = request.Payment is { } rule ? PaymentRule.Validate(rule).ToJson() : null;
+        if (!string.Equals(product.PaymentRule, payment, StringComparison.Ordinal))
+        {
+            product.PaymentRule = payment;
+
+            // A rule change alone writes no other row, so it says itself that the item changed.
+            ItemEvents.Touch(productId);
+        }
+
         await Db.SaveChangesAsync(ct);
     }
 
@@ -630,6 +640,57 @@ public sealed class ItemService : AdminServiceBase, IItemService
             ct);
     }
 
+    // ---- the default payment rule ---------------------------------------------
+
+    public async Task<PaymentDefaultResponse> GetPaymentDefaultAsync(CancellationToken ct)
+    {
+        string? rule = await Db.Catalogs.AsNoTracking()
+            .Where(x => x.Key == CatalogKey && x.DeletedAt == null)
+            .Select(x => x.PaymentRule)
+            .FirstOrDefaultAsync(ct);
+        return new PaymentDefaultResponse(PaymentRule.FromJson(rule));
+    }
+
+    public async Task<PaymentDefaultResponse> SetPaymentDefaultAsync(PaymentRule rule, CancellationToken ct)
+    {
+        PaymentRule kept = PaymentRule.Validate(rule, "rule");
+        return await WriteAsync(async c =>
+        {
+            CatalogEntity found = await EnsureCatalogAsync(c);
+            CatalogEntity catalog = await Db.Catalogs.FirstAsync(x => x.Id == found.Id, c);
+            string json = kept.ToJson();
+            if (string.Equals(catalog.PaymentRule, json, StringComparison.Ordinal))
+            {
+                return new PaymentDefaultResponse(kept);
+            }
+
+            PaymentRule? before = PaymentRule.FromJson(catalog.PaymentRule);
+            catalog.PaymentRule = json;
+            Stamp(catalog, created: false);
+            Audit(AuditActions.Update, "catalog_payment_rule", catalog.Id, before, kept);
+
+            // The items that follow the default are paid by the new terms now: each is sent again, so the AI has them.
+            foreach (Guid id in await FollowingDefaultAsync(catalog.Id, c))
+            {
+                ItemEvents.Touch(id);
+            }
+
+            return new PaymentDefaultResponse(kept);
+        }, ct);
+    }
+
+    /// <summary>The catalog's live and draft services and made-to-order items without their own payment rule.</summary>
+    private async Task<List<Guid>> FollowingDefaultAsync(Guid catalogId, CancellationToken ct)
+    {
+        Guid? serviceType = await Db.ProductTypes.AsNoTracking().Where(t => t.Key == ServiceTypeKey).Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct);
+        return await Db.Products.AsNoTracking()
+            .Where(p => p.CatalogId == catalogId && p.DeletedAt == null && p.Status != ProductStatus.Retired && p.PaymentRule == null)
+            .Where(p => p.ProductTypeId == serviceType
+                || Db.Availability.Any(a => a.ProductId == p.Id && a.VariantId == null && a.DeletedAt == null && a.Mode == AvailabilityMode.MadeToOrder))
+            .Select(p => p.Id)
+            .ToListAsync(ct);
+    }
+
     // ---- defaults ------------------------------------------------------------
 
     private async Task<CatalogEntity> EnsureCatalogAsync(CancellationToken ct)
@@ -727,6 +788,17 @@ public sealed class ItemService : AdminServiceBase, IItemService
         if (request.FormDraft is { } form && (form.ValueKind != JsonValueKind.Object || form.GetRawText().Length > MaxFormDraftLength))
         {
             throw new ValidationException($"form_draft must be a JSON object of at most {MaxFormDraftLength} characters.");
+        }
+
+        if (request.Payment is { } payment)
+        {
+            PaymentRule.Validate(payment);
+            bool madeToOrder = request.Availability?.Mode == AvailabilityMode.MadeToOrder;
+            if (request.Kind == ItemKind.Digital
+                || (request.Kind is ItemKind.Product or ItemKind.Food && request.Availability is not null && !madeToOrder))
+            {
+                throw new ValidationException("payment is for services and made-to-order items; ready-made and digital items are paid in full.");
+            }
         }
     }
 
@@ -929,7 +1001,8 @@ public sealed class ItemService : AdminServiceBase, IItemService
             JsonElement? formDraft = p.FormDraft is { } draft ? JsonDocument.Parse(draft).RootElement.Clone() : null;
 
             return new ItemResponse(p.Id, p.Name, KindOf(typeKeys[p.ProductTypeId]), category, p.Description, p.Status, pricing, shapedAvailability, p.CreatedAt, p.UpdatedAt,
-                p.Duration, p.LeadTime, ownPhotos, formDraft, p.Hidden, ItemAiView.Of(aiStatus.GetValueOrDefault(p.Id), photoKeys));
+                p.Duration, p.LeadTime, ownPhotos, formDraft, p.Hidden, ItemAiView.Of(aiStatus.GetValueOrDefault(p.Id), photoKeys),
+                PaymentRule.FromJson(p.PaymentRule));
         }).ToList();
     }
 }

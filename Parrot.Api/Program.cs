@@ -652,6 +652,7 @@ builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequired
 builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<BookingLinkService>());
 builder.Services.AddScoped<ISchedulingProvider>(services => services.GetRequiredService<CalComBookingService>());
 builder.Services.AddScoped<SchedulingService>();
+builder.Services.AddScoped<Parrot.Application.Payments.IBookingSlots, Parrot.Application.Tools.BookingSlots>();
 builder.Services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .AddHttpMessageHandler(() => new ToolRetryHandler(new GoogleRetryPolicy()));
 // Calendly: the workspace signs in with its own Calendly client (separate from Google login). Off unless turned on.

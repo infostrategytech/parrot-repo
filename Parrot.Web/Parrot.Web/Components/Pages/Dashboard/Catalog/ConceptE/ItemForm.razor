@@ -571,7 +571,7 @@ else
     // own. The payment says how it works (a deposit, the whole price, or later), so nobody is asked whether a service
     // is booked or ordered. People add items before they ever open Settings, so the first one sets the default: nothing
     // is chosen for them (designer, 17 December 2026), and once they choose, "Use for all my services" shows. Ready-made and digital items are paid in full at checkout, as
-    // before. Kept for the session until the API stores payment rules (payment-rules backend request).
+    // before. The catalog service keeps both the default and an item's own rule.
     // Null-safe: tests render the form without services.
     private IPayRulesStore? PayStore => Services?.GetService<IPayRulesStore>();
     private PayRule? _defaultRule, _ownRule;

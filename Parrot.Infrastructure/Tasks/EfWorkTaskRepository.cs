@@ -75,6 +75,24 @@ public sealed class EfWorkTaskRepository(IDbContextFactory<ApplicationDbContext>
         await transaction.CommitAsync(ct);
     }
 
+    public async Task<List<(string WorkspaceId, int Number)>> ListUncollectedAsync(DateTime appointmentBefore, int limit, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        // The payment is a JSON document, so it's looked into here rather than loaded for every booking.
+        var found = await db.WorkTasks
+            .FromSqlInterpolated($"""
+                SELECT * FROM "WorkTasks"
+                WHERE "Kind" = 'Booking' AND "State" <> 'Cancelled' AND "DueAt" < {appointmentBefore}
+                  AND "Payment" ->> 'State' = 'PayOnDelivery' AND "Payment" ->> 'CollectRemindedAt' IS NULL
+                """)
+            .AsNoTracking()
+            .OrderBy(t => t.DueAt)
+            .Take(limit)
+            .Select(t => new { t.WorkspaceId, t.Number })
+            .ToListAsync(ct);
+        return found.Select(t => (t.WorkspaceId, t.Number)).ToList();
+    }
+
     public async Task<WorkTask?> ChangeAsync(string workspaceId, int number, Func<WorkTask, WorkTaskEvent?> change, CancellationToken ct)
     {
         await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);

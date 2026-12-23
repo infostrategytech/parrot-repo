@@ -311,9 +311,9 @@
                                     <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="task-panel__muted">@(_chatPayments ? "Paid outside yára, so your wallet can't confirm it." : "Set up payments in the chat so your AI collects them and your wallet confirms them.")</Typography>
                                 </div>
                                 <div class="task-panel__payment-actions">
-                                    @if (task.Kind == TaskKind.Order && Store.HasNewStates)
+                                    @if (task.Kind is TaskKind.Order or TaskKind.Booking && Store.HasNewStates)
                                     {
-                                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="@_saving.Contains("payment")" @onclick="() => PayOnDeliveryAsync(task)">Pays on delivery</Button>
+                                        <Button Variant="ButtonVariant.Ghost" Size="ButtonSize.Small" Busy="@_saving.Contains("payment")" @onclick="() => PayOnDeliveryAsync(task)">@(task.Kind == TaskKind.Booking ? "Pays on the day" : "Pays on delivery")</Button>
                                     }
                                     @if (!_chatPayments)
                                     {

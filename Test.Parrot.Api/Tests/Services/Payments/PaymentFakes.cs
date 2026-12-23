@@ -57,9 +57,10 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     /// <summary>Payment events queued with payments, in order.</summary>
     public List<PaymentEventOutbox> Events { get; } = [];
 
-    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct)
+    public async Task<bool> TryRecordPaymentAsync(PaymentOrder order, PaymentOrderStatus expected, WalletTransaction credit, PaymentEventOutbox paymentEvent, CancellationToken ct, PaymentOrder? rest = null)
     {
         if (!await TryUpdateFromAsync(order, expected, ct)) return false;
+        if (rest is not null) Orders.Add(Copy(rest)!);
         if (Events.All(e => e.Id != paymentEvent.Id)) Events.Add(paymentEvent);
         if (Credits.Any(c => c.Reference == credit.Reference)) return true;
         credit.BalanceAfterMinor = Credits.Where(c => c.WorkspaceId == credit.WorkspaceId).Sum(c => c.AmountMinor) + credit.AmountMinor;
@@ -85,11 +86,11 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     }
 
     public Task<PaymentOrder?> FindOpenCartAsync(string workspaceId, Guid connectionId, string sender, DateTime now, CancellationToken ct) =>
-        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender
+        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender && o.Instalment != PaymentInstalment.Rest
             && o.Status == PaymentOrderStatus.AwaitingCheckout && o.PaidAt is null && o.ExpiresAt > now).Reverse().OrderByDescending(o => o.CreatedAt).FirstOrDefault()));
 
     public Task<PaymentOrder?> FindLatestCartAsync(string workspaceId, Guid connectionId, string sender, CancellationToken ct) =>
-        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender)
+        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender && o.Instalment != PaymentInstalment.Rest)
             .Reverse().OrderByDescending(o => o.CreatedAt).FirstOrDefault()));
 
     public Task<bool> TryReplaceCartAsync(PaymentOrder order, DateTime readAt, CancellationToken ct)
@@ -106,7 +107,7 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
     public Task<IReadOnlyList<PaymentOrder>> CancelOpenAsync(string workspaceId, Guid connectionId, string sender, Guid keep, DateTime at, CancellationToken ct)
     {
         List<PaymentOrder> open = Orders.Where(o => o.WorkspaceId == workspaceId && o.ConnectionId == connectionId && o.CustomerSender == sender
-            && o.Id != keep && o.Status is PaymentOrderStatus.Pending or PaymentOrderStatus.AwaitingCheckout && o.PaidAt is null).ToList();
+            && o.Id != keep && o.Instalment != PaymentInstalment.Rest && o.Status is PaymentOrderStatus.Pending or PaymentOrderStatus.AwaitingCheckout && o.PaidAt is null).ToList();
         open.ForEach(o => o.Status = PaymentOrderStatus.Cancelled);
         return Task.FromResult<IReadOnlyList<PaymentOrder>>(open.Select(o => Copy(o)!).ToList());
     }
@@ -116,6 +117,69 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
             .Where(o => o.PaidAt is null && ((o.Status is PaymentOrderStatus.Pending or PaymentOrderStatus.AwaitingCheckout && o.ExpiresAt <= now)
                 || (o.Status == PaymentOrderStatus.Creating && o.UpdatedAt <= stuckBefore)))
             .Take(limit).Select(o => Copy(o)!).ToList());
+
+    public Task<PaymentOrder?> FindRestAsync(string workspaceId, Guid depositOrderId, CancellationToken ct) =>
+        Task.FromResult(Copy(Orders.Where(o => o.WorkspaceId == workspaceId && o.ParentOrderId == depositOrderId && o.Instalment == PaymentInstalment.Rest)
+            .Reverse().OrderByDescending(o => o.CreatedAt).FirstOrDefault()));
+
+    public Task<IReadOnlyList<PaymentOrder>> ListRestsDueAsync(DateTime dueBy, int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PaymentOrder>>(Orders
+            .Where(o => o.Instalment == PaymentInstalment.Deposit && o.Status == PaymentOrderStatus.Paid && o.RestRequestedAt is null && o.RestDueAt <= dueBy)
+            .OrderBy(o => o.RestDueAt).Take(limit).Select(o => Copy(o)!).ToList());
+
+    public Task<bool> TryMarkRestRequestedAsync(PaymentOrder deposit, DateTime at, PaymentEventOutbox? restDue, PaymentOrder? rest, CancellationToken ct)
+    {
+        PaymentOrder stored = Orders.Single(o => o.Id == deposit.Id);
+        if (stored.RestRequestedAt is not null) return Task.FromResult(false);
+        stored.RestRequestedAt = at;
+        if (rest is not null) Orders.Add(Copy(rest)!);
+        if (restDue is not null && Events.All(e => e.Id != restDue.Id)) Events.Add(restDue);
+        return Task.FromResult(true);
+    }
+
+    public Task<int> MoveAppointmentAsync(string workspaceId, Guid appointmentId, DateTime startsAt, CancellationToken ct)
+    {
+        List<PaymentOrder> booked = Orders.Where(o => o.WorkspaceId == workspaceId && o.AppointmentId == appointmentId).ToList();
+        foreach (PaymentOrder order in booked)
+        {
+            DateTime? due = PaymentOrder.RestDue(startsAt, order.RestDaysBefore);
+            if (order.RestDueAt != due && order.RestRequestedAt is not null && !booked.Any(r => r.ParentOrderId == order.Id && r.PaidAt != null)) order.RestRequestedAt = null;
+            order.AppointmentAt = startsAt;
+            order.RestDueAt = due;
+        }
+
+        return Task.FromResult(booked.Count);
+    }
+
+    public Task<IReadOnlyList<PaymentOrder>> ListSlotsToReleaseAsync(int limit, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<PaymentOrder>>(Orders
+            .Where(o => o is { Status: PaymentOrderStatus.Expired, SlotHeldUntil: not null, SlotReleasedAt: null, PaidAt: null, AppointmentId: not null })
+            .OrderBy(o => o.ExpiresAt).Take(limit).Select(o => Copy(o)!).ToList());
+
+    public Task<bool> IsAppointmentWantedAsync(string workspaceId, Guid appointmentId, Guid exceptOrderId, DateTime now, CancellationToken ct) =>
+        Task.FromResult(Orders.Any(o => o.WorkspaceId == workspaceId && o.AppointmentId == appointmentId && o.Id != exceptOrderId
+            && (o.PaidAt != null || (o.ExpiresAt > now && o.Status is PaymentOrderStatus.AwaitingCheckout or PaymentOrderStatus.Pending or PaymentOrderStatus.Creating))));
+
+    public Task<bool> TryMarkSlotReleasedAsync(PaymentOrder order, DateTime at, CancellationToken ct)
+    {
+        PaymentOrder stored = Get(order.Id);
+        if (stored.SlotReleasedAt is not null || stored.PaidAt is not null) return Task.FromResult(false);
+        stored.SlotReleasedAt = at;
+        return Task.FromResult(true);
+    }
+
+    public Task PassSlotOnAsync(PaymentOrder order, CancellationToken ct)
+    {
+        PaymentOrder stored = Get(order.Id);
+        if (stored.SlotReleasedAt is null) stored.SlotHeldUntil = null;
+        return Task.CompletedTask;
+    }
+
+    public Task QueueEventAsync(PaymentEventOutbox paymentEvent, CancellationToken ct)
+    {
+        if (Events.All(e => e.Id != paymentEvent.Id)) Events.Add(paymentEvent);
+        return Task.CompletedTask;
+    }
 
     public PaymentOrder Get(Guid id) => Orders.Single(o => o.Id == id);
 
@@ -129,6 +193,8 @@ public sealed class FakePaymentOrderRepository : IPaymentOrderRepository
         FailureReason = order.FailureReason, CreatedAt = order.CreatedAt, UpdatedAt = order.UpdatedAt, ExpiresAt = order.ExpiresAt, PaidAt = order.PaidAt,
         PaidMinor = order.PaidMinor, ProviderTransactionId = order.ProviderTransactionId, AttentionReason = order.AttentionReason,
         QuotedTotalMinor = order.QuotedTotalMinor, HoldMode = order.HoldMode, CheckoutExpiresAt = order.CheckoutExpiresAt, PaymentStartedAt = order.PaymentStartedAt,
+        Instalment = order.Instalment, AgreedTotalMinor = order.AgreedTotalMinor, ParentOrderId = order.ParentOrderId, RestDaysBefore = order.RestDaysBefore,
+        AppointmentId = order.AppointmentId, AppointmentAt = order.AppointmentAt, RestDueAt = order.RestDueAt, RestRequestedAt = order.RestRequestedAt, SlotHeldUntil = order.SlotHeldUntil, SlotReleasedAt = order.SlotReleasedAt,
     };
 }
 
@@ -177,6 +243,15 @@ public sealed class FakeStockClient : ICatalogStockClient
 public sealed class FakeNotifier : IPaymentNotifier
 {
     public List<PaymentOrder> Told { get; } = [];
+
+    /// <summary>Deposits whose rest the customer was asked for.</summary>
+    public List<(Guid Deposit, DateTime At)> RestsRequested { get; } = [];
+
+    public Task RestRequestedAsync(PaymentOrder deposit, DateTime at, CancellationToken ct)
+    {
+        RestsRequested.Add((deposit.Id, at));
+        return Task.CompletedTask;
+    }
 
     public Task PaidAsync(PaymentOrder order, CancellationToken ct)
     {
@@ -240,6 +315,37 @@ public sealed class FakePriceCatalog : ICatalogToolsClient
 {
     private readonly Dictionary<Guid, Func<object>> _products = [];
     private readonly Dictionary<Guid, (string Name, decimal? Price, int? Left, bool Available, string Currency)> _simple = [];
+    private readonly Dictionary<Guid, (string[] Options, decimal? Deposit, int? RestDaysBefore, Dictionary<Guid, decimal> VariantDeposits)> _terms = [];
+
+    /// <summary>
+    /// The business's payment terms for an item, as get_prices gives them: the options it takes, the deposit for one
+    /// (pay_now on the deposit option), and for options, each one's deposit.
+    /// </summary>
+    public void Terms(Guid product, string[] options, decimal? deposit = null, int? restDaysBefore = null, Dictionary<Guid, decimal>? variantDeposits = null) =>
+        _terms[product] = (options, deposit, restDaysBefore, variantDeposits ?? []);
+
+    private object Answer(Guid id)
+    {
+        if (!_terms.TryGetValue(id, out var terms)) return _products[id]();
+        System.Text.Json.Nodes.JsonObject item = JsonSerializer.SerializeToNode(_products[id]())!.AsObject();
+        foreach (System.Text.Json.Nodes.JsonNode? variant in item["variants"]!.AsArray())
+        {
+            Guid variantId = variant!["variant_id"]!.GetValue<Guid>();
+            variant["deposit"] = terms.VariantDeposits.TryGetValue(variantId, out decimal d) ? d : null;
+        }
+
+        item["payment"] = JsonSerializer.SerializeToNode(new
+        {
+            options = terms.Options.Select(o => new
+            {
+                option = o,
+                pay_now = o == "deposit" ? terms.Deposit : null,
+                rest_due_days_before = o == "deposit" ? terms.RestDaysBefore : null,
+            }).ToArray(),
+            summary = string.Join(", or ", terms.Options) + " (test terms)",
+        });
+        return item;
+    }
 
     public CatalogToolException? FailWith { get; set; }
 
@@ -287,7 +393,7 @@ public sealed class FakePriceCatalog : ICatalogToolsClient
             tool,
             result = new
             {
-                items = ids.Where(_products.ContainsKey).Select(id => _products[id]()).ToArray(),
+                items = ids.Where(_products.ContainsKey).Select(Answer).ToArray(),
                 closest = Array.Empty<object>(),
                 not_on_sale = ids.Where(id => !_products.ContainsKey(id)).ToArray(),
             },
@@ -312,6 +418,22 @@ public sealed class FakeWorkspacePaymentSettingsRepository : IWorkspacePaymentSe
         return Task.CompletedTask;
     }
 
-    public void Set(string workspaceId, CheckoutHoldMode hold = CheckoutHoldMode.AtPay, PriceChangeRule rule = PriceChangeRule.ConfirmNewPrice, int checkoutMinutes = 30, int paymentMinutes = 15) =>
-        Rows[workspaceId] = new WorkspacePaymentSettings { WorkspaceId = workspaceId, HoldMode = hold, PriceChangeRule = rule, CheckoutMinutes = checkoutMinutes, PaymentMinutes = paymentMinutes };
+    public void Set(string workspaceId, CheckoutHoldMode hold = CheckoutHoldMode.AtPay, PriceChangeRule rule = PriceChangeRule.ConfirmNewPrice, int checkoutMinutes = 30, int paymentMinutes = 15,
+        int? bookingHoldMinutes = null) =>
+        Rows[workspaceId] = new WorkspacePaymentSettings { WorkspaceId = workspaceId, HoldMode = hold, PriceChangeRule = rule, CheckoutMinutes = checkoutMinutes, PaymentMinutes = paymentMinutes,
+            BookingHoldMinutes = bookingHoldMinutes };
+}
+
+/// <summary>Cancels bookings as asked, or answers with what's set: each call is kept.</summary>
+public sealed class FakeBookingSlots : IBookingSlots
+{
+    public List<Guid> Released { get; } = [];
+
+    public SlotRelease Answer { get; set; } = new(SlotReleaseOutcome.Released);
+
+    public Task<SlotRelease> ReleaseAsync(string workspaceId, Guid appointmentId, CancellationToken ct)
+    {
+        Released.Add(appointmentId);
+        return Task.FromResult(Answer);
+    }
 }

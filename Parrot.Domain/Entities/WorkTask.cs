@@ -137,6 +137,13 @@ public enum WorkTaskPaymentState { Paid, ToCheck, PayOnDelivery, Collected }
 /// <param name="OrderId">The checkout's order; null for pay on delivery.</param>
 /// <param name="Problem">Why it needs checking: the wrong amount, items sold out meanwhile. Null when it's paid in full.</param>
 /// <param name="CollectedBy">Who on the team said a pay-on-delivery order was paid.</param>
+/// <param name="Rest">After a deposit: what's still to pay. 0 once the rest is paid; null for an order paid in one go.</param>
+/// <param name="RestDueAt">When the rest is due; null when it isn't known (a made-to-order item: before it's sent or collected).</param>
+/// <param name="RestRequestedAt">When the customer was asked for the rest; null until then.</param>
+/// <param name="CollectRemindedAt">
+/// For a booking paid on the day: when the team was reminded that the appointment had passed and nobody had marked it
+/// paid. Marking it Collected answers the reminder.
+/// </param>
 public sealed record WorkTaskPayment(
     WorkTaskPaymentState State,
     decimal Amount,
@@ -146,7 +153,11 @@ public sealed record WorkTaskPayment(
     string? TransactionId,
     Guid? OrderId,
     string? Problem = null,
-    string? CollectedBy = null)
+    string? CollectedBy = null,
+    decimal? Rest = null,
+    DateTime? RestDueAt = null,
+    DateTime? RestRequestedAt = null,
+    DateTime? CollectRemindedAt = null)
 {
     /// <summary>The wallet's record: never changed by the team.</summary>
     public bool FromWallet => State is WorkTaskPaymentState.Paid or WorkTaskPaymentState.ToCheck;
@@ -173,6 +184,14 @@ public static class WorkTaskActions
 
     /// <summary>Value: "set" or "cleared".</summary>
     public const string Due = "due";
+
+    /// <summary>Values of a <see cref="Payment"/> entry the checkout writes: the rest of a deposit asked for, then paid.</summary>
+    public const string RestRequested = "RestRequested";
+
+    public const string RestPaid = "RestPaid";
+
+    /// <summary>Value of a <see cref="Payment"/> entry: a booking paid on the day is past and nobody has marked it paid.</summary>
+    public const string CollectReminder = "CollectReminder";
 
     /// <summary>Value: "on" or "off".</summary>
     public const string Urgent = "urgent";

@@ -72,7 +72,10 @@ public static class AiToolSchemas
                 "Live price, availability and quantity left for up to 20 products at once (an array of ids, such as the ones a search found). "
                 + "Call it before telling a customer any price, stock level or that an item is available: these change, so never quote them from memory. "
                 + "Pass min_price and/or max_price to keep items to that range; the rest come back in closest, nearest to the range first, "
-                + "to offer when items is empty. Products in not_on_sale must not be offered.",
+                + "to offer when items is empty. Products in not_on_sale must not be offered. "
+                + "Each item's payment lists the ways the business accepts (in full, a deposit now and the rest later, or later on the day), "
+                + "each with what checkout takes now (pay_now) and when the rest is due, and the cancellation policy. Tell the customer before sending a checkout link; "
+                + "when more than one way is accepted, ask which they want, never choose for them, and pass their choice to create_cart as payment.",
                 new JsonObject
                 {
                     ["ids"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["maxItems"] = Limits.MaxPriceItems, ["items"] = new JsonObject { ["type"] = "string", ["format"] = "uuid" } },

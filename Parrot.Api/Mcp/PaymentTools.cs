@@ -33,6 +33,12 @@ public sealed class PaymentTools(CheckoutService checkouts, PaymentConfirmationS
         + "Send the customer checkout_url with the total and say until when it's open (expires_at). "
         + "If a price changes before they pay, the page shows the old and the new price, so don't promise a price will hold. "
         + "If it's refused, the reason says what to fix (an item sold out, not enough left, an option to choose), and the cart stays as it was: sort it out with the customer, then call again. "
+        + "Paying for services and made-to-order items: get_prices gives each item's payment options. When the business offers more than one (pay in full, or a deposit), "
+        + "tell the customer the terms, ask which they want, and pass it as payment; never choose for them. With one option there's nothing to ask: leave payment out. "
+        + "A deposit checkout charges only the deposits (the result's payment block says the deposit, the order total, the rest and when it's due): tell the customer all of that with the link. "
+        + "After they pay, they get a link for the rest. Items the business has paid on the day (pay later) don't go in a cart. "
+        + "For a booking, book it first with create_appointment and pass its event_id as appointment_id, so the rest is due the right number of days before it. "
+        + "The slot is then held only until slot_held_until: unpaid by then, the checkout closes and the booking is cancelled, so tell the customer to pay before then. "
         + "Never tell the customer an order is paid; use get_payment_status.")]
     public async Task<JsonElement> CreateCart(
         [Description("The conversation's connection id.")] Guid connection_id,
@@ -44,6 +50,9 @@ public sealed class PaymentTools(CheckoutService checkouts, PaymentConfirmationS
         [Description("The customer's phone number, if they gave it.")] string? customer_phone = null,
         [Description("A note for the business about the order, such as where to deliver. Not shown to the customer.")] string? note = null,
         [Description("Your agent id as you know it, such as agt_…. Kept on the order as a note of who made it. Leave out if you don't have one.")] string? agent_id = null,
+        [Description("How the customer chose to pay, when get_prices offered a choice: \"full\" or \"deposit\". Leave out when there was no choice to make.")] string? payment = null,
+        [Description("The event_id create_appointment returned, when the cart is for a booking. The rest of a deposit is due a set number of days before it.")] Guid? appointment_id = null,
+        [Description("When the booked appointment starts, as a Unix timestamp (whole seconds, UTC), when it was booked another way (a scheduling link). Leave out with appointment_id.")] long? appointment_unix = null,
         CancellationToken ct = default)
     {
         string workspace = Workspace();
@@ -56,7 +65,10 @@ public sealed class PaymentTools(CheckoutService checkouts, PaymentConfirmationS
             customer_name,
             customer_email,
             customer_phone,
-            note);
+            note,
+            payment,
+            appointment_id,
+            appointment_unix is { } unix ? DateTime.UnixEpoch.AddSeconds(unix) : null);
         try
         {
             CheckoutResult result = await checkouts.CreateAsync(workspace, request, ct);
@@ -94,10 +106,11 @@ public sealed class PaymentTools(CheckoutService checkouts, PaymentConfirmationS
         [Description("The customer's phone number, if they gave it.")] string? customer_phone = null,
         [Description("A note for the business about the order, such as where to deliver. Not shown to the customer.")] string? note = null,
         [Description("Your agent id as you know it, such as agt_…. Kept on the order as a note of who made it. Leave out if you don't have one.")] string? agent_id = null,
+        [Description("How the customer chose to pay, when get_prices offered a choice for what you're adding: \"full\" or \"deposit\". Leave out to keep the cart's.")] string? payment = null,
         CancellationToken ct = default)
         => ChangeAsync("add", connection_id, w => checkouts.AddToCartAsync(w, new ChangeCartRequest(agent_id, connection_id, sender,
             (items ?? []).Select(i => new CartItemChange(i.ProductId, i.VariantId, i.Quantity)).ToArray(),
-            idempotency_key, customer_name, customer_email, customer_phone, note), ct));
+            idempotency_key, customer_name, customer_email, customer_phone, note, payment), ct));
 
     [McpServerTool(Name = "remove_from_cart", Title = "Remove from cart", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description(

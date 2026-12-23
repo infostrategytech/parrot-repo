@@ -40,11 +40,23 @@ public sealed record InboxCustomerTask(string Id, string Title, string? Descript
 /// A task's payment, as the web's TaskPayment: Paid or ToCheck (confirmed by the wallet through a yára checkout, with
 /// what identifies it there), PayOnDelivery (owed until a person says it was paid) or Collected (paid on delivery).
 /// </summary>
+/// After a deposit, Rest is what's still to pay (0 once it's paid), due by RestDueAt, and RestRequestedAt is when the
+/// customer was asked for it.
 public sealed record InboxTaskPayment(string State, decimal Amount, DateTimeOffset? PaidAt = null, string? Reference = null,
     string? TransactionId = null, string? Problem = null, string? TransactionUrl = null, string? CollectedBy = null,
-    string? CurrencyCode = null, Guid? OrderId = null)
+    string? CurrencyCode = null, Guid? OrderId = null, decimal? Rest = null, DateTimeOffset? RestDueAt = null, DateTimeOffset? RestRequestedAt = null,
+    DateTimeOffset? CollectRemindedAt = null)
 {
     public const string Paid = "Paid", ToCheck = "ToCheck", PayOnDelivery = "PayOnDelivery", Collected = "Collected";
+
+    /// <summary>A deposit paid, with the rest still to come.</summary>
+    public bool IsDeposit => State == Paid && Rest is > 0;
+
+    /// <summary>A deposit whose rest was due before now.</summary>
+    public bool RestLate(DateTimeOffset now) => IsDeposit && RestDueAt < now;
+
+    /// <summary>The deposit's word, as the web's task row says it.</summary>
+    public string DepositWord(DateTimeOffset now) => RestLate(now) ? "Rest overdue" : RestRequestedAt is null ? "Deposit paid" : "Rest requested";
 }
 /// <summary>Only server-confirmed profiles for THIS customer, not the business's connected accounts or a name match.</summary>
 public sealed record InboxCustomerProfile(InboxConversationKey Conversation, string Channel, string Label);

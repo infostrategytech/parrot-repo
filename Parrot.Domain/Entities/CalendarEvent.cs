@@ -42,6 +42,9 @@ public class CalendarEvent
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>The catalog service it's a booking for, when the agent named one; null for an appointment that isn't a service (a call, say).</summary>
+    public Guid? ProductId { get; set; }
+
     /// <summary>Set when the event has been cancelled. Null means it is still active.</summary>
     public DateTime? CancelledAt { get; set; }
 }

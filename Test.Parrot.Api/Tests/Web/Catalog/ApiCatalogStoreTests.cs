@@ -218,6 +218,66 @@ public class ApiCatalogStoreTests
         Assert.IsNotType<CatalogPhotoException>(error);
     }
 
+    [Fact]
+    public async Task An_items_own_payment_rule_is_read_and_saved_back_and_a_ready_made_item_sends_none()
+    {
+        FakeCatalog catalog = new();
+        catalog.Respond("GET api/catalog/items?page=1&page_size=100", $$"""
+            {"items":[{{Item("""
+                "kind":"service","status":"published",
+                "pricing":{"mode":"single","currency":"NGN","amount":20000,"variants":[]},
+                "availability":{"mode":"bookings","available":true},
+                "payment":{"options":["full","deposit"],"deposit":5000,"deposit_is_percent":false,"rest_days_before":3,"free_cancel_hours":72}
+                """)}}],"total":1,"page":1,"page_size":100}
+            """);
+        catalog.Respond($"PUT api/catalog/items/{ItemId}", Item("""
+            "status":"published","pricing":{"mode":"single","currency":"NGN","amount":20000,"variants":[]}
+            """));
+        catalog.Respond("GET api/catalog/categories", "[]");
+        catalog.Respond("POST api/catalog/items", Item("""
+            "status":"published","pricing":{"mode":"single","currency":"NGN","amount":4000,"variants":[]}
+            """));
+        ApiCatalogStore store = Store(catalog);
+
+        CatalogEntry braids = Assert.Single(await store.ListAsync());
+        Assert.Equal(new global::Parrot.Web.Features.Dashboard.Paying.PayRule
+        {
+            Upfront = global::Parrot.Web.Features.Dashboard.Paying.Upfront.Deposit, AlsoFull = true, Deposit = 5000m, DepositIsPercent = false, RestDaysBefore = 3, FreeCancelHours = 72,
+        }, braids.Payment);
+
+        braids.Name = "Knotless braids";
+        await store.SaveAsync(braids);
+        JsonElement payment = catalog.Bodies[$"PUT api/catalog/items/{ItemId}"].GetProperty("payment");
+        Assert.Equal(("full,deposit", 5000m, false), (string.Join(',', payment.GetProperty("options").EnumerateArray().Select(o => o.GetString())), payment.GetProperty("deposit").GetDecimal(), payment.GetProperty("deposit_is_percent").GetBoolean()));
+        Assert.Equal((3, 72), (payment.GetProperty("rest_days_before").GetInt32(), payment.GetProperty("free_cancel_hours").GetInt32()));
+
+        // A ready-made product is paid in full: a rule left on it isn't sent, so the save isn't refused.
+        await store.CreateAsync(new CatalogEntry { Name = "Quilted bag", Price = 4000m, Payment = braids.Payment });
+        Assert.False(catalog.Bodies["POST api/catalog/items"].TryGetProperty("payment", out _));
+    }
+
+    [Fact]
+    public async Task The_default_payment_rule_is_read_and_saved_through_the_catalog()
+    {
+        FakeCatalog catalog = new();
+        catalog.Respond("GET api/catalog/payment-rule", """{"rule":null}""");
+        catalog.Respond("PUT api/catalog/payment-rule", """{"rule":{"options":["deposit"],"deposit":30,"deposit_is_percent":true,"rest_days_before":0,"free_cancel_hours":24}}""");
+        AuthState auth = new();
+        auth.SetUser(new AuthResponse { Token = "token", ExpiresAt = DateTime.UtcNow.AddHours(1) });
+        ApiPayRules rules = new(new HttpClient(catalog) { BaseAddress = new Uri("http://catalog/") }, auth);
+
+        Assert.Null(await rules.ReadAsync());
+
+        var thirty = new global::Parrot.Web.Features.Dashboard.Paying.PayRule
+        {
+            Upfront = global::Parrot.Web.Features.Dashboard.Paying.Upfront.Deposit, Deposit = 30m, RestDaysBefore = 0, FreeCancelHours = 24,
+        };
+        Assert.Equal(thirty, await rules.SaveAsync(thirty));
+        JsonElement sent = catalog.Bodies["PUT api/catalog/payment-rule"];
+        Assert.Equal(("deposit", 30m, true, 0, 24), (Assert.Single(sent.GetProperty("options").EnumerateArray()).GetString(), sent.GetProperty("deposit").GetDecimal(),
+            sent.GetProperty("deposit_is_percent").GetBoolean(), sent.GetProperty("rest_days_before").GetInt32(), sent.GetProperty("free_cancel_hours").GetInt32()));
+    }
+
     private static string Item(string fields) =>
         $$"""{"id":"{{ItemId}}","name":"Ankara wrap dress","kind":"product","created_at":"2026-11-02T10:00:00Z","updated_at":"2026-11-02T10:00:00Z",{{fields}}}""";
 

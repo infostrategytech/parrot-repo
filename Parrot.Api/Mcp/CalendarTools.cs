@@ -151,6 +151,7 @@ public sealed class SchedulingTools(SchedulingService scheduling, IHttpContextAc
         [Description("The customer's email. When booking_options_required is true, give this or customer_phone.")] string? customer_email = null,
         [Description("The customer's phone number in international format, such as +2348012345678. When booking_options_required is true, give this or customer_email.")] string? customer_phone = null,
         [Description("The customer's time zone, such as Africa/Lagos, when you know it. Leave out to use the business's.")] string? customer_time_zone = null,
+        [Description("The catalog service this is a booking for: its product_id from search_products or get_prices. Pass it for every booking of a service, then pass the returned event_id to create_cart as appointment_id.")] Guid? product_id = null,
         CancellationToken ct = default)
     {
         Guid requestId = Guid.TryParse(request_id, out Guid parsed) ? parsed : Guid.NewGuid();
@@ -158,7 +159,7 @@ public sealed class SchedulingTools(SchedulingService scheduling, IHttpContextAc
             requestId, title, DateTime.UnixEpoch.AddSeconds(start_unix), duration_minutes, notes,
             option_uri, customer_name, customer_email, customer_phone, customer_time_zone);
         return await AskAsync(async () =>
-            ToJson(await scheduling.BookAsync(Workspace(), AgentId(), agent_name ?? "Agent", connection_id, sender, request, ct)));
+            ToJson(await scheduling.BookAsync(Workspace(), AgentId(), agent_name ?? "Agent", connection_id, sender, request, ct, product_id)));
     }
 
     [McpServerTool(Name = "cancel_appointment", Title = "Cancel an appointment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
