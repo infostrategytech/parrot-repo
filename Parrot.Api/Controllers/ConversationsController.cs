@@ -27,7 +27,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
     IWhatsAppConnectionRepository connections, IFacebookConnectionRepository facebook,
     ITikTokConnectionRepository tikTokConnections, IInstagramConnectionRepository instagram,
     IHumanTakeoverStore humanTakeover, IAgentOrchestratorClient orchestrator, IMemoryCache cache,
-    IAiOperationsService operations, IAppLogger<ConversationsController> logger, InboxActivity? inbox = null) : ControllerBase
+    IAiOperationsService operations, MessageAuthors authors, IAppLogger<ConversationsController> logger, InboxActivity? inbox = null) : ControllerBase
 {
     // The AI service's agents for the workspace, shared for 30 s: they rarely change, and every inbox read needs them.
     private async Task<T> CachedAsync<T>(string key, Func<Task<T>> read) where T : class
@@ -246,7 +246,7 @@ public sealed class ConversationsController(IConversationStore store, IConversat
             if (questions.Count > 0) page = page with { Messages = [.. page.Messages.Concat(questions).OrderBy(m => m.ReceivedAt)] };
         }
 
-        return Ok(mediaLinks.Sign(page));
+        return Ok(mediaLinks.Sign(await authors.NameAsync(page, cancellationToken)));
     }
 
     // Closes an agent's question without a reply from here: the person dealt with it another way.
@@ -292,7 +292,8 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         [FromBody] SendReplyRequest request, CancellationToken cancellationToken)
     {
         HttpContext.RequireReach(connectionId);
-        return Ok(await service.SendAsync(Owner, connectionId, sender, request, cancellationToken));
+        ConversationMessage sent = await service.SendAsync(Owner, connectionId, sender, request, cancellationToken, sentBy: Reader);
+        return Ok(await authors.NameAsync(sent, cancellationToken));
     }
 
     // A picture or document for the customer, with an optional caption. The same request id makes a retry safe.
@@ -307,8 +308,8 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         HttpContext.RequireReach(connectionId);
         if (form.File is not { } upload) throw new ValidationException("Attach a file to send.");
         ConversationMessage sent = await service.SendFileAsync(Owner, connectionId, sender, form.RequestId, form.Caption,
-            new OutgoingFile(upload.FileName, upload.ContentType, upload.Length, upload.OpenReadStream), cancellationToken, form.ReplyToMessageId);
-        return Ok(mediaLinks.Sign(sent));
+            new OutgoingFile(upload.FileName, upload.ContentType, upload.Length, upload.OpenReadStream), cancellationToken, form.ReplyToMessageId, sentBy: Reader);
+        return Ok(mediaLinks.Sign(await authors.NameAsync(sent, cancellationToken)));
     }
 
 
@@ -324,8 +325,8 @@ public sealed class ConversationsController(IConversationStore store, IConversat
         HttpContext.RequireReach(connectionId);
         if (form.File is not { } upload) throw new ValidationException("Attach an audio file to send as a voice note.");
         ConversationMessage sent = await service.SendVoiceAsync(Owner, connectionId, sender, form.RequestId,
-            new OutgoingFile(upload.FileName, upload.ContentType, upload.Length, upload.OpenReadStream), cancellationToken);
-        return Ok(mediaLinks.Sign(sent));
+            new OutgoingFile(upload.FileName, upload.ContentType, upload.Length, upload.OpenReadStream), cancellationToken, sentBy: Reader);
+        return Ok(mediaLinks.Sign(await authors.NameAsync(sent, cancellationToken)));
     }
 
     // Human takes over from the AI for a fixed duration or until they hand back.

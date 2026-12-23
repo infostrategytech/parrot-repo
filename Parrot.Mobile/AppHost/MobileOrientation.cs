@@ -30,6 +30,8 @@ public interface IMobileOrientation
     IAsyncEnumerable<string> SendAsync(string agentId, string text, CancellationToken cancellationToken);
     IAsyncEnumerable<MobileOrientationForm> FormsAsync(string agentId, CancellationToken cancellationToken);
     IAsyncEnumerable<MobileOrientationProgress> ProgressStreamAsync(string agentId, CancellationToken cancellationToken);
+    /// <summary>What the AI says once a form is approved; reconnect with the last EventId to get what came since.</summary>
+    IAsyncEnumerable<Parrot.Web.Services.OrientationMessage> MessagesAsync(string agentId, string? lastEventId, CancellationToken cancellationToken);
     Task<MobileOrientationProgress> ProgressAsync(string agentId, CancellationToken cancellationToken);
     Task AnswerAsync(string agentId, MobileOrientationForm form, IReadOnlyDictionary<string, object?> answers, CancellationToken cancellationToken);
     /// <summary>The live voice call about this agent's job: the AI service's signed ElevenLabs link, as the web's Talk to me.</summary>
@@ -48,6 +50,12 @@ internal sealed class UnavailableMobileOrientation : IMobileOrientation
         yield break;
     }
     public async IAsyncEnumerable<MobileOrientationProgress> ProgressStreamAsync(string agentId, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
+    public async IAsyncEnumerable<Parrot.Web.Services.OrientationMessage> MessagesAsync(string agentId, string? lastEventId,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.CompletedTask;
         yield break;

@@ -616,6 +616,7 @@ builder.Services.AddSingleton<IWorkspacePaymentSettingsRepository, EfWorkspacePa
 builder.Services.AddScoped<WorkspacePaymentSettingsService>();
 // Tools: the apps a workspace connects for its agents, and which agents may use them.
 builder.Services.AddSingleton<IToolConnectionRepository, EfToolConnectionRepository>();
+builder.Services.AddSingleton<IAgentBookingToolRepository, EfAgentBookingToolRepository>();
 builder.Services.AddScoped<WorkspaceToolsService>();
 builder.Services.AddScoped<ToolSetupService>();
 // Each tool's own part of connecting; a new tool is its connector plus a line here.
@@ -853,6 +854,7 @@ Parrot.Domain.Entities.Messages.MessageSerializationRegistry.Register();
 builder.Services.AddScoped<TikTokAccessTokens>();
 builder.Services.AddScoped<TikTokReplyService>();
 builder.Services.AddScoped<ConversationService>();
+builder.Services.AddScoped<MessageAuthors>();
 builder.Services.AddScoped<ChannelReadReceipts>();
 builder.Services.AddSingleton<IVoiceTranscoder, FfmpegVoiceTranscoder>();
 builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>();

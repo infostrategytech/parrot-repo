@@ -69,6 +69,28 @@ public sealed class ThirdPartyCallLogger(string service, ILogger<ThirdPartyCallL
                     token.HasTenant,
                     token.HasWorkspace);
             }
+            else if (status == 404)
+            {
+                // A tenant-scoped service says 404 for "not under this tenant" too, so name the tenant the token carried.
+                // Ids only; the token itself is never logged.
+                TokenClaims token = TokenClaims.Of(request);
+                logger.LogWarning(
+                    "third_party.call Service={Service} Host={Host} Method={Method} Path={Path} Status={Status} ElapsedMs={ElapsedMs} " +
+                    "ErrorCode={ErrorCode} Message={Message} TraceId={TraceId} " +
+                    "TokenSubject={TokenSubject} TokenTenant={TokenTenant} TokenWorkspace={TokenWorkspace}",
+                    service,
+                    host,
+                    method,
+                    path,
+                    status,
+                    elapsed,
+                    errorCode,
+                    message,
+                    traceId,
+                    token.Subject,
+                    token.Tenant,
+                    token.Workspace);
+            }
             else
             {
                 logger.LogWarning(
@@ -171,9 +193,12 @@ public sealed class ThirdPartyCallLogger(string service, ILogger<ThirdPartyCallL
     }
 
     /// <summary>What the bearer token said about itself, read from its payload without checking it.</summary>
-    private sealed record TokenClaims(bool Sent, string Issuer, string Audience, long? ExpiresInSeconds, bool HasTenant, bool HasWorkspace)
+    private sealed record TokenClaims(bool Sent, string Issuer, string Audience, long? ExpiresInSeconds, string Subject, string Tenant, string Workspace)
     {
-        private static readonly TokenClaims None = new(false, "", "", null, false, false);
+        private static readonly TokenClaims None = new(false, "", "", null, "", "", "");
+
+        public bool HasTenant => Tenant.Length > 0;
+        public bool HasWorkspace => Workspace.Length > 0;
 
         public static TokenClaims Of(HttpRequestMessage request)
         {
@@ -196,8 +221,9 @@ public sealed class ThirdPartyCallLogger(string service, ILogger<ThirdPartyCallL
                     Field(claims, "iss"),
                     Field(claims, "aud"),
                     expiresIn,
-                    !string.IsNullOrEmpty(Field(claims, "tenant_id")),
-                    !string.IsNullOrEmpty(Field(claims, "workspace_id")));
+                    Field(claims, "sub"),
+                    Field(claims, "tenant_id"),
+                    Field(claims, "workspace_id"));
             }
             catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException)
             {

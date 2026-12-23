@@ -150,6 +150,67 @@ public class ConversationServiceTests
         Assert.Null(ConversationService.ToMessage(doc).Agents);
     }
 
+    // The inbox shows the teammate who wrote a reply, so it is kept with the reply on every channel.
+    [Fact]
+    public async Task SendAsync_ByATeammateOnWhatsApp_KeepsWhoSentIt()
+    {
+        _sender.Setup(x => x.SendAsync("123", "connection-token", Recipient, "Hello", It.IsAny<CancellationToken>())).ReturnsAsync("wamid.reply");
+
+        ConversationMessage sent = await Create().SendAsync(Owner, _connection.Id, Recipient, new SendReplyRequest(Guid.NewGuid(), "Hello"), default, sentBy: "user-ada");
+
+        Assert.Equal("user-ada", _store.Messages[sent.Id].SentByUserId);
+        Assert.Equal("human", sent.Kind);
+        Assert.Equal("user-ada", sent.Author!.Id);
+    }
+
+    [Fact]
+    public async Task SendAsync_ByATeammateOnMessenger_KeepsWhoSentIt()
+    {
+        _store.LastIncoming = PageIncoming(DateTime.UtcNow);
+        _facebookSender.Setup(x => x.SendAsync(PageId, "page-token", Psid, "Hi", It.IsAny<CancellationToken>())).ReturnsAsync("m_reply");
+
+        ConversationMessage sent = await Create().SendAsync(Owner, _page.Id, Psid, new SendReplyRequest(Guid.NewGuid(), "Hi"), default, sentBy: "user-ada");
+
+        Assert.Equal("user-ada", _store.Messages[sent.Id].SentByUserId);
+    }
+
+    [Fact]
+    public async Task SendFileAsync_ByATeammate_KeepsWhoSentIt()
+    {
+        _sender.Setup(x => x.SendMediaAsync("123", "connection-token", Recipient, "image", "image/png", "menu.png",
+            It.IsAny<Stream>(), null, It.IsAny<CancellationToken>())).ReturnsAsync("wamid.file");
+
+        ConversationMessage sent = await CreateWithStorage().SendFileAsync(Owner, _connection.Id, Recipient, Guid.NewGuid(), null,
+            File("menu.png", Png), default, sentBy: "user-ada");
+
+        Assert.Equal("user-ada", _store.Messages[sent.Id].SentByUserId);
+    }
+
+    [Fact]
+    public async Task SendAgentReplyAsync_KeepsNoTeammate()
+    {
+        _sender.Setup(x => x.SendAsync("123", "connection-token", Recipient, "Hello", It.IsAny<CancellationToken>())).ReturnsAsync("wamid.reply");
+
+        ConversationMessage sent = await Create().SendAgentReplyAsync(Owner, _connection.Id, Recipient, new SendReplyRequest(Guid.NewGuid(), "Hello"), default);
+
+        Assert.Null(_store.Messages[sent.Id].SentByUserId);
+        Assert.Equal("ai", sent.Kind);
+        Assert.Null(sent.Author);
+    }
+
+    // Replies from before the sender was kept, and replies sent from the channel's own app, name no one.
+    [Fact]
+    public void ToMessage_AReplyWithNoSenderKept_NamesNoOne()
+    {
+        MessageDocument doc = PageIncoming(DateTime.UtcNow);
+        doc.Outgoing = true;
+
+        ConversationMessage message = ConversationService.ToMessage(doc);
+
+        Assert.Null(message.Kind);
+        Assert.Null(message.Author);
+    }
+
     [Fact]
     public void ACustomersMessageNeverShowsAReceipt()
     {

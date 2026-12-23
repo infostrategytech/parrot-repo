@@ -42,7 +42,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
     private readonly FakeGoogleCalendarClient _calendar = new();
     private readonly FakeCalendlyAccessTokens _calendlyTokens = new();
     private readonly FakeCalendlyClient _calendlyClient = new();
-    private readonly FakeAgentOrchestratorClient _orchestrator = new();
+    private readonly FakeAgentBookingToolRepository _bookingTools = new();
     private readonly FakeCalComClient _calCom = new();
     private readonly FakeGoogleAccessTokens _tokens;
     private Guid _connection;
@@ -68,7 +68,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
             _toolConnections, _events, new BookingJournal(_events, _connections, _notes, new NullAppLogger<BookingJournal>()), new FakeCalComAccessTokens(), _calCom,
             TimeProvider.System, new NullAppLogger<CalComBookingService>());
         WorkspaceSchedulingProvider schedulingProvider = new(
-            _toolConnections, _orchestrator, new NullAppLogger<WorkspaceSchedulingProvider>());
+            _toolConnections, _bookingTools, new NullAppLogger<WorkspaceSchedulingProvider>());
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -364,7 +364,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
     {
         ConnectCalendly(Workspace);
         _toolConnections.Connections.Add(CalComBookingServiceTests.Connection(Workspace));
-        _orchestrator.Specialists["agent-cal"] = [ToolCatalog.CalCom];
+        _bookingTools.Tools[(Workspace, "agent-cal")] = ToolCatalog.CalCom;
         await using McpClient client = await ConnectAsync(Workspace, "agent-cal");
 
         CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
@@ -383,7 +383,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
     {
         ConnectCalendar(Workspace);
         ConnectCalendly(Workspace);
-        _orchestrator.Specialists["agent-google"] = [ToolCatalog.GoogleCalendar];
+        _bookingTools.Tools[(Workspace, "agent-google")] = ToolCatalog.GoogleCalendar;
         await using McpClient client = await ConnectAsync(Workspace, agentId);
 
         CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());
@@ -399,7 +399,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
     {
         ConnectCalendar(Workspace);
         ConnectCalendly(Workspace);
-        _orchestrator.Specialists["agent-calendly"] = [ToolCatalog.Calendly];
+        _bookingTools.Tools[(Workspace, "agent-calendly")] = ToolCatalog.Calendly;
         await using McpClient client = await ConnectAsync(Workspace, "agent-calendly");
 
         CallToolResult options = await client.CallToolAsync("get_booking_options", new Dictionary<string, object?>());

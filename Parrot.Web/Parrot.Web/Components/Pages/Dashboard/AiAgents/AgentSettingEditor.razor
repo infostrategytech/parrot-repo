@@ -26,13 +26,13 @@
         case AgentSetting.FirstMessage:
             <TextArea Value="@Voice.Greeting" ValueChanged="v => ChangeAsync(Voice with { Greeting = v ?? string.Empty })" AriaLabel="First message"
                       Placeholder="Leave it empty and each conversation starts with a greeting in your voice."
-                      Rows="2" MaxLength="OmniReplySettings.MaxGreetingLength" AutoGrow />
+                      Rows="2" MaxLength="ReplySettingsWire.MaxGreetingLength" AutoGrow />
             <ReplyVoicePreview Voice="Voice" />
             break;
         case AgentSetting.Avoid:
             <TagInput Label="Words to avoid" Values="@Voice.AvoidPhrases" ValuesChanged="v => ChangeAsync(Voice with { AvoidPhrases = v.ToList() })"
                       Placeholder="Type a phrase and press Enter" Suggestions="ReplyVoiceSamples.AvoidSuggestions" Class="setting-editor__tags"
-                      MaxLength="OmniReplySettings.MaxAvoidPhraseLength" MaxItems="OmniReplySettings.MaxAvoidPhrases" />
+                      MaxLength="ReplySettingsWire.MaxAvoidPhraseLength" MaxItems="ReplySettingsWire.MaxAvoidPhrases" />
             break;
         default:
             <ReplyVoiceFallback />

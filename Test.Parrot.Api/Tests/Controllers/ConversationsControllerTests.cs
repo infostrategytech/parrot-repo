@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,7 @@ using Parrot.Application.Conversations;
 using Parrot.Application.Customers;
 using Parrot.Application.Integrations;
 using Parrot.Application.Logging;
+using Parrot.Application.Models;
 using Parrot.Application.Teams;
 using Parrot.Application.Workspaces;
 using Parrot.Domain.Entities;
@@ -55,6 +57,10 @@ public sealed class ConversationsControllerTests
 
     // Takeovers, and the activity log the inbox writes to: set by the tests that look at them.
     private readonly Mock<IHumanTakeoverStore> _takeovers = new();
+
+    // The people whose names the inbox shows on their replies.
+    private readonly Mock<UserManager<ApplicationUser>> _users =
+        new(Mock.Of<IUserStore<ApplicationUser>>(), null!, null!, null!, null!, null!, null!, null!, null!);
     private InboxActivity? _inbox;
 
     private ConversationsController Controller(WorkspaceAccess access)
@@ -79,9 +85,10 @@ public sealed class ConversationsControllerTests
 
         // None of these endpoints send, take notes or read the other channels.
         ConversationsController controller = new(_store.Object, reads.Object, flags.Object, null!, null!,
-            new MediaLinks(new EphemeralDataProtectionProvider()), null!, connections.Object, null!, null!, null!,
+            new MediaLinks(new EphemeralDataProtectionProvider()), null!, connections.Object, Mock.Of<IFacebookConnectionRepository>(),
+            Mock.Of<ITikTokConnectionRepository>(), Mock.Of<IInstagramConnectionRepository>(),
             takeovers.Object, orchestrator.Object, new MemoryCache(new MemoryCacheOptions()),
-            _operations.Object, Mock.Of<IAppLogger<ConversationsController>>(), _inbox);
+            _operations.Object, new MessageAuthors(_users.Object), Mock.Of<IAppLogger<ConversationsController>>(), _inbox);
         DefaultHttpContext http = new()
         {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(WorkspaceClaims.WorkspaceId, Owner), new Claim(ClaimTypes.NameIdentifier, "user-1")], "test")),
@@ -242,6 +249,33 @@ public sealed class ConversationsControllerTests
 
         Assert.Equal("It left Ikeja.", reply.Text);
         Assert.Equal(["Tobi"], reply.Agents?.Select(a => a.Name));
+    }
+
+    [Fact]
+    public async Task Messages_ATeammatesReply_CarriesTheirName()
+    {
+        _users.Setup(u => u.FindByIdAsync("user-ada")).ReturnsAsync(new ApplicationUser { Id = "user-ada", FirstName = "Ada", LastName = "Okafor" });
+        ThreadHolds(new ConversationMessage("r1", "On its way.", true, "read", DateTime.UtcNow) { Kind = "human", Author = new MessageAuthor("user-ada", "") });
+
+        ConversationMessage reply = Assert.Single(Thread(await Controller(OwnerAccess()).Messages(WhatsApp, "2348012345678", "cursor", default)));
+
+        Assert.Equal(new MessageAuthor("user-ada", "Ada Okafor"), reply.Author);
+    }
+
+    // A chat on another workspace's number reads exactly as one on a number that doesn't exist.
+    [Fact]
+    public async Task Messages_AnotherWorkspacesConnection_IsNotFoundLikeARandomId()
+    {
+        Guid otherWorkspaces = Guid.NewGuid();
+
+        NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Controller(OwnerAccess()).Messages(otherWorkspaces, "2348012345678", null, default));
+        NotFoundException random = await Assert.ThrowsAsync<NotFoundException>(() =>
+            Controller(OwnerAccess()).Messages(Guid.NewGuid(), "2348012345678", null, default));
+
+        Assert.Equal(random.Message, foreign.Message);
+        _store.Verify(s => s.ReadAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _users.Verify(u => u.FindByIdAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

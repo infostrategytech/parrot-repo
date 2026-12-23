@@ -250,14 +250,17 @@
 .job-editor__checked-text ::deep p:first-child { color: var(--colors-text-primary); }
 .job-editor__checked-text ::deep .job-editor__checked-answer { color: var(--colors-text-primary); }
 
-/* The foot: the box with the mic, or the bar while a voice turn happens. */
+/* The foot: the box with the mic, or the bar while a voice turn happens. In a call an approval
+   stacks above the bar, so both docks share it. */
 .job-editor__foot {
+  display: grid;
   flex: none;
+  gap: var(--spacing-sm);
   padding: var(--spacing-none) var(--spacing-md) var(--spacing-md);
 }
 /* The box: one floating dock at the foot of the chat (Teach your AI's), holding the box or
-   the voice bar. An approval grows out of it in their place: the dock rises, lifted, the chat
-   giving it room above; long, it scrolls inside itself. Nothing else until it's approved. */
+   the voice bar. An approval grows out of it in the box's place (above the bar in a call): the
+   dock rises, lifted, the chat giving it room above; long, it scrolls inside itself. */
 .job-editor__dock {
   display: grid;
   padding: var(--spacing-md);

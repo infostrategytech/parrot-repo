@@ -23,7 +23,7 @@ public sealed class TikTokReplyService(
     }
 
     public async Task<ConversationMessage> SendAsync(TikTokConnection connection, string recipient,
-        SendReplyRequest request, CancellationToken ct, bool isAiReply = false)
+        SendReplyRequest request, CancellationToken ct, bool isAiReply = false, string? sentBy = null)
     {
         // The recipient is TikTok's open id for the customer: an opaque token, not a number.
         if (request.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 4096
@@ -51,7 +51,7 @@ public sealed class TikTokReplyService(
 
         TikTokMessageDocument doc = new()
         {
-            MessageId = ConversationService.RequestKey(owner, request.RequestId), OwnerUserId = owner, ConnectionId = connection.Id,
+            MessageId = ConversationService.RequestKey(owner, request.RequestId), OwnerUserId = owner, SentByUserId = sentBy, ConnectionId = connection.Id,
             Platform = MessagingPlatform.TikTok, ExternalAccountId = connection.TikTokOpenId,
             ChannelId = connection.TikTokOpenId, ChannelDisplayName = connection.DisplayName ?? "",
             ConversationId = conversationId,

@@ -67,6 +67,32 @@ public class ThirdPartyCallLoggerTests
         Assert.DoesNotContain("c2lnbmF0dXJl", message);
     }
 
+    // A tenant-scoped service answers 404 for "not under this tenant" too: the line says which tenant the token named,
+    // so a wrong tenant can be told from a missing record. Ids only, never the token.
+    [Fact]
+    public async Task A_not_found_says_which_tenant_the_token_named_but_never_the_token()
+    {
+        CapturingLogger logger = new();
+        HttpClient client = Client(logger, _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("""{"detail":{"errorCode":"AGENT_NOT_FOUND","message":"Agent not found","traceId":"t-404"}}"""),
+        });
+        string payload = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            """{"sub":"u1","iss":"ParrotApi","workspace_id":"w2","tenant_id":"w2"}""")).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        string token = $"eyJhbGciOiJIUzI1NiJ9.{payload}.c2lnbmF0dXJl";
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+
+        await client.PutAsync("api/v1/agents/agt_1/specialists/google_calendar", null);
+
+        (LogLevel level, string message) = Assert.Single(logger.Lines);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Contains("Method=PUT Path=/api/v1/agents/agt_1/specialists/google_calendar Status=404", message);
+        Assert.Contains("ErrorCode=AGENT_NOT_FOUND Message=Agent not found TraceId=t-404", message);
+        Assert.EndsWith("TokenSubject=u1 TokenTenant=w2 TokenWorkspace=w2", message);
+        Assert.DoesNotContain(payload, message);
+        Assert.DoesNotContain("c2lnbmF0dXJl", message);
+    }
+
     [Fact]
     public async Task An_unreachable_service_is_a_warning_saying_why()
     {

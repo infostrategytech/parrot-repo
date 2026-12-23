@@ -1,13 +1,13 @@
 @attribute [Route(MobileRoutes.AgentPersonality)]
 @layout MainLayout
 @inject MobileAgents Agents
+@inject IMobileReplySettings ReplySettings
 @inject ToastService Toasts
 @inject IMobileHaptics Haptics
 @using Parrot.Web.Components.Pages.Dashboard.AiAgents
 
 @* An agent's Personality (the web's Personality tab, designer, 30 November 2026; matched to the web's cards,
-   1 December 2026): its look and name, then How it talks as the web's: Tone, Reply length and Emoji, each a choice of
-   three, with a first message and phrases it should never say under More options (open already when either is set). *@
+   1 December 2026): its look and name, then where how it talks is set, for every agent at once. *@
 <AgentSettingsFrame Id="@Id" Title="Personality" Lede="@(agent => $"How {agent.Name} looks and sounds to your customers.")">
     <MobileGroup Title="Name and look" Padded>
         @* Change look belongs to the look (designer): it sits under the face, and the looks open right there. The face
@@ -30,83 +30,32 @@
     </MobileGroup>
 
     @* The super agent writes every reply in the business's voice (designer, 13 December 2026, as the web's 10 December):
-       in the demo, how it talks is set once for all agents, and this goes there. The real app keeps each agent's own until
-       the AI service can keep a workspace voice. *@
-    @if (!Agents.IsLive)
-    {
-        <MobileGroup Title="How it talks">
-            <MobileMenuRow Label="Replies use your business voice" Glyph="IconName.RiChatSmile3Fill" Href="@AgentsSettingPage.Link(AgentSetting.Voice)"
-                           Description="@($"{ReplyVoiceDemo.Voice.Summary}. Set once for every reply, whichever agents helped.")" />
-        </MobileGroup>
-    }
-    else
-    {
-    <MobileGroup Title="How it talks" Divided>
-        <div class="mobile-group__row">
-            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Tone</Typography>
-            <SegmentedControl TValue="AgentVoicePreset" Label="Tone" Options="Tones" Value="@context.Settings.Tone" ValueChanged="value => SetChoiceAsync(context, () => context.Settings.Tone = value)" />
-        </div>
-        <div class="mobile-group__row">
-            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Reply length</Typography>
-            <SegmentedControl TValue="AgentResponseLength" Label="Reply length" Options="Lengths" Value="@context.Settings.Length" ValueChanged="value => SetChoiceAsync(context, () => context.Settings.Length = value)" />
-        </div>
-        <div class="mobile-group__row">
-            <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">Emoji</Typography>
-            <SegmentedControl TValue="AgentEmojiUsage" Label="Emoji" Options="Emojis" Value="@context.Settings.Emoji" ValueChanged="value => SetChoiceAsync(context, () => context.Settings.Emoji = value)" />
-        </div>
-        <div class="agent-personality__more-row">
-            <RowButton Class="@($"agent-personality__more{(MoreOpen(context) ? " is-open" : null)}")" OnClick="() => _more = !MoreOpen(context)" aria-expanded="@(MoreOpen(context) ? "true" : "false")">
-                <span class="agent-personality__more-text">
-                    <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">More options</Typography>
-                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Prose Class="agent-settings__muted">A first message, and phrases it should never say.</Typography>
-                </span>
-                <Icon Name="IconName.RiArrowDownSLine" Size="IconSize.Md" Class="agent-personality__chevron" />
-            </RowButton>
-        </div>
-        @if (MoreOpen(context))
-        {
-            <div class="mobile-group__row agent-settings__reveal" @onfocusout="() => SaveGreetingAsync(context)">
-                <Typography TextStyle="TextStyle.BodySmallSemibold" As="strong">First message</Typography>
-                <TextArea Value="@GreetingOf(context)" ValueChanged="value => _greeting = value ?? string.Empty" AriaLabel="First message"
-                          Placeholder="Leave empty to use one written for its job, in its tone." Rows="2" MaxLength="300" AutoGrow StableInitialValue
-                          TextStyle="TextStyle.BodyDefaultMedium" autocapitalize="sentences" />
-            </div>
-            <div class="mobile-group__row agent-settings__reveal">
-                <TagInput Label="Phrases it should never say" Optional Values="@context.Settings.AvoidPhrases"
-                          ValuesChanged="values => SetAvoidAsync(context, values)"
-                          Placeholder="Type a phrase and press Enter"
-                          HelperText="Language that feels wrong for your brand. Press Enter or type a comma to add one."
-                          Suggestions="AvoidSuggestions" />
-            </div>
-        }
+       how it talks is set once for all agents, on the Agents page's Settings, and this goes there. *@
+    <MobileGroup Title="How it talks">
+        <MobileMenuRow Label="Replies use your business voice" Glyph="IconName.RiChatSmile3Fill" Href="@AgentsSettingPage.Link(AgentSetting.Voice)"
+                       Description="@(_voice is { } voice ? $"{voice.Summary}. Set once for every reply, whichever agents helped." : "Set once for every reply, whichever agents helped.")" />
     </MobileGroup>
-    }
 </AgentSettingsFrame>
 
 @code {
     [SupplyParameterFromQuery(Name = "id")] public string? Id { get; set; }
 
-    // The web's choices, in the web's order and words.
-    private static readonly IReadOnlyList<SegmentedOption<AgentVoicePreset>> Tones =
-        [new(AgentVoicePreset.Warm, "Warm"), new(AgentVoicePreset.Professional, "Professional"), new(AgentVoicePreset.Upbeat, "Upbeat")];
-    private static readonly IReadOnlyList<SegmentedOption<AgentResponseLength>> Lengths =
-        [new(AgentResponseLength.Concise, "Short"), new(AgentResponseLength.Balanced, "Balanced"), new(AgentResponseLength.Detailed, "Detailed")];
-    private static readonly IReadOnlyList<SegmentedOption<AgentEmojiUsage>> Emojis =
-        [new(AgentEmojiUsage.None, "None"), new(AgentEmojiUsage.Light, "A little"), new(AgentEmojiUsage.Expressive, "More")];
-    private static readonly IReadOnlyList<string> AvoidSuggestions = ["Calm down", "That's not our fault", "As I said", "Sorry for the inconvenience", "Cheap"];
-
     // Words being typed, kept until the box is left (then saved): null while untouched.
-    private string? _name, _greeting, _nameError;
+    private string? _name, _nameError;
+    private ReplyVoice? _voice;
     private bool _looks;
-    // More options: null until tapped, so it opens by itself when a first message or a phrase is already set (the web's).
-    private bool? _more;
-
-    private bool MoreOpen(AiAgent agent) => _more ?? (!string.IsNullOrWhiteSpace(agent.Settings.Greeting) || agent.Settings.AvoidPhrases.Count > 0);
 
     private void ToggleLooks() => _looks = !_looks;
 
+    // The business voice in a line, when it can be read; the row says where it's set either way.
+    protected override async Task OnInitializedAsync()
+    {
+        if (!ReplySettings.Available) return;
+        try { _voice = (await ReplySettings.GetAsync()).Voice; }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { }
+    }
+
     private string NameOf(AiAgent agent) => _name ?? agent.Name;
-    private string GreetingOf(AiAgent agent) => _greeting ?? agent.Settings.Greeting;
 
     private async Task SaveNameAsync(AiAgent agent)
     {
@@ -124,30 +73,6 @@
     {
         Haptics.Play(MobileHaptic.Tick);
         agent.Mascot = AgentLooks.Save(look);
-        await Agents.TrySaveAsync(agent, Toasts);
-    }
-
-    /// <summary>A choice: felt, applied, saved.</summary>
-    private async Task SetChoiceAsync(AiAgent agent, Action apply)
-    {
-        Haptics.Play(MobileHaptic.Tick);
-        apply();
-        await Agents.TrySaveAsync(agent, Toasts);
-    }
-
-    private async Task SaveGreetingAsync(AiAgent agent)
-    {
-        if (_greeting is null) return;
-        var greeting = _greeting.Trim();
-        _greeting = null;
-        if (greeting == agent.Settings.Greeting) return;
-        agent.Settings.Greeting = greeting;
-        await Agents.TrySaveAsync(agent, Toasts);
-    }
-
-    private async Task SetAvoidAsync(AiAgent agent, IReadOnlyList<string> phrases)
-    {
-        agent.Settings.AvoidPhrases = phrases.ToList();
         await Agents.TrySaveAsync(agent, Toasts);
     }
 }

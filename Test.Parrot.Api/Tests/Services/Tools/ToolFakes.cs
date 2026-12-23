@@ -11,6 +11,24 @@ using Parrot.Domain.Exceptions;
 
 namespace Test.Parrot.Api.Tests.Services.Tools;
 
+/// <summary>In memory, keyed by workspace and agent like the real table: one booking tool per agent.</summary>
+internal sealed class FakeAgentBookingToolRepository : IAgentBookingToolRepository
+{
+    public Dictionary<(string WorkspaceId, string AgentId), string> Tools { get; } = [];
+
+    public Task<string?> FindAsync(string workspaceId, string agentId, CancellationToken ct) =>
+        Task.FromResult(Tools.TryGetValue((workspaceId, agentId), out string? toolId) ? toolId : null);
+
+    public Task SetAsync(string workspaceId, string agentId, string toolId, DateTime now, CancellationToken ct)
+    {
+        Tools[(workspaceId, agentId)] = toolId;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> TryDeleteAsync(string workspaceId, string agentId, string toolId, CancellationToken ct) =>
+        Task.FromResult(Tools.TryGetValue((workspaceId, agentId), out string? held) && held == toolId && Tools.Remove((workspaceId, agentId)));
+}
+
 /// <summary>In memory, with the real repository's rules: every lookup by workspace, every guarded change by revision.</summary>
 internal sealed class FakeToolConnectionRepository : IToolConnectionRepository
 {
@@ -490,13 +508,20 @@ internal sealed class FakeAgentOrchestratorClient : IAgentOrchestratorClient
     /// <summary>When set, listing specialists fails as if the orchestrator were down.</summary>
     public bool Unavailable { get; set; }
 
-    public Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default) =>
-        Unavailable
+    /// <summary>The id each specialist call was made as, in order: the AI service keys agents on it.</summary>
+    public List<string> CalledAs { get; } = [];
+
+    public Task<IReadOnlyList<string>> ListAgentSpecialistsAsync(string ownerUserId, string agentId, CancellationToken cancellationToken = default)
+    {
+        CalledAs.Add(ownerUserId);
+        return Unavailable
             ? Task.FromException<IReadOnlyList<string>>(new ServiceUnavailableException("The orchestrator is unavailable.", new HttpRequestException("down")))
             : Task.FromResult<IReadOnlyList<string>>(Specialists.TryGetValue(agentId, out List<string>? list) ? [.. list] : []);
+    }
 
     public Task ConnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
     {
+        CalledAs.Add(ownerUserId);
         List<string> list = Specialists.TryGetValue(agentId, out List<string>? found) ? found : Specialists[agentId] = [];
         if (!list.Contains(specialistId)) list.Add(specialistId);
         return Task.CompletedTask;
@@ -504,6 +529,7 @@ internal sealed class FakeAgentOrchestratorClient : IAgentOrchestratorClient
 
     public Task DisconnectSpecialistAsync(string ownerUserId, string agentId, string specialistId, CancellationToken cancellationToken = default)
     {
+        CalledAs.Add(ownerUserId);
         Disconnected.Add((agentId, specialistId));
         if (Specialists.TryGetValue(agentId, out List<string>? list)) list.Remove(specialistId);
         return Task.CompletedTask;

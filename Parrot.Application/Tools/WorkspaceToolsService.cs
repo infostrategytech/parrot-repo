@@ -12,6 +12,7 @@ namespace Parrot.Application.Tools;
 /// </summary>
 public sealed class WorkspaceToolsService(
     IToolConnectionRepository connections,
+    IAgentBookingToolRepository bookingTools,
     IAgentOrchestratorClient orchestrator,
     IEnumerable<IToolConnector> connectors,
     IAppLogger<WorkspaceToolsService> logger,
@@ -22,24 +23,25 @@ public sealed class WorkspaceToolsService(
     public const string ConnectionChanged = "This tool changed since you opened it. Close this window and try again.";
 
     /// <summary>Only the owner reads this (the Tools page), so it can always manage what it reads.
-    /// Pass ownerUserId and agentId together to also include that agent's specialist connections.</summary>
-    public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct,
-        string? ownerUserId = null, string? agentId = null)
+    /// Pass agentId to also include that agent's specialist connections.</summary>
+    public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct, string? agentId = null)
     {
         IReadOnlyList<ToolConnection> found = await connections.GetByWorkspaceAsync(workspaceId, ct);
         List<string> connectable = [.. connectors.Where(connector => connector.Missing() is null).Select(connector => connector.ToolId)];
 
         IReadOnlyList<AgentAccessResponse>? agentAccess = null;
-        if (agentId is not null && ownerUserId is not null)
+        if (agentId is not null)
         {
             try
             {
-                IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(ownerUserId, agentId, ct);
-                agentAccess = [.. specialists.SelectMany(specialistId =>
-                    found
-                        .Where(c => c.ToolId == specialistId && c.Status == ToolConnectionStatus.Connected)
-                        .Select(c => new AgentAccessResponse(agentId, c.Id, c.GrantedActions,
-                            IsScheduling(c.ToolId) ? "AskFirst" : "Automatic")))];
+                IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);
+                string? chosen = specialists.Contains(ToolCatalog.BookingsSpecialist)
+                    ? await bookingTools.FindAsync(workspaceId, agentId, ct)
+                    : null;
+                agentAccess = [.. specialists.SelectMany(specialistId => ToolsFor(specialistId, chosen, found))
+                    .Where(c => c.Status == ToolConnectionStatus.Connected)
+                    .Select(c => new AgentAccessResponse(agentId, c.Id, c.GrantedActions,
+                        IsScheduling(c.ToolId) ? "AskFirst" : "Automatic"))];
             }
             catch (Parrot.Domain.Exceptions.ServiceUnavailableException ex)
             {
@@ -54,44 +56,57 @@ public sealed class WorkspaceToolsService(
 
     private static bool IsScheduling(string toolId) => ToolCatalog.Find(toolId)?.Kind == ToolKind.Bookings;
 
-    /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator.
-    /// Empty actions disconnect the specialist; any actions connect it. An agent books through one scheduling tool:
-    /// connecting one replaces any other scheduling tool the agent had.</summary>
-    public async Task SetAgentAccessAsync(string workspaceId, string ownerUserId, string agentId,
+    // The workspace's connections a specialist stands for. Bookings says only that the agent has a booking tool; which
+    // one is the agent's own choice, or the workspace's only booking tool (the same rule booking calls follow).
+    private static IEnumerable<ToolConnection> ToolsFor(string specialistId, string? chosen, IReadOnlyList<ToolConnection> found) =>
+        specialistId == ToolCatalog.BookingsSpecialist
+            ? ToolCatalog.BookingToolFor(chosen, found) is { } booking ? [booking] : []
+            : found.Where(c => c.ToolId == specialistId);
+
+    /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator. Empty actions take
+    /// the tool away; any actions give it. Every booking tool is the AI service's one bookings specialist, so Parrot keeps
+    /// which booking tool the agent uses: giving one replaces the last, and taking away one the agent doesn't book
+    /// through changes nothing. The AI service keeps agents under the workspace they were made in, so every call names
+    /// this workspace, never the person.</summary>
+    public async Task SetAgentAccessAsync(string workspaceId, string agentId,
         Guid connectionId, SetAgentAccessRequest request, CancellationToken ct)
     {
         ToolConnection connection = await connections.FindAsync(workspaceId, connectionId, ct)
             ?? throw new NotFoundException(ConnectionNotFound);
 
-        bool connect = request.Actions.Count > 0;
-        if (!connect)
+        bool booking = IsScheduling(connection.ToolId);
+        string specialistId = ToolCatalog.SpecialistFor(connection.ToolId);
+        if (request.Actions.Count == 0)
         {
-            await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
+            string? chosen = booking ? await bookingTools.FindAsync(workspaceId, agentId, ct) : null;
+            if (chosen is not null && chosen != connection.ToolId)
+            {
+                logger.LogInformation(
+                    "agent.specialist.kept WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} BooksThrough={BooksThrough}",
+                    workspaceId, agentId, connection.ToolId, chosen);
+                return;
+            }
+
+            await orchestrator.DisconnectSpecialistAsync(workspaceId, agentId, specialistId, ct);
+            if (chosen is not null) await bookingTools.TryDeleteAsync(workspaceId, agentId, chosen, ct);
             logger.LogInformation(
-                "agent.specialist.disconnected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
-                workspaceId, agentId, connection.ToolId);
+                "agent.specialist.disconnected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} SpecialistId={SpecialistId}",
+                workspaceId, agentId, connection.ToolId, specialistId);
             return;
         }
 
-        // Connect the new one first, so the agent is never left with no scheduling tool if a later call fails.
-        await orchestrator.ConnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
+        // The AI service first: it answers 404 for an agent that isn't this workspace's, so nothing is kept for it.
+        await orchestrator.ConnectSpecialistAsync(workspaceId, agentId, specialistId, ct);
+        string? replaced = null;
+        if (booking)
+        {
+            replaced = await bookingTools.FindAsync(workspaceId, agentId, ct);
+            await bookingTools.SetAsync(workspaceId, agentId, connection.ToolId, DateTime.UtcNow, ct);
+        }
+
         logger.LogInformation(
-            "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
-            workspaceId, agentId, connection.ToolId);
-
-        if (!ToolCatalog.IsOnePerAgent(connection.ToolId))
-        {
-            return;
-        }
-
-        IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(ownerUserId, agentId, ct);
-        foreach (string replaced in ToolCatalog.ReplacedBy(connection.ToolId, specialists))
-        {
-            await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, replaced, ct);
-            logger.LogInformation(
-                "agent.specialist.replaced WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} ReplacedToolId={ReplacedToolId}",
-                workspaceId, agentId, connection.ToolId, replaced);
-        }
+            "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} SpecialistId={SpecialistId} ReplacedToolId={ReplacedToolId}",
+            workspaceId, agentId, connection.ToolId, specialistId, replaced == connection.ToolId ? null : replaced);
     }
 
     /// <summary>Removes the connection and its token, so Parrot can't use the account any more. Events already made

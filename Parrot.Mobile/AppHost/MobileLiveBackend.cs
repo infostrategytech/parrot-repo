@@ -81,6 +81,8 @@ public static class MobileLiveBackend
         services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentBriefing, ApiMobileAgentBriefing>();
         // What the business's AI knows: the AI service's business knowledge, as on the web (designer, 7 December 2026).
         services.AddScoped<Parrot.Web.Features.Dashboard.Knowledge.IKnowledgeMemory>(provider => new ApiMobileKnowledge(provider.GetRequiredService<MobileApiSession>()));
+        // How every reply sounds: the workspace's reply settings on the AI service, as on the web.
+        services.AddScoped<IMobileReplySettings>(provider => new ApiMobileReplySettings(provider.GetRequiredService<MobileApiSession>()));
         services.AddScoped<Parrot.Web.Features.Settings.IActivityLog>(provider => new ApiMobileActivityLog(provider.GetRequiredService<MobileApiSession>()));
         services.AddScoped(provider => new ApiMobileAgentDirectory(provider.GetRequiredService<MobileApiSession>()));
         services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.IAgentStore>(provider => provider.GetRequiredService<ApiMobileAgentDirectory>());

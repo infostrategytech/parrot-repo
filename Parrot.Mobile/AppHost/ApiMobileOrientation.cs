@@ -58,6 +58,17 @@ public sealed class ApiMobileOrientation(MobileApiSession api, HttpClient stream
         }
     }
 
+    // Without a last id, only a message from the last 30 seconds comes again; the same one can come twice (MessageId).
+    public async IAsyncEnumerable<Parrot.Web.Services.OrientationMessage> MessagesAsync(string agentId, string? lastEventId,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach ((string? id, string data) in EventsAsync($"api/v1/orientation/messages/stream/{Uri.EscapeDataString(agentId)}",
+                           $"orientation.message.{agentId}", cancellationToken, lastEventId))
+        {
+            if (Parrot.Web.Services.OrientationMessage.Read(id, data) is { } message) yield return message;
+        }
+    }
+
     public async Task<MobileOrientationProgress> ProgressAsync(string agentId, CancellationToken cancellationToken)
     {
         MobileApiSessionData session = Session();
@@ -111,11 +122,13 @@ public sealed class ApiMobileOrientation(MobileApiSession api, HttpClient stream
     }
 
     // The events with this name in a server-sent event stream; comments (": keep-alive") and others are left out.
-    private async IAsyncEnumerable<(string? Id, string Data)> EventsAsync(string path, string name, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<(string? Id, string Data)> EventsAsync(string path, string name, [EnumeratorCancellation] CancellationToken cancellationToken,
+        string? lastEventId = null)
     {
         MobileApiSessionData session = Session();
         using HttpRequestMessage request = Request(HttpMethod.Get, path, session);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        if (!string.IsNullOrEmpty(lastEventId)) request.Headers.Add("Last-Event-ID", lastEventId);
         using HttpResponseMessage response = await streams.SafeSendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         await EnsureAsync(response, cancellationToken);
         await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);

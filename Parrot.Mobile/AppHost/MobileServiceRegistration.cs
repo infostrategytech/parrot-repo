@@ -51,6 +51,8 @@ public static class MobileServiceRegistration
         // Agents: the list and an agent's page share one view of them; which agents have been tested as a customer.
         services.AddScoped<Parrot.Web.Features.Dashboard.AiAgents.AgentReadiness>();
         services.AddScoped<MobileAgents>();
+        // How every reply sounds, set once for the workspace: the demo's copy until the real app connects the AI service's.
+        services.AddScoped<IMobileReplySettings, DemoMobileReplySettings>();
         // Telling an agent its job through the AI service: the real app connects it (MobileLiveBackend).
         services.AddScoped<IMobileOrientation, UnavailableMobileOrientation>();
         // The live voice call with the AI (the web's ai-voice.js, in the app's page).
@@ -62,7 +64,9 @@ public static class MobileServiceRegistration
             provider.GetRequiredService<Parrot.Web.Features.Notifications.INotificationFeed>(),
             provider.GetRequiredService<Parrot.Web.Features.Settings.INotificationSettingsStore>(),
             provider.GetRequiredService<IMobilePush>(), provider.GetRequiredService<MobileHostState>(),
-            postsOnPhone: provider.GetService<IMobileNotificationSamples>() is not null));
+            postsOnPhone: provider.GetService<IMobileNotificationSamples>() is not null,
+            agents: provider.GetService<Parrot.SharedComponents.Features.Inbox.IInboxAgentActions>(),
+            inbox: provider.GetService<Parrot.SharedComponents.Features.Inbox.IInboxData>()));
         services.AddScoped<IMobileSignIn, UnavailableMobileSignIn>();
         services.AddScoped<IMobileShellData, UnavailableMobileShellData>();
         services.AddScoped<IInboxData, UnavailableInboxData>();

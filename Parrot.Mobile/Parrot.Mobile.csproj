@@ -102,6 +102,8 @@
         <Compile Include="..\Parrot.Web\Parrot.Web\Features\Profile\PhoneCountries.cs" Link="AppHost\PhoneCountries.cs" />
         <!-- The AI service's question forms, read as the web reads them. -->
         <Compile Include="..\Parrot.Web\Parrot.Web\Services\OrientationQuestionnaire.cs" Link="AppHost\OrientationQuestionnaire.cs" />
+        <!-- What the AI says once a form is approved, read as the web reads it. -->
+        <Compile Include="..\Parrot.Web\Parrot.Web\Services\OrientationMessage.cs" Link="AppHost\OrientationMessage.cs" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(Configuration)' != 'Debug'">

@@ -14,19 +14,9 @@ public class OrientationProgressWordsTests
     {
         OrientationProgress progress = Snapshot(pending: ["prices"], generating: ["delivery"], active: Payment);
 
-        string? next = OrientationProgressWords.NextStep(progress, formShown: true, inCall: false);
+        string? next = OrientationProgressWords.NextStep(progress, formShown: true);
 
         Assert.Equal("Your turn: approve the form below to finish Prices.", next);
-    }
-
-    [Fact]
-    public void NextStep_WhenAFormWaitsDuringAVoiceChat_SaysToEndTheChatToSeeIt()
-    {
-        OrientationProgress progress = Snapshot(pending: ["prices"]);
-
-        string? next = OrientationProgressWords.NextStep(progress, formShown: false, inCall: true);
-
-        Assert.Equal("A form is waiting for you. End the voice chat to see it.", next);
     }
 
     [Fact]
@@ -34,7 +24,7 @@ public class OrientationProgressWordsTests
     {
         OrientationProgress progress = Snapshot(pending: ["prices"]);
 
-        string? next = OrientationProgressWords.NextStep(progress, formShown: false, inCall: false);
+        string? next = OrientationProgressWords.NextStep(progress, formShown: false);
 
         Assert.Equal("Your form for Prices is on its way.", next);
     }
@@ -44,7 +34,7 @@ public class OrientationProgressWordsTests
     {
         OrientationProgress progress = Snapshot(generating: ["prices", "delivery", "payment_methods"], active: Payment);
 
-        string? next = OrientationProgressWords.NextStep(progress, formShown: false, inCall: false);
+        string? next = OrientationProgressWords.NextStep(progress, formShown: false);
 
         Assert.Equal("Preparing a form for you to check Prices, Delivery and Payment methods…", next);
     }
@@ -54,7 +44,7 @@ public class OrientationProgressWordsTests
     {
         OrientationProgress progress = Snapshot(active: new OrientationTopic("payment_methods", "Payment methods", true, null, 1, 2));
 
-        string? next = OrientationProgressWords.NextStep(progress, formShown: false, inCall: false);
+        string? next = OrientationProgressWords.NextStep(progress, formShown: false);
 
         Assert.Equal("Now: Payment methods, 1 of 2 details", next);
     }
@@ -64,7 +54,7 @@ public class OrientationProgressWordsTests
     {
         OrientationProgress progress = new(30, false, 7, 1, PendingReview: ["opening_hours"]);
 
-        string? next = OrientationProgressWords.NextStep(progress, formShown: true, inCall: false);
+        string? next = OrientationProgressWords.NextStep(progress, formShown: true);
 
         Assert.Equal("Your turn: approve the form below to finish opening hours.", next);
     }
@@ -72,8 +62,8 @@ public class OrientationProgressWordsTests
     [Fact]
     public void NextStep_WhenReadyOrNothingIsKnown_SaysNothing()
     {
-        Assert.Null(OrientationProgressWords.NextStep(new OrientationProgress(100, true, 7, 7, PendingReview: ["prices"]), true, false));
-        Assert.Null(OrientationProgressWords.NextStep(new OrientationProgress(0, false, 7, 0), false, false));
+        Assert.Null(OrientationProgressWords.NextStep(new OrientationProgress(100, true, 7, 7, PendingReview: ["prices"]), true));
+        Assert.Null(OrientationProgressWords.NextStep(new OrientationProgress(0, false, 7, 0), false));
     }
 
     [Theory]
