@@ -446,6 +446,9 @@ else
     [SupplyParameterFromQuery(Name = "answer")] public string? PreviewQuestionId { get; set; }
     [SupplyParameterFromQuery(Name = "approval")] public string? PreviewApprovalId { get; set; }
     private bool FromOverviewConcept => Host.ShowOverviewConcept && PreviewOrigin == MobileOverviewPreview.Origin;
+    // From the phone's notification of an agent's request: open it to decide here, with the chat behind it (designer,
+    // 21 December 2026: never decided on the notification).
+    private bool FromPush => PreviewOrigin == MobileRoutes.FromPush;
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _read;
     private IJSObjectReference? _module, _binding;
@@ -493,7 +496,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        var signature = FromOverviewConcept ? $"{Connection}:{Sender}:{TaskId}:overview:{PreviewQuestionId}:{PreviewApprovalId}" : $"{Connection}:{Sender}:{TaskId}:{MessageId}";
+        var signature = FromOverviewConcept || FromPush ? $"{Connection}:{Sender}:{TaskId}:{PreviewOrigin}:{PreviewQuestionId}:{PreviewApprovalId}" : $"{Connection}:{Sender}:{TaskId}:{MessageId}";
         if (signature == _signature) return;
         _signature = signature;
         await LoadAsync();
@@ -554,7 +557,7 @@ else
             // From a search result: scrolled to the message that matched, and marked for a moment so the eye finds it.
             else if (!string.IsNullOrEmpty(MessageId)) { _searchJump = MessageId; _latest = false; }
             _markRead = !FromOverviewConcept && thread.Conversation.UnreadCount > 0;
-            if (FromOverviewConcept)
+            if (FromOverviewConcept || FromPush)
             {
                 if (PreviewQuestionId is not null && thread.AgentControl is { CanAnswer: true, Question: { } question } && question.Id == PreviewQuestionId)
                     OpenAgentSheet("answer");
