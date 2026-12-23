@@ -34,7 +34,11 @@ public sealed record TaskPaymentResponse(
     string? TransactionId,
     Guid? OrderId,
     string? Problem,
-    string? CollectedBy = null);
+    string? CollectedBy = null,
+    decimal? Rest = null,
+    DateTime? RestDueAt = null,
+    DateTime? RestRequestedAt = null,
+    DateTime? CollectRemindedAt = null);
 
 /// <summary>
 /// A task as the screens read it. <paramref name="Kind"/> and <paramref name="State"/>

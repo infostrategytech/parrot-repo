@@ -209,7 +209,7 @@ public sealed class CatalogEntry
     public ServicePlace Place { get; set; } = ServicePlace.NotSaid;
 
     /// <summary>Its own payment rule (designer, 17 December 2026): a service, or a made-to-order product or food. Null
-    /// follows the business's default. Not sent to the catalog API yet: see payment-rules-backend-requests.</summary>
+    /// follows the business's default. Kept by the catalog service with the item.</summary>
     public Parrot.Web.Features.Dashboard.Paying.PayRule? Payment { get; set; }
 
     public DigitalDelivery Delivery { get; set; } = DigitalDelivery.NotSaid;

@@ -399,7 +399,9 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
                 History(task.Kind, entry), Person(entry.Who) ?? entry.Who, Utc(entry.At), entry.Action == "note")).ToArray(),
             CanManage = CanCreate, Revision = Utc(task.LastActivityAt).UtcTicks.GetHashCode() & int.MaxValue,
             Payment = task.Payment is { } p ? new(p.State, p.Amount, p.PaidAt is { } paidAt ? Utc(paidAt) : null,
-                p.Reference, p.TransactionId, p.Problem, CollectedBy: p.CollectedBy, CurrencyCode: p.Currency, OrderId: p.OrderId) : null,
+                p.Reference, p.TransactionId, p.Problem, CollectedBy: p.CollectedBy, CurrencyCode: p.Currency, OrderId: p.OrderId,
+                Rest: p.Rest, RestDueAt: p.RestDueAt is { } restDue ? Utc(restDue) : null, RestRequestedAt: p.RestRequestedAt is { } asked ? Utc(asked) : null,
+                CollectRemindedAt: p.CollectRemindedAt is { } reminded ? Utc(reminded) : null) : null,
             ValidUntilAt = validUntil,
             ValidUntil = validUntil is { } atExpiry ? DateOnly.FromDateTime(atExpiry.LocalDateTime) : null,
         };
@@ -418,6 +420,9 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
         {
             InboxTaskPayment.PayOnDelivery => "Set it to pay on delivery.",
             InboxTaskPayment.Collected => "Marked it paid on delivery.",
+            "RestRequested" => "Asked the customer for the rest.",
+            "RestPaid" => "The rest was paid.",
+            "CollectReminder" => "Reminded the team the appointment had passed unpaid.",
             "cleared" => "Removed pay on delivery.",
             _ => "Updated the payment.",
         },
@@ -433,7 +438,7 @@ public sealed class ApiMobileTaskBoard(MobileApiSession api) : ITaskBoard, IInbo
     private sealed record CustomerDto(string Name, string? Channel, string? Contact, Guid? ConnectionId, string? Sender);
     private sealed record TaskEventDto(DateTime At, string Action, string Who, string? Value, string? Note);
     private sealed record PaymentDto(string State, decimal Amount, string? Currency, DateTime? PaidAt, string? Reference,
-        string? TransactionId, Guid? OrderId, string? Problem, string? CollectedBy);
+        string? TransactionId, Guid? OrderId, string? Problem, string? CollectedBy, decimal? Rest = null, DateTime? RestDueAt = null, DateTime? RestRequestedAt = null, DateTime? CollectRemindedAt = null);
     private sealed record TaskDto(int Number, string Kind, string Title, string? Summary, CustomerDto? Customer, string? Address,
         string? RaisedBy, string? RaisedById, bool RaisedByAgent, DateTime RaisedAt, InboxTaskPerson? Assignee, string State,
         bool Urgent, DateTime? DueAt, bool DueHasTime, List<InboxTaskLine>? Lines, decimal? Total, List<TaskEventDto>? History, DateTime LastActivityAt,

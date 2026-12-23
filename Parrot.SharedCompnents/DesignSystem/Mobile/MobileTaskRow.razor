@@ -88,8 +88,10 @@
     private string StateLabel => TaskBoardWords.State(Item, DateOnly.FromDateTime(DateTime.Now));
     private (string Text, string Class)? PaymentWord => Item.Payment?.State switch
     {
+        InboxTaskPayment.Paid when Item.Payment.IsDeposit => (Item.Payment.DepositWord(DateTimeOffset.Now), Item.Payment.RestLate(DateTimeOffset.Now) ? "mobile-task-row__late" : "mobile-task-row__owed"),
         InboxTaskPayment.Paid or InboxTaskPayment.Collected => ("Paid", "mobile-task-row__paid"),
         InboxTaskPayment.ToCheck => ("Check payment", "mobile-task-row__today"),
+        InboxTaskPayment.PayOnDelivery when Item.Payment.CollectRemindedAt is not null => ("Payment not collected", "mobile-task-row__late"),
         InboxTaskPayment.PayOnDelivery => ("Pay on delivery", "mobile-task-row__owed"),
         _ => null,
     };

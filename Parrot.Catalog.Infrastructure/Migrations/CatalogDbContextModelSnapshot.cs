@@ -385,6 +385,10 @@ namespace Parrot.Catalog.Infrastructure.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("name");
 
+                    b.Property<string>("PaymentRule")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payment_rule");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -408,6 +412,8 @@ namespace Parrot.Catalog.Infrastructure.Migrations
 
                     b.ToTable("catalogs", "catalog", t =>
                         {
+                            t.HasCheckConstraint("ck_catalogs_payment_rule_object", "payment_rule IS NULL OR jsonb_typeof(payment_rule) = 'object'");
+
                             t.HasCheckConstraint("ck_catalogs_status", "status IN ('active', 'inactive')");
                         });
                 });
@@ -1090,6 +1096,10 @@ namespace Parrot.Catalog.Infrastructure.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("name");
 
+                    b.Property<string>("PaymentRule")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payment_rule");
+
                     b.Property<Guid>("ProductTypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_type_id");
@@ -1195,6 +1205,8 @@ namespace Parrot.Catalog.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_products_attributes_size", "pg_column_size(attributes) <= 65536");
 
                             t.HasCheckConstraint("ck_products_form_draft_object", "form_draft IS NULL OR jsonb_typeof(form_draft) = 'object'");
+
+                            t.HasCheckConstraint("ck_products_payment_rule_object", "payment_rule IS NULL OR jsonb_typeof(payment_rule) = 'object'");
 
                             t.HasCheckConstraint("ck_products_status", "status IN ('draft', 'review', 'published', 'retired')");
 

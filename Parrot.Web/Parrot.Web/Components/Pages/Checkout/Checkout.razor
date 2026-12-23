@@ -67,7 +67,12 @@
                         @if (view.State == "paid")
                         {
                             <Typography TextStyle="TextStyle.HeadingH1Bold" As="p" Class="checkout__outcome-amount">@Money(view.Total)</Typography>
-                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="checkout__muted">@($"Paid to {view.Business}")</Typography>
+                            <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Class="checkout__muted">@(view.Payment?.Part switch
+                            {
+                                "deposit" => $"Deposit paid to {view.Business}. The rest, {Money(view.Payment.Remaining)}, is due {view.Payment.RestDue ?? "later"}: they'll send you a link for it.",
+                                "rest" => $"The rest, paid to {view.Business}. Your order is paid in full.",
+                                _ => $"Paid to {view.Business}",
+                            })</Typography>
                         }
                         <Typography TextStyle="TextStyle.BodySmallMedium" As="p" Prose Class="checkout__muted">@(view.Message ?? StateFallback(view))</Typography>
                     </div>
@@ -116,16 +121,7 @@
                             </li>
                         }
                     </ul>
-                    <dl class="checkout__sums">
-                        <div class="checkout__sum">
-                            <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">@($"Subtotal ({ItemsWord(view)})")</Typography>
-                            <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(view.Total)</Typography>
-                        </div>
-                        <div class="checkout__sum is-total">
-                            <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dt">@(view.State == "paid" ? "Total paid" : "Total")</Typography>
-                            <Typography TextStyle="TextStyle.HeadingH4Semibold" As="dd">@Money(view.Total)</Typography>
-                        </div>
-                    </dl>
+                    @Sums(view)
                 </section>
             </div>
         }
@@ -214,16 +210,7 @@
                 <aside class="checkout__side" aria-labelledby="checkout-summary">
                     <div class="checkout__summary">
                         <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="h2" Id="checkout-summary">Order summary</Typography>
-                        <dl class="checkout__sums">
-                            <div class="checkout__sum">
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">@($"Subtotal ({ItemsWord(view)})")</Typography>
-                                <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(view.Total)</Typography>
-                            </div>
-                            <div class="checkout__sum is-total">
-                                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dt">Total</Typography>
-                                <Typography TextStyle="TextStyle.HeadingH4Semibold" As="dd">@Money(view.Total)</Typography>
-                            </div>
-                        </dl>
+                        @Sums(view)
                         @* Beside the items on a wide screen; on a phone the bar at the foot of the screen holds Pay. *@
                         <div class="checkout__side-pay">
                             @PayAction(view, blocked)
@@ -263,7 +250,7 @@
                     @Expiry(view)
                     <div class="checkout__paybar-row">
                         <div class="checkout__paybar-total">
-                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="checkout__muted">Total</Typography>
+                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="checkout__muted">@(view.Payment?.Part switch { "deposit" => "Deposit", "rest" => "Rest to pay", _ => "Total" })</Typography>
                             <Typography TextStyle="TextStyle.HeadingH4Semibold" As="strong">@Money(view.Total)</Typography>
                         </div>
                         <div class="checkout__paybar-action">@PayAction(view, blocked, compact: true)</div>
@@ -382,6 +369,42 @@
 
     // "Link expires in 44:12": amber in its last ten minutes, so there's a reason to pay now. With a booking whose slot
     // is released first, it says so: "Your slot is held for 12:30" (designer, 20 December 2026).
+    // The sums: the order's total, then what Pay takes. For a deposit (payment rules), what's left and when it's due;
+    // for the rest after one, the deposit already paid. Total is always what Pay charges.
+    private RenderFragment Sums(CheckoutView view) => __builder =>
+    {
+        var paid = view.State == "paid";
+        <dl class="checkout__sums">
+            <div class="checkout__sum">
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">@(view.Payment is null ? $"Subtotal ({ItemsWord(view)})" : $"Order total ({ItemsWord(view)})")</Typography>
+                <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(view.Payment?.OrderTotal ?? view.Total)</Typography>
+            </div>
+            @if (view.Payment is { Part: "deposit" } deposit)
+            {
+                <div class="checkout__sum">
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">@($"Rest, due {deposit.RestDue ?? "later"}")</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(deposit.Remaining)</Typography>
+                </div>
+            }
+            else if (view.Payment is { Part: "rest" } rest)
+            {
+                <div class="checkout__sum">
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="dt" Class="checkout__muted">Deposit paid</Typography>
+                    <Typography TextStyle="TextStyle.BodySmallMedium" As="dd">@Money(rest.PaidBefore)</Typography>
+                </div>
+            }
+            <div class="checkout__sum is-total">
+                <Typography TextStyle="TextStyle.BodyDefaultSemibold" As="dt">@(view.Payment?.Part switch
+                {
+                    "deposit" => paid ? "Deposit paid" : "Deposit to pay now",
+                    "rest" => paid ? "Rest paid" : "Rest to pay",
+                    _ => paid ? "Total paid" : "Total",
+                })</Typography>
+                <Typography TextStyle="TextStyle.HeadingH4Semibold" As="dd">@Money(view.Total)</Typography>
+            </div>
+        </dl>
+    };
+
     private RenderFragment Expiry(CheckoutView view) => __builder =>
     {
         if (view.State != "open" || view.ExpiresAt is not { } expires) return;

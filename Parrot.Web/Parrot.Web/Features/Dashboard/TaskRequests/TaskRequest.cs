@@ -72,7 +72,9 @@ public sealed record TaskPayment(
     /// item: before it's sent or collected.</summary>
     DateTime? RestDueAt = null,
     /// <summary>When the agent sent the link for the rest; null until it has.</summary>
-    DateTime? RestRequestedAt = null)
+    DateTime? RestRequestedAt = null,
+    /// <summary>A booking paid on the day: when the team was reminded that its time had passed and nobody had marked it paid.</summary>
+    DateTime? CollectRemindedAt = null)
 {
     /// <summary>A deposit paid, with the rest still to come.</summary>
     public bool IsDeposit => State == TaskPaymentState.Paid && Rest is > 0;
@@ -87,6 +89,7 @@ public sealed record TaskPayment(
         TaskPaymentState.Collected => "Paid",
         TaskPaymentState.ToCheck => "Check payment",
         TaskPaymentState.Requested => Rest is > 0 ? "Awaiting deposit" : "Awaiting payment",
+        _ when CollectRemindedAt is not null => "Payment not collected",
         _ => kind == TaskKind.Booking ? "Pays on the day" : "Pay on delivery",
     };
 }

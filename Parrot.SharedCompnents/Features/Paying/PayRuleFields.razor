@@ -11,7 +11,7 @@
    refunds: the policy is what they tell customers, and every refund request goes to the business. *@
 <div class="pay-fields">
     <SegmentedControl TValue="Upfront?" Label="What customers pay to confirm" Options="Upfronts" Value="@Rule.Upfront"
-                      ValueChanged="value => Change(Rule with { Upfront = value })" Disabled="Disabled" />
+                      ValueChanged="value => Change(Rule with { Upfront = value, AlsoFull = value == Upfront.Deposit && Rule.AlsoFull })" Disabled="Disabled" />
     @if (Rule.Upfront is { } upfront)
     {
         <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="pay-fields__line">@PayWords.UpfrontLine(upfront)</Typography>
@@ -21,6 +21,11 @@
         <div class="pay-fields__rows">
             @if (Rule.Upfront == Upfront.Deposit)
             {
+                @* The business decides what it accepts and the customer picks from that (22 December 2026): with a
+                   deposit, it may also let customers pay the whole price upfront. *@
+                <Checkbox Class="pay-fields__also-full" State="@(Rule.AlsoFull ? CheckboxState.Checked : CheckboxState.Unchecked)" Disabled="Disabled"
+                          StateChanged="state => Change(Rule with { AlsoFull = state == CheckboxState.Checked })"
+                          Label="Customers can pay in full instead" Description="They choose when they book or order." />
                 <Input FloatingLabel="Deposit" Numeric="NumericInputKind.Decimal" maxlength="12" Disabled="Disabled"
                        Value="@_depositText" ValueChanged="EditDeposit" Error="_depositInvalid" HelperText="@DepositHelp" HelperTextStyle="TextStyle.Small12Medium" PrefixIcon="UnitPicker" />
                 @* A made-to-order item has no day (MVP, designer, 17 December 2026): its rest is due before it's sent or
@@ -152,7 +157,7 @@
         int.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days is >= 1 and <= PayWords.MaxDays ? days : null;
 
     private string? DepositHelp => _depositInvalid
-        ? (Rule.DepositIsPercent ? "Enter a percentage from 1 to 100." : "Enter an amount, such as 10,000.")
+        ? (Rule.DepositIsPercent ? "Enter a percentage from 1 to 99. For all of it, choose Pay in full." : "Enter an amount, such as 10,000.")
         : PayWords.DepositOn(Rule, Price) is { } amount ? CurrencyAmount.Format(amount, Currency) : null;
 
     // Only what's showing can stop a save: a bad deposit doesn't matter once Pay in full is chosen. Nothing chosen at
@@ -218,7 +223,7 @@
         // Emptied again: not filled in, as at the start.
         if (string.IsNullOrWhiteSpace(text)) { _depositInvalid = false; _shownDeposit = null; await Change(Rule with { Deposit = null }); return; }
         var value = decimal.TryParse(text.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number : (decimal?)null;
-        _depositInvalid = value is not > 0 || (Rule.DepositIsPercent && value > 100);
+        _depositInvalid = value is not > 0 || (Rule.DepositIsPercent && value >= 100);
         if (!_depositInvalid) { _shownDeposit = value; await Change(Rule with { Deposit = value }); }
         else await Report(Rule);
     }

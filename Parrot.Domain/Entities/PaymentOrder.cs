@@ -32,6 +32,19 @@ public enum PaymentOrderStatus
 }
 
 /// <summary>
+/// Which part of what the customer owes an order asks for. Most orders are Full. A Deposit order charges the
+/// deposits the business's payment rules set on its items (and the whole price of any item that has no deposit);
+/// once it's paid, a Rest order for what's left is made, linked to it by <see cref="PaymentOrder.ParentOrderId"/>.
+/// Each part is an order of its own, so every payment is still one payment for one order's exact amount.
+/// </summary>
+public enum PaymentInstalment
+{
+    Full,
+    Deposit,
+    Rest,
+}
+
+/// <summary>
 /// What an agent asked a customer to pay for: a checkout, priced from the live catalog when the
 /// agent made it and again when the customer presses Pay. The prices are copied in, so a later
 /// price change never rewrites an order once it's being paid.
@@ -140,11 +153,62 @@ public class PaymentOrder
     /// <summary>What the business should look at: a late payment, a short line, a wrong amount.</summary>
     public string? AttentionReason { get; set; }
 
+    /// <summary>Which part of the order this asks for: all of it, a deposit, or the rest after a deposit.</summary>
+    public PaymentInstalment Instalment { get; set; } = PaymentInstalment.Full;
+
+    /// <summary>
+    /// For a deposit or a rest: the whole order's price, in kobo, of which <see cref="TotalMinor"/> is this part.
+    /// Null for an order paid in full.
+    /// </summary>
+    public long? AgreedTotalMinor { get; set; }
+
+    /// <summary>For a rest: the deposit order it follows. Null otherwise.</summary>
+    public Guid? ParentOrderId { get; set; }
+
+    /// <summary>
+    /// For a deposit: how many days before the appointment the rest is due (0 on the day), the most any of its
+    /// services asks. Null when none of them is a service: a made-to-order item's rest is due before it's sent or collected.
+    /// </summary>
+    public int? RestDaysBefore { get; set; }
+
+    /// <summary>The booking the order is for, from create_appointment, when the agent named one.</summary>
+    public Guid? AppointmentId { get; set; }
+
+    /// <summary>When the booked appointment starts, so the rest's due date can be worked out.</summary>
+    public DateTime? AppointmentAt { get; set; }
+
+    /// <summary>For a deposit (and its rest): when the rest is due. Null when it isn't known: no appointment, or a made-to-order item.</summary>
+    public DateTime? RestDueAt { get; set; }
+
+    /// <summary>For a deposit: when the customer was asked for the rest (payment.rest_due). Null until then.</summary>
+    public DateTime? RestRequestedAt { get; set; }
+
+    /// <summary>
+    /// For a checkout with a booking create_appointment made: the latest the checkout stays open for it, counted from when
+    /// the booking first came with the cart (the workspace's booking hold). Changing the cart never moves it. Once the
+    /// order runs out unpaid the booking is cancelled, so the slot goes back. Null when no slot is held for the order.
+    /// </summary>
+    public DateTime? SlotHeldUntil { get; set; }
+
+    /// <summary>When the expiry sweep dealt with the held slot of this order, once it ran out unpaid: cancelled, or found gone.</summary>
+    public DateTime? SlotReleasedAt { get; set; }
+
+    /// <summary>For a deposit: what's left to pay after it, in kobo. 0 for any other order.</summary>
+    public long RemainingMinor => Instalment == PaymentInstalment.Deposit && AgreedTotalMinor is { } agreed ? Math.Max(0, agreed - TotalMinor) : 0;
+
+    /// <summary>When a rest is due, from the appointment and the days before it the business set.</summary>
+    public static DateTime? RestDue(DateTime? appointmentAt, int? daysBefore) =>
+        appointmentAt is { } at && daysBefore is { } days ? at.AddDays(-days) : null;
+
     /// <summary>Whether a payment has been recorded for it. Once it has, no other payment or sweep changes it.</summary>
     public bool IsPaid => PaidAt is not null;
 }
 
-/// <summary>A line of the order. QuotedUnitPriceMinor is what the agent quoted; UnitPriceMinor what's being paid.</summary>
+/// <summary>
+/// A line of the order. QuotedUnitPriceMinor is what the agent quoted; UnitPriceMinor what's being paid.
+/// DepositUnitMinor is set on a deposit order's line that's paid by deposit: what's paid now for each one, from the
+/// business's rule at today's price (QuotedDepositUnitMinor at the quoted one). Null when the line is paid in full.
+/// </summary>
 public sealed record PaymentOrderLine(
     Guid ProductId,
     Guid? VariantId,
@@ -153,8 +217,16 @@ public sealed record PaymentOrderLine(
     int Quantity,
     long UnitPriceMinor,
     long LineTotalMinor,
-    long? QuotedUnitPriceMinor = null)
+    long? QuotedUnitPriceMinor = null,
+    long? DepositUnitMinor = null,
+    long? QuotedDepositUnitMinor = null)
 {
     /// <summary>The agent's quote; for lines saved before quotes were kept, the price itself.</summary>
     public long QuotedUnitMinor => QuotedUnitPriceMinor ?? UnitPriceMinor;
+
+    /// <summary>What's paid now for the line: its deposits, or its whole price.</summary>
+    public long PayNowMinor => DepositUnitMinor is { } deposit ? deposit * Quantity : LineTotalMinor;
+
+    /// <summary>What the agent's quote asked now for the line.</summary>
+    public long QuotedPayNowMinor => (QuotedDepositUnitMinor ?? DepositUnitMinor ?? QuotedUnitMinor) * Quantity;
 }

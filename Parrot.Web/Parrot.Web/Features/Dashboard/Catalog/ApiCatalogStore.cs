@@ -119,6 +119,8 @@ public sealed class ApiCatalogStore(HttpClient http, AuthState auth, ILogger<Api
             Duration = item.Duration ?? string.Empty,
             LeadTime = item.LeadTime ?? (item.Availability?.LeadTimeDays is { } days ? $"{days} {(days == 1 ? "day" : "days")}" : string.Empty),
             IsHidden = item.Hidden,
+            // Its own payment rule; null follows the business's default. Carried back on save, so an edit keeps it.
+            Payment = item.Payment?.ToRule(),
             Ai = item.Ai?.State switch
             {
                 "updating" => AiProgress.Updating,
@@ -254,7 +256,8 @@ public sealed class ApiCatalogStore(HttpClient http, AuthState auth, ILogger<Api
             entry.MadeToOrder && entry.LeadTime.Trim().Length > 0 ? entry.LeadTime.Trim() : null,
             photos,
             !live && entry.EditorDraft is { } draft ? JsonSerializer.SerializeToElement(draft, DraftJson) : null,
-            entry.IsHidden);
+            entry.IsHidden,
+            Parrot.Web.Features.Dashboard.Paying.PayRuleBody.For(entry));
     }
 
     private static string KindOf(CatalogKind kind) => kind switch
@@ -402,7 +405,8 @@ public sealed class ApiCatalogStore(HttpClient http, AuthState auth, ILogger<Api
         List<Photo>? Photos,
         JsonElement? FormDraft,
         bool Hidden,
-        Ai? Ai = null);
+        Ai? Ai = null,
+        Parrot.Web.Features.Dashboard.Paying.PayRuleBody? Payment = null);
 
     private sealed record Ai(string State, DateTime? ReportedAt, string? TextReason, List<AiPhotoBody>? Photos);
 
@@ -430,7 +434,8 @@ public sealed class ApiCatalogStore(HttpClient http, AuthState auth, ILogger<Api
         string? LeadTime,
         List<string> Photos,
         JsonElement? FormDraft,
-        bool Hidden);
+        bool Hidden,
+        Parrot.Web.Features.Dashboard.Paying.PayRuleBody? Payment);
 
     private sealed record PricingInput(string Mode, decimal? Amount, string? Per, List<VariantInput>? Variants, string? Currency = null);
 

@@ -10,6 +10,11 @@ public sealed record CheckoutItem(Guid ProductId, Guid? VariantId, int Quantity)
 /// What the agent asks for. There are no prices in it: they come from the catalog. AgentId is the agent as Omni
 /// names it (agt_…), kept on the order as a note; it isn't looked up, as agents live in Omni.
 /// </summary>
+/// <remarks>
+/// Payment is the customer's choice, "full" or "deposit", when the business offers both; left out, it's whatever the
+/// items allow, and refused when there's a choice to make. AppointmentId names the booking create_appointment made
+/// (AppointmentAt, when it's booked some other way): the rest of a deposit is due a set number of days before it.
+/// </remarks>
 public sealed record CreateCheckoutRequest(
     string? AgentId,
     Guid ConnectionId,
@@ -19,7 +24,10 @@ public sealed record CreateCheckoutRequest(
     string? CustomerName = null,
     string? CustomerEmail = null,
     string? CustomerPhone = null,
-    string? Note = null);
+    string? Note = null,
+    string? Payment = null,
+    Guid? AppointmentId = null,
+    DateTime? AppointmentAt = null);
 
 /// <summary>
 /// One item to add to or take out of a cart. Adding: Quantity is how many more (at least 1). Taking out:
@@ -28,6 +36,7 @@ public sealed record CreateCheckoutRequest(
 public sealed record CartItemChange(Guid ProductId, Guid? VariantId, int? Quantity);
 
 /// <summary>A change to the conversation's cart: some items added, or some taken out. The rest of the cart stays as it is.</summary>
+/// <remarks>Payment, when given, changes how the cart is paid (full or deposit); left out, it's paid as it was.</remarks>
 public sealed record ChangeCartRequest(
     string? AgentId,
     Guid ConnectionId,
@@ -37,7 +46,22 @@ public sealed record ChangeCartRequest(
     string? CustomerName = null,
     string? CustomerEmail = null,
     string? CustomerPhone = null,
-    string? Note = null);
+    string? Note = null,
+    string? Payment = null);
+
+/// <summary>
+/// The part of an order a checkout asks for, when it isn't all of it: a deposit, or the rest after one. Amounts in naira.
+/// PayNow is what this checkout charges; OrderTotal the whole order; PaidBefore what earlier parts paid; Remaining what's
+/// left after this one. RestDue says when the rest is due, in words ("on the day", "by Fri 9 Jan", "before it's sent or collected").
+/// </summary>
+public sealed record CheckoutPart(
+    string Part,
+    decimal PayNow,
+    decimal OrderTotal,
+    decimal PaidBefore,
+    decimal Remaining,
+    DateTime? RestDueAt,
+    string? RestDue);
 
 /// <summary>A line as priced, in the currency's main unit (naira).</summary>
 public sealed record CheckoutLine(
@@ -58,7 +82,9 @@ public sealed record CheckoutResult(
     string Currency,
     IReadOnlyList<CheckoutLine> Lines,
     DateTime? ExpiresAt,
-    [property: JsonPropertyName("for_the_agent")] string Guidance);
+    [property: JsonPropertyName("for_the_agent")] string Guidance,
+    CheckoutPart? Payment = null,
+    DateTime? SlotHeldUntil = null);
 
 /// <summary>One line of a cart as the agent sees it: the ids to pass create_cart again, and today's price.</summary>
 public sealed record CartLine(
@@ -89,7 +115,9 @@ public sealed record CartStatus(
     string? Problem,
     string? CheckoutUrl,
     DateTime? ExpiresAt,
-    [property: JsonPropertyName("for_the_agent")] string Guidance);
+    [property: JsonPropertyName("for_the_agent")] string Guidance,
+    CheckoutPart? Payment = null,
+    DateTime? SlotHeldUntil = null);
 
 /// <summary>Where a checkout is, for the customer's page.</summary>
 public static class CheckoutState
@@ -134,11 +162,13 @@ public sealed record CheckoutLineView(
 public sealed record ChangeCheckoutRequest(IReadOnlyList<CheckoutItem> Items);
 
 /// <summary>
-/// The customer's checkout page. total is what Pay will charge; quoted_total what the agent said.
+/// The customer's checkout page. total is what Pay will charge; quoted_total what the agent said. payment is set when
+/// that's a part of the order (a deposit, or the rest after one), with the whole order's price and what's left.
 /// can_pay is false when an item can't be had, a price changed and the business doesn't allow
 /// that, or the checkout is no longer open; message says why, in words for the customer.
 /// chat_url opens the chat the checkout was sent in (wa.me, ig.me, m.me), so the customer can go back and ask for
-/// something else; null when the channel has no such link.
+/// something else; null when the channel has no such link. slot_held_until is set when the checkout is for a booked slot
+/// that's let go if it isn't paid: the same moment as expires_at, so the page can say the slot is held until then.
 /// </summary>
 public sealed record CheckoutView(
     string State,
@@ -155,7 +185,9 @@ public sealed record CheckoutView(
     string? Message,
     DateTime? ExpiresAt,
     string? PaymentUrl,
-    string? ChatUrl = null);
+    string? ChatUrl = null,
+    CheckoutPart? Payment = null,
+    DateTime? SlotHeldUntil = null);
 
 /// <summary>Pressing Pay: the total the customer was shown, so a price that changed since isn't charged unseen.</summary>
 public sealed record PayCheckoutRequest(decimal ExpectedTotal);

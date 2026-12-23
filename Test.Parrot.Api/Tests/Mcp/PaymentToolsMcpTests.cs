@@ -109,7 +109,7 @@ public sealed class PaymentToolsMcpTests : IAsyncLifetime
         Assert.Contains("never prices", tool.Description);
         JsonElement properties = tool.JsonSchema.GetProperty("properties");
         Assert.Equal(
-            ["agent_id", "connection_id", "customer_email", "customer_name", "customer_phone", "idempotency_key", "items", "note", "sender"],
+            ["agent_id", "appointment_id", "appointment_unix", "connection_id", "customer_email", "customer_name", "customer_phone", "idempotency_key", "items", "note", "payment", "sender"],
             properties.EnumerateObject().Select(p => p.Name).Order());
         JsonElement item = properties.GetProperty("items").GetProperty("items").GetProperty("properties");
         Assert.Equal(["product_id", "quantity", "variant_id"], item.EnumerateObject().Select(p => p.Name).Order());

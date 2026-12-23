@@ -12,12 +12,16 @@ public sealed record PaymentSettingsResponse(
     PriceChangeRule PriceChangeRule,
     bool IsDefault,
     DateTime? UpdatedAt,
-    PaymentSettingsLimits Limits);
+    PaymentSettingsLimits Limits,
+    int BookingHoldMinutes);
 
 /// <summary>The ranges the dashboard may offer.</summary>
-public sealed record PaymentSettingsLimits(int MinCheckoutMinutes, int MaxCheckoutMinutes, int MinPaymentMinutes, int MaxPaymentMinutes);
+public sealed record PaymentSettingsLimits(int MinCheckoutMinutes, int MaxCheckoutMinutes, int MinPaymentMinutes, int MaxPaymentMinutes,
+    int MinBookingHoldMinutes, int MaxBookingHoldMinutes);
 
-public sealed record UpdatePaymentSettingsRequest(int CheckoutMinutes, CheckoutHoldMode HoldMode, int PaymentMinutes, PriceChangeRule PriceChangeRule);
+/// <remarks>BookingHoldMinutes: left out, the slot is held as long as the checkout (up to the most a hold may be).</remarks>
+public sealed record UpdatePaymentSettingsRequest(int CheckoutMinutes, CheckoutHoldMode HoldMode, int PaymentMinutes, PriceChangeRule PriceChangeRule,
+    int? BookingHoldMinutes = null);
 
 public interface IWorkspacePaymentSettingsRepository
 {
@@ -44,14 +48,24 @@ public sealed class WorkspacePaymentSettingsService(IWorkspacePaymentSettingsRep
     /// <summary>Two hours: the payment link and the stock held for it shouldn't outlast a customer actually paying.</summary>
     public const int MaxPaymentMinutes = 120;
 
-    public static readonly PaymentSettingsLimits Limits = new(MinCheckoutMinutes, MaxCheckoutMinutes, MinPaymentMinutes, MaxPaymentMinutes);
+    public const int MinBookingHoldMinutes = 5;
+
+    /// <summary>Two hours: a slot kept for someone who hasn't paid is a slot nobody else can book.</summary>
+    public const int MaxBookingHoldMinutes = 120;
+
+    public static readonly PaymentSettingsLimits Limits = new(MinCheckoutMinutes, MaxCheckoutMinutes, MinPaymentMinutes, MaxPaymentMinutes,
+        MinBookingHoldMinutes, MaxBookingHoldMinutes);
+
+    /// <summary>How long a booked slot is kept for a checkout: the workspace's hold, or as long as the checkout up to the most a hold may be.</summary>
+    public static int BookingHold(WorkspacePaymentSettings settings) =>
+        Math.Min(settings.BookingHoldMinutes ?? MaxBookingHoldMinutes, settings.CheckoutMinutes);
 
     public async Task<PaymentSettingsResponse> GetAsync(string workspaceId, CancellationToken ct)
     {
         WorkspacePaymentSettings? saved = await settings.GetAsync(workspaceId, ct);
         WorkspacePaymentSettings effective = saved ?? Defaults(workspaceId);
         return new PaymentSettingsResponse(effective.CheckoutMinutes, effective.HoldMode, effective.PaymentMinutes, effective.PriceChangeRule,
-            saved is null, saved?.UpdatedAt, Limits);
+            saved is null, saved?.UpdatedAt, Limits, BookingHold(effective));
     }
 
     public async Task<PaymentSettingsResponse> UpdateAsync(string workspaceId, string? userId, UpdatePaymentSettingsRequest request, CancellationToken ct)
@@ -65,6 +79,18 @@ public sealed class WorkspacePaymentSettingsService(IWorkspacePaymentSettingsRep
         if (request.PaymentMinutes is < MinPaymentMinutes or > MaxPaymentMinutes)
         {
             errors.Add($"paymentMinutes must be {MinPaymentMinutes} to {MaxPaymentMinutes}.");
+        }
+
+        if (request.BookingHoldMinutes is { } hold)
+        {
+            if (hold is < MinBookingHoldMinutes or > MaxBookingHoldMinutes)
+            {
+                errors.Add($"bookingHoldMinutes must be {MinBookingHoldMinutes} to {MaxBookingHoldMinutes}.");
+            }
+            else if (hold > request.CheckoutMinutes)
+            {
+                errors.Add("bookingHoldMinutes can't be longer than checkoutMinutes: the checkout closes when the slot is let go.");
+            }
         }
 
         if (!Enum.IsDefined(request.HoldMode))
@@ -89,11 +115,13 @@ public sealed class WorkspacePaymentSettingsService(IWorkspacePaymentSettingsRep
             HoldMode = request.HoldMode,
             PaymentMinutes = request.PaymentMinutes,
             PriceChangeRule = request.PriceChangeRule,
+            BookingHoldMinutes = request.BookingHoldMinutes,
             UpdatedAt = clock.GetUtcNow().UtcDateTime,
             UpdatedBy = userId,
         };
         await settings.SaveAsync(row, ct);
-        return new PaymentSettingsResponse(row.CheckoutMinutes, row.HoldMode, row.PaymentMinutes, row.PriceChangeRule, false, row.UpdatedAt, Limits);
+        return new PaymentSettingsResponse(row.CheckoutMinutes, row.HoldMode, row.PaymentMinutes, row.PriceChangeRule, false, row.UpdatedAt, Limits,
+            BookingHold(row));
     }
 
     /// <summary>What applies to the workspace now: its own settings, or the defaults.</summary>

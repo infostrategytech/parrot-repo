@@ -107,7 +107,13 @@ public sealed class AiToolService : IAiToolService
         List<Domain.Entities.Product> products = await _db.Products.AsNoTracking().Where(p => ids.Contains(p.Id) && !p.Hidden).ToListAsync(ct);
         List<Guid> found = products.Select(p => p.Id).ToList();
         List<Guid> catalogIds = products.Select(p => p.CatalogId).Distinct().ToList();
-        Dictionary<Guid, string> currencies = await _db.Catalogs.AsNoTracking().Where(c => catalogIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.DefaultCurrency, ct);
+        var catalogs = await _db.Catalogs.AsNoTracking().Where(c => catalogIds.Contains(c.Id))
+            .Select(c => new { c.Id, c.DefaultCurrency, c.PaymentRule }).ToDictionaryAsync(c => c.Id, ct);
+        Dictionary<Guid, string> currencies = catalogs.ToDictionary(c => c.Key, c => c.Value.DefaultCurrency);
+        Dictionary<Guid, PaymentRule?> defaultRules = catalogs.ToDictionary(c => c.Key, c => PaymentRule.FromJson(c.Value.PaymentRule));
+        List<Guid> typeIds = products.Select(p => p.ProductTypeId).Distinct().ToList();
+        HashSet<Guid> serviceTypes = (await _db.ProductTypes.AsNoTracking()
+            .Where(t => typeIds.Contains(t.Id) && t.Kind == ProductTypeKind.Service).Select(t => t.Id).ToListAsync(ct)).ToHashSet();
         List<Domain.Entities.ProductVariant> variants = await _db.ProductVariants.AsNoTracking()
             .Where(v => found.Contains(v.ProductId)).OrderBy(v => v.SortOrder).ThenBy(v => v.Sku).ToListAsync(ct);
         List<Guid> variantIds = variants.Select(v => v.Id).ToList();
@@ -135,6 +141,11 @@ public sealed class AiToolService : IAiToolService
             bool productAvailable = IsAvailable(own);
             Domain.Entities.Availability? stock = own.Where(a => a.Status == AvailabilityStatus.Active).OrderBy(a => a.Region == "*" ? 0 : 1).FirstOrDefault();
             Domain.Entities.Offer? productOffer = offers.FirstOrDefault(o => o.ProductId == product.Id && o.VariantId == null);
+            bool isService = serviceTypes.Contains(product.ProductTypeId);
+            (PaymentRule rule, _) = PaymentTerms.Effective(
+                PaymentTerms.AppliesTo(isService, stock?.Mode == AvailabilityMode.MadeToOrder),
+                PaymentRule.FromJson(product.PaymentRule),
+                defaultRules.GetValueOrDefault(product.CatalogId));
 
             List<AiVariantPrice> options = new List<AiVariantPrice>();
             foreach (Domain.Entities.ProductVariant variant in variants.Where(v => v.ProductId == product.Id))
@@ -150,7 +161,8 @@ public sealed class AiToolService : IAiToolService
                     was,
                     optionAvailable,
                     optionAvailable ? variantRows.FirstOrDefault(a => a.Status == AvailabilityStatus.Active)?.StockQty : 0,
-                    InRange(price, request.MinPrice, request.MaxPrice)));
+                    InRange(price, request.MinPrice, request.MaxPrice),
+                    PaymentTerms.DepositOn(rule, price)));
             }
 
             decimal? itemPrice;
@@ -199,7 +211,8 @@ public sealed class AiToolService : IAiToolService
                 stock?.LeadTimeDays,
                 inRange,
                 options,
-                photos.GetValueOrDefault(product.Id) ?? []));
+                photos.GetValueOrDefault(product.Id) ?? [],
+                Terms(rule, itemPrice, isService, currency)));
         }
 
         List<AiItemPrice> inside = items
@@ -216,6 +229,33 @@ public sealed class AiToolService : IAiToolService
             .ToList();
         Guid[] notOnSale = ids.Where(id => !found.Contains(id)).ToArray();
         return Wrap("get_prices", new AiPricesResult(inside, closest, notOnSale));
+    }
+
+    /// <summary>
+    /// The payment terms at a price (the item's lowest, as get_prices quotes it), one entry per way the business accepts.
+    /// A percentage deposit on a price the business quotes has no amount yet: its pay_now and rest are then null, and
+    /// deposit_percent says what it will be.
+    /// </summary>
+    private static AiPaymentTerms Terms(PaymentRule rule, decimal? price, bool isService, string currency)
+    {
+        AiPaymentOption Option(PaymentUpfront option)
+        {
+            decimal? payNow = PaymentTerms.PayNow(rule, option, price);
+            decimal? rest = price is { } p && payNow is { } now ? p - now : null;
+            return option switch
+            {
+                PaymentUpfront.Deposit => new AiPaymentOption(option, payNow, rule.DepositIsPercent ? rule.Deposit : null, rest,
+                    PaymentTerms.RestDue(rule, isService), isService ? rule.RestDaysBefore : null),
+                PaymentUpfront.Later => new AiPaymentOption(option, payNow, null, rest, "on the day", null),
+                _ => new AiPaymentOption(option, payNow, null, rest, null, null),
+            };
+        }
+
+        return new AiPaymentTerms(
+            [.. rule.Options.Select(Option)],
+            rule.FreeCancelHours,
+            PaymentTerms.Cancellation(rule),
+            PaymentTerms.Summary(rule, isService, currency));
     }
 
     /// <summary>How far a price is outside the range: 0 inside it.</summary>

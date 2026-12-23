@@ -36,6 +36,10 @@ public sealed class CatalogEntity : ITenantScoped, ITimestamped, ISoftDeletable
 
     public string DefaultCurrency { get; set; } = "USD";
 
+    // The business's default payment rule (a PaymentRule as a JSON object) for services and made-to-order items without
+    // their own. Null until the business sets it. Kept on the catalog, next to its currency, so the AI tools can read it.
+    public string? PaymentRule { get; set; }
+
     public CatalogStatus Status { get; set; } = CatalogStatus.Active;
 
     public DateTime CreatedAt { get; set; }

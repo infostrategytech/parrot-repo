@@ -46,6 +46,13 @@ public class WorkspacePaymentSettings
 
     public PriceChangeRule PriceChangeRule { get; set; }
 
+    /// <summary>
+    /// How long a slot booked for a checkout is kept for the customer, from when the checkout is sent: a checkout with a
+    /// booking closes then, and the booking is cancelled if it wasn't paid. Never longer than the checkout. Null: as long as
+    /// the checkout, up to the most a hold may be.
+    /// </summary>
+    public int? BookingHoldMinutes { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>The user who last saved them.</summary>

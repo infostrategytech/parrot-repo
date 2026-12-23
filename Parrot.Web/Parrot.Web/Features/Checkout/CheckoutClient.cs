@@ -28,10 +28,17 @@ public sealed record CheckoutChange(CheckoutView Checkout, string? Message = nul
 /// when the checkout has a booking and closes because its slot is released then, not because its link runs out (the
 /// same moment as ExpiresAt), so the page can say why (designer, 20 December 2026; see checkout-backend-requests).
 /// </summary>
+/// Payment is set when Total is a part of the order (payment rules): a deposit, with what's left and when it's due, or
+/// the rest after one, with the deposit already paid.
 public sealed record CheckoutView(string State, string Business, string? LogoUrl, string? CustomerName, string Currency,
     IReadOnlyList<CheckoutLine> Lines, decimal QuotedTotal, decimal Total, bool PriceChanged, string PriceChangeRule,
     bool CanPay, string? Message, DateTime? ExpiresAt, string? PaymentUrl, string? ChatUrl = null,
-    DateTime? PaidAt = null, string? Reference = null, DateTime? SlotHeldUntil = null);
+    DateTime? PaidAt = null, string? Reference = null, DateTime? SlotHeldUntil = null, CheckoutPart? Payment = null);
+
+/// <summary>The part of the order a checkout takes, from the API: "deposit" or "rest", with the whole order's total, what
+/// earlier parts paid, what's left after this one and when the rest is due, in words.</summary>
+public sealed record CheckoutPart(string Part, decimal PayNow, decimal OrderTotal, decimal PaidBefore, decimal Remaining,
+    DateTime? RestDueAt, string? RestDue);
 
 /// <summary>
 /// What pressing Pay led to: a payment page to go to (PaymentUrl), or the checkout as it is now (Checkout) with why

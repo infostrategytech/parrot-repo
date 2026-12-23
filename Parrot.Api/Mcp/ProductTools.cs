@@ -31,7 +31,13 @@ public sealed class ProductTools(ICatalogToolsClient catalog, IHttpContextAccess
         + "the others, nearest to the range first; when items is empty, offer from closest. "
         + "quantity_left is how many are left (null when the business doesn't count them; 0 when sold out). "
         + "price_on_request means the business quotes it; say so and never guess. Never offer products listed in not_on_sale. "
-        + "images are each product's catalogue photos (at most 3, best first; empty when it has none), each with a url and alt_text: use these to show the customer a product, never a link you made up.")]
+        + "images are each product's catalogue photos (at most 3, best first; empty when it has none), each with a url and alt_text: use these to show the customer a product, never a link you made up. "
+        + "payment is how the customer may pay for each product, as the business set it: options lists the ways it accepts (full, deposit, "
+        + "or later: paid on the day), each with pay_now (what checkout takes to confirm), rest and rest_due (what is left and when). "
+        + "When more than one way is accepted, ask the customer which they want, never choose for them, and pass their choice to create_cart as payment. "
+        + "A product's options each give their own deposit. Something paid later, on the day, isn't put in a cart. "
+        + "cancellation is the cancellation policy in words. Tell the customer these terms before sending a checkout link. "
+        + "Refunds are the business's to give: never promise one, pass refund requests on.")]
     public async Task<JsonElement> GetPrices(
         [Description("Product ids, from your search: an array of 1 to 20.")] Guid[] ids,
         [Description("Lowest price wanted, in the business's currency (naira unless the result says otherwise). Leave out when there's no lower limit.")] decimal? min_price = null,

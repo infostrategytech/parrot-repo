@@ -54,6 +54,33 @@ public sealed class WorkTaskRepositoryPostgresTests : IAsyncLifetime
     };
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task UncollectedBookings_AreThePayOnTheDayOnesPastTheirTime_NotYetReminded()
+    {
+        EfWorkTaskRepository repository = Repository();
+        DateTime now = DateTime.UtcNow;
+        WorkTask Booking(string title, DateTime due, WorkTaskPayment? payment, string workspace = "ws-1", WorkTaskKind kind = WorkTaskKind.Booking)
+        {
+            WorkTask task = NewTask(workspace, title);
+            (task.Kind, task.DueAt, task.DueHasTime, task.Payment) = (kind, due, true, payment);
+            return task;
+        }
+
+        WorkTaskPayment owed = new(WorkTaskPaymentState.PayOnDelivery, 20_000m, "NGN", null, null, null, null);
+        WorkTask past = Booking("Past", now.AddHours(-5), owed);
+        WorkTask elsewhere = Booking("Elsewhere", now.AddHours(-4), owed, workspace: "ws-2");
+        WorkTask reminded = Booking("Reminded", now.AddHours(-6), owed with { CollectRemindedAt = now.AddHours(-1) });
+        WorkTask collected = Booking("Collected", now.AddHours(-6), owed with { State = WorkTaskPaymentState.Collected });
+        WorkTask future = Booking("Future", now.AddHours(1), owed);
+        WorkTask order = Booking("Order", now.AddHours(-6), owed, kind: WorkTaskKind.Order);
+        foreach (WorkTask task in new[] { past, elsewhere, reminded, collected, future, order })
+            await repository.AddAsync(task, default);
+
+        List<(string WorkspaceId, int Number)> found = await repository.ListUncollectedAsync(now.AddHours(-2), 10, default);
+
+        Assert.Equal([("ws-1", past.Number), ("ws-2", elsewhere.Number)], found);
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
     public async Task TasksAddedAtOnce_AreNumberedOneUp_PerWorkspace()
     {
         EfWorkTaskRepository repository = Repository();

@@ -13,7 +13,8 @@ namespace Parrot.Application.Tools;
 public sealed class SchedulingService(
     IEnumerable<ISchedulingProvider> providers,
     IAgentSchedulingProvider agentTool,
-    ICalendarEventRepository events)
+    ICalendarEventRepository events,
+    Payments.IPaymentOrderRepository? orders = null)
 {
     public const string NoSchedulingTool = "No scheduling tool is connected. The owner can connect one on the Tools page.";
     public const string NotLinkBased = "Booking options and links are only available when booking_type is \"link\" or booking_options_required is true. Use check_availability and create_appointment.";
@@ -47,16 +48,35 @@ public sealed class SchedulingService(
     public async Task<SchedulingAvailability> CheckAvailabilityAsync(string workspaceId, string? agentId, AvailabilityRequest request, CancellationToken ct) =>
         await (await DirectAsync(workspaceId, agentId, CheckNotDirect, ct)).CheckAvailabilityAsync(workspaceId, request, ct);
 
+    /// <param name="productId">The catalog service it's a booking for, when the agent named one: the booking keeps it, so a cart for it can be checked against it.</param>
     public async Task<CalendarEventResponse> BookAsync(
-        string workspaceId, string? agentId, string authorName, Guid channelConnectionId, string? sender, BookAppointmentRequest request, CancellationToken ct) =>
-        await (await DirectAsync(workspaceId, agentId, BookNotDirect, ct)).BookAsync(workspaceId, authorName, channelConnectionId, sender, request, ct);
+        string workspaceId, string? agentId, string authorName, Guid channelConnectionId, string? sender, BookAppointmentRequest request, CancellationToken ct,
+        Guid? productId = null)
+    {
+        CalendarEventResponse booked = await (await DirectAsync(workspaceId, agentId, BookNotDirect, ct)).BookAsync(workspaceId, authorName, channelConnectionId, sender, request, ct);
+        if (productId is { } service && service != Guid.Empty)
+        {
+            await events.TrySetProductAsync(workspaceId, booked.Id, service, CancellationToken.None);
+        }
+
+        return booked;
+    }
 
     public async Task CancelAsync(string workspaceId, string authorName, Guid eventId, CancellationToken ct) =>
         await (await BookedWithAsync(workspaceId, eventId, ct)).CancelAsync(workspaceId, authorName, eventId, ct);
 
+    /// <summary>Moves a booking; any order made for it gets the new time, so the rest of a deposit falls due from it.</summary>
     public async Task<CalendarEventResponse> RescheduleAsync(
-        string workspaceId, string authorName, Guid eventId, DateTime newStartUtc, int durationMinutes, CancellationToken ct) =>
-        await (await BookedWithAsync(workspaceId, eventId, ct)).RescheduleAsync(workspaceId, authorName, eventId, newStartUtc, durationMinutes, ct);
+        string workspaceId, string authorName, Guid eventId, DateTime newStartUtc, int durationMinutes, CancellationToken ct)
+    {
+        CalendarEventResponse moved = await (await BookedWithAsync(workspaceId, eventId, ct)).RescheduleAsync(workspaceId, authorName, eventId, newStartUtc, durationMinutes, ct);
+        if (orders is not null)
+        {
+            await orders.MoveAppointmentAsync(workspaceId, eventId, moved.StartsAt, CancellationToken.None);
+        }
+
+        return moved;
+    }
 
     private async Task<ISchedulingProvider?> FindAsync(string workspaceId, string? agentId, CancellationToken ct) =>
         await agentTool.GetAsync(workspaceId, agentId, ct) is { } toolId ? providers.FirstOrDefault(provider => provider.ToolId == toolId) : null;

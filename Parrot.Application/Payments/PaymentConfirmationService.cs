@@ -77,6 +77,9 @@ public sealed record PaymentConfirmation(bool Paid, string Message);
 public interface IPaymentNotifier
 {
     Task PaidAsync(PaymentOrder order, CancellationToken ct);
+
+    /// <summary>The customer was asked for the rest of a deposit (payment.rest_due went out).</summary>
+    Task RestRequestedAsync(PaymentOrder deposit, DateTime at, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -95,7 +98,8 @@ public sealed partial class PaymentConfirmationService(
     TimeProvider clock,
     ILogger<PaymentConfirmationService> logger,
     IPaymentConversationLookup? conversations = null,
-    OrderActivity? activity = null)
+    OrderActivity? activity = null,
+    IBookingSlots? slots = null)
 {
     public const string PaymentSuccess = "payment.success";
 
@@ -354,11 +358,32 @@ public sealed partial class PaymentConfirmationService(
             order.ProviderTransactionId = transactionId;
             order.UpdatedAt = Now;
 
+            string? late = before switch
+            {
+                PaymentOrderStatus.Pending => null,
+                PaymentOrderStatus.Expired when order.SlotReleasedAt is not null =>
+                    "Paid after the checkout ran out, and its booked slot had been let go: book the customer again, or refund them.",
+                PaymentOrderStatus.Expired => "Paid after the link's time ran out.",
+                PaymentOrderStatus.Cancelled => "Paid on an older link that a newer one had replaced.",
+                _ => $"Paid while the order was {before}.",
+            };
+
             if (paid != order.TotalMinor)
             {
                 // Paid, but not what was asked: the business decides. The stock stays as it is.
                 order.Status = PaymentOrderStatus.NeedsAttention;
-                order.AttentionReason = $"The customer paid {Naira(paid)}, but the order is {Naira(order.TotalMinor)}.";
+                order.AttentionReason = order.Instalment switch
+                {
+                    PaymentInstalment.Deposit => $"The customer paid {Naira(paid)}, but the deposit is {Naira(order.TotalMinor)}.",
+                    PaymentInstalment.Rest => $"The customer paid {Naira(paid)}, but the rest is {Naira(order.TotalMinor)}.",
+                    _ => $"The customer paid {Naira(paid)}, but the order is {Naira(order.TotalMinor)}.",
+                };
+            }
+            else if (order.Instalment == PaymentInstalment.Rest)
+            {
+                // The deposit settled the stock; the rest only pays what's left.
+                order.Status = PaymentOrderStatus.Paid;
+                order.AttentionReason = late;
             }
             else
             {
@@ -389,14 +414,6 @@ public sealed partial class PaymentConfirmationService(
                     return WebhookOutcome.TryAgain;
                 }
 
-                string? late = before switch
-                {
-                    PaymentOrderStatus.Pending => null,
-                    PaymentOrderStatus.Expired => "Paid after the link's time ran out.",
-                    PaymentOrderStatus.Cancelled => "Paid on an older link that a newer one had replaced.",
-                    _ => $"Paid while the order was {before}.",
-                };
-
                 if (notHeld is not null)
                 {
                     order.Status = PaymentOrderStatus.PaidOutOfStock;
@@ -425,8 +442,13 @@ public sealed partial class PaymentConfirmationService(
                 lookedUp = true;
             }
 
-            PaymentEventMessage paymentEvent = PaymentEvents.ConfirmedMessage(order, via, conversation, Now, InboundMessagePublisher.CurrentCorrelationId());
-            if (await orders.TryRecordPaymentAsync(order, before, credit, PaymentEvents.ToOutbox(paymentEvent, Now), ct))
+            // A deposit paid as asked gets its rest straight away, so the customer can be sent its link while the chat is open.
+            PaymentOrder? rest = order is { Instalment: PaymentInstalment.Deposit, Status: PaymentOrderStatus.Paid, RemainingMinor: > 0 }
+                ? Instalments.RestFor(order, Now)
+                : null;
+            PaymentEventMessage paymentEvent = PaymentEvents.ConfirmedMessage(order, via, conversation, Now, InboundMessagePublisher.CurrentCorrelationId(),
+                rest is not null && links.IsConfigured ? links.For(rest) : null);
+            if (await orders.TryRecordPaymentAsync(order, before, credit, PaymentEvents.ToOutbox(paymentEvent, Now), ct, rest))
             {
                 logger.LogInformation("Payment recorded. Workspace={Workspace} Order={Order} Status={Status} PaidMinor={Paid} Transaction={Transaction} WalletBalanceMinor={Balance} Via={Via} EventId={EventId}",
                     order.WorkspaceId, order.Id, order.Status, paid, order.ProviderTransactionId, credit.BalanceAfterMinor, via, paymentEvent.EventId);
@@ -444,6 +466,55 @@ public sealed partial class PaymentConfirmationService(
         return WebhookOutcome.TryAgain;
     }
 
+
+    /// <summary>How long before a rest is due the customer is asked for it: a rest due on the day is asked for the day before.</summary>
+    public static readonly TimeSpan RestAskedBefore = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// Asks for the rest of every paid deposit falling due within <see cref="RestAskedBefore"/>: payment.rest_due goes to
+    /// the agent with the rest's checkout link (a new one when the last ran out unpaid), and the deposit's task says it was
+    /// asked for. Once per deposit; a rest paid early is only marked. Nothing is cancelled when a rest isn't paid.
+    /// </summary>
+    public async Task<int> RequestRestsDueAsync(CancellationToken ct)
+    {
+        IReadOnlyList<PaymentOrder> due = await orders.ListRestsDueAsync(Now + RestAskedBefore, 50, ct);
+        int asked = 0;
+        foreach (PaymentOrder deposit in due)
+        {
+            PaymentOrder? rest = await orders.FindRestAsync(deposit.WorkspaceId, deposit.Id, ct);
+            if (rest?.IsPaid == true)
+            {
+                await orders.TryMarkRestRequestedAsync(deposit, Now, null, null, ct);
+                continue;
+            }
+
+            // The rest's link is still open (or being paid): send that one. Otherwise a new one for the same amount.
+            bool open = rest is { Status: PaymentOrderStatus.AwaitingCheckout or PaymentOrderStatus.Pending or PaymentOrderStatus.Creating } && rest.ExpiresAt > Now;
+            PaymentOrder? made = open ? null : Instalments.RestFor(deposit, Now, attempt: rest is null ? 0 : (int)(Now - DateTime.UnixEpoch).TotalMinutes);
+            PaymentOrder asking = made ?? rest!;
+            PaymentConversation? conversation = await FindConversationAsync(deposit, ct);
+            PaymentRestDueMessage message = PaymentEvents.RestDueMessage(deposit, asking, links.IsConfigured ? links.For(asking) : null, conversation, Now,
+                InboundMessagePublisher.CurrentCorrelationId());
+            if (!await orders.TryMarkRestRequestedAsync(deposit, Now, PaymentEvents.ToOutbox(message, Now), made, ct))
+            {
+                continue;
+            }
+
+            asked++;
+            logger.LogInformation("Rest asked for. Workspace={Workspace} Deposit={Deposit} Rest={Rest} RestMinor={Minor} DueAt={Due} NewLink={New} EventId={EventId}",
+                deposit.WorkspaceId, deposit.Id, asking.Id, asking.TotalMinor, deposit.RestDueAt, made is not null, message.EventId);
+            try
+            {
+                await notifier.RestRequestedAsync(deposit, Now, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "The deposit's task wasn't marked as rest requested. Deposit={Deposit}", deposit.Id);
+            }
+        }
+
+        return asked;
+    }
 
     /// <summary>Marks open orders (checkout or payment) whose time is up as expired and lets their stock go; fails orders stuck half made.</summary>
     public async Task<int> ExpireDueAsync(CancellationToken ct)
@@ -491,6 +562,60 @@ public sealed partial class PaymentConfirmationService(
         }
 
         return expired;
+    }
+
+    /// <summary>
+    /// Lets go of the slots held for checkouts that ran out unpaid: each booking is cancelled, so the time is free again,
+    /// and payment.slot_released tells the agent. A booking another order still wants (paid, or open) is kept. Once per
+    /// order; a booking that can't be cancelled is left for the business, with a line in the activity log.
+    /// </summary>
+    public async Task<int> ReleaseSlotsAsync(CancellationToken ct)
+    {
+        if (slots is null)
+        {
+            return 0;
+        }
+
+        IReadOnlyList<PaymentOrder> due = await orders.ListSlotsToReleaseAsync(50, ct);
+        int released = 0;
+        foreach (PaymentOrder order in due)
+        {
+            Guid booking = order.AppointmentId!.Value;
+            if (await orders.IsAppointmentWantedAsync(order.WorkspaceId, booking, order.Id, Now, ct))
+            {
+                await orders.PassSlotOnAsync(order, ct);
+                continue;
+            }
+
+            // Marked first, so a payment arriving now finds the slot gone and says so, and no other sweep cancels it too.
+            if (!await orders.TryMarkSlotReleasedAsync(order, Now, ct))
+            {
+                continue;
+            }
+
+            SlotRelease release = await slots.ReleaseAsync(order.WorkspaceId, booking, CancellationToken.None);
+            if (release.Outcome == SlotReleaseOutcome.AlreadyGone)
+            {
+                continue;
+            }
+
+            bool cancelled = release.Outcome == SlotReleaseOutcome.Released;
+            PaymentSlotReleasedMessage message = PaymentEvents.SlotReleasedMessage(order, cancelled, await FindConversationAsync(order, ct), Now,
+                InboundMessagePublisher.CurrentCorrelationId());
+            await orders.QueueEventAsync(PaymentEvents.ToOutbox(message, Now), CancellationToken.None);
+            if (activity is not null)
+            {
+                await (cancelled
+                    ? activity.SlotReleasedAsync(order, order.AppointmentAt is { } at ? $"{at:ddd d MMM, HH:mm} UTC" : null, CancellationToken.None)
+                    : activity.SlotNotReleasedAsync(order, release.Problem ?? "The calendar refused.", CancellationToken.None));
+            }
+
+            released += cancelled ? 1 : 0;
+            logger.LogInformation("Held slot let go. Workspace={Workspace} Order={Order} Event={Booking} Cancelled={Cancelled} Problem={Problem} EventId={EventId}",
+                order.WorkspaceId, order.Id, booking, cancelled, release.Problem, message.EventId);
+        }
+
+        return released;
     }
 
     public Task<PaymentStatusResult> GetStatusAsync(string workspaceId, Guid orderId, CancellationToken ct) =>

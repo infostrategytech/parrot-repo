@@ -86,6 +86,55 @@ public sealed class TaskService(
         return found.Count > 0 ? CustomerTasks.View(found, Now) : CustomerTasks.NoTaskForOrder(Now);
     }
 
+    /// <summary>
+    /// The checkout changed a deposit's payment: the rest was asked for, or paid. The task the deposit raised (found by
+    /// its order) gets <paramref name="change"/> and a history entry with <paramref name="what"/>. False when there's no such task.
+    /// </summary>
+    public async Task<bool> ChangeDepositAsync(string workspaceId, Guid connectionId, string sender, Guid depositOrderId, string what,
+        Func<WorkTaskPayment, WorkTaskPayment> change, CancellationToken ct)
+    {
+        List<WorkTask> theirs = await tasks.ListForCustomerAsync(workspaceId, connectionId, sender, DateTime.MinValue, CustomerTasks.ByOrderSearched, ct);
+        if (theirs.FirstOrDefault(t => t.Payment?.OrderId == depositOrderId) is not { } found)
+        {
+            return false;
+        }
+
+        WorkTask? changed = await tasks.ChangeAsync(workspaceId, found.Number, task =>
+        {
+            if (task.Payment is not { } payment) return null;
+            task.Payment = change(payment);
+            task.LastActivityAt = Now;
+            return new WorkTaskEvent { Action = WorkTaskActions.Payment, Who = "Checkout", At = Now, Value = what };
+        }, ct);
+        return changed is not null;
+    }
+
+    /// <summary>How long after a pay-on-the-day booking's time the team is reminded to mark it paid: the appointment's had time to end.</summary>
+    public static readonly TimeSpan CollectReminderAfter = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// Bookings paid on the day whose appointment has passed and that nobody has marked paid: each gets a reminder, once.
+    /// The task's payment says so (the screens read "Payment not collected") and its history records it. The wallet
+    /// isn't touched; marking it Collected answers it.
+    /// </summary>
+    public async Task<int> RemindUncollectedAsync(CancellationToken ct)
+    {
+        int reminded = 0;
+        foreach ((string workspaceId, int number) in await tasks.ListUncollectedAsync(Now - CollectReminderAfter, 100, ct))
+        {
+            WorkTask? changed = await tasks.ChangeAsync(workspaceId, number, task =>
+            {
+                if (task.Payment is not { State: WorkTaskPaymentState.PayOnDelivery, CollectRemindedAt: null } payment) return null;
+                task.Payment = payment with { CollectRemindedAt = Now };
+                task.LastActivityAt = Now;
+                reminded++;
+                return new WorkTaskEvent { Action = WorkTaskActions.Payment, Who = "Reminder", At = Now, Value = WorkTaskActions.CollectReminder };
+            }, ct);
+        }
+
+        return reminded;
+    }
+
     /// <summary>One task, if the person's channels reach it; null otherwise, as for one that doesn't exist.</summary>
     public async Task<TaskResponse?> FindAsync(string workspaceId, IReadOnlySet<Guid>? reach, int number, CancellationToken ct) =>
         await tasks.FindAsync(workspaceId, number, ct) is { } task && Reaches(task, reach) ? ToResponse(task) : null;
@@ -325,7 +374,8 @@ public sealed class TaskService(
         return await ChangeAsync(workspaceId, reach, number, task =>
         {
             if (task.Payment is { FromWallet: true }) throw new ValidationException("This was paid through the wallet, so it can't be changed here.");
-            if (task.Kind != WorkTaskKind.Order) throw new ValidationException("Only an order can be paid on delivery.");
+            // A booking paid on the day is the same thing in a booking's words (payment rules: pay later).
+            if (task.Kind is not (WorkTaskKind.Order or WorkTaskKind.Booking)) throw new ValidationException("Only an order can be paid on delivery, or a booking on the day.");
             if (task.Payment?.State == wanted) return null;
 
             task.Payment = wanted switch
@@ -604,7 +654,7 @@ public sealed class TaskService(
         t.LastActivityAt,
         stage.Code,
         stage.Label,
-        t.Payment is { } p ? new TaskPaymentResponse(p.State.ToString(), p.Amount, p.Currency, p.PaidAt, p.Reference, p.TransactionId, p.OrderId, p.Problem, p.CollectedBy) : null,
+        t.Payment is { } p ? new TaskPaymentResponse(p.State.ToString(), p.Amount, p.Currency, p.PaidAt, p.Reference, p.TransactionId, p.OrderId, p.Problem, p.CollectedBy, p.Rest, p.RestDueAt, p.RestRequestedAt, p.CollectRemindedAt) : null,
         t.ValidUntil);
     }
 }

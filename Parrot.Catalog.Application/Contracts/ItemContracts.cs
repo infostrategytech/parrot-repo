@@ -61,7 +61,8 @@ public sealed record ItemAvailabilityInput(AvailabilityMode Mode, bool Available
 
 [Description("What the Add an item form sends. status draft saves a draft; published makes it live, which needs the publish permission. "
     + "A draft may leave out amounts and availability. photos: keys from POST items/photos, cover first; leave it out to keep the photos as they are. "
-    + "form_draft: the form as left, kept for a draft only.")]
+    + "form_draft: the form as left, kept for a draft only. "
+    + "payment: the item's own payment rule, for a service or a made-to-order product or food; leave it out (null) to follow the workspace's default.")]
 public sealed record SaveItemRequest(
     string Name,
     ItemKind Kind,
@@ -74,7 +75,8 @@ public sealed record SaveItemRequest(
     [property: Description("How long making it takes, in the owner's words, such as \"About 1 week\".")] string? LeadTime = null,
     IReadOnlyList<string>? Photos = null,
     JsonElement? FormDraft = null,
-    [property: Description("Kept but not offered, unlike sold out for now. A hidden item's availability is off.")] bool Hidden = false);
+    [property: Description("Kept but not offered, unlike sold out for now. A hidden item's availability is off.")] bool Hidden = false,
+    PaymentRule? Payment = null);
 
 [Description("available false: sold out for now.")]
 public sealed record ItemVariant(Guid Id, string Name, decimal? Amount, bool Available = true);
@@ -105,7 +107,8 @@ public sealed record ItemAi(
     string? TextReason,
     IReadOnlyList<ItemAiPhoto> Photos);
 
-[Description("availability is null when none has been recorded. ai is null for items saved before the AI tracked them.")]
+[Description("availability is null when none has been recorded. ai is null for items saved before the AI tracked them. "
+    + "payment is the item's own payment rule; null when it follows the workspace's default (or no rule applies to it).")]
 public sealed record ItemResponse(
     Guid Id,
     string Name,
@@ -122,7 +125,8 @@ public sealed record ItemResponse(
     IReadOnlyList<ItemPhoto>? Photos = null,
     JsonElement? FormDraft = null,
     bool Hidden = false,
-    ItemAi? Ai = null);
+    ItemAi? Ai = null,
+    PaymentRule? Payment = null);
 
 [Description("Counts for the list's tabs, after the category and search filters.")]
 public sealed record ItemCounts(int All, int Available, int Unavailable, int Draft);

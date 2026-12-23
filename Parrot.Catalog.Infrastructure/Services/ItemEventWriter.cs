@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Parrot.Catalog.Application.Contracts;
 using Parrot.Catalog.Application.Documents;
 using Parrot.Catalog.Application.Events;
 using Parrot.Catalog.Application.Services;
@@ -119,6 +120,13 @@ public sealed class ItemEventWriter
 
         bool searchable = product.Status == ProductStatus.Published && !product.Hidden;
 
+        // The rule the item is paid by, so the AI knows the terms without asking: its own, else the catalog's default.
+        var catalog = await _db.Catalogs.AsNoTracking().Where(c => c.Id == product.CatalogId).Select(c => new { c.PaymentRule, c.DefaultCurrency }).FirstAsync(ct);
+        bool madeToOrder = await _db.Availability.AsNoTracking()
+            .AnyAsync(a => a.ProductId == product.Id && a.VariantId == null && a.DeletedAt == null && a.Mode == AvailabilityMode.MadeToOrder, ct);
+        bool isService = type.Kind == ProductTypeKind.Service;
+        (PaymentRule rule, string source) = PaymentTerms.Effective(PaymentTerms.AppliesTo(isService, madeToOrder), PaymentRule.FromJson(product.PaymentRule), PaymentRule.FromJson(catalog.PaymentRule));
+
         return new
         {
             product_id = product.Id,
@@ -136,6 +144,17 @@ public sealed class ItemEventWriter
             variants = variants.Select(v => new { id = v.Id, sku = v.Sku, name = v.Name, attributes = Json.Element(v.Attributes) }),
             duration = product.Duration,
             lead_time = product.LeadTime,
+            payment = new
+            {
+                source,
+                options = rule.Options.Select(o => EnumNames.ToSnake(o)),
+                deposit = rule.Deposit,
+                deposit_is_percent = rule.Accepts(PaymentUpfront.Deposit) ? rule.DepositIsPercent : (bool?)null,
+                rest_days_before = rule.RestDaysBefore,
+                free_cancel_hours = rule.FreeCancelHours,
+                currency = catalog.DefaultCurrency,
+                summary = PaymentTerms.Summary(rule, isService, catalog.DefaultCurrency),
+            },
             text = new { rendered = text.Text, content_hash = text.ContentHash },
             photos = photos.Select(m => new
             {

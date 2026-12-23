@@ -565,6 +565,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(o => o.AttentionReason).HasMaxLength(1000);
             entity.Property(o => o.HoldMode).HasConversion<string>().HasMaxLength(32);
             entity.Ignore(o => o.IsPaid);
+            entity.Ignore(o => o.RemainingMinor);
+            entity.Property(o => o.Instalment).HasConversion<string>().HasMaxLength(16);
 
             // The lines are copied in and only ever read whole, so one JSON document.
             entity.Property(o => o.Lines)
@@ -588,6 +590,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasDatabaseName("IX_PaymentOrders_Conversation");
             // The sweep finds pending orders whose time is up.
             entity.HasIndex(o => new { o.Status, o.ExpiresAt }).HasDatabaseName("IX_PaymentOrders_Status_ExpiresAt");
+            // A deposit finds its rest; the rest-due job finds deposits whose rest is coming due; a moved booking finds its orders.
+            entity.HasIndex(o => o.ParentOrderId).HasDatabaseName("IX_PaymentOrders_ParentOrderId");
+            entity.HasIndex(o => new { o.Instalment, o.RestDueAt }).HasDatabaseName("IX_PaymentOrders_Instalment_RestDueAt");
+            // The sweep's look for held slots to give back: expired orders whose slot isn't dealt with yet.
+            entity.HasIndex(o => o.Status)
+                .HasFilter("\"SlotHeldUntil\" IS NOT NULL AND \"SlotReleasedAt\" IS NULL")
+                .HasDatabaseName("IX_PaymentOrders_SlotsToRelease");
+            entity.HasIndex(o => o.AppointmentId).HasDatabaseName("IX_PaymentOrders_AppointmentId");
         });
 
         // A workspace's checkout settings: one row per workspace, made when the business first saves.
@@ -644,6 +654,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             {
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_CheckoutMinutes", "\"CheckoutMinutes\" BETWEEN 5 AND 1440");
                 t.HasCheckConstraint("CK_WorkspacePaymentSettings_PaymentMinutes", "\"PaymentMinutes\" BETWEEN 5 AND 120");
+                t.HasCheckConstraint("CK_WorkspacePaymentSettings_BookingHoldMinutes",
+                    "\"BookingHoldMinutes\" IS NULL OR (\"BookingHoldMinutes\" BETWEEN 5 AND 120 AND \"BookingHoldMinutes\" <= \"CheckoutMinutes\")");
             });
         });
 

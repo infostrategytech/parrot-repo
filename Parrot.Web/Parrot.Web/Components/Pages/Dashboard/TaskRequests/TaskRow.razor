@@ -44,7 +44,7 @@ else
                     {
                         var restLate = payment.RestLate(DateTime.UtcNow) && !Item.IsClosed;
                         <span aria-hidden="true">·</span>
-                        <span class="@(restLate ? "task-row__check" : payment.State == TaskPaymentState.Requested || payment.RestRequestedAt is not null ? "task-row__sent" : payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "task-row__paid", TaskPaymentState.ToCheck => "task-row__check", _ => "task-row__owed" })">@payment.RowLabel(Item.Kind, restLate)</span>
+                        <span class="@(restLate ? "task-row__check" : payment.State == TaskPaymentState.Requested || payment.RestRequestedAt is not null ? "task-row__sent" : payment.State switch { TaskPaymentState.Paid or TaskPaymentState.Collected => "task-row__paid", TaskPaymentState.ToCheck => "task-row__check", _ when payment.CollectRemindedAt is not null => "task-row__check", _ => "task-row__owed" })">@payment.RowLabel(Item.Kind, restLate)</span>
                     }
                     @if (QuestionNote is { } note) { <span aria-hidden="true">·</span><span class="task-row__question">@note</span> }
                     <span aria-hidden="true">·</span>

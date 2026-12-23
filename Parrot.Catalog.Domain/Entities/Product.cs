@@ -45,6 +45,10 @@ public sealed class Product : ITenantScoped, ITimestamped, ISoftDeletable
     // A JSON object the dashboard owns; dropped once the item goes live.
     public string? FormDraft { get; set; }
 
+    // Its own payment rule (a PaymentRule as a JSON object): a service, or a product or food made to order. Null follows
+    // the catalog's default.
+    public string? PaymentRule { get; set; }
+
     // Incremented on every product_versions snapshot.
     public int Version { get; set; }
 

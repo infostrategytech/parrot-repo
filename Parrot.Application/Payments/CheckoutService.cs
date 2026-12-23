@@ -33,7 +33,8 @@ public sealed partial class CheckoutService(
     IOptions<PaymentSettings> settings,
     TimeProvider clock,
     ILogger<CheckoutService> logger,
-    OrderActivity? activity = null)
+    OrderActivity? activity = null,
+    Tools.ICalendarEventRepository? calendar = null)
 {
     public const int MaxItems = 20;
     public const int MaxQuantity = 999;
@@ -103,11 +104,14 @@ public sealed partial class CheckoutService(
     {
         string key = request.IdempotencyKey;
         string sender = request.Sender;
-        List<PaymentOrderLine> lines = Agreed(await QuoteAsync(workspaceId, items, countStock: true, ct));
-        long total = lines.Sum(l => l.LineTotalMinor);
+        PaymentInstalment? asked = Instalments.Parse(request.Payment);
+        DateTime? appointmentAt = await AppointmentAsync(workspaceId, request, ct);
+        (List<PaymentOrderLine> lines, PaymentInstalment instalment, List<LineTerms> terms) = Priced(await QuoteAsync(workspaceId, items, countStock: true, ct), asked, strict: true);
+        long total = lines.Sum(l => l.PayNowMinor);
         CheckLimit(total);
 
-        DateTime checkoutExpires = Now.AddMinutes(rules.CheckoutMinutes);
+        DateTime? slotHeld = request.AppointmentId is not null ? Now.AddMinutes(WorkspacePaymentSettingsService.BookingHold(rules)) : null;
+        DateTime checkoutExpires = ClosesAt(Now.AddMinutes(rules.CheckoutMinutes), slotHeld);
         PaymentOrder order = new ()
         {
             WorkspaceId = workspaceId,
@@ -122,8 +126,10 @@ public sealed partial class CheckoutService(
             IdempotencyKey = key,
             Status = PaymentOrderStatus.AwaitingCheckout,
             Currency = Currency,
-            TotalMinor = total,
-            QuotedTotalMinor = total,
+            Instalment = instalment,
+            AppointmentId = request.AppointmentId,
+            AppointmentAt = appointmentAt,
+            SlotHeldUntil = slotHeld,
             Lines = lines,
             HoldMode = rules.HoldMode,
             Provider = provider.Name,
@@ -132,6 +138,7 @@ public sealed partial class CheckoutService(
             CheckoutExpiresAt = checkoutExpires,
             ExpiresAt = checkoutExpires,
         };
+        Instalments.Total(order, lines, terms);
 
         if (!await orders.TryAddAsync(order, ct))
         {
@@ -177,8 +184,8 @@ public sealed partial class CheckoutService(
             }
         }
 
-        logger.LogInformation("Cart made. Workspace={Workspace} Order={Order} Agent={Agent} TotalMinor={Total} Hold={Hold} Replaced={Replaced}",
-            workspaceId, order.Id, order.AgentId, total, order.HoldMode, replaced.Count);
+        logger.LogInformation("Cart made. Workspace={Workspace} Order={Order} Agent={Agent} TotalMinor={Total} Instalment={Instalment} AgreedMinor={Agreed} Hold={Hold} Replaced={Replaced}",
+            workspaceId, order.Id, order.AgentId, total, order.Instalment, order.AgreedTotalMinor, order.HoldMode, replaced.Count);
         return Result(order);
     }
 
@@ -189,10 +196,22 @@ public sealed partial class CheckoutService(
     private async Task<CheckoutResult?> TryChangeCartAsync(PaymentOrder cart, CreateCheckoutRequest request, List<CheckoutItem> items, WorkspacePaymentSettings rules, string key, CancellationToken ct)
     {
         // Stock the cart keeps aside is its own, so it isn't counted against it here; moving the hold checks what's left.
-        List<PaymentOrderLine> lines = Agreed(await QuoteAsync(cart.WorkspaceId, items, countStock: cart.HoldMode != CheckoutHoldMode.AtCheckout, ct));
+        // Paid as the agent says now, or as the customer chose for the cart before.
+        PaymentInstalment asked = Instalments.Parse(request.Payment) ?? cart.Instalment;
+        DateTime? appointmentAt = request.AppointmentId is not null || request.AppointmentAt is not null ? await AppointmentAsync(cart.WorkspaceId, request, ct) : cart.AppointmentAt;
+        (List<PaymentOrderLine> lines, PaymentInstalment instalment, List<LineTerms> terms) =
+            Priced(await QuoteAsync(cart.WorkspaceId, items, countStock: cart.HoldMode != CheckoutHoldMode.AtCheckout, ct), asked, strict: true);
         long before = cart.TotalMinor;
-        bool saved = await SaveCartAsync(cart, lines, lines.Sum(l => l.LineTotalMinor), Now.AddMinutes(rules.CheckoutMinutes), order =>
+        // The slot's time starts when its booking first comes with the cart; a change to the cart never moves it on.
+        DateTime? slotHeld = request.AppointmentId is { } booking && booking != cart.AppointmentId
+            ? Now.AddMinutes(WorkspacePaymentSettingsService.BookingHold(rules))
+            : cart.SlotHeldUntil;
+        bool saved = await SaveCartAsync(cart, lines, terms, ClosesAt(Now.AddMinutes(rules.CheckoutMinutes), slotHeld), order =>
         {
+            order.SlotHeldUntil = slotHeld;
+            order.Instalment = instalment;
+            order.AppointmentId = request.AppointmentId ?? order.AppointmentId;
+            order.AppointmentAt = appointmentAt;
             order.AgentId = AgentOf(request.AgentId) ?? order.AgentId;
             order.CustomerName = Optional(request.CustomerName, 120) ?? order.CustomerName;
             order.CustomerEmail = Optional(request.CustomerEmail, 254) ?? order.CustomerEmail;
@@ -215,23 +234,21 @@ public sealed partial class CheckoutService(
     /// the lines, totals and time, with anything else <paramref name="alsoSet"/> changes. False when the cart
     /// changed underneath (Pay pressed, another change saved), with any stock just kept for it let go again.
     /// </summary>
-    private async Task<bool> SaveCartAsync(PaymentOrder cart, List<PaymentOrderLine> lines, long quotedTotal, DateTime expires, Action<PaymentOrder>? alsoSet, CancellationToken ct)
+    private async Task<bool> SaveCartAsync(PaymentOrder cart, List<PaymentOrderLine> lines, List<LineTerms>? terms, DateTime expires, Action<PaymentOrder>? alsoSet, CancellationToken ct)
     {
-        long total = lines.Sum(l => l.LineTotalMinor);
-        CheckLimit(total);
+        CheckLimit(lines.Sum(l => l.PayNowMinor));
 
         bool held = cart.HoldMode == CheckoutHoldMode.AtCheckout;
         DateTime readAt = cart.UpdatedAt;
         string reference = held ? await MoveHoldAsync(cart, lines, expires, readAt, ct) : cart.Reference;
 
         cart.Lines = lines;
-        cart.TotalMinor = total;
-        cart.QuotedTotalMinor = quotedTotal;
         cart.Reference = reference;
         cart.CheckoutExpiresAt = expires;
         cart.ExpiresAt = expires;
         cart.UpdatedAt = Now;
         alsoSet?.Invoke(cart);
+        Instalments.Total(cart, lines, terms);
 
         if (await orders.TryReplaceCartAsync(cart, readAt, CancellationToken.None))
         {
@@ -289,7 +306,60 @@ public sealed partial class CheckoutService(
         }
     }
 
+    /// <summary>
+    /// When the booking the cart is for starts: the one create_appointment made (appointment_id), which must be this
+    /// conversation's, still on and for something in the cart; or the time the agent gives (appointment_at), when it was
+    /// booked some other way. Null when the agent named none.
+    /// </summary>
+    private async Task<DateTime?> AppointmentAsync(string workspaceId, CreateCheckoutRequest request, CancellationToken ct)
+    {
+        if (request.AppointmentId is { } id)
+        {
+            if (calendar is null)
+            {
+                throw new CheckoutUnavailableException("Bookings can't be read right now. Make the cart without appointment_id, or try again shortly.");
+            }
+
+            Domain.Entities.CalendarEvent booked = await calendar.FindAsync(workspaceId, id, ct)
+                ?? throw new CheckoutRefusedException("appointment_id isn't one of this business's bookings: pass the event_id create_appointment returned.");
+            if (booked.ChannelConnectionId != request.ConnectionId || booked.CustomerSender != request.Sender.Trim())
+            {
+                throw new CheckoutRefusedException("That booking is for another conversation. Pass the event_id create_appointment returned for this customer.");
+            }
+
+            if (booked.CancelledAt is not null)
+            {
+                throw new CheckoutRefusedException("That booking was cancelled. Book again with create_appointment, then make the cart.");
+            }
+
+            if (booked.ProductId is { } service && request.Items is { Count: > 0 } items && items.All(i => i.ProductId != service))
+            {
+                throw new CheckoutRefusedException("That booking is for a service that isn't in the cart. Put the booked service in the cart, or pass the right appointment_id.");
+            }
+
+            return booked.StartsAt;
+        }
+
+        if (request.AppointmentAt is { } at)
+        {
+            DateTime utc = at.Kind == DateTimeKind.Utc ? at : DateTime.SpecifyKind(at, DateTimeKind.Utc);
+            return utc > Now ? utc : throw new CheckoutRefusedException("appointment_at is in the past: pass when the booked appointment starts.");
+        }
+
+        return null;
+    }
+
     private static string NewReference() => "prt_" + Guid.NewGuid().ToString("N");
+
+    /// <summary>When a checkout closes: when its link runs out, or sooner when the slot booked for it is let go then.</summary>
+    private static DateTime ClosesAt(DateTime linkEnds, DateTime? slotHeld) => slotHeld is { } held && held < linkEnds ? held : linkEnds;
+
+    /// <summary>
+    /// Until when the booked slot is kept for this order, for the agent and the page: the order's own time, which the hold
+    /// cut short, or the payment link once Pay is pressed. Null when no slot is held, or once it's paid or let go.
+    /// </summary>
+    private static DateTime? SlotHeld(PaymentOrder order) =>
+        order is { SlotHeldUntil: not null, SlotReleasedAt: null, PaidAt: null } ? order.ExpiresAt : null;
 
     /// <summary>Kept until the latest a payment started at the cart's last minute could run; the sweep lets it go as soon as the cart or its payment lapses.</summary>
     private static DateTime HeldUntil(DateTime cartExpires) => cartExpires.AddMinutes(WorkspacePaymentSettingsService.MaxPaymentMinutes);
@@ -328,7 +398,7 @@ public sealed partial class CheckoutService(
         await CheckConversationAsync(workspaceId, request.ConnectionId);
         WorkspacePaymentSettings rules = await workspaceSettings.ResolveAsync(workspaceId, ct);
         CreateCheckoutRequest asCart = new (agent, request.ConnectionId, sender, [], key,
-            request.CustomerName, request.CustomerEmail, request.CustomerPhone, request.Note);
+            request.CustomerName, request.CustomerEmail, request.CustomerPhone, request.Note, request.Payment);
 
         // Each go reads the cart afresh and makes the change to what it holds now, so two changes at once both land.
         for (int attempt = 0; attempt < 3; attempt++)
@@ -521,7 +591,8 @@ public sealed partial class CheckoutService(
 
         return new CartStatus(order.Id, view.State, items, view.Total, view.QuotedTotal, view.Currency, view.PriceChanged,
             open && view.CanPay, open ? view.Message : null,
-            open || view.State == CheckoutState.Paying ? links.For(order) : null, view.ExpiresAt, guidance);
+            open || view.State == CheckoutState.Paying ? links.For(order) : null, view.ExpiresAt, guidance, view.Payment,
+            open || view.State == CheckoutState.Paying ? SlotHeld(order) : null);
     }
 
     // An order id (UUID) or a reference (prt_ and 32 hex), anywhere in the text: agents wrap ids in quotes or JSON.
@@ -554,6 +625,11 @@ public sealed partial class CheckoutService(
                 : closed.Message ?? "This checkout can't be changed any more.", closed);
         }
 
+        if (order.Instalment == PaymentInstalment.Rest)
+        {
+            throw new CheckoutChangedException("This is the rest of an order you've already paid a deposit on, so it can't be changed here. Message the business if it isn't right.", await ViewAsync(order, ct));
+        }
+
         await EnsureOnAsync(ct);
         // A quantity of 0 takes the item out, as leaving it out does.
         List<CheckoutItem> kept = (request.Items ?? []).Where(i => i.Quantity != 0).ToList();
@@ -577,12 +653,12 @@ public sealed partial class CheckoutService(
             throw new CheckoutChangedException("Only items already in your order can be changed here. Message the business to add something.", await ViewAsync(order, ct));
         }
 
-        List<LineQuote> quotes;
         List<PaymentOrderLine> lines;
+        List<LineTerms> terms;
         try
         {
-            quotes = await QuoteAsync(order.WorkspaceId, wanted, countStock: order.HoldMode != CheckoutHoldMode.AtCheckout, ct);
-            lines = Agreed(quotes);
+            List<LineQuote> quotes = await QuoteAsync(order.WorkspaceId, wanted, countStock: order.HoldMode != CheckoutHoldMode.AtCheckout, ct);
+            (lines, _, terms) = Priced(quotes, order.Instalment, strict: false);
         }
         catch (CheckoutRefusedException ex)
         {
@@ -590,12 +666,11 @@ public sealed partial class CheckoutService(
         }
 
         // Each line keeps the business's quote, so what moved since still shows.
-        lines = lines.Select(l => l with { QuotedUnitPriceMinor = order.Lines.First(o => o.ProductId == l.ProductId && o.VariantId == l.VariantId).QuotedUnitMinor }).ToList();
-        long quotedTotal = lines.Sum(l => l.QuotedUnitMinor * l.Quantity);
+        lines = KeepQuotes(lines, order.Lines);
         bool saved;
         try
         {
-            saved = await SaveCartAsync(order, lines, quotedTotal, order.ExpiresAt!.Value, null, ct);
+            saved = await SaveCartAsync(order, lines, terms, order.ExpiresAt!.Value, null, ct);
         }
         catch (CheckoutRefusedException ex)
         {
@@ -643,6 +718,11 @@ public sealed partial class CheckoutService(
         }
 
         await EnsureOnAsync(ct, paying: true);
+        if (order.Instalment == PaymentInstalment.Rest)
+        {
+            return await PayRestAsync(order, request, ct);
+        }
+
         WorkspacePaymentSettings rules = await workspaceSettings.ResolveAsync(order.WorkspaceId, ct);
         List<LineQuote> quotes;
         try
@@ -670,10 +750,9 @@ public sealed partial class CheckoutService(
         // What's paid is today's price; the agent's quote stays on each line, so the order shows what changed.
         List<PaymentOrderLine> shown = order.Lines;
         long shownTotal = order.TotalMinor;
-        List<PaymentOrderLine> lines = Agreed(quotes)
-            .Select(l => l with { QuotedUnitPriceMinor = shown.FirstOrDefault(o => o.ProductId == l.ProductId && o.VariantId == l.VariantId)?.QuotedUnitMinor ?? l.UnitPriceMinor })
-            .ToList();
-        long total = lines.Sum(l => l.LineTotalMinor);
+        long? shownAgreed = order.AgreedTotalMinor;
+        List<PaymentOrderLine> lines = KeepQuotes(Priced(quotes, order.Instalment, strict: false).Lines, shown);
+        long total = lines.Sum(l => l.PayNowMinor);
         CheckLimit(total);
 
         // Only one press of Pay starts the payment; the other is told it's on its way.
@@ -681,6 +760,7 @@ public sealed partial class CheckoutService(
         starting.Status = PaymentOrderStatus.Creating;
         starting.Lines = lines;
         starting.TotalMinor = total;
+        starting.AgreedTotalMinor = starting.Instalment == PaymentInstalment.Deposit ? lines.Sum(l => l.LineTotalMinor) : null;
         starting.UpdatedAt = Now;
         if (!await orders.TryMoveAsync(starting, PaymentOrderStatus.AwaitingCheckout, ct))
         {
@@ -702,19 +782,57 @@ public sealed partial class CheckoutService(
             }
             catch (StockShortException ex)
             {
-                await BackToCheckoutAsync(starting, shown, shownTotal);
+                await BackToCheckoutAsync(starting, shown, shownTotal, shownAgreed);
                 CheckoutView changed = await ViewAsync(starting, ct);
                 throw new CheckoutChangedException($"{ex.Message} Someone may have just bought it.", changed);
             }
             catch (CatalogStockUnavailableException ex)
             {
-                await BackToCheckoutAsync(starting, shown, shownTotal);
+                await BackToCheckoutAsync(starting, shown, shownTotal, shownAgreed);
                 logger.LogWarning("Pay pressed but stock couldn't be checked. Order={Order} Reason={Reason}", order.Id, ex.Message);
                 throw new CheckoutUnavailableException("We can't check stock right now. Try again in a few minutes.");
             }
         }
 
-        string description = await DescribeAsync(workspace, lines);
+        return await StartPaymentAsync(starting, workspace, linkExpires, ct);
+    }
+
+    /// <summary>
+    /// The rest after a deposit: its amount was agreed when the deposit was paid, so it isn't priced again, and the
+    /// deposit settled the stock. Pressing Pay makes its payment link, as for any checkout.
+    /// </summary>
+    private async Task<PayCheckoutResult> PayRestAsync(PaymentOrder order, PayCheckoutRequest request, CancellationToken ct)
+    {
+        if (ToMinor(request.ExpectedTotal) != order.TotalMinor)
+        {
+            throw new CheckoutChangedException($"The amount to pay is {Currency} {FromMinor(order.TotalMinor):N2}. Check it and press Pay again.", await ViewAsync(order, ct));
+        }
+
+        WorkspacePaymentSettings rules = await workspaceSettings.ResolveAsync(order.WorkspaceId, ct);
+        PaymentOrder starting = order;
+        starting.Status = PaymentOrderStatus.Creating;
+        starting.UpdatedAt = Now;
+        if (!await orders.TryMoveAsync(starting, PaymentOrderStatus.AwaitingCheckout, ct))
+        {
+            PaymentOrder? current = await orders.FindAsync(order.WorkspaceId, order.Id, ct);
+            if (current is { Status: PaymentOrderStatus.Pending, PaymentUrl: not null })
+            {
+                return new PayCheckoutResult(current.PaymentUrl, current.ExpiresAt);
+            }
+
+            throw new CheckoutUnavailableException("Your payment is being prepared. Wait a moment, then press Pay again.");
+        }
+
+        Workspace? workspace = await workspaces.GetByIdAsync(order.WorkspaceId);
+        return await StartPaymentAsync(starting, workspace, Now.AddMinutes(rules.PaymentMinutes), ct);
+    }
+
+    /// <summary>Makes the payment link for an order Pay was pressed on (now Creating), and opens it for the customer.</summary>
+    private async Task<PayCheckoutResult> StartPaymentAsync(PaymentOrder starting, Workspace? workspace, DateTime linkExpires, CancellationToken ct)
+    {
+        List<PaymentOrderLine> lines = starting.Lines;
+        long total = starting.TotalMinor;
+        string description = await DescribeAsync(workspace, lines, starting.Instalment);
         PaymentLink link;
         try
         {
@@ -742,8 +860,8 @@ public sealed partial class CheckoutService(
             await activity.LinkCreatedAsync(starting, CancellationToken.None);
         }
 
-        logger.LogInformation("Checkout paying. Workspace={Workspace} Order={Order} TotalMinor={Total} QuotedMinor={Quoted} Hold={Hold}",
-            starting.WorkspaceId, starting.Id, total, starting.QuotedTotalMinor, starting.HoldMode);
+        logger.LogInformation("Checkout paying. Workspace={Workspace} Order={Order} TotalMinor={Total} QuotedMinor={Quoted} Instalment={Instalment} Hold={Hold}",
+            starting.WorkspaceId, starting.Id, total, starting.QuotedTotalMinor, starting.Instalment, starting.HoldMode);
         return new PayCheckoutResult(link.Url, linkExpires);
     }
 
@@ -768,6 +886,12 @@ public sealed partial class CheckoutService(
             PaymentOrderStatus.Failed => CheckoutState.Unavailable,
             _ => CheckoutState.Expired,
         };
+
+        if (state == CheckoutState.Open && order.Instalment == PaymentInstalment.Rest)
+        {
+            return Stored(order, seller, CheckoutState.Open, await workspaceSettings.ResolveAsync(order.WorkspaceId, ct), canPay: true, message: null,
+                PaymentUrl: null);
+        }
 
         if (state == CheckoutState.Open)
         {
@@ -796,14 +920,31 @@ public sealed partial class CheckoutService(
             _ => "This checkout has expired. Message the business for a new link.",
         };
 
+        WorkspacePaymentSettings shownRules = await workspaceSettings.ResolveAsync(order.WorkspaceId, ct);
+        return Stored(order, seller, state, shownRules, canPay: false, message, state == CheckoutState.Paying ? order.PaymentUrl : null);
+    }
+
+    /// <summary>The checkout as saved: its lines and totals as they were agreed, not priced again.</summary>
+    private CheckoutView Stored(PaymentOrder order, Seller seller, string state, WorkspacePaymentSettings rules, bool canPay, string? message, string? PaymentUrl)
+    {
         CheckoutLineView[] stored = order.Lines.Select(l => new CheckoutLineView(l.Name, l.VariantName, l.Quantity,
             FromMinor(l.QuotedUnitMinor), FromMinor(l.UnitPriceMinor), FromMinor(l.LineTotalMinor), l.UnitPriceMinor != l.QuotedUnitMinor, null)).ToArray();
-        WorkspacePaymentSettings shownRules = await workspaceSettings.ResolveAsync(order.WorkspaceId, ct);
         return new CheckoutView(state, seller.Name, seller.Logo, order.CustomerName, order.Currency, stored,
             FromMinor(order.QuotedTotalMinor == 0 ? order.TotalMinor : order.QuotedTotalMinor), FromMinor(order.TotalMinor),
-            order.QuotedTotalMinor != 0 && order.TotalMinor != order.QuotedTotalMinor, shownRules.PriceChangeRule, false, message,
-            order.ExpiresAt, state == CheckoutState.Paying ? order.PaymentUrl : null, seller.ChatUrl);
+            order.QuotedTotalMinor != 0 && order.TotalMinor != order.QuotedTotalMinor, rules.PriceChangeRule, canPay, message,
+            order.ExpiresAt, PaymentUrl, seller.ChatUrl, Part(order),
+            state is CheckoutState.Open or CheckoutState.Paying ? SlotHeld(order) : null);
     }
+
+    /// <summary>The part of the order a checkout asks for, as saved; null when it's all of it.</summary>
+    private static CheckoutPart? Part(PaymentOrder order) => order.Instalment switch
+    {
+        PaymentInstalment.Deposit => new CheckoutPart("deposit", FromMinor(order.TotalMinor), FromMinor(order.AgreedTotalMinor ?? order.TotalMinor), 0,
+            FromMinor(order.RemainingMinor), order.RestDueAt, Instalments.RestDueWords(order)),
+        PaymentInstalment.Rest => new CheckoutPart("rest", FromMinor(order.TotalMinor), FromMinor(order.AgreedTotalMinor ?? order.TotalMinor),
+            FromMinor(Math.Max(0, (order.AgreedTotalMinor ?? order.TotalMinor) - order.TotalMinor)), 0, order.RestDueAt, Instalments.RestDueWords(order)),
+        _ => null,
+    };
 
     /// <summary>An open checkout as the customer sees it: each line at today's price, with what changed.</summary>
     private CheckoutView Open(PaymentOrder order, Seller business, List<LineQuote>? quotes, WorkspacePaymentSettings rules, string? problem)
@@ -812,6 +953,7 @@ public sealed partial class CheckoutService(
         bool changed = false;
         bool blocked = quotes is null;
         long total = 0;
+        long whole = 0;
         for (int i = 0; i < order.Lines.Count; i++)
         {
             PaymentOrderLine line = order.Lines[i];
@@ -820,7 +962,11 @@ public sealed partial class CheckoutService(
             bool lineChanged = unit is not null && unit != line.QuotedUnitMinor;
             changed |= lineChanged;
             blocked |= quote?.Problem is not null;
-            total += (unit ?? line.QuotedUnitMinor) * line.Quantity;
+            long price = unit ?? line.QuotedUnitMinor;
+            whole += price * line.Quantity;
+            // A deposit from today's terms; without them (the catalog didn't answer), the deposit as saved.
+            long? deposit = quote is null ? line.DepositUnitMinor : Instalments.DepositUnit(order.Instalment, quote.Terms, price);
+            total += (deposit ?? price) * line.Quantity;
             lines.Add(new CheckoutLineView(quote?.Name ?? line.Name, quote is null ? line.VariantName : quote.OptionName, line.Quantity,
                 FromMinor(line.QuotedUnitMinor), unit is null ? null : FromMinor(unit.Value), unit is null ? null : FromMinor(unit.Value * line.Quantity),
                 lineChanged, quote?.Problem, line.ProductId, line.VariantId, MostFor(order, line, quote)));
@@ -832,8 +978,12 @@ public sealed partial class CheckoutService(
             : changed ? "Some prices have changed since the business sent this. Check the new total before you pay."
             : null);
         bool canPay = !blocked && !(changed && rules.PriceChangeRule == PriceChangeRule.Block);
+        CheckoutPart? part = order.Instalment == PaymentInstalment.Deposit
+            ? new CheckoutPart("deposit", FromMinor(total), FromMinor(whole), 0, FromMinor(Math.Max(0, whole - total)), order.RestDueAt, Instalments.RestDueWords(order))
+            : null;
         return new CheckoutView(CheckoutState.Open, business.Name, business.Logo, order.CustomerName, order.Currency, lines,
-            FromMinor(order.QuotedTotalMinor), FromMinor(total), changed, rules.PriceChangeRule, canPay, message, order.ExpiresAt, null, business.ChatUrl);
+            FromMinor(order.QuotedTotalMinor), FromMinor(total), changed, rules.PriceChangeRule, canPay, message, order.ExpiresAt, null, business.ChatUrl, part,
+            SlotHeld(order));
     }
 
     /// <summary>
@@ -854,11 +1004,12 @@ public sealed partial class CheckoutService(
         await connections.ChatLinkAsync(order.WorkspaceId, order.ConnectionId, ct));
 
     /// <summary>Pay couldn't go ahead: the checkout is open again, as the customer last saw it.</summary>
-    private async Task BackToCheckoutAsync(PaymentOrder order, List<PaymentOrderLine> lines, long total)
+    private async Task BackToCheckoutAsync(PaymentOrder order, List<PaymentOrderLine> lines, long total, long? agreed)
     {
         order.Status = PaymentOrderStatus.AwaitingCheckout;
         order.Lines = lines;
         order.TotalMinor = total;
+        order.AgreedTotalMinor = agreed;
         order.UpdatedAt = Now;
         await orders.TryMoveAsync(order, PaymentOrderStatus.Creating, CancellationToken.None);
     }
@@ -956,14 +1107,28 @@ public sealed partial class CheckoutService(
         order.Currency,
         order.Lines.Select(l => new CheckoutLine(l.ProductId, l.VariantId, l.Name, l.VariantName, l.Quantity, FromMinor(l.UnitPriceMinor), FromMinor(l.LineTotalMinor))).ToArray(),
         order.CheckoutExpiresAt,
-        changed
+        PayingWords(order) + SlotWords(order) + (changed
             ? "The customer's cart now holds exactly these items, and checkout_url is the same link they already have. "
-              + "Tell them what changed and the new total; send the link again only if they've lost it. Its time started again (expires_at). "
+              + "Tell them what changed and the new total; send the link again only if they've lost it. "
+              + (order.SlotHeldUntil is null ? "Its time started again (expires_at). " : "")
               + "Don't tell the customer the order is paid: use get_payment_status."
             : "Send the customer checkout_url with the total and what it's for. On that page they see the latest prices and press Pay, which takes them to the payment page. "
               + "This is the conversation's cart: to change it, call add_to_cart or remove_from_cart, or create_cart with the complete new list, and the same link shows the change. "
               + "If a price changes before they pay, the page shows the old and the new price. "
-              + "Don't tell the customer the order is paid: use get_payment_status.");
+              + "Don't tell the customer the order is paid: use get_payment_status."),
+        Part(order),
+        SlotHeld(order));
+
+    /// <summary>For the agent: how long the booked slot waits, so the customer knows to pay before it's let go.</summary>
+    private static string SlotWords(PaymentOrder order) => SlotHeld(order) is null ? ""
+        : "The booked slot is held until slot_held_until. If it isn't paid by then, the checkout closes and the booking is cancelled, "
+          + "so the time goes back on the calendar. Tell the customer to pay before then to keep it. ";
+
+    /// <summary>For the agent: what the link charges, when it's a deposit, so the customer hears it before paying.</summary>
+    private static string PayingWords(PaymentOrder order) => order.Instalment == PaymentInstalment.Deposit
+        ? $"This checkout takes a deposit of {order.Currency} {FromMinor(order.TotalMinor):N2} now, of {order.Currency} {FromMinor(order.AgreedTotalMinor ?? order.TotalMinor):N2} in all; "
+          + $"the rest, {order.Currency} {FromMinor(order.RemainingMinor):N2}, is due {Instalments.RestDueWords(order)}, and the customer gets a link for it then. Tell them this with the link. "
+        : "";
 
     /// <summary>The same product and option asked for twice is one line.</summary>
     private static List<CheckoutItem> Merge(IReadOnlyList<CheckoutItem>? items)
@@ -1024,8 +1189,40 @@ public sealed partial class CheckoutService(
         }
     }
 
-    /// <summary>A line priced from the live catalog. Problem is set when it can't be bought as asked.</summary>
-    private sealed record LineQuote(CheckoutItem Item, string Name, string? OptionName, long? UnitMinor, string? Problem, int? Left = null);
+    /// <summary>A line priced from the live catalog, with its payment terms. Problem is set when it can't be bought as asked.</summary>
+    private sealed record LineQuote(CheckoutItem Item, string Name, string? OptionName, long? UnitMinor, string? Problem, int? Left = null, LineTerms? PaymentTerms = null)
+    {
+        public LineTerms Terms => PaymentTerms ?? LineTerms.PaidInFull;
+
+        public string Label => OptionName is null ? Name : $"{Name} ({OptionName})";
+    }
+
+    /// <summary>
+    /// The lines to save and how they're paid. strict, for the agent: the payment asked for is checked against what each
+    /// item allows (see <see cref="Instalments.Choose"/>). Otherwise, for an order already made: paid as it was, each line
+    /// by today's terms, so a deposit an item no longer takes is paid in full rather than refused.
+    /// </summary>
+    private static (List<PaymentOrderLine> Lines, PaymentInstalment Instalment, List<LineTerms> Terms) Priced(List<LineQuote> quotes, PaymentInstalment? asked, bool strict)
+    {
+        List<PaymentOrderLine> agreed = Agreed(quotes);
+        PaymentInstalment instalment = strict ? Instalments.Choose(quotes.Select(q => (q.Label, q.Terms)).ToList(), asked) : asked ?? PaymentInstalment.Full;
+        List<PaymentOrderLine> lines = agreed.Select((l, i) => Instalments.DepositUnit(instalment, quotes[i].Terms, l.UnitPriceMinor) is { } deposit
+            ? l with { DepositUnitMinor = deposit, QuotedDepositUnitMinor = deposit }
+            : l).ToList();
+        // A deposit order with nothing paid by deposit any more is just paid in full.
+        if (instalment == PaymentInstalment.Deposit && lines.All(l => l.DepositUnitMinor is null))
+        {
+            instalment = PaymentInstalment.Full;
+        }
+
+        return (lines, instalment, quotes.Select(q => q.Terms).ToList());
+    }
+
+    /// <summary>Each line keeps what the business quoted for it (its price and deposit), so what moved since still shows.</summary>
+    private static List<PaymentOrderLine> KeepQuotes(List<PaymentOrderLine> lines, List<PaymentOrderLine> was) => lines.Select(l =>
+        was.FirstOrDefault(o => o.ProductId == l.ProductId && o.VariantId == l.VariantId) is { } before
+            ? l with { QuotedUnitPriceMinor = before.QuotedUnitMinor, QuotedDepositUnitMinor = l.DepositUnitMinor is null ? null : before.QuotedDepositUnitMinor ?? before.DepositUnitMinor ?? l.DepositUnitMinor }
+            : l).ToList();
 
     /// <summary>The lines to save, when every one of them can be bought; otherwise every problem at once, so the agent can fix them all.</summary>
     private static List<PaymentOrderLine> Agreed(List<LineQuote> quotes)
@@ -1079,6 +1276,7 @@ public sealed partial class CheckoutService(
             string name = product.Name.Value;
             string? optionName = null;
             decimal? price;
+            decimal? deposit = null;
             bool available;
             int? left;
 
@@ -1098,7 +1296,7 @@ public sealed partial class CheckoutService(
                     continue;
                 }
 
-                (optionName, price, available, left) = (option.Name.Value, option.Price, option.Available, option.QuantityLeft);
+                (optionName, price, available, left, deposit) = (option.Name.Value, option.Price, option.Available, option.QuantityLeft, option.Deposit);
             }
             else
             {
@@ -1109,6 +1307,7 @@ public sealed partial class CheckoutService(
                 }
 
                 (price, available, left) = (product.Price, product.Available, product.QuantityLeft);
+                deposit = product.Payment?.Options?.FirstOrDefault(o => o.Option == LineTerms.Deposit)?.PayNow;
             }
 
             if ((product.Currency ?? Currency) != Currency)
@@ -1121,7 +1320,7 @@ public sealed partial class CheckoutService(
                 : price is null ? $"{label} is priced on request: the business has to quote it."
                 : countStock && left is { } count && item.Quantity > count ? $"Only {count} {label} left."
                 : null;
-            quotes.Add(new LineQuote(item, name, optionName, price is null ? null : ToMinor(price.Value), problem, available ? left : 0));
+            quotes.Add(new LineQuote(item, name, optionName, price is null ? null : ToMinor(price.Value), problem, available ? left : 0, TermsOf(product, deposit)));
         }
 
         if (wrong.Count > 0)
@@ -1133,11 +1332,11 @@ public sealed partial class CheckoutService(
     }
 
     /// <summary>What the customer sees on the payment page: the business, then what it's for.</summary>
-    private static Task<string> DescribeAsync(Workspace? workspace, List<PaymentOrderLine> lines)
+    private static Task<string> DescribeAsync(Workspace? workspace, List<PaymentOrderLine> lines, PaymentInstalment instalment = PaymentInstalment.Full)
     {
         string? business = workspace?.Name;
         StringBuilder text = new (Plain(string.IsNullOrWhiteSpace(business) ? "Your order" : business!.Trim()));
-        text.Append(": ");
+        text.Append(instalment switch { PaymentInstalment.Deposit => ": deposit for ", PaymentInstalment.Rest => ": rest of ", _ => ": " });
         text.Append(string.Join(", ", lines.Select(l => $"{l.Quantity} x {Plain(l.VariantName is null ? l.Name : $"{l.Name} ({l.VariantName})")}")));
         return Task.FromResult(text.Length <= MaxDescription ? text.ToString() : text.ToString(0, MaxDescription - 3) + "...");
     }
@@ -1162,6 +1361,19 @@ public sealed partial class CheckoutService(
         return trimmed is { Length: > 0 } && trimmed.Length > max ? trimmed[..max] : trimmed;
     }
 
+    /// <summary>An item's payment terms from get_prices; with none (a catalog from before payment rules), paid in full.</summary>
+    private static LineTerms TermsOf(CatalogItemPrice product, decimal? deposit)
+    {
+        List<CatalogPaymentOption> options = product.Payment?.Options ?? [];
+        if (options.Count == 0)
+        {
+            return LineTerms.PaidInFull;
+        }
+
+        return new LineTerms(options.Select(o => o.Option).ToList(), deposit is null ? null : ToMinor(deposit.Value),
+            options.FirstOrDefault(o => o.Option == LineTerms.Deposit)?.RestDueDaysBefore, product.Payment?.Summary);
+    }
+
     private sealed record CatalogPrices(List<CatalogItemPrice>? Items, List<CatalogItemPrice>? Closest);
 
     private sealed record CatalogItemPrice(
@@ -1171,9 +1383,14 @@ public sealed partial class CheckoutService(
         decimal? Price,
         string? Currency,
         int? QuantityLeft,
-        List<CatalogVariantPrice>? Variants);
+        List<CatalogVariantPrice>? Variants,
+        CatalogPayment? Payment = null);
 
-    private sealed record CatalogVariantPrice(Guid VariantId, CatalogText Name, decimal? Price, bool Available, int? QuantityLeft);
+    private sealed record CatalogVariantPrice(Guid VariantId, CatalogText Name, decimal? Price, bool Available, int? QuantityLeft, decimal? Deposit = null);
+
+    private sealed record CatalogPayment(List<CatalogPaymentOption>? Options, string? Summary);
+
+    private sealed record CatalogPaymentOption(string Option, decimal? PayNow, int? RestDueDaysBefore);
 
     private sealed record CatalogText(string Value);
 }

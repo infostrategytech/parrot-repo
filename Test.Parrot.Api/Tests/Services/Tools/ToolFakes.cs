@@ -374,6 +374,13 @@ internal sealed class FakeCalendarEventRepository : ICalendarEventRepository
         return Task.FromResult(true);
     }
 
+    public Task<bool> TrySetProductAsync(string workspaceId, Guid id, Guid productId, CancellationToken ct)
+    {
+        CalendarEvent? ev = Events.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.Id == id);
+        if (ev is not null) ev.ProductId = productId;
+        return Task.FromResult(ev is not null);
+    }
+
     public Task<bool> TryUpdateTimesAsync(string workspaceId, Guid id, DateTime startsAt, DateTime endsAt, string timeZone, CancellationToken ct)
     {
         CalendarEvent? ev = Events.FirstOrDefault(e => e.WorkspaceId == workspaceId && e.Id == id && e.CancelledAt == null);

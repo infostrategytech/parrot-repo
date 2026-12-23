@@ -121,7 +121,7 @@ public sealed partial class SchedulingToolsMcpTests : IAsyncLifetime
         Assert.Equal(["option_uri"], Arguments(schedulingLink));
         Assert.Equal(["duration_minutes", "option_uri", "start_unix"], Arguments(availability));
         Assert.Equal(
-            ["agent_name", "connection_id", "customer_email", "customer_name", "customer_phone", "customer_time_zone", "duration_minutes", "notes", "option_uri", "request_id", "sender", "start_unix", "title"],
+            ["agent_name", "connection_id", "customer_email", "customer_name", "customer_phone", "customer_time_zone", "duration_minutes", "notes", "option_uri", "product_id", "request_id", "sender", "start_unix", "title"],
             Arguments(create));
         Assert.Equal(["agent_name", "event_id"], Arguments(cancel));
         Assert.Equal(["agent_name", "duration_minutes", "event_id", "new_start_unix"], Arguments(reschedule));
