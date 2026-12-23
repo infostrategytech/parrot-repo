@@ -22,19 +22,18 @@ public sealed class WorkspaceToolsService(
     public const string ConnectionChanged = "This tool changed since you opened it. Close this window and try again.";
 
     /// <summary>Only the owner reads this (the Tools page), so it can always manage what it reads.
-    /// Pass ownerUserId and agentId together to also include that agent's specialist connections.</summary>
-    public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct,
-        string? ownerUserId = null, string? agentId = null)
+    /// Pass agentId to also include that agent's specialist connections.</summary>
+    public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct, string? agentId = null)
     {
         IReadOnlyList<ToolConnection> found = await connections.GetByWorkspaceAsync(workspaceId, ct);
         List<string> connectable = [.. connectors.Where(connector => connector.Missing() is null).Select(connector => connector.ToolId)];
 
         IReadOnlyList<AgentAccessResponse>? agentAccess = null;
-        if (agentId is not null && ownerUserId is not null)
+        if (agentId is not null)
         {
             try
             {
-                IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(ownerUserId, agentId, ct);
+                IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);
                 agentAccess = [.. specialists.SelectMany(specialistId =>
                     found
                         .Where(c => c.ToolId == specialistId && c.Status == ToolConnectionStatus.Connected)
@@ -56,8 +55,9 @@ public sealed class WorkspaceToolsService(
 
     /// <summary>Connects or disconnects a tool's specialist for an agent via the orchestrator.
     /// Empty actions disconnect the specialist; any actions connect it. An agent books through one scheduling tool:
-    /// connecting one replaces any other scheduling tool the agent had.</summary>
-    public async Task SetAgentAccessAsync(string workspaceId, string ownerUserId, string agentId,
+    /// connecting one replaces any other scheduling tool the agent had. The AI service keeps agents under the workspace
+    /// they were made in, so every call names this workspace, never the person.</summary>
+    public async Task SetAgentAccessAsync(string workspaceId, string agentId,
         Guid connectionId, SetAgentAccessRequest request, CancellationToken ct)
     {
         ToolConnection connection = await connections.FindAsync(workspaceId, connectionId, ct)
@@ -66,7 +66,7 @@ public sealed class WorkspaceToolsService(
         bool connect = request.Actions.Count > 0;
         if (!connect)
         {
-            await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
+            await orchestrator.DisconnectSpecialistAsync(workspaceId, agentId, connection.ToolId, ct);
             logger.LogInformation(
                 "agent.specialist.disconnected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
                 workspaceId, agentId, connection.ToolId);
@@ -74,7 +74,7 @@ public sealed class WorkspaceToolsService(
         }
 
         // Connect the new one first, so the agent is never left with no scheduling tool if a later call fails.
-        await orchestrator.ConnectSpecialistAsync(ownerUserId, agentId, connection.ToolId, ct);
+        await orchestrator.ConnectSpecialistAsync(workspaceId, agentId, connection.ToolId, ct);
         logger.LogInformation(
             "agent.specialist.connected WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId}",
             workspaceId, agentId, connection.ToolId);
@@ -84,10 +84,10 @@ public sealed class WorkspaceToolsService(
             return;
         }
 
-        IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(ownerUserId, agentId, ct);
+        IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);
         foreach (string replaced in ToolCatalog.ReplacedBy(connection.ToolId, specialists))
         {
-            await orchestrator.DisconnectSpecialistAsync(ownerUserId, agentId, replaced, ct);
+            await orchestrator.DisconnectSpecialistAsync(workspaceId, agentId, replaced, ct);
             logger.LogInformation(
                 "agent.specialist.replaced WorkspaceId={WorkspaceId} AgentId={AgentId} ToolId={ToolId} ReplacedToolId={ReplacedToolId}",
                 workspaceId, agentId, connection.ToolId, replaced);
