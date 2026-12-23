@@ -14,15 +14,14 @@ public static class OrientationProgressWords
         : $"{progress.ReviewedCount} of {progress.RequiredCount} topics done · {progress.Percent}%";
 
     /// <summary>
-    /// The line under the bar, or none. <paramref name="formShown"/>: a form waits where the box is;
-    /// <paramref name="inCall"/>: a voice chat is on, which keeps forms out of sight until it ends.
+    /// The line under the bar, or none. <paramref name="formShown"/>: a form waits where the box is,
+    /// in a voice chat too.
     /// </summary>
-    public static string? NextStep(OrientationProgress progress, bool formShown, bool inCall)
+    public static string? NextStep(OrientationProgress progress, bool formShown)
     {
         if (progress.Ready) return null;
         if (progress.PendingReview is { Count: > 0 } waiting)
             return formShown ? $"Your turn: approve the form below to finish {TopicNames(progress, waiting)}."
-                : inCall ? "A form is waiting for you. End the voice chat to see it."
                 : $"Your form for {TopicNames(progress, waiting)} is on its way.";
         if (progress.GeneratingReview is { Count: > 0 } preparing)
             return $"Preparing a form for you to check {TopicNames(progress, preparing)}…";
