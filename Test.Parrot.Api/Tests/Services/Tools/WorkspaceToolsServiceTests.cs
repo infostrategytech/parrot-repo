@@ -123,58 +123,95 @@ public sealed class WorkspaceToolsServiceTests
         Assert.Null(Assert.Single(tools.Connections, connection => connection.ToolId == ToolCatalog.CalCom).SettingsJson);
     }
 
-    [Fact]
-    public async Task SetAgentAccessAsync_WhenTheAgentBooksThroughAnotherTool_ReplacesItWithTheNewOne()
+    // The AI service knows every booking tool as one specialist, "bookings" (Omni, 23 December 2026): which tool an
+    // agent books through is Parrot's to know, not the AI service's.
+    [Theory]
+    [InlineData(ToolCatalog.GoogleCalendar)]
+    [InlineData(ToolCatalog.Calendly)]
+    [InlineData(ToolCatalog.CalCom)]
+    public async Task SetAgentAccessAsync_ForABookingTool_ConnectsTheBookingsSpecialist(string toolId)
     {
-        ToolConnection calCom = CalCom(Mine, pending: false);
-        _repository.Connections.Add(calCom);
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar, "google-sheets"];
+        ToolConnection tool = Connection(Mine);
+        tool.ToolId = toolId;
+        _repository.Connections.Add(tool);
 
-        await Service().SetAgentAccessAsync(Mine, "agent-1", calCom.Id, Grant("create-bookings"), default);
+        await Service().SetAgentAccessAsync(Mine, "agent-1", tool.Id, Grant("create-bookings"), default);
 
-        Assert.Equal(["google-sheets", ToolCatalog.CalCom], _orchestrator.Specialists["agent-1"]);
-        Assert.Equal([("agent-1", ToolCatalog.GoogleCalendar)], _orchestrator.Disconnected);
-    }
-
-    [Fact]
-    public async Task SetAgentAccessAsync_WhenTheAgentAlreadyBooksThroughThisTool_RemovesNothing()
-    {
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar];
-
-        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant("create-events"), default);
-
-        Assert.Equal([ToolCatalog.GoogleCalendar], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
     }
 
     [Fact]
-    public async Task SetAgentAccessAsync_ForANonBookingTool_LeavesTheAgentsBookingToolAlone()
+    public async Task SetAgentAccessAsync_WhenTheAgentAlreadyHasBookings_KeepsOneAndRemovesNothing()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+
+        await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant("create-events"), default);
+
+        Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
+        Assert.Empty(_orchestrator.Disconnected);
+    }
+
+    [Fact]
+    public async Task SetAgentAccessAsync_ForANonBookingTool_ConnectsItUnderItsOwnIdAndLeavesBookingsAlone()
     {
         ToolConnection sheets = Connection(Mine);
         sheets.ToolId = "google-sheets";
         _repository.Connections.Add(sheets);
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
 
         await Service().SetAgentAccessAsync(Mine, "agent-1", sheets.Id, Grant("find-information"), default);
 
-        Assert.Equal([ToolCatalog.Calendly, "google-sheets"], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal([ToolCatalog.BookingsSpecialist, "google-sheets"], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
     }
 
     [Fact]
-    public async Task SetAgentAccessAsync_WithNoActions_DisconnectsOnlyThatTool()
+    public async Task SetAgentAccessAsync_TakingABookingToolAway_DisconnectsBookingsOnly()
     {
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar, ToolCatalog.Calendly];
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist, "google-sheets"];
 
         await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant(), default);
 
-        Assert.Equal([ToolCatalog.Calendly], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal(["google-sheets"], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal([("agent-1", ToolCatalog.BookingsSpecialist)], _orchestrator.Disconnected);
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenTheAgentHasBookings_ShowsTheWorkspacesOnlyBookingTool()
+    {
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        AgentAccessResponse access = Assert.Single(tools.AgentAccess!);
+        Assert.Equal((_calendar.Id, "AskFirst"), (access.ConnectionId, access.Mode));
+    }
+
+    // Until Parrot keeps each agent's booking tool (phase 2), a workspace with several can't say which one it is.
+    [Fact]
+    public async Task GetAsync_WhenTheAgentHasBookingsAndTheWorkspaceHasSeveralBookingTools_ShowsNoBookingTool()
+    {
+        _repository.Connections.Add(CalCom(Mine, pending: false));
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        Assert.Empty(tools.AgentAccess!);
+    }
+
+    [Fact]
+    public async Task GetAsync_WhenTheAgentHasNoBookings_ShowsNoBookingTool()
+    {
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
+
+        Assert.Empty(tools.AgentAccess!);
     }
 
     [Fact]
     public async Task SetAgentAccessAsync_ForAnotherWorkspacesConnection_ThrowsTheSameNotFoundAsARandomIdAndChangesNothing()
     {
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
 
         NotFoundException foreign = await Assert.ThrowsAsync<NotFoundException>(() =>
             Service().SetAgentAccessAsync(Mine, "agent-1", _theirCalendar.Id, Grant("create-events"), default));
@@ -182,7 +219,7 @@ public sealed class WorkspaceToolsServiceTests
             Service().SetAgentAccessAsync(Mine, "agent-1", Guid.NewGuid(), Grant("create-events"), default));
 
         Assert.Equal(random.Message, foreign.Message);
-        Assert.Equal([ToolCatalog.Calendly], _orchestrator.Specialists["agent-1"]);
+        Assert.Equal([ToolCatalog.BookingsSpecialist], _orchestrator.Specialists["agent-1"]);
         Assert.Empty(_orchestrator.Disconnected);
     }
 
@@ -191,8 +228,6 @@ public sealed class WorkspaceToolsServiceTests
     [Fact]
     public async Task SetAgentAccessAsync_InAnyWorkspace_AsksTheAiServiceAsThatWorkspace()
     {
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.Calendly];
-
         await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant("create-events"), default);
         await Service().SetAgentAccessAsync(Mine, "agent-1", _calendar.Id, Grant(), default);
 
@@ -203,7 +238,7 @@ public sealed class WorkspaceToolsServiceTests
     [Fact]
     public async Task GetAsync_ForAnAgent_ReadsItsToolsAsThisWorkspace()
     {
-        _orchestrator.Specialists["agent-1"] = [ToolCatalog.GoogleCalendar];
+        _orchestrator.Specialists["agent-1"] = [ToolCatalog.BookingsSpecialist];
 
         WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default, "agent-1");
 

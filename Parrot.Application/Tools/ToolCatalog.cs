@@ -35,6 +35,13 @@ public static class ToolCatalog
 
     public static ToolDefinition? Find(string toolId) => All.FirstOrDefault(tool => tool.Id == toolId);
 
+    /// <summary>The one specialist the AI service gives an agent for every booking tool (Omni, 23 December 2026). It
+    /// doesn't know which tool the agent books through; Parrot does, and routes each booking call to it.</summary>
+    public const string BookingsSpecialist = "bookings";
+
+    /// <summary>The specialist the AI service knows a tool by: bookings for any booking tool, else the tool itself.</summary>
+    public static string SpecialistFor(string toolId) => Find(toolId)?.Kind == ToolKind.Bookings ? BookingsSpecialist : toolId;
+
     /// <summary>Whether an agent holds only one tool of this one's kind.</summary>
     public static bool IsOnePerAgent(string toolId) => Find(toolId) is { } tool && OnePerAgentKinds.Contains(tool.Kind);
 
