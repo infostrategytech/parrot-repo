@@ -11,7 +11,8 @@ namespace Parrot.Mobile.Components.Features.Agents;
 /// live voice call, as the web's Talk to me. The real AI hears them and answers in its own voice (ElevenLabs, in the
 /// app's page); what each side says lands in the chat as it's said. The voice bar is the demo's: its face shows whose
 /// turn it is, mute stops it hearing, the keyboard and × end the call and leave the box ready. It starts quiet so the
-/// agent speaks first. A form the AI sends waits until the call ends, as on the web.
+/// agent speaks first. A form the AI sends comes up above the voice bar, as on the web: the call goes on, the microphone
+/// off until it's approved (AI team, 23 December 2026).
 /// </summary>
 public partial class AgentTellPage
 {
@@ -25,17 +26,20 @@ public partial class AgentTellPage
     // Bumped whenever a call ends or is abandoned, so one that finishes connecting late is ended at once.
     private int _callGeneration;
     private bool _callConnecting, _callSpeaking, _callOpening, _callAwaitingReply;
+    // The microphone is off because a review form is open; the owner's own mute is _muted.
+    private bool _callMutedForForm;
 
     private bool InCall => _call is not null || _callConnecting;
 
     // Whose turn, for the face and the words under it.
     private PresenceAvatarState CallFace => _callConnecting || _callOpening || (_callAwaitingReply && !_callSpeaking) ? PresenceAvatarState.Thinking
         : _callSpeaking ? PresenceAvatarState.Speaking
-        : _muted ? PresenceAvatarState.Idle
+        : _muted || _callMutedForForm ? PresenceAvatarState.Idle
         : PresenceAvatarState.Listening;
 
     private string CallTitle => _callSpeaking ? "I'm talking"
         : _callConnecting || _callOpening ? "One moment…"
+        : _callMutedForForm ? "Mic off · approve the form to carry on"
         : _muted ? "Muted · tap the mic to talk"
         : _callAwaitingReply ? "Thinking…"
         : "I'm listening";
@@ -66,6 +70,7 @@ public partial class AgentTellPage
                 nameof(CallSaid), nameof(CallModeChanged), nameof(CallEnded), nameof(CallFailed), nameof(CallAlive), nameof(CallOpened), QuietStart);
             if (generation != _callGeneration) { await call.EndAsync(); return; }
             _call = call;
+            await MuteWhileAskingAsync();
         }
         catch (MobileAgentSaveException ex) { CallOver(ex.Message); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
@@ -109,11 +114,12 @@ public partial class AgentTellPage
 
     // The microphone is on: the agent has said its first words, or took too long to.
     [JSInvokable]
-    public Task CallOpened() => InvokeAsync(() =>
+    public Task CallOpened() => InvokeAsync(async () =>
     {
         if (!InCall) return;
         _callOpening = false;
         _callAwaitingReply = false;
+        await MuteWhileAskingAsync();
         StateHasChanged();
     });
 
@@ -138,23 +144,33 @@ public partial class AgentTellPage
     [JSInvokable]
     public bool CallAlive() => InCall && !_life.IsCancellationRequested;
 
+    // The mic button is off while a form holds the microphone off.
     private async Task MuteCallAsync()
     {
-        if (_call is not { } call) return;
+        if (_call is not { } call || _callMutedForForm) return;
         _muted = !_muted;
         Haptics.Play(_muted ? MobileHaptic.Off : MobileHaptic.On);
         await call.SetMutedAsync(_muted);
         StateHasChanged();
     }
 
-    // Over: back to the box, what was said kept; a form that waited comes up now.
+    private async Task MuteWhileAskingAsync()
+    {
+        if (_call is not { } call) return;
+        bool formOpen = OrientationAsking is not null;
+        if (OrientationCallMicrophone.Change(formOpen, _callMutedForForm, _muted, _callOpening) is not { } muted) return;
+        _callMutedForForm = formOpen;
+        await call.SetMutedAsync(muted);
+    }
+
+    // Over: back to the box, what was said kept; a form still open takes the box's place.
     private void CallOver(string? notice)
     {
         _callGeneration++;
         _call = null;
         _callConnecting = _callSpeaking = _callOpening = _callAwaitingReply = false;
         _voice = false;
-        _muted = false;
+        _muted = _callMutedForForm = false;
         _phase = OrientationAsking is not null ? Phase.Asking : Phase.Idle;
         if (notice is not null) Toasts.Show(notice);
     }

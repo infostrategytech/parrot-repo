@@ -58,8 +58,8 @@ public partial class AgentTellPage
         _orientationFollow = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
         CancellationToken token = _orientationFollow.Token;
         _ = OrientationNowAsync(agentId, token);
-        _ = FollowAsync(read => Orientation.FormsAsync(agentId, read), FormArrived, token);
-        _ = FollowAsync(read => Orientation.ProgressStreamAsync(agentId, read), Progressed, token);
+        _ = FollowAsync(read => Orientation.FormsAsync(agentId, read), FormArrivedAsync, token);
+        _ = FollowAsync(read => Orientation.ProgressStreamAsync(agentId, read), ProgressedAsync, token);
     }
 
     // Read once as well: a stream's first snapshot can fail to come. It never replaces a newer one from the stream.
@@ -80,7 +80,7 @@ public partial class AgentTellPage
 
     // A stream drops when the sign-in renews, the connection does or the service has a fault: it's reopened, waiting
     // longer each time. Refused (signed out, no such agent): it stops.
-    private async Task FollowAsync<T>(Func<CancellationToken, IAsyncEnumerable<T>> read, Action<T> arrived, CancellationToken token)
+    private async Task FollowAsync<T>(Func<CancellationToken, IAsyncEnumerable<T>> read, Func<T, Task> arrived, CancellationToken token)
     {
         TimeSpan wait = StreamRetryFirst;
         while (!token.IsCancellationRequested)
@@ -102,7 +102,7 @@ public partial class AgentTellPage
         }
     }
 
-    private void Progressed(MobileOrientationProgress progress)
+    private Task ProgressedAsync(MobileOrientationProgress progress)
     {
         bool becameReady = progress.Ready && _orientation?.Ready != true;
         _orientation = progress;
@@ -114,16 +114,19 @@ public partial class AgentTellPage
             _ = TurnAsync();
         }
         StateHasChanged();
+        return Task.CompletedTask;
     }
 
-    // The same form can come again until it's answered: each is kept once. It waits where the box is.
-    private void FormArrived(MobileOrientationForm form)
+    // The same form can come again until it's answered: each is kept once. It waits where the box is (above the voice
+    // bar in a call, the microphone off).
+    private async Task FormArrivedAsync(MobileOrientationForm form)
     {
         if (!_orientationSeen.Add(form.EventId)) return;
         if (OrientationQuestionnaire.Read(form.Form) is not { } questionnaire) return;
         _orientationAsks.Add(new OrientationAsk(form, questionnaire));
         if (_phase == Phase.Idle) _phase = Phase.Asking;
         _scroll = true;
+        await MuteWhileAskingAsync();
         StateHasChanged();
     }
 
@@ -232,6 +235,7 @@ public partial class AgentTellPage
             _messages.Add(new Message(Who.Approved, title, ++_key, Lines: lines));
             _phase = OrientationAsking is not null ? Phase.Asking : Phase.Idle;
             _scroll = true;
+            await MuteWhileAskingAsync();
         }
         catch (MobileAgentSaveException ex) { _orientationError = ex.Message; }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
