@@ -120,6 +120,21 @@ public sealed class OrientationApi(OmniAiClient omni, OmniAiStreams streams)
     }
 
     /// <summary>
+    /// What the AI says once a form is approved, as it is said, until cancelled or the stream ends: the caller
+    /// reconnects with the last EventId it had, to get what came since; without one, only a message from the last
+    /// 30 seconds comes again. The same message can come twice: keep them by MessageId.
+    /// </summary>
+    public async IAsyncEnumerable<OrientationMessage> ReadMessagesAsync(string agentId, string? lastEventId,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (ServerEvent serverEvent in ReadEventsAsync($"api/v1/orientation/messages/stream/{Uri.EscapeDataString(agentId)}",
+                           $"orientation.message.{agentId}", cancellationToken, lastEventId))
+        {
+            if (OrientationMessage.Read(serverEvent.Id, serverEvent.Data) is { } message) yield return message;
+        }
+    }
+
+    /// <summary>
     /// Tells the service this form was answered, so it stops sending it. The answers go with it, and
     /// submitting them approves that topic's review.
     /// </summary>
@@ -147,10 +162,11 @@ public sealed class OrientationApi(OmniAiClient omni, OmniAiStreams streams)
     // The events with this name in a server-sent event stream; comments (": keep-alive") and other
     // events are left out.
     private async IAsyncEnumerable<ServerEvent> ReadEventsAsync(string path, string eventName,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken, string? lastEventId = null)
     {
         using HttpRequestMessage request = omni.Request(HttpMethod.Get, path);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        if (!string.IsNullOrEmpty(lastEventId)) request.Headers.Add("Last-Event-ID", lastEventId);
         using HttpResponseMessage response = await streams.Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         await response.EnsureApiSuccessAsync();
         await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);

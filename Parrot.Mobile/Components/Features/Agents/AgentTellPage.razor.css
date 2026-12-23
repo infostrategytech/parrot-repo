@@ -83,6 +83,8 @@
     max-height: 64vh; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
     padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md);
 }
+/* In a call the voice bar sits under it, so it leaves room for the bar. */
+.agent-tell__dock.is-in-call { max-height: 52vh; padding-block-end: var(--spacing-none); }
 .agent-tell__footer ::deep .agent-tell__skip { margin-inline-start: var(--spacing-xs); }
 .agent-tell__footer ::deep .agent-tell__press { transition: transform 160ms var(--ds-agent-out); }
 .agent-tell__footer ::deep .agent-tell__press:active:not(:disabled) { transform: scale(.97); }

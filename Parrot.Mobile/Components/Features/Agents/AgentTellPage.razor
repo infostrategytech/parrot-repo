@@ -250,11 +250,12 @@
                     <Button FullWidth Class="agent-tell__press" Busy="_saving" @onclick="KeepJobAsync">Try again</Button>
                 </MobileActionBar>
             }
-            else if (InOrientation && !InCall && OrientationAsking is { } asking)
+            else if (InOrientation && OrientationAsking is { } asking)
             {
-                @* The AI's question card, where the box is (as the web's): nothing else until it's approved. *@
+                @* The AI's question card, where the box is (as the web's): nothing else until it's approved. In a call it
+                   sits above the voice bar instead, the call going on (AI team, 23 December 2026). *@
                 var q = asking.Questionnaire;
-                <div class="agent-tell__dock">
+                <div class="@($"agent-tell__dock{(InCall ? " is-in-call" : null)}")">
                     <QuestionForm @key="asking.Delivery.EventId" Title="@q.Title" Subtitle="@OrientationSubtitle(q)" Questions="q.AsForm()" Answers="q.SuggestedForm()"
                                   SubmitLabel="Approve" Busy="_orientationBusy" OnSubmit="answers => ApproveOrientationAsync(asking, answers)"
                                   OnDecide="@(q.AllowDecide ? EventCallback.Factory.Create<IReadOnlyDictionary<string, FormAnswer>>(this, _ => LetAgentDecideAsync(asking)) : default)" />
@@ -263,6 +264,10 @@
                         <InlineError Message="@_orientationError" OnDismiss="() => _orientationError = null" />
                     }
                 </div>
+                @if (InCall)
+                {
+                    @VoiceBar(footer)
+                }
             }
             else if (_phase == Phase.Asking && _check is { } check)
             {
@@ -285,32 +290,7 @@
             }
             else if (_voice && !_typingOnce)
             {
-                @* Talking: the agent is the voice. Its face sits in the bar and shows the turn (listening breathes with their
-                   voice, thinking looks up, speaking moves as it talks); a ring closes round it as a pause runs out. Tap the
-                   face: while it talks, your turn; while you talk, send now. Keyboard types one answer; mute stops it
-                   listening; × goes back to typing. The chat carries on above either way. *@
-                <MobileActionBar Label="Talking">
-                    <div class="agent-tell__dock-voice">
-                        <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round" aria-label="Type this answer instead" @onclick="TypeOnceAsync">
-                            <IconLeft><Icon Name="IconName.RiKeyboardFill" /></IconLeft>
-                        </Button>
-                        <div class="@($"agent-tell__voice-face{(InCall ? " is-call" : null)}")" data-state="@(AuraState?.ToString().ToLowerInvariant() ?? "off")" @ref="_voiceFace">
-                            <RowButton Class="@($"agent-tell__face-button{(_pausing ? " is-pausing" : null)}")" OnClick="FaceTapAsync" aria-label="@FaceLabel" style="@Breath">
-                                <AgentLiveFace Agent="footer" Size="d" AwakeAnyway State="FaceState" Replay="_hop" Travels="false" />
-                                <svg class="agent-tell__ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100" /></svg>
-                            </RowButton>
-                            <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-tell__muted" aria-live="polite" @key="VoiceTitle">@VoiceTitle</Typography>
-                        </div>
-                        <div class="agent-tell__dock-end">
-                            <Button Variant="ButtonVariant.Secondary" Class="@($"agent-tell__round{(_muted ? " is-muted" : null)}")" aria-pressed="@(_muted ? "true" : "false")" aria-label="@(_muted ? "Turn the microphone on" : "Mute the microphone")" @onclick="ToggleMuteAsync">
-                                <IconLeft><Icon Name="@(_muted ? IconName.RiMicOffFill : IconName.RiMicFill)" /></IconLeft>
-                            </Button>
-                            <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round is-end" aria-label="Stop talking" @onclick="EndVoiceAsync">
-                                <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
-                            </Button>
-                        </div>
-                    </div>
-                </MobileActionBar>
+                @VoiceBar(footer)
             }
             else if (_phase is not (Phase.Asking or Phase.Writing or Phase.Done))
             {
@@ -460,7 +440,7 @@
     private PresenceAvatarState HeadState => FaceState is PresenceAvatarState.Speaking or PresenceAvatarState.Listening ? PresenceAvatarState.Idle : FaceState;
     // Who's talking, for the light along the edges: the agent (cool), them (warm), a moment of thinking, or none.
     private VoiceState? AuraState => InCall
-        ? (_callSpeaking ? VoiceState.Speaking : _callConnecting || _callOpening || _callAwaitingReply ? VoiceState.Thinking : _muted ? null : VoiceState.Listening)
+        ? (_callSpeaking ? VoiceState.Speaking : _callConnecting || _callOpening || _callAwaitingReply ? VoiceState.Thinking : _muted || _callMutedForForm ? null : VoiceState.Listening)
         : _saying is not null ? VoiceState.Speaking : _listening is not null ? VoiceState.Listening : null;
     private string? _leaveTo, _focusLine;
     private Kept? _resume;
@@ -528,7 +508,7 @@
         : _phase == Phase.Asking ? PresenceAvatarState.Waiting
         : PresenceAvatarState.Idle;
 
-    private string StatusLine => InCall ? (_callSpeaking ? "Talking…" : _callConnecting || _callOpening ? "Connecting…" : "Listening…")
+    private string StatusLine => InCall ? (_callSpeaking ? "Talking…" : _callConnecting || _callOpening ? "Connecting…" : _callMutedForForm ? "Waiting for your approval" : "Listening…")
         : _saying is not null ? "Talking…"
         : _listening is not null ? "Listening…"
         : _phase == Phase.Thinking ? "Thinking…"
@@ -538,7 +518,7 @@
         : InOrientation && _orientation?.Ready == true ? "Knows enough to start"
         : "Getting to know its job";
 
-    // In a call, only who's talking: the AI ends the call itself when a review is ready (designer, 8 December 2026).
+    // In a call, only who's talking, or that a review form holds the microphone off.
     private string VoiceTitle => InCall ? CallTitle
         : _saying is not null ? "I'm talking · tap me to answer"
         : _muted ? "Muted · tap the mic to talk"
@@ -1640,6 +1620,39 @@
         StateHasChanged();
         return Task.CompletedTask;
     }
+
+    // Talking: the agent is the voice. Its face sits in the bar and shows the turn (listening breathes with their voice,
+    // thinking looks up, speaking moves as it talks); a ring closes round it as a pause runs out. Tap the face: while it
+    // talks, your turn; while you talk, send now. Keyboard types one answer; mute stops it listening (held off while a
+    // review form is open in a call); × goes back to typing. The chat carries on above either way.
+    private RenderFragment VoiceBar(AiAgent agent) => __builder =>
+    {
+        bool micOff = _muted || _callMutedForForm;
+        <MobileActionBar Label="Talking">
+            <div class="agent-tell__dock-voice">
+                <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round" aria-label="Type this answer instead" @onclick="TypeOnceAsync">
+                    <IconLeft><Icon Name="IconName.RiKeyboardFill" /></IconLeft>
+                </Button>
+                <div class="@($"agent-tell__voice-face{(InCall ? " is-call" : null)}")" data-state="@(AuraState?.ToString().ToLowerInvariant() ?? "off")" @ref="_voiceFace">
+                    <RowButton Class="@($"agent-tell__face-button{(_pausing ? " is-pausing" : null)}")" OnClick="FaceTapAsync" aria-label="@FaceLabel" style="@Breath">
+                        <AgentLiveFace Agent="agent" Size="d" AwakeAnyway State="FaceState" Replay="_hop" Travels="false" />
+                        <svg class="agent-tell__ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100" /></svg>
+                    </RowButton>
+                    <Typography TextStyle="TextStyle.Small12Medium" As="span" Class="agent-tell__muted" aria-live="polite" @key="VoiceTitle">@VoiceTitle</Typography>
+                </div>
+                <div class="agent-tell__dock-end">
+                    <Button Variant="ButtonVariant.Secondary" Class="@($"agent-tell__round{(micOff ? " is-muted" : null)}")" aria-pressed="@(micOff ? "true" : "false")"
+                            aria-label="@(_callMutedForForm ? "The microphone is off while you check the form" : _muted ? "Turn the microphone on" : "Mute the microphone")"
+                            disabled="@_callMutedForForm" @onclick="ToggleMuteAsync">
+                        <IconLeft><Icon Name="@(micOff ? IconName.RiMicOffFill : IconName.RiMicFill)" /></IconLeft>
+                    </Button>
+                    <Button Variant="ButtonVariant.Secondary" Class="agent-tell__round is-end" aria-label="Stop talking" @onclick="EndVoiceAsync">
+                        <IconLeft><Icon Name="IconName.RiCloseFill" /></IconLeft>
+                    </Button>
+                </div>
+            </div>
+        </MobileActionBar>
+    };
 
     private bool BackRequested()
     {

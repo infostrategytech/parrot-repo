@@ -14,7 +14,9 @@
    lands in the thread as it is said. Type sends to the AI and its answer streams into a bubble.
    The forms the AI sends (its questions, e.g. how the agent should sound) come up where the box
    is, as the designed question card, and nothing else happens until they are approved; Approve
-   hands the answers to the AI. What the AI learns it keeps itself. A bar across the top says how
+   hands the answers to the AI. In a voice chat the card sits above the voice bar, the call goes
+   on and the microphone is off until it is approved (AI team, 23 December 2026). What the AI
+   learns it keeps itself. A bar across the top says how
    far along it is, so teaching it has a visible end (owner, 23 November 2026): under it, what
    happens next (the owner's turn first), the topics on request, and once it is done, the page's
    way to turn it on. *@
@@ -66,17 +68,20 @@
                 </ol>
             </div>
             <div class="job-editor__foot">
-                @* One floating box: the box, or the voice bar; a question card from the AI takes its place until approved. *@
-                <div class="@($"job-editor__dock{(Docked ? " is-asking" : null)}")" role="@(Docked ? "region" : null)" aria-label="@(Docked ? "Approve" : null)">
-                    @if (Docked)
-                    {
+                @* One floating box: the box, or the voice bar. A question card from the AI takes the box's place
+                   until approved; in a call it sits above the voice bar instead, so the call goes on. *@
+                @if (Docked)
+                {
+                    <div class="job-editor__dock is-asking" role="region" aria-label="Approve">
                         @Approval
-                    }
-                    else
-                    {
+                    </div>
+                }
+                @if (!Docked || InCall)
+                {
+                    <div class="job-editor__dock">
                         @Foot
-                    }
-                </div>
+                    </div>
+                }
             </div>
         }
         @if (_notice is not null)
@@ -131,6 +136,9 @@
     private readonly List<Message> _messages = [];
     private readonly List<ArrivedForm> _forms = [];
     private readonly HashSet<string> _seenForms = [];
+    private readonly HashSet<string> _seenMessages = [];
+    // Where the messages stream got to, so a reconnect gets what came since.
+    private string? _messagesUpTo;
     // Unknown until the AI service says: no bar until then.
     private OrientationProgress? _progress;
     private bool _showTopics;
@@ -148,6 +156,8 @@
     // The call's quiet start: the microphone is off until the AI has said its first words.
     private bool _opening;
     private bool _confirmingDone;
+    // In a call: the microphone is off because a form is open.
+    private bool _micOff;
 
     private PresenceAvatar? _avatar;
     private Parrot.SharedComponents.DesignSystem.AvatarAppearance Look => AgentLooks.Of(Mascot);
@@ -172,7 +182,7 @@
 
     private ArrivedForm? Asking => _forms.FirstOrDefault();
 
-    private bool Docked => Asking is not null && !InCall;
+    private bool Docked => Asking is not null;
 
     // A conversation fills the card as the demo's does (designer, 11 November 2026): the short card is for a
     // quick addition, never for telling it its job.
@@ -204,6 +214,7 @@
         Phase.Speaking => "I'm talking",
         _ when _opening => "One moment…",
         _ when Waiting => "Thinking…",
+        _ when _micOff => "Your mic is off while you check the form",
         Phase.Listening => "I'm listening",
         _ => "Thinking…",
     };
@@ -237,7 +248,7 @@
         if (_progress is not { } progress) return;
         IReadOnlyList<OrientationTopic> topics = progress.Topics ?? [];
         bool turnOn = progress.Ready && WhenReady is not null;
-        string? next = OrientationProgressWords.NextStep(progress, formShown: Docked, inCall: InCall);
+        string? next = OrientationProgressWords.NextStep(progress, formShown: Docked);
         <div class="job-editor__progress">
             <ProgressBar Value="progress.Percent" Label="@OrientationProgressWords.Label(progress, Name)" />
             @if (turnOn || next is not null || topics.Count > 0)
@@ -358,7 +369,11 @@
                 <span class="job-editor__bar-orb"><PresenceAvatar @ref="_avatar" Direction="Look.Direction" Tone="Look.Tone" State="AvatarState" Size="PresenceAvatarSize.Fill" Reactive Decorative /></span>
                 <div class="job-editor__bar-text">
                     <Typography TextStyle="TextStyle.BodySmallSemibold" As="p" role="status">@BarTitle</Typography>
-                    @if (_phase == Phase.Listening && !Waiting && !_opening)
+                    @if (_micOff)
+                    {
+                        <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="job-editor__muted">Approve it and we'll carry on talking.</Typography>
+                    }
+                    else if (_phase == Phase.Listening && !Waiting && !_opening)
                     {
                         <Typography TextStyle="TextStyle.Small12Medium" As="p" Prose Class="job-editor__muted">Talk as long as you like. Tap Done when you've finished.</Typography>
                     }
@@ -512,6 +527,7 @@
             }
             _call = call;
             if (_phase == Phase.Connecting) _phase = Phase.Listening;
+            await MuteWhileAskingAsync();
         }
         catch (ApiException ex)
         {
@@ -556,11 +572,12 @@
 
     // The microphone is on: the AI has said its first words, or took too long to.
     [JSInvokable]
-    public Task AiOpened() => InvokeAsync(() =>
+    public Task AiOpened() => InvokeAsync(async () =>
     {
         if (!InCall) return;
         _opening = false;
         _awaitingReply = false;
+        await MuteWhileAskingAsync();
         StateHasChanged();
     });
 
@@ -594,8 +611,21 @@
         _awaitingReply = false;
         _opening = false;
         _confirmingDone = false;
+        _micOff = false;
         if (notice is not null) _notice = notice;
         _focusBox = true;
+    }
+
+    // While a form is open in a call the owner reads it rather than talks (AI team, 23 December 2026):
+    // the microphone is off until it is approved, and the AI carries on to the next topic in the same
+    // call. The quiet start keeps it off already, and muting would end that early, so it waits for AiOpened.
+    private async Task MuteWhileAskingAsync()
+    {
+        if (_call is not { } call || _opening) return;
+        bool off = Asking is not null;
+        if (off == _micOff) return;
+        _micOff = off;
+        await call.SetMutedAsync(off);
     }
 
     // A call that never started leaves nothing said: back to the start (the agent, Talk and Type), not an empty chat.
@@ -680,7 +710,8 @@
             await Orientation.AnswerFormAsync(AgentId, form.Delivery, answers);
             _forms.Remove(form);
             Add(new Message(Who.Agent, "", record));
-            _focusBox = _forms.Count == 0;
+            _focusBox = _forms.Count == 0 && !InCall;
+            await MuteWhileAskingAsync();
         }
         catch (ApiException ex)
         {
@@ -705,13 +736,14 @@
         _ => null,
     };
 
-    // The AI's form and progress streams, read while the conversation is open.
+    // The AI's form, progress and message streams, read while the conversation is open.
     private void Listen()
     {
         if (string.IsNullOrEmpty(AgentId) || _listening is not null) return;
         _listening = new CancellationTokenSource();
-        _ = FollowAsync(token => Orientation.ReadFormsAsync(AgentId, token), Arrived, _listening.Token);
-        _ = FollowAsync(token => Orientation.ReadProgressAsync(AgentId, token), Progressed, _listening.Token);
+        _ = FollowAsync(token => Orientation.ReadFormsAsync(AgentId, token), ArrivedAsync, _listening.Token);
+        _ = FollowAsync(token => Orientation.ReadProgressAsync(AgentId, token), ProgressedAsync, _listening.Token);
+        _ = FollowAsync(token => Orientation.ReadMessagesAsync(AgentId, _messagesUpTo, token), MessageArrivedAsync, _listening.Token);
         _ = ProgressNowAsync(_listening.Token);
     }
 
@@ -736,7 +768,7 @@
 
     // A stream drops when the token expires, the connection does or the service has a fault, so it is
     // reopened, waiting longer each time it fails. Not signed in or no such agent: it stops.
-    private async Task FollowAsync<T>(Func<CancellationToken, IAsyncEnumerable<T>> read, Action<T> arrived,
+    private async Task FollowAsync<T>(Func<CancellationToken, IAsyncEnumerable<T>> read, Func<T, Task> arrived,
         CancellationToken cancellationToken)
     {
         TimeSpan wait = StreamRetryFirst;
@@ -768,21 +800,35 @@
         }
     }
 
-    private void Progressed(OrientationProgress progress)
+    private Task ProgressedAsync(OrientationProgress progress)
     {
         _progress = progress;
         StateHasChanged();
+        return Task.CompletedTask;
     }
 
     // The same form can arrive again until it is answered, so each is kept once.
-    private void Arrived(OrientationForm form)
+    private async Task ArrivedAsync(OrientationForm form)
     {
         if (!_seenForms.Add(form.EventId)) return;
         if (OrientationQuestionnaire.Read(form.Form) is not { } questionnaire) return;
         _forms.Add(new ArrivedForm(form, questionnaire));
         _started = true;
         _scroll = true;
+        await MuteWhileAskingAsync();
         StateHasChanged();
+    }
+
+    // What the AI says once a form is approved outside a call: the next topic, without waiting for the owner to type.
+    // In a call it is said aloud and the transcript has it already. Each is kept once.
+    private Task MessageArrivedAsync(OrientationMessage message)
+    {
+        _messagesUpTo = message.EventId;
+        if (!message.ShowsInChat || !_seenMessages.Add(message.MessageId)) return Task.CompletedTask;
+        Add(new Message(Who.Agent, message.Text));
+        _started = true;
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     public async ValueTask DisposeAsync()
