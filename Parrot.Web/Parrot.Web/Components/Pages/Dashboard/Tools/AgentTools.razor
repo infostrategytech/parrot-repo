@@ -235,7 +235,13 @@ else if (Store.SupportsAgentAccess && !SummaryOnly)
         _busy = true; _error = null;
         try { await Store.SetAccessAsync(access, _load?.Token ?? CancellationToken.None); Toasts.Show(said); await LoadAsync(); _focusPending = true; }
         catch (OperationCanceledException) { }
-        catch (HttpRequestException exception) { _error = exception.StatusCode is { } status && (int)status < 500 ? exception.Message : "This couldn't be saved. Check your connection and try again."; await LoadAsync(); }
+        catch (HttpRequestException exception)
+        {
+            string refusal = exception.StatusCode is { } status && (int)status < 500 ? exception.Message : "This couldn't be saved. Check your connection and try again.";
+            // Reload first: LoadAsync clears the error, and the switch would quietly flip back with no reason given.
+            await LoadAsync();
+            _error = refusal;
+        }
         finally { if (!_disposed) _busy = false; }
     }
     private void OpenTools() => Nav.NavigateTo($"/dashboard/tools?agent={Uri.EscapeDataString(AgentId)}");
