@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Parrot.Application.Tools;
+using Parrot.Domain.Entities;
 using Parrot.Infrastructure.Data;
 
 namespace Parrot.Infrastructure.Tools;
@@ -14,6 +15,16 @@ public sealed class EfAgentBookingToolRepository(IDbContextFactory<ApplicationDb
             .Where(t => t.WorkspaceId == workspaceId && t.AgentId == agentId)
             .Select(t => t.ToolId)
             .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<AgentBookingTool>> ListAsync(string workspaceId, CancellationToken ct)
+    {
+        await using ApplicationDbContext db = await factory.CreateDbContextAsync(ct);
+        return await db.AgentBookingTools.AsNoTracking()
+            .Where(t => t.WorkspaceId == workspaceId)
+            .OrderBy(t => t.AgentId)
+            .Take(IAgentBookingToolRepository.MaxListed)
+            .ToListAsync(ct);
     }
 
     public async Task SetAsync(string workspaceId, string agentId, string toolId, DateTime now, CancellationToken ct)

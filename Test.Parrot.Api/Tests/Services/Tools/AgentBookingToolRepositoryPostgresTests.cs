@@ -71,6 +71,19 @@ public sealed class AgentBookingToolRepositoryPostgresTests : IAsyncLifetime
     }
 
     [ConnectionMessageReceiptPostgresTests.PostgresFact]
+    public async Task ListAsync_ReturnsOnlyThisWorkspacesAgents()
+    {
+        EfAgentBookingToolRepository repository = Repository();
+        await repository.SetAsync("ws-1", "agt_1", "calendly", DateTime.UtcNow, default);
+        await repository.SetAsync("ws-1", "agt_2", "cal-com", DateTime.UtcNow, default);
+        await repository.SetAsync("ws-2", "agt_3", "calendly", DateTime.UtcNow, default);
+
+        IReadOnlyList<AgentBookingTool> found = await repository.ListAsync("ws-1", default);
+
+        Assert.Equal([("agt_1", "calendly"), ("agt_2", "cal-com")], found.Select(tool => (tool.AgentId, tool.ToolId)));
+    }
+
+    [ConnectionMessageReceiptPostgresTests.PostgresFact]
     public async Task TryDeleteAsync_OnlyRemovesTheAgentsToolWhileItIsStillThatTool()
     {
         EfAgentBookingToolRepository repository = Repository();

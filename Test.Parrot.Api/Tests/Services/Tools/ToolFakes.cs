@@ -19,6 +19,11 @@ internal sealed class FakeAgentBookingToolRepository : IAgentBookingToolReposito
     public Task<string?> FindAsync(string workspaceId, string agentId, CancellationToken ct) =>
         Task.FromResult(Tools.TryGetValue((workspaceId, agentId), out string? toolId) ? toolId : null);
 
+    public Task<IReadOnlyList<AgentBookingTool>> ListAsync(string workspaceId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<AgentBookingTool>>([.. Tools
+            .Where(entry => entry.Key.WorkspaceId == workspaceId)
+            .Select(entry => new AgentBookingTool { WorkspaceId = workspaceId, AgentId = entry.Key.AgentId, ToolId = entry.Value })]);
+
     public Task SetAsync(string workspaceId, string agentId, string toolId, DateTime now, CancellationToken ct)
     {
         Tools[(workspaceId, agentId)] = toolId;

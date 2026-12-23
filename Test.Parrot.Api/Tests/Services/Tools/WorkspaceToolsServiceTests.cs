@@ -280,6 +280,37 @@ public sealed class WorkspaceToolsServiceTests
         Assert.Empty(tools.AgentAccess!);
     }
 
+    // The Tools page reads without naming an agent: who uses each booking tool comes from Parrot's own record, in one
+    // query, so the page shows faces and ticks, and unticking someone is seen as a change.
+    [Fact]
+    public async Task GetAsync_WithoutAnAgent_ListsEveryAgentsBookingToolInThisWorkspaceOnly()
+    {
+        ToolConnection calCom = CalCom(Mine, pending: false);
+        _repository.Connections.Add(calCom);
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.GoogleCalendar;
+        _bookingTools.Tools[(Mine, "agent-2")] = ToolCatalog.CalCom;
+        _bookingTools.Tools[(Theirs, "agent-3")] = ToolCatalog.GoogleCalendar;
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
+
+        Assert.Equal(
+            [("agent-1", _calendar.Id, "AskFirst"), ("agent-2", calCom.Id, "AskFirst")],
+            tools.AgentAccess!.Select(access => (access.AgentId, access.ConnectionId, access.Mode)).OrderBy(access => access.AgentId));
+        Assert.Empty(_orchestrator.CalledAs);
+    }
+
+    [Fact]
+    public async Task GetAsync_WithoutAnAgent_LeavesOutAToolThatIsNotConnected()
+    {
+        _bookingTools.Tools[(Mine, "agent-1")] = ToolCatalog.Calendly;
+        _bookingTools.Tools[(Mine, "agent-2")] = ToolCatalog.GoogleCalendar;
+        _calendar.Status = ToolConnectionStatus.NeedsAttention;
+
+        WorkspaceToolsResponse tools = await Service().GetAsync(Mine, default);
+
+        Assert.Empty(tools.AgentAccess!);
+    }
+
     [Fact]
     public async Task GetAsync_WhenTheAgentHasNoBookings_ShowsNoBookingTool()
     {

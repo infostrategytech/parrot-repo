@@ -23,15 +23,24 @@ public sealed class WorkspaceToolsService(
     public const string ConnectionChanged = "This tool changed since you opened it. Close this window and try again.";
 
     /// <summary>Only the owner reads this (the Tools page), so it can always manage what it reads.
-    /// Pass agentId to also include that agent's specialist connections.</summary>
+    /// With agentId: that agent's tools, as the AI service has them. Without: every agent's booking tool, from Parrot's
+    /// own record (the Tools page's faces and "Who can use" ticks), with no call to the AI service.</summary>
     public async Task<WorkspaceToolsResponse> GetAsync(string workspaceId, CancellationToken ct, string? agentId = null)
     {
         IReadOnlyList<ToolConnection> found = await connections.GetByWorkspaceAsync(workspaceId, ct);
         List<string> connectable = [.. connectors.Where(connector => connector.Missing() is null).Select(connector => connector.ToolId)];
 
-        IReadOnlyList<AgentAccessResponse>? agentAccess = null;
-        if (agentId is not null)
+        IReadOnlyList<AgentAccessResponse>? agentAccess;
+        if (agentId is null)
         {
+            IReadOnlyList<AgentBookingTool> chosen = await bookingTools.ListAsync(workspaceId, ct);
+            agentAccess = [.. chosen.SelectMany(row => found
+                .Where(c => c.ToolId == row.ToolId && c.Status == ToolConnectionStatus.Connected)
+                .Select(c => new AgentAccessResponse(row.AgentId, c.Id, c.GrantedActions, "AskFirst")))];
+        }
+        else
+        {
+            agentAccess = null;
             try
             {
                 IReadOnlyList<string> specialists = await orchestrator.ListAgentSpecialistsAsync(workspaceId, agentId, ct);

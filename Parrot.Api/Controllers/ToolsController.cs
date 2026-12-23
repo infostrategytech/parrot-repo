@@ -24,7 +24,7 @@ public sealed class ToolsController(WorkspaceToolsService tools, ToolSetupServic
 
     [HttpGet]
     [EndpointSummary("This workspace's tools")]
-    [EndpointDescription("connections: the tools connected. agentId (optional): also return agentAccess for that agent, populated from the orchestrator — the specialist tool ids currently connected to it.")]
+    [EndpointDescription("connections: the tools connected. agentAccess: with agentId, that agent's tools, from the orchestrator; without, every agent's booking tool, from Parrot's own record.")]
     [ProducesResponseType(typeof(WorkspaceToolsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<WorkspaceToolsResponse>> GetTools([FromQuery] string? agentId, CancellationToken ct) =>
         Ok(await tools.GetAsync(WorkspaceId, ct, agentId));
